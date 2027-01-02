@@ -46,6 +46,7 @@ import {
 import {
   type BotTask,
   failureSentence,
+  jobHeld,
   stoppedByYou,
   TASK_DONE_LABEL,
   TASK_STOPPED,
@@ -353,7 +354,11 @@ function FindingWork({
       ? null
       : STARTED_WORDS;
   return (
-    <div className="inbox-finding-work" data-finding-work={task?.status ?? ""}>
+    <div
+      className="inbox-finding-work"
+      data-finding-work={task?.status ?? ""}
+      data-job-held={task && jobHeld(task) ? "" : undefined}
+    >
       {task ? <FindingFailure task={task} /> : null}
       {said ? (
         <p className="inbox-note" role="status">
@@ -377,6 +382,8 @@ function FindingWork({
 /** What a started finding says of its task, or null where its alert says it all (`FindingFailure`). */
 function workSaid(task: BotTask, botName: string): string | null {
   if (stoppedByYou(task)) return TASK_STOPPED;
+  // Taken over by the person: theirs, never the Bot at work (`jobHeld`), though its status says working.
+  if (jobHeld(task)) return `You took this over from ${botName}.`;
   switch (task.status) {
     case "failed":
       return null;

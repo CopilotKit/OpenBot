@@ -3,6 +3,15 @@ import {
   JOB_DONE_WORD,
   JOB_STOPPED_WORD,
 } from "@openbot/shared/job-end-words";
+import {
+  JOB_HELD_WORD,
+  JOB_STATES,
+  type JobStanding,
+  jobStanding,
+  jobStateOf,
+  type KnownJobState,
+  jobHeld as sharedJobHeld,
+} from "@openbot/shared/job-standing";
 import { queryOptions } from "@tanstack/react-query";
 import type {
   Reaction,
@@ -441,17 +450,13 @@ export function canTryAgain(task: {
   return task.status === "failed" && task.canTryAgain !== false;
 }
 
-/** The job states this app knows (`TaskJobState`), in the order a job moves through them. */
-export const JOB_STATES = [
-  "accepted",
-  "at_work",
-  "waiting_for_you",
-  "held",
-  "succeeded",
-  "failed",
-  "stopped",
-] as const;
-export type KnownJobState = (typeof JOB_STATES)[number];
+/**
+ * The job states this app knows (`TaskJobState`), where a job stands by them (`jobStanding`), and the
+ * job's state as its server says it (`jobStateOf`): one rule, shared with the phone
+ * (shared/job-standing.ts).
+ */
+export { JOB_STATES, jobStanding, jobStateOf };
+export type { JobStanding, KnownJobState };
 
 /**
  * WHETHER THE PERSON HOLDS THE JOB: they took its subthread over while it was under way, and haven't
@@ -459,23 +464,10 @@ export type KnownJobState = (typeof JOB_STATES)[number];
  * cut reads held, then under way again once it is handed back. FOUND ON STAGING (1.5, build 358): a
  * job taken over read "Stopped", with the Stop mark, and the cut step "interrupted" after it finished.
  */
-export function jobHeld(task: { jobState?: string } | null | undefined) {
-  return jobStateOf(task ?? undefined) === "held";
-}
+export const jobHeld = sharedJobHeld;
 
 /** A held job, in a word or two, wherever it is listed: the person's own doing, never a stop. */
-export const JOB_HELD_LABEL = "You took over";
-
-/**
- * A task's job state, when its server says one this app knows. Undefined for an older server, and
- * for a state a newer server added: every reader then goes by `status`, as before.
- */
-export function jobStateOf(
-  task: { jobState?: string } | undefined,
-): KnownJobState | undefined {
-  const said = task?.jobState;
-  return JOB_STATES.find((known) => known === said);
-}
+export const JOB_HELD_LABEL = JOB_HELD_WORD;
 
 /**
  * Whether the person stopped this task. A server that says the job's state says it: `stopped`,

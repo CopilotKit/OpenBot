@@ -327,6 +327,7 @@ export function taskListPage(
     | "served"
     | "answered"
     | "inItsConversation"
+    | "held"
   >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
@@ -387,6 +388,7 @@ export function taskListPage(
     ...(worked?.state === "being_handled" ? [worked] : []),
     ...HANDLED,
     ...(world?.served ? [RETRYING] : []),
+    ...(world?.held ? [heldEntry(world.held === "said")] : []),
   ];
   const all = [...open, ...handled, ...done];
   const states = url.searchParams.getAll("state");
@@ -638,6 +640,30 @@ const RETRYING: TaskListEntry = entry(
   "11:50",
   31,
 );
+
+/**
+ * A job the person took over (`World.held`), as the server lists it In progress: its state, ask and
+ * waitingOn what they are for any job at work, so a released app still reads it as worked on, and
+ * its job's state held (`jobState`) where the server says it (`said`); an older server says none.
+ */
+export const HELD_TASK = "task:booking";
+function heldEntry(said: boolean): TaskListEntry {
+  return entry(
+    {
+      id: HELD_TASK,
+      title: "Book the offsite venue",
+      state: "being_handled",
+      ask: "working",
+      waitingOn: "working",
+      taskId: "booking",
+      conversationId: "conv_booking",
+      ...(said ? { jobState: "held" as const } : {}),
+    },
+    "operations",
+    "11:40",
+    32,
+  );
+}
 
 /** A task as getTask answers it, for the ones the Inbox reads on opening a task that stopped short. */
 function taskOf(id: string) {
@@ -959,6 +985,11 @@ export type World = {
    * In progress while it runs (`working`), Done today once its Bot answered (`done`).
    */
   inItsConversation?: "working" | "done";
+  /**
+   * A job the person took over, listed In progress (`HELD_TASK`): its entry says its job's state
+   * held (`said`), or says none, as a server from before `jobState` on the entry lists it (`unsaid`).
+   */
+  held?: "said" | "unsaid";
 };
 
 /** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */

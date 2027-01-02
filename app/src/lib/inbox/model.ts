@@ -1,3 +1,4 @@
+import { inProgressNote } from "@openbot/shared/job-standing";
 import { formatDateTime } from "@openbot/shared/time-text";
 import type {
   TaskListDay,
@@ -5,7 +6,7 @@ import type {
   TaskListResult,
 } from "@/lib/api/generated/model";
 import { windowTitle } from "@/lib/window-title";
-import { INBOX_WORDS, WAITING_WORDS } from "./words";
+import { INBOX_WORDS } from "./words";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
 function clock(
@@ -65,7 +66,7 @@ export function rowNote(
     TaskListEntry,
     "state" | "kind" | "ask" | "looksDone" | "reconnect"
   > &
-    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt">>,
+    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt" | "jobState">>,
   day?: TaskListDay | null,
 ): string {
   if (entry.state === "being_handled") {
@@ -75,8 +76,12 @@ export function rowNote(
      */
     const again = tryingAgainWords(entry.tryingAgainAt, day?.timeZone);
     if (again) return again;
-    // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
-    return entry.waitingOn ? (WAITING_WORDS[entry.waitingOn] ?? "") : "";
+    /*
+     * In progress: that the person took it over, as its job's state says (`jobState`, from a server
+     * that sends it), else what its Bot is on, in the words the Bot's Tasks tab and the old list say
+     * it. One rule with the phone (`inProgressNote`).
+     */
+    return inProgressNote(entry);
   }
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
   if (entry.looksDone) return "Ready for review";

@@ -78,6 +78,9 @@
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
  * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
  *   reads on the phone as in the web app, on its row and in its subthread.
+ * - job-standing.ts: shared/job-standing.ts, word for word, so where a job stands (held by the person who took it
+ *   over, above all) is read by one rule on the phone's Inbox and Activity as on every web surface. Each read its
+ *   status, and a held job said Working there while its thread said the person had it.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -172,6 +175,7 @@ export const COPIED = [
   "hand-back-words.ts",
   "home-recipient.ts",
   "job-end-words.ts",
+  "job-standing.ts",
   "inbox-words.ts",
   "live-join.ts",
   "membership-words.ts",

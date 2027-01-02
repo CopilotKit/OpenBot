@@ -25,6 +25,9 @@ import {
   channelKeys,
   channelQueryOptions,
 } from "@/lib/channels/queries";
+import { ActiveBotProvider } from "@/lib/copilot/active-bot";
+import { BotOffers } from "@/lib/copilot/bot-offer";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
@@ -86,7 +89,12 @@ const rootRoute = createRootRoute({
     <SidebarShell className="h-svh overflow-hidden">
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
-        <Outlet />
+        {/* The app's own tools, as its provider mounts them: a computer step draws as its terminal. */}
+        <ActiveBotProvider>
+          <BotOffers />
+          <ComputerTools />
+          <Outlet />
+        </ActiveBotProvider>
       </SidebarInset>
     </SidebarShell>
   ),
