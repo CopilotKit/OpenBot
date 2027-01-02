@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import { forgetQueuedMessages } from "@/components/channels/composer/queue-store";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { conversationPath, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
@@ -33,6 +34,7 @@ const originalFetch = globalThis.fetch;
 
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
+let handPending: Promise<void> | undefined;
 /** What the server answers a take-back: whether a step of the Bot's read the message. */
 let withdrawAnswer: "read" | "returned" = "returned";
 
@@ -62,6 +64,7 @@ beforeAll(() => {
       typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     calls.push({ body, method, path: url.pathname });
     if (method === "POST" && url.pathname === HAND) {
+      if (handPending) await handPending;
       const { id } = body as { id: string };
       return json(202, { message: { id, state: "waiting" } });
     }
@@ -82,6 +85,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   calls = [];
+  handPending = undefined;
   withdrawAnswer = "returned";
   sessionStorage.clear();
   // A fresh conversation each time: what a step read is drawn until the conversation holds it.
@@ -140,6 +144,30 @@ const WORK: Message[] = [
   { content: "Weigh every crate.", id: "u1", role: "user" },
   { content: "Crate 1 weighs 12 kg.", id: "a1", role: "assistant" },
 ];
+
+test("taking a message back waits for its hand but never withdraws it in a different organization", async () => {
+  const hand = Promise.withResolvers<void>();
+  handPending = hand.promise;
+  const view = render(
+    <ConversationView {...props(true, WORK, async () => {})} />,
+  );
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  try {
+    await queue(view, user, STEER);
+    await handedId();
+    await user.click(
+      view.getByRole("button", { name: `Remove queued message: ${STEER}` }),
+    );
+    view.unmount();
+    setCurrentOrganization("west");
+    hand.resolve();
+    await settleReactWork();
+    expect(calls.filter((call) => call.path.endsWith("/withdraw"))).toEqual([]);
+  } finally {
+    hand.resolve();
+    setCurrentOrganization("default");
+  }
+});
 
 test("a message typed mid-turn is handed to the Bot, and leaves the queue for the transcript once it reads it", async () => {
   const sent: string[] = [];

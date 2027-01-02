@@ -217,8 +217,9 @@ describe.skipIf(!asked)("the Bot rail in a short window", () => {
 
           // The keyboard reaches every Bot: Tab to the last, and it comes into the list whole.
           await page.locator("[data-bot-row]").first().focus();
+          // Option-Tab includes buttons with WebKit's default keyboard settings.
           for (let step = 0; step < 5; step += 1)
-            await page.keyboard.press("Tab");
+            await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
           await expectSettled(() =>
             page.evaluate(
               () =>
@@ -229,7 +230,18 @@ describe.skipIf(!asked)("the Bot rail in a short window", () => {
             const now = await view(page);
             return { cut: now?.cut, lastWhole: now?.whole.includes("quill") };
           }).toEqual({ cut: [], lastWhole: true });
-          await page.mouse.wheel(0, -2000);
+          // Walk back by keyboard too. A trackpad event just as WebKit finishes
+          // scrolling to the focused row can be consumed as a single snap.
+          for (let step = 0; step < 5; step += 1)
+            await page.keyboard.press(
+              engine === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab",
+            );
+          await expectSettled(() =>
+            page.evaluate(
+              () =>
+                (document.activeElement as HTMLElement | null)?.dataset.botRow,
+            ),
+          ).toBe("atlas");
           await expectSettled(async () => (await view(page))?.at).toBe("start");
         }
       } finally {

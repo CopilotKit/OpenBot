@@ -56,8 +56,19 @@ export function useTabStrip<T extends HTMLElement>(
       reveal();
       list.addEventListener("scroll", mark, { passive: true });
       const resized = new ResizeObserver(reveal);
-      resized.observe(list);
-      const picked = new MutationObserver(reveal);
+      // A web font, zoom or extra text spacing can move the selected tab while
+      // the strip stays the same width. Use the same observer for the tabs.
+      const watchTabs = () => {
+        resized.disconnect();
+        resized.observe(list);
+        for (const tab of list.querySelectorAll('[role="tab"]'))
+          resized.observe(tab);
+      };
+      watchTabs();
+      const picked = new MutationObserver((changes) => {
+        if (changes.some((change) => change.type === "childList")) watchTabs();
+        reveal();
+      });
       picked.observe(list, {
         subtree: true,
         childList: true,

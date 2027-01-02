@@ -17,6 +17,8 @@ export type ListConversationMessagesParams = {
    * @maxLength 500
    */
   after?: string;
+  /** With after, say in the answer whether the message after was found (after in the page) instead of refusing one the conversation doesn't hold. An id that is not in the conversation then answers 200 with the newest page, as the read without after or cursor answers it, and its nextCursor pages on without after. Without it, or false, an unknown after is refused with 400, as before. A server from before reportAfter leaves it unread and answers no after in the page. */
+  reportAfter?: boolean;
   /**
    * Most items in one page.
    * @minimum 1

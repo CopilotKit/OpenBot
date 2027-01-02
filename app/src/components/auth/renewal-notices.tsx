@@ -142,12 +142,18 @@ function putAside(offer: RenewalOffer) {
   settleRenewal(false);
 }
 
-/** The renewal's window came back signed in: the page's writes go on, and it reads everything again. */
+/**
+ * A renewal's window came back signed in: every tab reads everything again, who is signed in
+ * included, and the page's writes go on. Only the tab that offered the renewal says so; another tab
+ * open on OpenBot hears it too, and has nothing to be told.
+ */
 function renewedInWindow() {
+  const offered = onOffer !== null;
   onOffer = null;
   show(null);
   settleRenewal(true);
   void readEverythingAgain(queryClient);
+  if (!offered) return;
   toast.add({
     id: RENEWAL_TOAST,
     type: "info",

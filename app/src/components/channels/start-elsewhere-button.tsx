@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { WorkButton } from "@/components/licence/work-button";
 import { toast } from "@/components/ui/toast";
 import { useStartChannel } from "@/lib/channels/start";
 import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 
 /**
  * THE WAY ON FROM A CONVERSATION THAT CAN'T TAKE A MESSAGE: a new conversation with the Bots the
@@ -34,11 +35,11 @@ export function StartElsewhereButton({
         ? `Start a new conversation with ${only}`
         : "Start a new conversation";
   return (
-    <Button
+    <WorkButton
       disabled={starting || botIds.length === 0}
       onClick={() => {
         const [first] = botIds;
-        if (!first) return;
+        if (!first || stopIfNeedsCard()) return;
         setStarting(true);
         const started =
           botIds.length > 1
@@ -62,6 +63,6 @@ export function StartElsewhereButton({
       variant="outline"
     >
       {label}
-    </Button>
+    </WorkButton>
   );
 }

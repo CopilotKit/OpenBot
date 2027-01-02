@@ -59,6 +59,29 @@ function invalidateAgents(queryClient: QueryClient) {
 }
 
 /**
+ * A new Bot or a private copy joins Yours. Asking for Pinned, Shared and Included too
+ * can occupy all four request slots, leaving the new Bot's own setup and route waiting
+ * behind unrelated lists. Refresh searches and ungrouped lists as usual.
+ */
+function refreshAfterCreation(queryClient: QueryClient, bot: AgentProfile) {
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: agentKeys.all,
+      predicate: ({ queryKey }) => {
+        if (queryKey[1] !== "list") return true;
+        const filter = queryKey[2] === "pages" ? queryKey[3] : queryKey[2];
+        if (!filter || typeof filter !== "object") return true;
+        if ("hidden" in filter && filter.hidden !== bot.hidden) return false;
+        if (!("group" in filter) || !filter.group) return true;
+        return (
+          filter.group === "mine" || (filter.group === "pinned" && bot.pinned)
+        );
+      },
+    }),
+  );
+}
+
+/**
  * One Bot as the server just answered it, put where its page and every list of Bots read it, so the
  * screen a write leads to draws it at once. The refetch that follows (`inBackground`) corrects
  * whatever else the server decided.
@@ -177,7 +200,7 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }
@@ -322,7 +345,7 @@ export function duplicateAgentMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }

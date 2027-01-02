@@ -16,6 +16,7 @@ import {
   runsUsed,
   trialUsed,
 } from "./shared-copy/plan-meter-words";
+import { formatDate } from "./shared-copy/tool-name";
 
 /** From how much of the free trial used the chip says it is ending: the web app's `RUNNING_LOW_PERCENT`. */
 export const RUNNING_LOW_PERCENT = 80;
@@ -53,10 +54,9 @@ export function trialRunningLow(plan: OrganizationPlan | null | undefined) {
   );
 }
 
-/** What the chip shows for this plan, or null for nothing. `day` writes a date as the phone writes one. */
+/** What the chip shows for this plan, or null for nothing. */
 export function planChip(
   plan: OrganizationPlan | null | undefined,
-  day: (at: string) => string,
 ): PlanChip | null {
   if (!plan?.required) return null;
   if (trialUsedUp(plan)) {
@@ -70,7 +70,12 @@ export function planChip(
     };
   }
   if (plan.status === "trialing" && plan.trialEndsAt) {
-    const ends = PLAN_CHIP_WORDS.ends(day(plan.trialEndsAt));
+    const end = formatDate(plan.trialEndsAt, {
+      month: "short",
+      day: "numeric",
+    });
+    if (!end) return null;
+    const ends = PLAN_CHIP_WORDS.ends(end);
     return {
       label: PLAN_CHIP_WORDS.trial,
       what: ends,

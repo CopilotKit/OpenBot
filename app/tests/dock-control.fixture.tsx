@@ -21,7 +21,11 @@ import {
 } from "@/lib/channels/queries";
 import { withClientName } from "@/lib/client";
 import { reportCopilotError } from "@/lib/copilot/provider";
-import { setCurrentOrganization } from "@/lib/organizations/current";
+import {
+  currentOrganizationId,
+  organizationHeaders,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
@@ -134,7 +138,7 @@ if (root)
        */}
       <CopilotKitProvider
         credentials="include"
-        headers={withClientName({})}
+        headers={withClientName(organizationHeaders(currentOrganizationId()))}
         onError={reportCopilotError}
         runtimeUrl="/api/copilotkit"
       >

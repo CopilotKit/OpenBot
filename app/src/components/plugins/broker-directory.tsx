@@ -10,14 +10,19 @@ import {
   AppsNavigation,
   useAppsSearch,
 } from "@/components/connections/apps-toolbar";
-import { IconKey, IconPlug, IconSearch } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconKey,
+  IconPlug,
+  IconSearch,
+} from "@/components/icons";
+import { PageSearch } from "@/components/layout/page-search";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { PageSearch } from "@/components/layout/page-search";
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { KeyVersionLine } from "@/components/plugins/key-version";
@@ -72,7 +77,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { loadFailure } from "@/lib/load-failure";
-import { useManagePaths } from "@/lib/manage-paths";
+import { type ManagePaths, useManagePaths } from "@/lib/manage-paths";
 import { sentTo } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
@@ -154,7 +159,7 @@ function DirectoryShows({
       }}
       value={value}
     >
-      <SelectTrigger aria-label="Browse connectors" size="sm">
+      <SelectTrigger aria-label="Browse connectors" size="sm" variant="filter">
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="end" alignItemWithTrigger={false}>
@@ -185,6 +190,24 @@ export function directoryPressMode(input: {
     : "request";
 }
 
+/** The directory's title and Back link are available even if setup cannot be read. */
+export function directoryHeading(
+  place: DirectoryPlace,
+  provider: PluginsProvider,
+  paths: ManagePaths,
+) {
+  if (place === "connections")
+    return {
+      backButton: { label: "Connectors", linkProps: { to: "/connections" } },
+      phoneTitle: "Add connector",
+      title: "Add connector",
+    } as const;
+  return {
+    backButton: { label: paths.pluginsLabel, linkProps: paths.plugins() },
+    title: providerVocabulary(provider).directoryLabel,
+  };
+}
+
 export function BrokerDirectory({
   provider,
   place = "admin",
@@ -193,7 +216,6 @@ export function BrokerDirectory({
   place?: DirectoryPlace;
 }) {
   const paths = useManagePaths();
-  const { directoryLabel } = providerVocabulary(provider);
   const [search, setSearch] = useAppsSearch();
   /*
    * Debounced, as on People, and for a stronger reason: every distinct term is a cache key of its
@@ -582,6 +604,11 @@ export function BrokerDirectory({
                   const slug = directorySlug(entry.id) ?? entry.id;
                   const state = stateOf(entry);
                   const mine = signingIn === entry.id;
+                  // The action a search matched, in words, where the server says one; else the summary.
+                  const words =
+                    (drawn &&
+                      matchedActionWords(entry.id, entry.matchedAction)) ||
+                    entry.summary;
 
                   return (
                     <React.Fragment key={entry.id}>
@@ -604,14 +631,16 @@ export function BrokerDirectory({
                         />
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
-                          {/* The action a search matched, in words, where the server says one; else the summary. */}
-                          <ItemDescription title={entry.summary}>
-                            {(drawn &&
-                              matchedActionWords(
-                                entry.id,
-                                entry.matchedAction,
-                              )) ||
-                              entry.summary}
+                          {/*
+                           * The new design's row keeps it to one line, cut with an ellipsis, as the
+                           * design's directory does; the whole of it stays in the page for a screen
+                           * reader, and in the title for a pointer resting on it.
+                           */}
+                          <ItemDescription
+                            className={drawn ? "line-clamp-1" : undefined}
+                            title={words}
+                          >
+                            {words}
                           </ItemDescription>
                           {entry.cannotConnect ? (
                             <UnavailableNote said={entry.cannotConnect} />
@@ -683,34 +712,32 @@ export function BrokerDirectory({
                                 </span>
                               )
                             ) : (
-                              <Button
+                              <RowPress
                                 aria-label={`Request ${entry.title}`}
                                 disabled={press.requesting.has(slug)}
+                                drawn={drawn}
                                 onClick={() => press.press(entry)}
-                                size="sm"
-                                variant="outline"
                               >
                                 {press.requesting.has(slug)
                                   ? "Requesting…"
                                   : "Request"}
-                              </Button>
+                              </RowPress>
                             )
                           ) : state.kind === "addable" ? (
                             /*
                              * Connect, never Add: the press adds the app and goes straight on to this
                              * person's own sign-in or key form (`useDirectoryPress`).
                              */
-                            <Button
+                            <RowPress
                               aria-label={
                                 isAdding ? undefined : `Connect ${entry.title}`
                               }
                               disabled={isAdding || (mine && tab.pending)}
+                              drawn={drawn}
                               onClick={() => press.press(entry)}
-                              size="sm"
-                              variant="outline"
                             >
                               {isAdding ? "Connecting…" : "Connect"}
-                            </Button>
+                            </RowPress>
                           ) : (
                             <DirectoryRowState
                               connectLink={
@@ -725,6 +752,7 @@ export function BrokerDirectory({
                                     : paths.plugin(state.serverId)
                                   : null
                               }
+                              drawn={drawn}
                               name={entry.title}
                               onConnect={
                                 state.kind === "not_connected"
@@ -784,31 +812,22 @@ export function BrokerDirectory({
       {tab.consentStep}
     </>
   );
-  if (drawn)
+  if (discover && !drawn)
     return (
-      <PageShell
-        backButton={{ label: "Connectors", linkProps: { to: "/connections" } }}
-        phoneTitle="Add connector"
-        title="Add connector"
+      <PluginsPage
+        active="apps"
+        add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
+        onSearch={setSearch}
+        search={search}
+        toolbarRef={toolbar}
       >
         {content}
-      </PageShell>
+      </PluginsPage>
     );
-  return discover ? (
-    <PluginsPage
-      active="apps"
-      add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
-      onSearch={setSearch}
-      search={search}
-      toolbarRef={toolbar}
-    >
-      {content}
-    </PluginsPage>
-  ) : (
+  return (
     <PageShell
-      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-      description={description.page}
-      title={directoryLabel}
+      {...directoryHeading(place, provider, paths)}
+      description={drawn ? undefined : description.page}
     >
       {content}
     </PageShell>
@@ -964,6 +983,7 @@ export function BreadthNote({ app }: { app: DirectoryApp }) {
  */
 function DirectoryRowState({
   state,
+  drawn,
   name,
   personal,
   onConnect,
@@ -972,6 +992,8 @@ function DirectoryRowState({
   waiting,
 }: {
   state: Exclude<DirectoryAppState, { kind: "addable" }>;
+  /** The new design's Add connector, whose press is a text link. */
+  drawn: boolean;
   name: string;
   personal: boolean;
   onConnect: (() => void) | undefined;
@@ -1000,30 +1022,59 @@ function DirectoryRowState({
         {personal ? "Not connected" : "Added, not connected"}
       </span>
       {connectLink ? (
-        <Button
-          render={<Link {...connectLink} />}
+        <RowPress
           aria-label={`Connect ${name}`}
-          size="sm"
-          variant="outline"
+          drawn={drawn}
+          render={<Link {...connectLink} />}
         >
           Connect
-        </Button>
+        </RowPress>
       ) : (
-        <Button
+        <RowPress
           aria-label={opening || waiting ? undefined : `Connect ${name}`}
           disabled={opening}
+          drawn={drawn}
           onClick={onConnect}
-          size="sm"
-          variant="outline"
         >
           {waiting
             ? `Waiting for ${name}…`
             : opening
               ? "Opening sign-in…"
               : "Connect"}
-        </Button>
+        </RowPress>
       )}
     </>
+  );
+}
+
+/**
+ * A row's press (Connect, Request). In the new design's Add connector it is the design's text link,
+ * "Connect ›", and still a button by its role and name; elsewhere the outline button.
+ */
+function RowPress({
+  drawn,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "size" | "variant"> & {
+  drawn: boolean;
+}) {
+  if (!drawn)
+    return (
+      <Button {...props} size="sm" variant="outline">
+        {children}
+      </Button>
+    );
+  return (
+    <Button
+      {...props}
+      className="-mr-1.5 font-normal text-muted-foreground"
+      data-row-press="link"
+      size="sm"
+      variant="ghost"
+    >
+      {children}
+      <IconChevronRight aria-hidden="true" data-icon="inline-end" />
+    </Button>
   );
 }
 

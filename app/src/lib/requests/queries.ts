@@ -48,14 +48,9 @@ export function requestsServedQueryOptions() {
     enabled: organization !== undefined,
     // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
     retry: false,
-    queryFn: async ({ client, queryKey }): Promise<boolean> =>
-      (
-        await askDeployment(
-          client,
-          "Couldn't load what OpenBot offers you.",
-          queryKey,
-        )
-      ).requests === true,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
+        .requests === true,
   });
 }
 

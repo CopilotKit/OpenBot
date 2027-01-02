@@ -41,6 +41,7 @@ queryClient.setQueryData(authKeys.currentUser(), {
 
 const CONVERSATION: AgentChannel = {
   id: "launch-conversation",
+  main: true,
   name: "General Assistant",
   agentIds: ["general-assistant"],
   threadId: "launch-thread",

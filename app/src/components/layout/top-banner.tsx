@@ -1,4 +1,10 @@
-import type * as React from "react";
+import * as React from "react";
+
+/** A page can place a notice in its frame's strip without sharing its state with the frame.
+ * Undefined is the classic frame. Null means the new frame hasn't attached the strip yet. */
+export const BannerStrip = React.createContext<
+  HTMLDivElement | null | undefined
+>(undefined);
 
 /**
  * ONE BAR ACROSS THE TOP OF THE PAGE, the one every top banner is drawn as: a support session, a
