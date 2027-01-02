@@ -1566,11 +1566,11 @@ It is valid for ten minutes and works once, and issuing a new code for the same 
 the earlier one. An outside account links to one OpenBot user at most. Linking a new account at a
 provider and workspace replaces the person's earlier link there and revokes its token.
 
-Removing a person, whether an administrator does it or a SCIM deactivation does, retires their
-links. Their unused link codes are deleted, any token stored with a link is revoked, and each link is
-marked as needing reconnection. The links are kept, not deleted, so the outside account still
-resolves to the removed person and is refused rather than treated as an unlinked guest. Each retired
-link is recorded in the audit trail.
+Removing a person retires their links, whether an administrator does it or, where the deployment keeps
+one organization, a SCIM deactivation does. Their unused link codes are deleted, any token stored with
+a link is revoked, and each link is marked as needing reconnection. The links are kept, not deleted,
+so the outside account still resolves to the removed person and is refused rather than treated as an
+unlinked guest. Each retired link is recorded in the audit trail.
 
 ### Linking Slack and GitHub accounts
 
