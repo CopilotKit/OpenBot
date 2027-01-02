@@ -389,7 +389,11 @@ test("a connected Bot's own failure says OpenBot's sentence, with the Bot's word
   plans = [{ message: sentence, metadata: { botSaid } }];
   const expectDetails = async (view: ReturnType<typeof open>) => {
     const stopped = await view.findByTestId("transcript-stopped");
-    expect(within(stopped).getByRole("alert").textContent).toBe(sentence);
+    // Beside Try again, the sentence's "send your message again" is the button's to say.
+    within(stopped).getByRole("button", { name: "Try again" });
+    expect(within(stopped).getByRole("alert").textContent).toBe(
+      "Research ran into a problem on its side and couldn't finish.",
+    );
     const details = within(stopped).getByTestId(
       "transcript-stopped-details",
     ) as HTMLDetailsElement;

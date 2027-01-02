@@ -37,7 +37,12 @@ import {
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
-import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
+import {
+  askAgainAfterMs,
+  QUIET_WHILE_BUSY_MS,
+  readForOthers,
+  tooManyRequests,
+} from "@/lib/load-failure";
 import {
   currentOrganizationId,
   onOrganizationChange,
@@ -130,13 +135,6 @@ export const SOONEST_ASK_AGAIN_MS = 1_000;
 const LONGEST_ASK_AGAIN_MS = 60_000;
 
 /**
- * How long a read with nothing to show yet is asked again quietly after its first 429, before the
- * screen may say, calmly, that OpenBot is busy. A read that has something to show keeps showing it,
- * and is asked again quietly for as long as it is refused.
- */
-export const QUIET_WHILE_BUSY_MS = 30_000;
-
-/**
  * NOT FOUND IS AN ANSWER, NOT A FAILURE: the Bot, the conversation or the thing read is not there for
  * this person, and asking again at once only says the same. Every read the server answers 404 is
  * given that answer once, and the screen draws it calmly (lib/load-failure.tsx); it is read again
@@ -226,6 +224,17 @@ function refusedTooMany(query: AnyQuery, error: unknown): Refusals {
  * (`refetchInterval` below). Once answered, it polls as before. A read with nothing to show that is
  * still refused after {@link QUIET_WHILE_BUSY_MS} fails with the 429, which screens draw as the calm
  * sentence (lib/load-failure.tsx), and is asked again after each wait until it is answered.
+ *
+ * Two reads step outside that window. A read that turned its retries off (`retry: false`) and has
+ * nothing to show fails with the 429 at once: it asked never to be asked again by itself, and a read
+ * that waits on another (each answer taken from the deployment, lib/deployment/queries.ts) would
+ * otherwise start a quiet window of its own after the one it waited on, and ask the server once per
+ * answer. And a read others wait on (`READ_FOR_OTHERS`, lib/load-failure.tsx) is asked again quietly for as long as
+ * it is refused, on one schedule, while each read waiting on it says OpenBot is busy in its own time.
+ *
+ * FOUND IN REVIEW, 1 JAN 2027: the 429 was checked before a read's own `retry`, so `retry: false` did
+ * nothing for it. With the deployment read refused, the calm sentence came after about 60 seconds,
+ * and after it each answer was asked again on its own, one request per answer at every step.
  */
 class OpenBotQueryClient extends QueryClient {
   override defaultQueryOptions<
@@ -288,10 +297,12 @@ class OpenBotQueryClient extends QueryClient {
           const query = read();
           if (!query) return false;
           const { since } = refusedTooMany(query, error);
-          return (
-            query.state.data !== undefined ||
-            Date.now() - since < QUIET_WHILE_BUSY_MS
-          );
+          // Others wait on it, each to say OpenBot is busy in its own time: it is never given up.
+          if (readForOthers(resolved.meta)) return true;
+          if (query.state.data !== undefined) return true;
+          // A read that turned its retries off is never asked again by itself, not even quietly.
+          if (retry === false) return false;
+          return Date.now() - since < QUIET_WHILE_BUSY_MS;
         }
         if (
           notFound(error) ||

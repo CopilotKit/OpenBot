@@ -231,6 +231,28 @@ export const ListTasksResponse = zod.object({
             "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
           ),
         next: zod.string().nullable().describe("One line on what comes next."),
+        ending: zod
+          .union([
+            zod
+              .object({
+                text: zod
+                  .string()
+                  .describe(
+                    "The line, on one line and cut short when it runs long.",
+                  ),
+                at: zod.iso
+                  .datetime({ offset: true })
+                  .describe("When it was said."),
+              })
+              .describe(
+                "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+          ),
         resolvedAt: zod.iso
           .datetime({ offset: true })
           .nullable()
@@ -483,6 +505,28 @@ export const GetTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -850,6 +894,28 @@ export const ResolveTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1106,6 +1172,28 @@ export const ReopenTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1362,6 +1450,28 @@ export const RetryTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1618,6 +1728,28 @@ export const StopTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
@@ -1888,6 +2020,28 @@ export const RedirectTaskResponse = zod.object({
           "When it last did something, a step of its work or a line said in its conversation. Absent from a server that does not record it.",
         ),
       next: zod.string().nullable().describe("One line on what comes next."),
+      ending: zod
+        .union([
+          zod
+            .object({
+              text: zod
+                .string()
+                .describe(
+                  "The line, on one line and cut short when it runs long.",
+                ),
+              at: zod.iso
+                .datetime({ offset: true })
+                .describe("When it was said."),
+            })
+            .describe(
+              "The line a task's job ended on, as OpenBot said it in the task's own conversation: the person's Stop and how far the job got, why it couldn't finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot's last words there.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.",
+        ),
       resolvedAt: zod.iso
         .datetime({ offset: true })
         .nullable()
