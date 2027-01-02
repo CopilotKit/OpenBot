@@ -785,9 +785,14 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
      * page at a time, on the server's word that a task moved. So here the list is longer than a page,
      * paged and as slow as staging's, the server says the word as staging does, and what the thread
      * shows is read every half second after it: the line, the strip's state and the message box, for
-     * a job the list already held and for one handed out after the list was last read.
+     * a job the list already held and for one handed out after the list was last read. It held before
+     * this case was written: a long list alone doesn't keep an ending from an open thread, so this
+     * case guards that it stays so.
      */
-    for (const listed of ["already listed", "handed out after the list was read"])
+    for (const listed of [
+      "already listed",
+      "handed out after the list was read",
+    ])
       for (const [bot, which] of [
         ["built in", LEAD],
         ["a stock AG-UI Bot", STOCK],
@@ -826,8 +831,8 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               () =>
                 performance
                   .getEntriesByType("resource")
-                  .filter((entry) => /\/tasks(\?|$)/.test(entry.name))
-                  .length >= 3,
+                  .filter((entry) => /\/tasks(\?|$)/.test(entry.name)).length >=
+                3,
             ),
             socket: Boolean(socket),
           })).toEqual({ listRead: true, socket: true });
@@ -843,7 +848,12 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           const steps = await page.evaluate(
             () =>
               new Promise<
-                { at: number; line: number; end: string | null; driverBar: number }[]
+                {
+                  at: number;
+                  line: number;
+                  end: string | null;
+                  driverBar: number;
+                }[]
               >((resolve) => {
                 const seen: {
                   at: number;
@@ -880,7 +890,12 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             steps.map((step) =>
               step.at < 1
                 ? step
-                : { at: step.at, line: step.line, end: step.end, driverBar: step.driverBar },
+                : {
+                    at: step.at,
+                    line: step.line,
+                    end: step.end,
+                    driverBar: step.driverBar,
+                  },
             ),
           ).toEqual(
             steps.map((step) =>

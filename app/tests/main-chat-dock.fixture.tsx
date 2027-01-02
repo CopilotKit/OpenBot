@@ -15,12 +15,12 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
-import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import {
   type AgentChannel,
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { EscalationTool } from "@/lib/copilot/escalation-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
