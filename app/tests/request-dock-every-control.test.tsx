@@ -94,6 +94,41 @@ const heldAgent = {
   isRunning: false,
   subscribe: () => ({ unsubscribe: () => undefined }),
 };
+/** Long past: a wait whose time to be answered is over, whatever today is. */
+const LONG_AGO = "2026-01-01T00:00:00.000Z";
+/** The same approval, past its time: the Bot no longer takes Allow, only Continue without it. */
+const lateAgent = {
+  ...heldAgent,
+  pendingInterrupts: heldAgent.pendingInterrupts.map((one) => ({
+    ...one,
+    expiresAt: LONG_AGO,
+  })),
+};
+/** A Bot's own wait that asks no yes or no (a graph's `interrupt()`): only let go of here. */
+const pickAgent = {
+  ...heldAgent,
+  pendingInterrupts: [
+    {
+      id: "int-pick",
+      reason: "input_required",
+      message: "Which region should the report cover?",
+      responseSchema: {
+        type: "object",
+        properties: { region: { type: "string" } },
+        required: ["region"],
+      },
+    },
+  ],
+  messages: [],
+};
+/** The agent the conversation holds for each kind, when its own card is drawn on screen. */
+const HELD: Record<string, typeof heldAgent | typeof pickAgent> = {
+  "a connected Bot's own approval, drawn on screen": heldAgent,
+  "a connected Bot's own approval past its time, drawn on screen": lateAgent,
+  "a connected Bot's own wait with no yes or no, drawn on screen": pickAgent,
+};
+/** Whether the next run the Bot's own card starts fails on the way, as a dropped connection does. */
+let runFails = false;
 let originalFetch: typeof fetch;
 
 let raised = 0;
@@ -230,6 +265,19 @@ const KINDS: Record<string, () => Served[]> = {
   "a connected Bot's own approval, drawn on screen": () => [
     approvalInterrupt(),
   ],
+  "a connected Bot's own approval past its time, drawn on screen": () => [
+    { ...approvalInterrupt(), expiresAt: LONG_AGO },
+  ],
+  "a connected Bot's own wait with no yes or no, drawn on screen": () => [
+    request({
+      id: "ip",
+      answeredIn: "conversation",
+      canAnswer: false,
+      subject: "Which region should the report cover?",
+      interruptId: "int-pick",
+      source: { kind: "interrupt", id: "thread:run:int-pick" },
+    }),
+  ],
   "one saved for Later": () => [
     request({ id: "l", later: { at: "2026-12-31T11:00:00.000Z" } }),
   ],
@@ -302,6 +350,7 @@ afterEach(() => {
   cardAnswers = [];
   said = [];
   resumed = [];
+  runFails = false;
 });
 
 afterAll(async () => {
@@ -329,21 +378,21 @@ function Conversation() {
       said.push(text);
     },
   });
-  const ownApproval = served.some(
-    (one) =>
-      (one.source as { kind: string }).kind === "interrupt" &&
-      one.kind === "approval",
-  );
   return (
     <div>
       <p data-testid="where">{path}</p>
-      {/* The transcript's card for the Bot's own approval, as the conversation draws it. */}
-      {ownApproval ? (
+      {/*
+       * The conversation's card for the Bot's own wait, as the conversation mounts it under the dock:
+       * drawn by the dock, with the card's answers (`docked`).
+       */}
+      {held ? (
         <BotApprovalNotice
-          agent={heldAgent}
+          agent={held}
           botName="Ledger"
+          docked={dock.on}
           ready
           run={async (input) => {
+            if (runFails) throw new Error("Couldn't reach Ledger. Try again.");
             resumed.push(input.resume);
           }}
         />
@@ -358,8 +407,12 @@ function Conversation() {
   );
 }
 
+/** The agent the conversation holds, stopped on its own wait, for the kind drawn. */
+let held: (typeof HELD)[string] | null = null;
+
 function draw(kind: string) {
   served = KINDS[kind]?.() ?? [];
+  held = HELD[kind] ?? null;
   const organization = currentOrganizationId();
   queryClient.setQueryData(deploymentKeys.redesign(organization), true);
   queryClient.setQueryData(requestKeys.served(organization), true);
@@ -390,7 +443,9 @@ function drawnCard() {
       { value: "decline", label: "Decline" },
     ],
     takesWords: true,
-    submit: (answer) => cardAnswers.push(answer),
+    submit: (answer) => {
+      cardAnswers.push(answer);
+    },
   });
 }
 
@@ -535,6 +590,90 @@ test("a connected Bot's own approval is answered from the dock with Allow, sent 
   ]);
   // Nothing goes to the server by id: the answer is the conversation's next run.
   expect(writes).toEqual([]);
+});
+
+/*
+ * THE DOCK CARRIES EVERYTHING THE CARD DID, and the card stands down. Found in the new design: the
+ * Bot's own wait was drawn twice, the old card beside the dock, and the dock lacked the card's call,
+ * its failure and its Continue without it, so a wait past its time, or one asking no yes or no, was
+ * in the dock with only "Write a reply", a message the agent refuses while the wait stands.
+ */
+test("a connected Bot's own approval shows its call in the dock, and its old card draws nothing", async () => {
+  const { view, dock } = await drawn(
+    "a connected Bot's own approval, drawn on screen",
+  );
+  // The call it is about and what it would be given, as the card named them.
+  expect(within(dock).getByText(/^Use/).textContent).toBe(
+    "Use send weekly summary",
+  );
+  within(dock).getByText("team@example.com");
+  // One wait, drawn once: no second card beside the dock.
+  expect(view.container.querySelector("[data-bot-approval]")).toBeNull();
+  expect(view.queryAllByRole("button", { name: "Allow" })).toHaveLength(1);
+});
+
+test("a connected Bot's own approval past its time is let go of from the dock, as the next run's resume", async () => {
+  const { dock } = await drawn(
+    "a connected Bot's own approval past its time, drawn on screen",
+  );
+  within(dock).getByText(
+    "Ledger waited too long for this answer and no longer takes it",
+  );
+  expect(within(dock).queryByRole("button", { name: "Allow" })).toBeNull();
+  expect(
+    within(dock).queryByRole("button", { name: "Write a reply" }),
+  ).toBeNull();
+  await userEvent
+    .setup({ document })
+    .click(within(dock).getByRole("button", { name: "Continue without it" }));
+  await act(() => settleReactWork());
+  expect(resumed).toEqual([
+    [{ interruptId: "int-weekly", status: "cancelled" }],
+  ]);
+});
+
+test("a connected Bot's own wait with no yes or no is let go of from the dock, as the next run's resume", async () => {
+  const { dock } = await drawn(
+    "a connected Bot's own wait with no yes or no, drawn on screen",
+  );
+  within(dock).getByRole("heading", {
+    name: "Which region should the report cover?",
+  });
+  within(dock).getByText("Ledger is waiting for an answer this app can't give");
+  await userEvent
+    .setup({ document })
+    .click(within(dock).getByRole("button", { name: "Continue without it" }));
+  await act(() => settleReactWork());
+  expect(resumed).toEqual([[{ interruptId: "int-pick", status: "cancelled" }]]);
+});
+
+test("an answer to a connected Bot's own wait that fails on the way is said in the dock, with the answers back", async () => {
+  runFails = true;
+  const { dock } = await drawn(
+    "a connected Bot's own approval, drawn on screen",
+  );
+  await userEvent
+    .setup({ document })
+    .click(within(dock).getByRole("button", { name: "Allow" }));
+  await act(() => settleReactWork());
+  expect((await within(dock).findByRole("alert")).textContent).toContain(
+    "Couldn't reach Ledger. Try again.",
+  );
+  // Answered again once the run goes.
+  runFails = false;
+  const allow = within(dock).getByRole("button", { name: "Allow" });
+  expect((allow as HTMLButtonElement).disabled).toBe(false);
+  await userEvent.setup({ document }).click(allow);
+  await act(() => settleReactWork());
+  expect(resumed).toEqual([
+    [
+      {
+        interruptId: "int-weekly",
+        status: "resolved",
+        payload: { approved: true },
+      },
+    ],
+  ]);
 });
 
 /*

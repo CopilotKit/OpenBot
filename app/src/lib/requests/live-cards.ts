@@ -24,7 +24,9 @@ export type LiveCard = {
    * whose answer can fail on the way (a Bot's own wait, answered as the next run's `resume`) returns
    * its promise: the dock says the failure and offers the answers again, as the card itself did.
    */
-  submit: (answer: { value: string } | { words: string }) => void | Promise<void>;
+  submit: (
+    answer: { value: string } | { words: string },
+  ) => void | Promise<void>;
   /**
    * What the card shows of what it asks beyond the request's own words, for the dock to show too: a
    * Bot's own wait names the call it is about and what it would be given ("Use shell", "Command: ls").

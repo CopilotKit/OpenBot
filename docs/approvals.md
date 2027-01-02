@@ -444,11 +444,18 @@ harness's own approval gate does. It isn't one of OpenBot's cards. The conversat
 It waits on you like any other approval: it is in the requests above the message box, where **Allow**
 and **Don't allow** answer it too, in your Inbox under **For review**, in the Bot's count of what
 waits on you, and, when you have walked away, in a notification. Once you answer it, it leaves all
-of them.
+of them. In the new design the requests above the message box are the only place it is drawn in the
+conversation: they show the tool and what it would give it, and say there when an answer couldn't be
+sent, with **Allow** and **Don't allow** offered again.
 
 Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
 and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the
-card says it waited too long, and **Continue without it** lets it go on without the answer.
+card says it waited too long, and **Continue without it** lets it go on without the answer. A Bot can
+also stop to ask something this app has no form for; then **Continue without it** is the one answer,
+and the Bot goes on without one. Both are in the requests above the message box too.
+
+An approval the Chief of Staff's look asks for, in a run that belongs to no conversation, waits in the
+Chief of Staff's conversation: in its requests above the message box, as well as your Inbox.
 
 ## What isn't recognized
 

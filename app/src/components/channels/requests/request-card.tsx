@@ -25,7 +25,11 @@ import { noteAnswered } from "@/lib/computers/activity";
 import { edgeFades } from "@/lib/edge-fades";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
-import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
+import {
+  forgetAnsweredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { handedOn } from "@/lib/requests/asker";
 import {
   type LiveCard,
@@ -185,7 +189,8 @@ function RequestCardDrawn({
     options: LiveCard["options"];
     card: LiveCard;
   } | null>(null);
-  const sentToCard = pressed && (!live || live === pressed.card) ? pressed : null;
+  const sentToCard =
+    pressed && (!live || live === pressed.card) ? pressed : null;
   const [cardFailure, setCardFailure] = useState<Failure | null>(null);
   // What the card shows beyond the request's words, still shown while its answer is on its way.
   const cardDetail = (live ?? sentToCard?.card)?.detail;
@@ -296,7 +301,8 @@ function RequestCardDrawn({
             {asked ? <p>{asked}</p> : null}
             {/* What a drawn card shows of what it asks: a Bot's own wait, the call and what it is given. */}
             {cardDetail ? (
-              <div className="rd-body" data-slot="card-detail">
+              // The dock's own words, as the request's message reads: not a body the card draws itself.
+              <div className="rd-detail" data-slot="card-detail">
                 {cardDetail}
               </div>
             ) : null}
@@ -330,12 +336,18 @@ function RequestCardDrawn({
                   });
                   setCardFailure(null);
                   noteAnsweredHere(...requestNames(request));
-                  const going = live.submit({ value: option.value });
-                  if (going)
+                  // A card's submit may return nothing, or anything: only its promise can fail later.
+                  const going: unknown = live.submit({ value: option.value });
+                  if (going instanceof Promise)
                     going.catch((error: unknown) => {
+                      // Refused on the way: whatever closes the request later, it wasn't this press.
+                      forgetAnsweredHere(...requestNames(request));
                       setSentToCard(null);
                       setCardFailure(
-                        failureOf(error, "Couldn't send your answer. Try again."),
+                        failureOf(
+                          error,
+                          "Couldn't send your answer. Try again.",
+                        ),
                       );
                     });
                 };

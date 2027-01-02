@@ -111,7 +111,9 @@ describe("the waits a conversation draws, and the decision dock", () => {
 
     test(`${shell}: every wait it mounts stands down under the dock`, () => {
       const drawnTwice = waitLikeMounts(source)
-        .filter((name): name is keyof typeof WAIT_SURFACES => name in WAIT_SURFACES)
+        .filter(
+          (name): name is keyof typeof WAIT_SURFACES => name in WAIT_SURFACES,
+        )
         .filter((name) => !STANDS_DOWN[name].test(source));
       expect(drawnTwice).toEqual([]);
     });
@@ -120,7 +122,10 @@ describe("the waits a conversation draws, and the decision dock", () => {
   test("a card that offers the dock its answers offers every wait it draws", () => {
     // The dock finds a card by the call it is about, or the wait's own id (`liveCardKey`).
     const notice = readFileSync(
-      join(import.meta.dir, "../src/components/approvals/bot-approval-notice.tsx"),
+      join(
+        import.meta.dir,
+        "../src/components/approvals/bot-approval-notice.tsx",
+      ),
       "utf8",
     );
     for (const [name, surface] of Object.entries(WAIT_SURFACES))

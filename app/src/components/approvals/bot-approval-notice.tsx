@@ -18,7 +18,10 @@ import {
   interruptRunInput,
 } from "@/lib/copilot/bot-raised-interrupts";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
-import { noteAnsweredHere } from "@/lib/requests/answered-here";
+import {
+  forgetAnsweredHere,
+  noteAnsweredHere,
+} from "@/lib/requests/answered-here";
 import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
@@ -92,7 +95,9 @@ function WaitDetails({
              */}
             Use{" "}
             <span className="font-medium">{lowerFirst(call.named.label)}</span>
-            {call.named.detail ? ` on ${connectorName(call.named.detail)}` : null}
+            {call.named.detail
+              ? ` on ${connectorName(call.named.detail)}`
+              : null}
           </p>
           <CallArguments args={call.args} />
         </>
@@ -253,13 +258,20 @@ export function BotApprovalNotice({
       redraw((count) => count + 1);
       return;
     }
-    noteAnsweredHere(
+    const names = [
       ...input.resume.map((one) => `interrupt:${one.interruptId}`),
       ...shownRef.current.map((one) =>
         one.toolCallId ? `call:${one.toolCallId}` : null,
       ),
-    );
-    await run(input);
+    ];
+    noteAnsweredHere(...names);
+    try {
+      await run(input);
+    } catch (error) {
+      // Never sent: whatever closes the wait later, it wasn't this answer.
+      forgetAnsweredHere(...names);
+      throw error;
+    }
   };
   sendRef.current = send;
 
