@@ -1,16 +1,9 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 import type { GoAhead } from "./SetupProgress";
 
 type Call = { command: string; args?: Record<string, unknown> };
@@ -18,7 +11,7 @@ type Call = { command: string; args?: Record<string, unknown> };
 let invokeCalls: Call[] = [];
 let invokeHandler: (call: Call) => Promise<unknown> = async () => null;
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     const call = { command, args };
     invokeCalls.push(call);
