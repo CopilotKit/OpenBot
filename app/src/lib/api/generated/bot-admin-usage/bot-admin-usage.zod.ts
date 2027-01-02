@@ -282,6 +282,8 @@ export const getOrganizationBotUsageResponseByBotItemPeopleMin = 0;
 
 export const getOrganizationBotUsageResponseByBotItemEstimatedUsdMin = 0;
 
+export const getOrganizationBotUsageResponseByBotItemUnpricedRequestsMin = 0;
+
 export const GetOrganizationBotUsageResponse = zod
   .object({
     days: zod.int().describe("How many days are counted, as asked for."),
@@ -377,6 +379,13 @@ export const GetOrganizationBotUsageResponse = zod
               .min(getOrganizationBotUsageResponseByBotItemEstimatedUsdMin)
               .describe(
                 "Its estimated spend, in US dollars, as BotUsageSpend says.",
+              ),
+            unpricedRequests: zod
+              .int()
+              .min(getOrganizationBotUsageResponseByBotItemUnpricedRequestsMin)
+              .optional()
+              .describe(
+                "How many of its model requests added nothing to estimatedUsd, because their model has no known price or they reported no token counts, as BotUsageSpend says. So an estimatedUsd of 0 with some here is not priced, rather than free. Absent from a server older than it: read that as 0.",
               ),
             lastActiveAt: zod.iso
               .datetime({ offset: true })

@@ -180,7 +180,7 @@ const namesDrawn = (page: Page, name: string) =>
         )
         .map(
           (el) =>
-            el.closest("button")?.className ||
+            el.closest("button, a")?.className ||
             el.className ||
             el.tagName.toLowerCase(),
         ),
@@ -201,19 +201,21 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
         await expectSettled(() =>
           page.locator(".side-panel[data-full-screen]").count(),
         ).toBe(1);
-        // Each Bot: its grip, the press that opens it, and its subthreads.
+        // Each Bot: its grip, the press that opens it (a link), and its subthreads.
         for (const id of IDS)
           await expectSettled(() =>
             page
-              .locator(`.phone-bots [data-bot-row="${id}"] button`)
-              .evaluateAll((buttons) =>
-                buttons.map(
-                  (button) =>
-                    button.getAttribute("aria-haspopup") ??
-                    (button.hasAttribute("data-bot-press") ? "open" : "other"),
+              .locator(`.phone-bots [data-bot-row="${id}"] :is(button, a)`)
+              .evaluateAll((controls) =>
+                controls.map(
+                  (control) =>
+                    control.getAttribute("aria-haspopup") ??
+                    (control.hasAttribute("data-bot-press")
+                      ? `open ${control.tagName.toLowerCase()}`
+                      : "other"),
                 ),
               ),
-          ).toEqual(["menu", "open", "other"]);
+          ).toEqual(["menu", "open a", "other"]);
         // Juniper asks something and Ledger has unread: each says so on its row.
         for (const id of ["juniper", "ledger"])
           await expectSettled(() =>
@@ -401,7 +403,7 @@ describe.skipIf(!asked)("the phone's Bots list", () => {
       try {
         await ready(page);
         await list(page)
-          .getByRole("button", { name: "Scout", exact: true })
+          .getByRole("link", { name: "Scout", exact: true })
           .click();
         // A Bot opens to its main chat with the person.
         await page.waitForURL(`${ORIGIN}/channel/main-scout`);

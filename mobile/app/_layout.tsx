@@ -267,6 +267,15 @@ function Layout() {
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
+            {/* A subthread's Bots, from Subthread options (app/participants.tsx), as the web app's side panel. */}
+            <Stack.Screen
+              name="participants"
+              options={{
+                title: "Participants",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
             {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
             <Stack.Screen
               name="conversation-people"

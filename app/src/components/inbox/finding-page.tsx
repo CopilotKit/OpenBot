@@ -38,7 +38,9 @@ import { failureSaid } from "@/lib/load-failure";
 import { BotMarkdown } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
+  changeProactiveSettingMutationOptions,
   type ItemConversation,
+  proactiveSettingsQueryOptions,
   replyToItemMutationOptions,
   resolveSuggestionMutationOptions,
   workConversation,
@@ -59,7 +61,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * A FINDING, ON A PAGE OF ITS OWN IN INBOX: who found it and when, what it is, where it came from,
- * the replies its Bot suggests, a box to reply in, Work on it and Dismiss, and Useful / Not useful.
+ * the replies its Bot suggests, a box to reply in, Work on it, Dismiss and Stop checking (the check
+ * that found it), and Useful / Not useful.
  *
  * Opening it reads and starts nothing. Only the person's own press starts work: Work on it, a
  * suggestion or a reply, each checked first against the plan (`stopIfNeedsCard`), so a person who
@@ -79,7 +82,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
   /*
    * The task Work on it made of it, where the item doesn't name one (`task`: a server from before
    * names none): the person's own task list, by the task's link to its finding, as its subthread
-   * finds it (`useFindingTask`). Staging, E2E 309-310: the finding said "This is done." while the
+   * finds it (`useFindingTask`). Seen in real use: the finding said "This is done." while the
    * Bot worked on it in a subthread the page never led to.
    */
   const unnamed = item?.status === "started" && !item.task;
@@ -132,6 +135,13 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const offers = useQuery(inboxOffersQueryOptions()).data;
   const give = useItemFeedback();
   const sending = useRef(false);
+  // The proactive check that found it, from the person's list of them, for Stop checking.
+  const checks = useQuery({
+    ...proactiveSettingsQueryOptions(),
+    enabled: Boolean(item?.checkInId),
+  });
+  const checkIn = checks.data?.find((one) => one.id === item?.checkInId);
+  const stop = useMutation(changeProactiveSettingMutationOptions(queryClient));
 
   if (read.error)
     return (
@@ -245,7 +255,7 @@ export function FindingPage({ itemId }: { itemId: string }) {
             {/*
              * Back for review because its work couldn't finish (the turn Work on it started in its own
              * conversation failed): why, Try again (Work on it once more, in that conversation), and
-             * the way there. Never "done" (staging, E2E 302).
+             * the way there. Never "done" (seen in real use).
              */}
             {item.workFailure ? (
               <div className="inbox-finding-work" data-finding-work="failed">
@@ -304,6 +314,29 @@ export function FindingPage({ itemId }: { itemId: string }) {
               >
                 Dismiss
               </button>
+              {/*
+               * Stop checking turns off the proactive check that found it, for a find the person
+               * wants no more of at all, as today's row offers it in its menu. The design's finding
+               * has no menu, so it sits beside Dismiss, its sibling.
+               */}
+              {checkIn?.enabled ? (
+                <button
+                  className="inbox-act"
+                  data-finding-act="stop-checking"
+                  disabled={busy || stop.isPending}
+                  onClick={() =>
+                    stop.mutate({
+                      setting: checkIn,
+                      change: { kind: "toggle" },
+                    })
+                  }
+                  type="button"
+                >
+                  {checkIn.subject
+                    ? `Stop checking ${checkIn.subject}`
+                    : "Stop this proactive check"}
+                </button>
+              ) : null}
             </div>
             {/* biome-ignore lint/a11y/useSemanticElements: a named pair of answer buttons, not a form's fieldset. */}
             <div
@@ -332,9 +365,11 @@ export function FindingPage({ itemId }: { itemId: string }) {
             restoring={restore.isPending}
           />
         )}
-        {(work.error ?? reply.error ?? restore.error) ? (
+        {(work.error ?? reply.error ?? restore.error ?? stop.error) ? (
           <p className="inbox-note" role="alert">
-            {failureSaid(work.error ?? reply.error ?? restore.error)}
+            {failureSaid(
+              work.error ?? reply.error ?? restore.error ?? stop.error,
+            )}
           </p>
         ) : null}
       </article>
@@ -349,7 +384,7 @@ const STARTED_WORDS = "You started work on this.";
  * A STARTED FINDING, AS ITS TASK STANDS: read from the task itself (getTask), kept live while it
  * works, with the way to the conversation where the work goes on. "Done" only once the task is; one
  * that couldn't finish says so, why, and Try again, the same alert its conversation shows
- * (`FindingFailure`). Never "This is done." for work still going or failed (staging, E2E 297).
+ * (`FindingFailure`). Never "This is done." for work still going or failed (seen in real use).
  */
 function FindingWork({
   task: link,

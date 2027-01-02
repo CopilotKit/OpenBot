@@ -14,6 +14,7 @@ import {
   PAUSE_REPEATED_LABEL,
   pauseMeta,
 } from "@/lib/copilot/run-paused-words";
+import { edgeFades } from "@/lib/edge-fades";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 
 /**
@@ -61,14 +62,26 @@ export function RunLimitDecision({
       <h3 id={headingId} tabIndex={-1}>
         {PAUSE_HEADINGS[args.verdict]}
       </h3>
-      <p className="run-limit-said">{args.summary}</p>
+      {/* Each part that can scroll where room is short (the dock) fades at an edge with more. How far
+          it got is in the run's own words, drawn as the chat draws a Bot's reply. */}
+      {args.summary ? (
+        <div className="run-limit-said" ref={edgeFades}>
+          <GalleryMarkdown className="card-words">
+            {args.summary}
+          </GalleryMarkdown>
+        </div>
+      ) : null}
       {found ? (
-        <section aria-label="What it found" className="run-limit-found">
+        <section
+          aria-label="What it found"
+          className="run-limit-found"
+          ref={edgeFades}
+        >
           <GalleryMarkdown className="text-sm">{found}</GalleryMarkdown>
         </section>
       ) : null}
       {repeated ? (
-        <dl className="run-limit-found">
+        <dl className="run-limit-found" ref={edgeFades}>
           <dt className="text-muted-foreground text-xs">
             {PAUSE_REPEATED_LABEL}
           </dt>

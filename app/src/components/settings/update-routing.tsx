@@ -42,7 +42,49 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { mayOpenSetup } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
+import {
+  NotReadYet,
+  type SettingRead,
+  valueUnknown,
+} from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+const ROUTING_UNREAD =
+  "Couldn't load where your updates go. Try again in a moment.";
+const REQUESTS_UNREAD =
+  "Couldn't load where you hear about connector requests. Try again in a moment.";
+
+/**
+ * Where updates go, not read yet: its own read, or the channels this OpenBot can carry, which decide
+ * which switches there are. Loading, or the section's line when either can't be read.
+ */
+function RoutingNotRead({
+  routing,
+  transports,
+  rows,
+}: {
+  routing: SettingRead & { isPending: boolean };
+  transports: SettingRead;
+  rows: number;
+}) {
+  return routing.isPending ? (
+    <NotReadYet
+      className="mt-4"
+      loading="Loading where your updates go"
+      read={routing}
+      rows={rows}
+      said={ROUTING_UNREAD}
+    />
+  ) : (
+    <NotReadYet
+      className="mt-4"
+      loading="Loading where your updates go"
+      read={transports}
+      rows={rows}
+      said={ROUTING_UNREAD}
+    />
+  );
+}
 
 /**
  * How each channel is turned on: Slack and Teams through an OpenTag pairing, text messages through Twilio, push through
@@ -158,6 +200,19 @@ function useUpdateRouting() {
 }
 
 /**
+ * Where one kind of update goes, as its row on Notifications says it ("Push · Slack", or "OpenBot
+ * only"), for a row elsewhere that opens that kind's page: undefined until it is read, and the
+ * failure when it couldn't be.
+ */
+export function useUpdateKindSummary(kind: UpdateKind) {
+  const { routing, transports, summary } = useUpdateRouting();
+  return {
+    summary: routing.data && !transports.isPending ? summary(kind) : undefined,
+    error: routing.error,
+  };
+}
+
+/**
  * Which channels each kind of update may use, for every one of the person's Bots at once. How much
  * a given Bot sends is that Bot's own Notifications setting, on its page.
  *
@@ -179,12 +234,15 @@ export function UpdateRoutingSection() {
   if (drawn)
     return (
       <PageSection title="Where updates go">
-        {routing.isPending || transports.isPending ? null : routing.error ? (
+        {routing.isPending || transports.isPending ? (
+          <RoutingNotRead
+            routing={routing}
+            rows={UPDATE_KINDS.length}
+            transports={transports}
+          />
+        ) : routing.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              routing.error,
-              "Couldn't load where your updates go. Try again in a moment.",
-            )}
+            {loadFailure(routing.error, ROUTING_UNREAD)}
           </p>
         ) : (
           <PageRows>
@@ -240,12 +298,15 @@ function UpdateRoutingSwitches({
       description={choosing ? "Every update also stays in OpenBot." : undefined}
       title="Where updates go"
     >
-      {routing.isPending || transports.isPending ? null : routing.error ? (
+      {routing.isPending || transports.isPending ? (
+        <RoutingNotRead
+          routing={routing}
+          rows={UPDATE_KINDS.length}
+          transports={transports}
+        />
+      ) : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            routing.error,
-            "Couldn't load where your updates go. Try again in a moment.",
-          )}
+          {loadFailure(routing.error, ROUTING_UNREAD)}
         </p>
       ) : shown.length === 0 ? (
         <NoChannels />
@@ -393,12 +454,11 @@ export function UpdateKindChannels({ kind }: { kind: UpdateKind }) {
   return (
     <>
       <PageSection title="Where updates go">
-        {routing.isPending || transports.isPending ? null : routing.error ? (
+        {routing.isPending || transports.isPending ? (
+          <RoutingNotRead routing={routing} rows={2} transports={transports} />
+        ) : routing.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              routing.error,
-              "Couldn't load where your updates go. Try again in a moment.",
-            )}
+            {loadFailure(routing.error, ROUTING_UNREAD)}
           </p>
         ) : shown.length === 0 ? (
           <NoChannels />
@@ -476,12 +536,16 @@ export function AppRequestRoutingSection() {
       }
       title="Requests for connectors"
     >
-      {routing.isPending ? null : routing.error ? (
+      {routing.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading where you hear about connector requests"
+          read={routing}
+          said={REQUESTS_UNREAD}
+        />
+      ) : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            routing.error,
-            "Couldn't load where you hear about connector requests. Try again in a moment.",
-          )}
+          {loadFailure(routing.error, REQUESTS_UNREAD)}
         </p>
       ) : channels.length === 0 ? (
         <PageEmpty
@@ -607,17 +671,26 @@ function useAppRequestRouting() {
 /** The new design's row for an admin's connector requests, last in Where updates go. */
 function AppRequestRoutingRow() {
   const { admin, routing, channels, on } = useAppRequestRouting();
-  if (!admin || routing.isPending) return null;
+  if (!admin) return null;
   const going = channels.filter((channel) => on(channel.id));
+  /*
+   * The row always opens its page. Until where requests go is read, it says nothing beside its name;
+   * once it can't be read (offline, a failure, or asked again), it says so, as its page does.
+   */
   return (
     <>
       <Separator />
       <SettingsLinkRow
         description={
-          routing.error
-            ? undefined
-            : going.map((channel) => channel.title).join(" · ") ||
-              "OpenBot only"
+          valueUnknown(routing)
+            ? loadFailure(
+                routing.error ?? routing.failureReason,
+                REQUESTS_UNREAD,
+              )
+            : routing.isPending || routing.error
+              ? undefined
+              : going.map((channel) => channel.title).join(" · ") ||
+                "OpenBot only"
         }
         link={{
           to: "/settings/notifications/$kind",
@@ -642,12 +715,17 @@ export function AppRequestChannels() {
   return (
     <>
       <PageSection title="Where requests go">
-        {routing.isPending ? null : routing.error ? (
+        {routing.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading where you hear about connector requests"
+            read={routing}
+            rows={2}
+            said={REQUESTS_UNREAD}
+          />
+        ) : routing.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              routing.error,
-              "Couldn't load where you hear about connector requests. Try again in a moment.",
-            )}
+            {loadFailure(routing.error, REQUESTS_UNREAD)}
           </p>
         ) : channels.length === 0 ? (
           <PageEmpty icon={IconInbox} title="Requests stay in OpenBot">

@@ -8,8 +8,9 @@ import { Linking } from "react-native";
 import type { Conversation } from "../api/generated/model";
 import { serverUrl } from "../auth";
 import type { SubthreadMenuId } from "../subthreads/menu";
+import { openMainChat } from "./api";
 import { chatExtraPlace } from "./chat-extras";
-import type { ChatMenuRowId } from "./chat-menu";
+import { type ChatMenuRowId, peopleRowScreen } from "./chat-menu";
 import { newSubthreadHref } from "./new-subthread";
 
 const OWN: readonly ChatMenuRowId[] = [
@@ -22,17 +23,33 @@ const OWN: readonly ChatMenuRowId[] = [
   "remove",
 ];
 
-/** Its Bot's main chat, as Back to {Bot} goes: taken back down the stack to it. */
-export function backToBot(conversation: Conversation, leadId: string) {
-  router.dismissTo({
-    pathname: "/conversation",
-    params: {
-      channelId: conversation.originConversationId ?? "",
-      agentId: leadId,
-    },
-  });
+/**
+ * Back to {Bot}: the person's own main chat with that Bot. For whoever started it, with the Bot it was started with,
+ * that is the main chat it came from, taken back down the stack to it; for anyone else, their own main chat with the
+ * Bot, never the owner's, which they can't open.
+ */
+export function backToBot(conversation: Conversation, botId: string) {
+  if (
+    conversation.owner !== false &&
+    conversation.originConversationId &&
+    conversation.botIds[0] === botId
+  ) {
+    router.dismissTo({
+      pathname: "/conversation",
+      params: { channelId: conversation.originConversationId, agentId: botId },
+    });
+    return;
+  }
+  void openMainChat(botId).then(
+    (main) =>
+      router.dismissTo({
+        pathname: "/conversation",
+        params: { channelId: main.id, agentId: botId },
+      }),
+    // Its chat didn't open: back to the list, somewhere the person can always open.
+    () => router.dismissTo("/"),
+  );
 }
-
 export function runChatRow(
   row: ChatMenuRowId,
   {
@@ -41,8 +58,11 @@ export function runChatRow(
     runOwn,
     appUrl,
     organizationId,
+    shared = false,
   }: {
     conversation: Conversation;
+    /** It opens as a shared conversation for this person: People in this group is its people, not a group's details. */
+    shared?: boolean;
     /** The chat's own Bot. */
     leadId: string;
     /** The subthread's own rows (src/subthreads/use-subthread-menu.ts). */
@@ -57,10 +77,16 @@ export function runChatRow(
   else if (row === "bot-settings")
     router.push({ pathname: "/bot", params: { botId: leadId } });
   else if (row === "back-to-bot") backToBot(conversation, leadId);
-  else if (row === "people-in-group")
-    // A group's details, as its header opens them: the Bots in it, and starting a shared conversation with them.
+  else if (row === "participants")
+    // Its Bots, each to mention there, and Mention a Bot or Take over (app/participants.tsx).
     router.push({
-      pathname: "/conversation-info",
+      pathname: "/participants",
+      params: { channelId: conversation.id },
+    });
+  else if (row === "people-in-group")
+    // As its heading opens them (./chat-menu.ts `peopleRowScreen`).
+    router.push({
+      pathname: peopleRowScreen(shared),
       params: { channelId: conversation.id },
     });
   else if (

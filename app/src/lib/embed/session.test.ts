@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { configureEmbed, resetEmbedForTests } from "./config";
 import { CAPABILITIES_HEADER } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER } from "@openbot/shared/client-version";
 import { CAPABILITIES, CLIENT_NAME } from "../client";
+import { BUSY } from "../load-failure";
+import { configureEmbed, resetEmbedForTests } from "./config";
 import {
+  EMBED_BUSY,
   EMBED_SESSION_PATH,
   EMBED_SIGNED_OUT,
+  embedRefusalSaid,
   embedSessionDeps,
   embedSocketRenewal,
   markEmbeddedSignedOut,
@@ -46,6 +49,8 @@ let discarded: number;
 beforeEach(() => {
   discarded = 0;
   embedSessionDeps.retryDelayMs = 0;
+  // A refusal that says "not now" is said at once here; the tests of waiting it out set their own.
+  embedSessionDeps.notNowWithinMs = 0;
   embedSessionDeps.signOut = async () => {
     discarded++;
     return { data: { success: true } } as never;
@@ -125,6 +130,51 @@ test("a network failure means OpenBot is unavailable", async () => {
   expect(await renewEmbedSession()).toMatchObject({
     code: "EMBED_UNAVAILABLE",
   });
+});
+
+/** OpenBot's 429, as its rate limit answers: a problem, and the seconds to wait in Retry-After. */
+function rateLimited(retryAfterSeconds: string) {
+  return Response.json(
+    {
+      type: "https://open.bot/errors/rate-limited",
+      title: "Too many requests",
+      status: 429,
+      detail:
+        "You're sending more requests than OpenBot can take at once. Try again in a second.",
+      code: "RATE_LIMITED",
+    },
+    {
+      status: 429,
+      headers: {
+        "content-type": "application/problem+json",
+        "retry-after": retryAfterSeconds,
+      },
+    },
+  );
+}
+
+test("a trade refused 429 waits its Retry-After and trades a fresh assertion", async () => {
+  embedSessionDeps.notNowWithinMs = 10_000;
+  embed();
+  let answers = 0;
+  fakeFetch(() =>
+    ++answers === 1 ? rateLimited("1") : new Response("{}", { status: 200 }),
+  );
+  const startedAt = Date.now();
+  expect(await renewEmbedSession()).toBe("ok");
+  // Not asked again before Retry-After said, and each try with an assertion of its own.
+  expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1_000);
+  expect(posts).toHaveLength(2);
+  expect(assertions).toBe(2);
+});
+
+test("refused 429 for longer than a renewal waits, the page says OpenBot is busy", async () => {
+  embedSessionDeps.notNowWithinMs = 1_500;
+  embed();
+  fakeFetch(() => rateLimited("1"));
+  const result = await renewEmbedSession();
+  expect(result).toMatchObject({ code: EMBED_BUSY });
+  expect(embedRefusalSaid(EMBED_BUSY)).toBe(BUSY);
 });
 
 test("renewing while not embedded is a refusal and sends nothing", async () => {

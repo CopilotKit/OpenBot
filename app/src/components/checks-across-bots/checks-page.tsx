@@ -7,6 +7,7 @@ import {
   IconBolt,
   IconBulb,
   IconClock,
+  IconFiles,
   IconInbox,
   IconLayoutGrid,
   IconPlug,
@@ -19,6 +20,7 @@ import {
   PageShell,
   WHOLE_ROWS,
 } from "@/components/layout/page-shell";
+import { useUpdateKindSummary } from "@/components/settings/update-routing";
 import {
   Item,
   ItemActions,
@@ -43,8 +45,13 @@ import { useCheckInPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { type Coordinator, useCoordinator } from "./coordinator";
+
+const STATE_UNREAD =
+  "Couldn't load your checks across Bots. Try again in a moment.";
+
 import {
   BACK_TO_NOTIFICATIONS,
   briefDays,
@@ -79,7 +86,8 @@ export function frequencyLine(
  * NO BOT PICKER. The checks are a background service, not a Bot the person picks or talks to: the
  * page never asks which Bot runs them. The server keeps running them on the Bot it already has,
  * unseen (today's design still offers the choice, on its own pages). What today's page has and the
- * design leaves out stays, drawn as the design's rows: Wakes when, and What it has learned.
+ * design leaves out stays, drawn as the design's rows: Wakes when, What it has learned, and Where
+ * pings go under Reaching you.
  *
  * Opening it makes nothing and runs nothing: the coordinator is read only once one is known
  * (`useCoordinator`); before that, the page offers Set up.
@@ -117,16 +125,25 @@ export function ChecksAcrossBotsPage() {
       ) : settled && !known ? (
         <SetUpSection />
       ) : null}
-      {state.error ? (
+      {/*
+       * Pause and the rows below wait on this read: while it can't be read (offline, or asked again
+       * after a failure) the page says so, rather than leave Pause missing without a word.
+       */}
+      {state.isPending ? (
+        <NotReadYet
+          className="mt-8"
+          loading="Loading your checks across Bots"
+          read={state}
+          said={STATE_UNREAD}
+        />
+      ) : state.error ? (
         <p className="mt-8 text-destructive text-sm" role="alert">
-          {loadFailure(
-            state.error,
-            "Couldn't load your checks across Bots. Try again in a moment.",
-          )}
+          {loadFailure(state.error, STATE_UNREAD)}
         </p>
       ) : null}
       <ScheduleSection coordinator={coordinator} off={off} />
       <WhatToCheckSection coordinator={coordinator} />
+      <ReachingYouSection />
       <RecentSection coordinator={coordinator} off={off} />
       <Hint>{READ_AND_SUGGEST}</Hint>
     </PageShell>
@@ -323,7 +340,41 @@ function WhatToCheckSection({
   );
 }
 
-/** Recent checks and what was held back, each opening Recent checks. */
+/**
+ * Reaching you: where the checks' pings go. Today's page has it and the design leaves it out, so it
+ * stays, drawn as the design's rows. It opens the page of the one kind of update the checks send
+ * ("Something needs you", `attention`), where its channels are chosen, and says where it goes now,
+ * as that kind's row on Notifications does. Only what can't wait is pushed; the rest waits for the
+ * morning brief.
+ */
+function ReachingYouSection() {
+  const where = useUpdateKindSummary("attention");
+  return (
+    <PageSection title="Reaching you">
+      <PageRows>
+        <NavRow
+          description={
+            where.error
+              ? loadFailure(
+                  where.error,
+                  "Couldn't load where your updates go. Try again in a moment.",
+                )
+              : where.summary
+          }
+          icon={IconBell}
+          link={{
+            to: "/settings/notifications/$kind",
+            params: { kind: "attention" },
+          }}
+          slot="where-pings-go"
+          title="Where pings go"
+        />
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/** Recent checks and what was held back, each opening Recent checks; then what its Bots made. */
 function RecentSection({
   coordinator,
   off,
@@ -379,6 +430,15 @@ function RecentSection({
             />
           </>
         ) : null}
+        <Separator />
+        {/* Today's Made tab, kept (the design leaves it out), drawn as the design's rows. */}
+        <NavRow
+          description="Artifacts the Bots your checks cover made for you."
+          icon={IconFiles}
+          link={{ to: `${CHECKS_PATH}/made` }}
+          slot="made"
+          title="Made"
+        />
       </PageRows>
     </PageSection>
   );

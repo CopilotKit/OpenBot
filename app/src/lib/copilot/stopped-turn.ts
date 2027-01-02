@@ -1,12 +1,21 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import { runCancelled } from "@openbot/shared/turn-stopped";
+import {
+  NOT_SENT,
+  openBotAnswered,
+  saysServerSentence,
+  unsentSentence,
+} from "@openbot/shared/unsent-words";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
+import { unsentSaid } from "@/lib/channels/unsent";
 import { ClientError } from "@/lib/client";
-import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
+import { FAILURE_WORDS, wordsHere } from "@/lib/copilot/failure-words";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
+import { pageSurface } from "@/lib/desktop/shell";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import {
   BUSY,
@@ -50,6 +59,8 @@ export function stoppedReason(reported: unknown): string {
   if (busy) return busy.message;
   const refused = refusalForPerson(reported);
   if (refused) return refused;
+  const server = runUnsent(reported);
+  if (server) return server.message;
   const notStarted = backEndRefused(reported);
   if (notStarted) return notStarted;
   const unreachable = backEndUnreachable(reported);
@@ -63,7 +74,7 @@ export function stoppedReason(reported: unknown): string {
    */
   if (reported instanceof Error && FETCH_FAILED.test(said.trim())) {
     console.warn("OpenBot couldn't reach its backend.", said);
-    return RUN_UNREACHED;
+    return wordsHere(FAILURE_WORDS.runUnreached);
   }
   if (RUNNER_DROPPED.test(said.trim())) return TURN_INTERRUPTED;
   if (AG_UI_RULE_BROKEN.test(said)) {
@@ -210,8 +221,10 @@ export const TURN_REFUSED = FAILURE_WORDS.refusedPartWay.words;
  * Said when the backend answered a first run, or a join, and refused it with no sentence of its own
  * for the person: the runtime's own `{ "error": … }`, or a fault on the server. The backend was
  * reached, so "couldn't reach" would be false, and the raw body is nothing the person can act on.
+ * The shared sentence every send says for OpenBot failing itself (shared/unsent-words.ts), Home's, a
+ * group's and the phone's too: the chat keeps no sentence of its own for it.
  */
-export const RUN_NOT_STARTED = FAILURE_WORDS.runNotStarted.words;
+export const RUN_NOT_STARTED = NOT_SENT;
 export const CONNECT_NOT_OPENED = FAILURE_WORDS.connectNotOpened.words;
 
 /**
@@ -479,6 +492,12 @@ export function tooManyRuns(reported: unknown): ClientError | undefined {
  */
 function backendAnswered(reported: unknown): boolean {
   const body = refusedBody(reported);
+  const kept =
+    reported instanceof Error
+      ? (reported as Error & { status?: unknown }).status
+      : undefined;
+  // The status, where AG-UI's HTTP agent kept it, is read as every send reads one (shared rule).
+  if (typeof kept === "number") return openBotAnswered(kept, body ?? null);
   return typeof body === "object" && body !== null && !Array.isArray(body);
 }
 
@@ -493,6 +512,68 @@ function agentNotFound(reported: unknown): boolean {
 }
 
 /**
+ * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
+ * (`unsentSaid`, lib/channels/unsent.ts): the server's sentence, or its refusal for good by its code.
+ * Undefined where the answer carries no problem with a `detail` (the runtime's own `{ "error": … }`, a
+ * proxy's page, no answer), which `backEndRefused` and `backEndUnreachable` say, and for a refusal
+ * for the person (`refusalForPerson`), said under the message it refused.
+ *
+ * The run's request goes through the runtime's client, not the app's, so its refusal is rebuilt as
+ * the app's client would have thrown it: the status AG-UI's HTTP agent keeps, or the problem's own
+ * through Intelligence's, its code, and the problem itself.
+ *
+ * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) on a status the shared rule
+ * says in the server's words (`saysServerSentence`) is a sentence for the person; on this path that
+ * is a refusal for now (503), since a 4xx is said as a refusal for the person (`refusalForPerson`) and
+ * a 429 as a hold (`tooManyRuns`) before it. A plain problem (`about:blank`) on this path is the backend passing on its own
+ * words ("Failed to resolve Learning Container"), written for whoever debugs it; a server error (500)
+ * is one OpenBot didn't expect, and a gateway's (502, 504) is not OpenBot's at all. None says anything
+ * the person can act on, so each is said as the backend not starting the turn.
+ *
+ * SEEN IN REAL USE: a Bot's main chat whose run the server refused 503 with its own
+ * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
+ * whose sends go through the app's client, said the sentence. FOUND ON THE FUSE: a 500 OpenBot problem
+ * then said its own words ("Couldn't start the run."), because only the unexpected error's code was
+ * kept out, and desktop-problems.test.ts went red.
+ */
+function runUnsent(reported: unknown): RunFailure | undefined {
+  if (refusalForPerson(reported)) return undefined;
+  const body = refusedBody(reported);
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return undefined;
+  const problem = body as Record<string, unknown>;
+  if (
+    typeof problem.type !== "string" ||
+    !problem.type.startsWith(OPENBOT_PROBLEM)
+  )
+    return undefined;
+  const detail =
+    typeof problem.detail === "string" ? problem.detail.trim() : "";
+  const kept =
+    reported instanceof Error
+      ? (reported as Error & { status?: unknown }).status
+      : undefined;
+  const status =
+    typeof kept === "number"
+      ? kept
+      : typeof problem.status === "number"
+        ? problem.status
+        : undefined;
+  // A sign-in's refusal and OpenBot failing itself (a server error, a gateway's) say no words of
+  // theirs: the shared rule, as every other send says it.
+  if (!detail || status === undefined || !saysServerSentence(status))
+    return undefined;
+  return unsentSaid(
+    new ClientError(
+      detail,
+      status,
+      typeof problem.code === "string" ? problem.code : undefined,
+      { ...problem, detail },
+    ),
+  ).ending;
+}
+
+/**
  * A REST failure the backend answered, said in the person's terms: it was reached, and it could not
  * start what was asked. The body goes to the console for whoever is debugging. Null when the backend
  * did not answer, which `backEndUnreachable` says.
@@ -501,19 +582,28 @@ function backEndRefused(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
   if (!failed || !backendAnswered(reported)) return null;
   console.warn("OpenBot's backend refused the request.", errorText(reported));
-  return failed.request === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
+  // A message's send says it by the rule every send says it by, never in words of the chat's own.
+  return failed.request === "run"
+    ? unsentSentence({ reached: true }, pageSurface(), "message")
+    : CONNECT_NOT_OPENED;
 }
 
-/** Said when a run's request never reached OpenBot's backend. */
+/**
+ * Said in a browser when a run's request never reached OpenBot's backend: what every send says when
+ * nothing answered it (shared/unsent-words.ts), Home's, a group's and OpenBot Mobile's too. OpenBot
+ * Desktop's window says its own words (`wordsHere`).
+ */
 export const RUN_UNREACHED = FAILURE_WORDS.runUnreached.words;
 
 function backEndUnreachable(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
   if (!failed) return null;
   console.warn("OpenBot couldn't reach its backend.", errorText(reported));
-  return failed.request === "run"
-    ? RUN_UNREACHED
-    : FAILURE_WORDS.connectUnreached.words;
+  return wordsHere(
+    failed.request === "run"
+      ? FAILURE_WORDS.runUnreached
+      : FAILURE_WORDS.connectUnreached,
+  );
 }
 
 /**
@@ -577,7 +667,10 @@ export async function failedRunReason(
   // Too many requests for now: the server already said so, and asking it about the Bot is one more.
   const busy = tooManyRuns(reported);
   if (busy) return busy;
-  const said = { message: stoppedReason(reported) };
+  // The server's own sentence, with its code and whether sending again can pass, where it gave one.
+  const said: RunFailure = runUnsent(reported) ?? {
+    message: stoppedReason(reported),
+  };
   const request = refusedRequest(reported);
   if (!request) return said;
   const asked = await askAboutBot(botId, noLongerUsable);
@@ -620,8 +713,8 @@ export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
  *
  * NOR A REFUSAL WHOSE WAY ON IS A NEW CONVERSATION (`NEEDS_NEW_CONVERSATION`): the provider turned
  * the conversation down as too long or too large, so the same conversation sent again is turned down
- * again, and the notice offers New conversation instead, as its sentence says. FOUND ON STAGING (1.5,
- * E2E 360): "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
+ * again, and the notice offers New conversation instead, as its sentence says. SEEN IN REAL
+ * USE: "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
  * says to start a new conversation (support.claude.com/en/articles/12466728) and Cursor's staff a
  * new chat (forum.cursor.com/t/147107), never to send the same one again.
  */
@@ -745,7 +838,7 @@ export type RunFailure = Failure & {
    * False only where the run's events were heard from its start and it did nothing: the one failed
    * run that offers Try again. ABSENT IS NOT FALSE: a failure read without its run's events (the join
    * that would replay them failed, or hadn't answered, and the server's record says only that it
-   * failed) can't say, and is said as one that may have started. FOUND ON STAGING 361, WEBKIT: after
+   * failed) can't say, and is said as one that may have started. SEEN IN REAL USE, IN WEBKIT: after
    * a reload whose join failed, a turn that had run a step said "start a new conversation" with no
    * word to check first.
    */
@@ -1152,14 +1245,11 @@ export function runErrorEnding(event: unknown): EndingKind {
   return runRefusalKind(event) === "declined" ? "declined" : "failed";
 }
 
-/** Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome). */
-function cancelled(event: unknown): boolean {
-  const outcome =
-    event && typeof event === "object"
-      ? (event as { outcome?: { type?: unknown } }).outcome
-      : undefined;
-  return outcome?.type === "cancelled";
-}
+/**
+ * Whether a RUN_FINISHED says its run was stopped (AG-UI's `cancelled` outcome), read by the one rule
+ * the phone reads it by too (shared/turn-stopped.ts).
+ */
+const cancelled = runCancelled;
 
 /**
  * Watch one Bot's runs and hold on to the reason the last one ended, if it ended badly.

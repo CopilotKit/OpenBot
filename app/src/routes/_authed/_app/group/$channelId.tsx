@@ -35,6 +35,7 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import {
   BACK,
   BackFace,
@@ -44,17 +45,16 @@ import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { GroupOptions } from "@/components/shared-conversation/group-options";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useAccessReturns } from "@/lib/channels/access-returns";
-import { botItSitsUnder } from "@/lib/channels/kind";
 import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useTitledChannel } from "@/lib/channels/use-titled-channel";
+import { BACK_HOME, useWayBack } from "@/lib/channels/way-back";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import { useRedesign, useSharedConversations } from "@/lib/deployment/queries";
@@ -194,6 +194,7 @@ function RouteComponent() {
           round={round}
           shared={shared}
           threadId={channel.data?.threadId}
+          openFiles={() => showFiles(true)}
           filesButton={
             <FilesAndLinksButton
               actions={filesActions}
@@ -217,6 +218,7 @@ function GroupBody({
   audience,
   notHere,
   filesButton,
+  openFiles,
   offered,
   out,
   round,
@@ -239,6 +241,8 @@ function GroupBody({
   round: number;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
+  /** Opens Files and links, for its row in the options once the head has folded its button. */
+  openFiles: () => void;
   /** A shared conversation, offered to this person: its people, who's here, and live turns. */
   shared: boolean;
   /** The person's own thread in it. */
@@ -246,6 +250,15 @@ function GroupBody({
 }) {
   const redesign = useRedesign();
   const inNewFrame = useInNewFrame();
+  // Where Subthread options are drawn, what doesn't fit folds into them, as a chat's head does.
+  const optionsShown = redesign && inNewFrame && channel !== undefined && !out;
+  const fold = useHeadFold(optionsShown);
+  // Keep private or Share again, for whoever started it: a row of the options once folded.
+  const reach = useGroupReach(channelId, audience, shared);
+  const privacyChange =
+    reach?.starter && audience?.shareable
+      ? { private: audience.private }
+      : undefined;
   return (
     // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
     <GroupKnownBots channelId={channelId} shared={shared}>
@@ -253,6 +266,7 @@ function GroupBody({
         <div
           className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
           data-slot="conversation-header"
+          ref={fold.ref}
         >
           <SidebarToggle />
           {/*
@@ -289,11 +303,18 @@ function GroupBody({
               <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
                 {/* Who else has it open: a shared conversation's people only. */}
                 <HereNow channelId={channelId} enabled={shared} />
-                {filesButton}
+                {/* Folded into Subthread options where it doesn't fit, in HEAD_FOLD_ORDER (head-fold.tsx). */}
+                <HeadFold name="files">{filesButton}</HeadFold>
                 <HeadSearchButton />
                 {/* Subthread options, last in the head as the design puts them (its `#chatMore`). */}
-                {redesign && inNewFrame && channel ? (
-                  <GroupOptions channel={channel} shared={shared} />
+                {optionsShown && channel ? (
+                  <GroupOptions
+                    channel={channel}
+                    folded={fold.folded}
+                    openFiles={openFiles}
+                    privacyChange={privacyChange}
+                    shared={shared}
+                  />
                 ) : null}
               </div>
             </>
@@ -358,8 +379,10 @@ function useRoundsBackIn(out: boolean): number {
 /**
  * The top of a group or a shared conversation in the new design, as the design heads a group
  * subthread: Back to its lead Bot (the person's own main chat with it, as the prototype's Back goes to
- * `rails[bot].main`), an arrow, then the conversation's title. No Back where the person can't use
- * that Bot (somebody else's private one): there is no chat of theirs with it to go back to.
+ * `rails[bot].main`), an arrow, then the conversation's title. Back goes by the one rule
+ * (`useWayBack`): the Bot it was started with, or where the person can't use that one (somebody
+ * else's private Bot), the first of its Bots they can. None theirs, Back to Home: every conversation
+ * a person can open gives them a way back, and it never names a Bot they can't use.
  */
 function GroupHeading({
   channel: read,
@@ -368,10 +391,9 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
-  // The Bot it sits under: for a subthread, the one it was started from, whoever was added since.
-  const profile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => channel !== undefined && bot.id === botItSitsUnder(channel),
-  );
+  // Where its Back goes for this reader (`useWayBack`, the one rule the options read too).
+  const back = useWayBack(channel?.agentIds);
+  const profile = back?.kind === "bot" ? back.bot : undefined;
   // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
   const listed = useListedBot();
   const lead =
@@ -415,6 +437,20 @@ function GroupHeading({
           >
             <BackFace bot={lead} />
           </button>
+        ) : back?.kind === "came-from" ? (
+          // None of its Bots is theirs: back where its list is, never a Bot they can't open.
+          <Link
+            aria-label={BACK_HOME.label}
+            className={BACK}
+            data-phone-back=""
+            title={BACK_HOME.label}
+            to={BACK_HOME.to}
+          >
+            <IconArrowLeft
+              aria-hidden
+              className="size-4 text-muted-foreground phone:size-5"
+            />
+          </Link>
         ) : null
       }
       title={subthreadTitle(channel)}
@@ -435,6 +471,28 @@ function GroupPrivacy({
   audience: ConversationAudience;
   shared: boolean;
 }) {
+  const reach = useGroupReach(channelId, audience, shared);
+  if (!reach) return null;
+  return (
+    <ConversationPrivacy
+      audience={audience}
+      botName={reach.botName}
+      conversationId={channelId}
+      starter={reach.starter}
+      withPeople={shared}
+    />
+  );
+}
+
+/**
+ * Whether the group says who it reaches (Bot Admin, on one that is private or shared), and whether
+ * the person reading started it: undefined where it says nothing.
+ */
+function useGroupReach(
+  channelId: string,
+  audience: ConversationAudience | undefined,
+  shared: boolean,
+): { starter: boolean; botName: string } | undefined {
   const botAdmin = useBotAdmin();
   const group = useQuery({
     ...groupQueryOptions(channelId, { shared }),
@@ -442,20 +500,14 @@ function GroupPrivacy({
     enabled: botAdmin,
   });
   const me = useQuery(currentUserQueryOptions()).data;
-  if (!botAdmin) return null;
+  if (!botAdmin || !audience) return undefined;
   // Only a conversation that is private, or a shared one, says who it reaches.
-  if (!audience.private && !shared) return null;
-  const starter =
-    group.data?.people.some(
-      (person) => person.creator && person.userId === me?.id,
-    ) ?? false;
-  return (
-    <ConversationPrivacy
-      audience={audience}
-      botName={group.data?.bots[0]?.name || "this Bot"}
-      conversationId={channelId}
-      starter={starter}
-      withPeople={shared}
-    />
-  );
+  if (!audience.private && !shared) return undefined;
+  return {
+    starter:
+      group.data?.people.some(
+        (person) => person.creator && person.userId === me?.id,
+      ) ?? false,
+    botName: group.data?.bots[0]?.name || "this Bot",
+  };
 }

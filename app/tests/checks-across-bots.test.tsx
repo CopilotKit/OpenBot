@@ -20,6 +20,8 @@ import userEvent from "@testing-library/user-event";
 import { ChecksAcrossBotsSlot } from "@/components/checks-across-bots/notifications-rows";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
+import { getListChiefOfStaffMadeResponseMock } from "@/lib/api/generated/chief-of-staff/chief-of-staff.msw";
+import { getGetMorningBriefResponseMock } from "@/lib/api/generated/tasks/tasks.msw";
 import { authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -38,6 +40,8 @@ import { Route as Bots } from "@/routes/_authed/settings/notifications_.checks_.
 import { Route as Connections } from "@/routes/_authed/settings/notifications_.checks_.connections";
 import { Route as Frequency } from "@/routes/_authed/settings/notifications_.checks_.frequency";
 import { Route as Instructions } from "@/routes/_authed/settings/notifications_.checks_.instructions";
+import { Route as Made } from "@/routes/_authed/settings/notifications_.checks_.made";
+import { Route as OldMade } from "@/routes/_authed/_app/chief-of-staff.made";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList, sentRequest } from "./bots-api";
 import { CHECK_INS_PATH, ORGANIZATION_PATH, pathOf } from "./schedules-api";
@@ -366,6 +370,20 @@ function serve({
       });
     if (path === `${CHIEF}/closed-items`)
       return Response.json({ items: [], nextCursor: null });
+    // What the Bots it covers made for the person: read only, and empty before there is one.
+    if (path === `${CHIEF}/made`)
+      return Response.json(
+        looked
+          ? getListChiefOfStaffMadeResponseMock()
+          : { made: [], nextCursor: null },
+      );
+    // The last brief as it was posted, in the Chief of Staff's conversation.
+    if (path === `${ME}/morning-briefs/brief_1`)
+      return Response.json({
+        ...getGetMorningBriefResponseMock(),
+        id: "brief_1",
+        conversationId: STATE.conversationId,
+      });
     return Response.json({ detail: "Not found." }, { status: 404 });
   }) as typeof fetch;
   return saved;
@@ -443,8 +461,15 @@ function drawn(at: string, { today = false } = {}) {
       from("/settings/notifications/checks/connections", Connections.options),
       from("/settings/notifications/checks/instructions", Instructions.options),
       from("/settings/notifications/checks/activity", Activity.options),
+      from("/settings/notifications/checks/made", Made.options),
       from("/settings/notifications/brief", Brief.options),
       from("/chief-of-staff", { component: stub("Chief of Staff") }),
+      ...(today
+        ? [from("/chief-of-staff/made", { component: stub("Today's made") })]
+        : [from("/chief-of-staff/made", OldMade.options)]),
+      from("/inbox", { component: stub("Inbox") }),
+      from("/artifacts/$artifactId", { component: stub("An artifact") }),
+      from("/channel/$channelId", { component: stub("A conversation") }),
       from("/bots/$agentId/proactivity", {
         component: stub("A Bot's Proactivity"),
       }),
@@ -469,6 +494,7 @@ const NEW_PAGES = [
   "/settings/notifications/checks/connections",
   "/settings/notifications/checks/instructions",
   "/settings/notifications/checks/activity",
+  "/settings/notifications/checks/made",
   "/settings/notifications/brief",
 ];
 
@@ -512,6 +538,8 @@ test("with the new design on, each old address of the settings lands on the page
       "/settings/chief-of-staff/instructions",
       "/settings/notifications/checks/instructions",
     ],
+    // What the Bots it covers made: a list of its own, never the Inbox.
+    ["/chief-of-staff/made", "/settings/notifications/checks/made"],
   ];
   for (const [at, lands] of cases) {
     serve({ coordinator: true });
@@ -559,7 +587,7 @@ test("where one is known, opening the pages still sends nothing but reads", asyn
 
 /*
  * The coordinator's own check-in as OpenBot makes it for a person who uses a Bot: every 4 hours, not
- * looked yet this week, no brief sent (the post-ready check on staging 342 had just that). From
+ * looked yet this week, no brief sent (a check in real use had just that). From
  * Notifications, Checks across Bots shows it on its schedule, with Pause and no Set up over it, and
  * Frequency opens its setting on the schedule it has. Nothing is written.
  */
@@ -738,6 +766,48 @@ test("each setting saves through the operation that saves it today", async () =>
   );
 });
 
+/*
+ * FOUND RESTORING 1.5's DROPPED FEATURES: the Chief of Staff's Made list and its past briefs had no
+ * way back in the new design. `/chief-of-staff/made` opened the Inbox, and the last brief was a date
+ * that opened nothing. Made is a page of Checks across Bots again, the list today's Made tab reads,
+ * and Last brief opens the conversation the brief was posted in, where every earlier brief is too.
+ */
+test("Made, under Checks across Bots, lists what the Bots made, each opening where it lives", async () => {
+  redesign = true;
+  const { view, router } = await opened("/settings/notifications/checks", true);
+  fireEvent.click(await view.findByRole("link", { name: /^Made/ }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      "/settings/notifications/checks/made",
+    ),
+  );
+  await view.findByRole("heading", { level: 1, name: "Made" });
+  const [made] = getListChiefOfStaffMadeResponseMock().made;
+  const row = await view.findByRole("link", {
+    name: new RegExp(made?.title ?? "-"),
+  });
+  expect(row.getAttribute("href")).toBe(`/artifacts/${made?.artifactId}`);
+  expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
+});
+
+test("Last brief, on the morning brief's page, opens the conversation the brief was posted in", async () => {
+  redesign = true;
+  const { view, router } = await opened("/settings/notifications/brief", true);
+  const last = await waitFor(() => {
+    const found = view.container.querySelector<HTMLAnchorElement>(
+      "a[data-checks-row=last-brief]",
+    );
+    expect(found).not.toBeNull();
+    return found as HTMLAnchorElement;
+  });
+  fireEvent.click(last);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      `/channel/${STATE.conversationId}`,
+    ),
+  );
+});
+
 for (const said of [false, undefined] as const)
   test(`with the new design ${said === false ? "off" : "not said by an older server"}, the new addresses go to today's pages and Notifications keeps today's row`, async () => {
     redesign = said;
@@ -761,6 +831,7 @@ for (const said of [false, undefined] as const)
         "/chief-of-staff/settings/activity",
       ],
       ["/settings/notifications/brief", "/chief-of-staff/settings"],
+      ["/settings/notifications/checks/made", "/chief-of-staff/made"],
       ["/settings/chief-of-staff", "/chief-of-staff"],
     ];
     for (const [at, lands] of cases) {

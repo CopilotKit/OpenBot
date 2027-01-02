@@ -41,6 +41,7 @@ import {
   teamBotOf,
   teamBotPath,
 } from "./bots-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -162,7 +163,13 @@ function serving(
     reads?: string[];
   } = {},
 ) {
-  let current = { ...bot };
+  // An edited INSTRUCTIONS.md is what the Bot runs on, and the server says so on its own instructions.
+  let current: AgentProfile =
+    botAdmin &&
+    instructionsFile !== undefined &&
+    typeof bot.ownInstructions === "string"
+      ? { ...bot, ownInstructionsInUse: false }
+      : { ...bot };
   let teamBots = [...published];
   let sharing = {
     botId: bot.id,
@@ -265,16 +272,30 @@ function serving(
     }
     if (path === BOTS_PATH && sent.method === "GET")
       return Response.json({ bots: [current], nextCursor: null });
-    if (path === `${botPath(bot.id)}/determined` && instructionsFile)
+    /*
+     * getBotDetermined as the server answers it wherever Bot Admin is offered: every Bot that runs
+     * inside OpenBot has an INSTRUCTIONS.md (`supported`). Until somebody edits it, nothing is stored
+     * and it shows what the Bot runs on today (`edited` false); once edited, it is what the Bot runs
+     * on. Staging answered General Assistant so on 2 Jan 2027, with `ownInstructionsInUse` true.
+     */
+    if (path === `${botPath(bot.id)}/determined` && botAdmin)
       return Response.json({
         botId: bot.id,
         instructions: {
           path: "INSTRUCTIONS.md",
           supported: true,
-          text: instructionsFile,
-          edited: false,
-          editedBy: null,
-          editedAt: null,
+          text:
+            instructionsFile ??
+            current.ownInstructions ??
+            current.instructions ??
+            current.roleDescription,
+          edited: instructionsFile !== undefined,
+          editedBy:
+            instructionsFile === undefined
+              ? null
+              : { id: "maya", name: "Maya Chen" },
+          editedAt:
+            instructionsFile === undefined ? null : "2026-12-29T15:30:00Z",
           maxLength: 20000,
         },
         skills: [],
@@ -376,7 +397,11 @@ function Opener() {
 
 let shownRouter: { state: { location: { pathname: string } } } | null = null;
 
-function draw() {
+/**
+ * The Bot settings opener in the new design's frame. Resolves once the panel views the frame warms
+ * have loaded, as on a person's page before they press (./panel-views.ts).
+ */
+async function draw() {
   const root = createRootRoute({
     component: () => (
       <ShellProvider>
@@ -392,11 +417,13 @@ function draw() {
     routeTree: root,
   });
   shownRouter = router;
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
+  return view;
 }
 
 /** Open Bot settings, then the page its row `row` opens, titled `title`. */
@@ -420,7 +447,7 @@ async function openPage(
 
 test("Setup shows what the Bot is told in Bot Admin's order: INSTRUCTIONS.md, then its instructions, then What it does", async () => {
   const told = async () => {
-    const setup = await openPage(draw(), "Setup", "Setup");
+    const setup = await openPage(await draw(), "Setup", "Setup");
     return setup.querySelector("[data-instructions]");
   };
 
@@ -494,7 +521,7 @@ const tells = (text: string) => async (setup: HTMLElement) =>
 test("Setup shows a copy's own instructions, Edit setup has them in Instructions, and a save sends only them", async () => {
   const writes: SentRequest[] = [];
   serving(COPY, writes);
-  const view = draw();
+  const view = await draw();
   const page = await openEditSetup(view, tells("Compare equal periods."));
   const field = (await within(page).findByRole("textbox", {
     name: "Instructions",
@@ -522,7 +549,7 @@ test("Setup shows a copy's own instructions, Edit setup has them in Instructions
 test("a What it does edit in Edit setup sends only What it does, and leaves the instructions as they are", async () => {
   const writes: SentRequest[] = [];
   serving(COPY, writes);
-  const view = draw();
+  const view = await draw();
   const page = await openEditSetup(view);
   await within(page).findByRole("textbox", { name: "Instructions" });
   const does = within(page).getByRole("textbox", { name: "What it does" });
@@ -539,17 +566,57 @@ test("where INSTRUCTIONS.md has taken over, Edit setup has no second Instruction
     botAdmin: true,
     instructionsFile: "Read the funnel weekly.",
   });
-  const view = draw();
+  const view = await draw();
   const page = await openEditSetup(view, tells("Read the funnel weekly."));
   expect(
     within(page).queryByRole("textbox", { name: "Instructions" }),
   ).toBeNull();
 });
 
+/*
+ * Where Bot Admin is offered, every Bot that runs inside OpenBot has an INSTRUCTIONS.md, shown with
+ * what the Bot runs on until somebody edits it. Only an edited file takes over. Found on staging,
+ * 2 Jan 2027: Edit setup took any INSTRUCTIONS.md for one that had taken over, so General Assistant
+ * (its own instructions, in use) and a Bot running on What it does both had no Instructions field.
+ */
+test("under Bot Admin, a Bot whose INSTRUCTIONS.md nobody has edited keeps Instructions in Edit setup", async () => {
+  const writes: SentRequest[] = [];
+  serving(COPY, writes, { botAdmin: true });
+  let view = await draw();
+  let page = await openEditSetup(view, tells("Compare equal periods."));
+  const field = (await within(page).findByRole("textbox", {
+    name: "Instructions",
+  })) as HTMLTextAreaElement;
+  expect(field.value).toBe("Compare equal periods.");
+  const user = userEvent.setup({ document });
+  await user.type(field, " Always.");
+  await user.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body).toEqual({
+    ownInstructions: "Compare equal periods. Always.",
+  });
+  cleanup();
+  queryClient.clear();
+
+  // A Bot that runs on What it does, which the person may change: its Instructions start from it.
+  const plain: AgentProfile = { ...BOT, builtIn: false };
+  delete plain.instructions;
+  serving(plain, [], { botAdmin: true });
+  view = await draw();
+  page = await openEditSetup(view, tells("Signups, activation and retention"));
+  expect(
+    (
+      (await within(page).findByRole("textbox", {
+        name: "Instructions",
+      })) as HTMLTextAreaElement
+    ).value,
+  ).toBe("Signups, activation and retention");
+});
+
 test("a Bot that keeps its instructions elsewhere refuses them, and the refusal is on the Instructions field", async () => {
   const writes: SentRequest[] = [];
   serving(COPY, writes, { instructionsElsewhere: true });
-  const view = draw();
+  const view = await draw();
   const page = await openEditSetup(view);
   const field = await within(page).findByRole("textbox", {
     name: "Instructions",
@@ -574,7 +641,7 @@ test("Sharing's choices: Everyone makes the Bot public, Only you makes it privat
       }),
     ],
   });
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Sharing", "Sharing");
   const choices = await within(page).findByRole("group", {
     name: "Who can use this Bot",
@@ -621,7 +688,7 @@ test("Sharing's choices: Everyone makes the Bot public, Only you makes it privat
 test("Sharing keeps Share conversations: the switch, then Read or Read & reply for everyone with access, as Bot Admin's card sets them", async () => {
   const writes: SentRequest[] = [];
   serving(BOT, writes, { botAdmin: true });
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Sharing", "Sharing");
   const share = await within(page).findByRole("switch", {
     name: "Share conversations",
@@ -669,7 +736,7 @@ test("Bot settings' Sharing row counts who the Bot is published to", async () =>
       }),
     ],
   });
-  const view = draw();
+  const view = await draw();
   fireEvent.click(
     await view.findByRole("button", { name: "Open Bot settings" }),
   );
@@ -685,7 +752,7 @@ test("Bot settings' Sharing row counts who the Bot is published to", async () =>
 
 test("without Bot Admin, Sharing offers no Share conversations, as today's Bot page doesn't", async () => {
   serving(BOT, []);
-  const page = await openPage(draw(), "Sharing", "Sharing");
+  const page = await openPage(await draw(), "Sharing", "Sharing");
   await within(page).findByRole("group", { name: "Who can use this Bot" });
   expect(
     within(page).queryByRole("switch", { name: "Share conversations" }),
@@ -702,7 +769,7 @@ test("People and teams: with nobody left chosen, Save takes back the publication
       }),
     ],
   });
-  const view = draw();
+  const view = await draw();
   const sharing = await openPage(view, "Sharing", "Sharing");
   fireEvent.click(
     await within(sharing).findByRole("button", { name: /^People and teams/ }),
@@ -739,7 +806,7 @@ test("People and teams publishes to the whole organization, as today's Audience 
     },
   });
   serving(BOT, writes);
-  const view = draw();
+  const view = await draw();
   const sharing = await openPage(view, "Sharing", "Sharing");
   // Not published: no link yet, and the old Published and Publish sections are not on the page.
   await within(sharing).findByRole("group", { name: "Who can use this Bot" });
@@ -801,7 +868,7 @@ test("a published Bot not yet named for others says so on People and teams; a pu
       }),
     ],
   });
-  let page = await openPage(draw(), "Sharing", "Sharing");
+  let page = await openPage(await draw(), "Sharing", "Sharing");
   await waitFor(() =>
     expect(
       within(page).getByRole("button", { name: /^People and teams/ })
@@ -812,7 +879,7 @@ test("a published Bot not yet named for others says so on People and teams; a pu
   queryClient.clear();
 
   serving({ ...BOT, visibility: "public" }, []);
-  page = await openPage(draw(), "Sharing", "Sharing");
+  page = await openPage(await draw(), "Sharing", "Sharing");
   await waitFor(() =>
     expect(
       within(page).getByRole("button", { name: /^People and teams/ })
@@ -823,7 +890,7 @@ test("a published Bot not yet named for others says so on People and teams; a pu
 
 test("an isolated Bot's Sharing says its users share its computer; somebody who can't change it is told who can", async () => {
   serving({ ...BOT, isolated: true, isolationActive: true }, []);
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Sharing", "Sharing");
   expect(
     await within(page).findByText(/share its computer, including files/),
@@ -832,7 +899,7 @@ test("an isolated Bot's Sharing says its users share its computer; somebody who 
   queryClient.clear();
 
   serving({ ...BOT, canManage: false, mine: false }, []);
-  const theirs = await openPage(draw(), "Sharing", "Sharing");
+  const theirs = await openPage(await draw(), "Sharing", "Sharing");
   await within(theirs).findByText(/Its owner manages access/);
   expect(
     within(theirs).queryByRole("group", { name: "Who can use this Bot" }),
@@ -842,7 +909,7 @@ test("an isolated Bot's Sharing says its users share its computer; somebody who 
 test("Activity lists the Bot's conversations, the most recent first, each opening its conversation", async () => {
   const reads: string[] = [];
   serving(BOT, [], { reads });
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Activity", "Activity");
   const section = await within(page).findByRole("region", {
     name: "Conversations",
@@ -886,7 +953,7 @@ test("Activity's Changes: an org admin reads the changes made to the Bot from it
     role: "admin",
     reads,
   });
-  const page = await openPage(draw(), "Activity", "Activity");
+  const page = await openPage(await draw(), "Activity", "Activity");
   const changes = await within(page).findByRole("region", { name: "Changes" });
   const rows = await within(changes).findAllByRole("listitem");
   expect(rows.map((row) => row.getAttribute("data-entry"))).toEqual([
@@ -912,7 +979,7 @@ test("Activity's Changes: an org admin reads the changes made to the Bot from it
   ] as const) {
     const theirReads: string[] = [];
     serving(bot, [], { botAdmin: true, role: "member", reads: theirReads });
-    const theirs = await openPage(draw(), "Activity", "Activity");
+    const theirs = await openPage(await draw(), "Activity", "Activity");
     await within(theirs).findByRole("region", { name: "Conversations" });
     expect([
       who,
@@ -942,7 +1009,7 @@ test("seesAudit follows the server's canSeeAudit, and without it only an org adm
 test("Memory lists what this Bot formed; Add fact says what's wrong on the field, then saves one fact for every Bot", async () => {
   const writes: SentRequest[] = [];
   serving(BOT, writes);
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Memory", "Memory");
   await within(page).findByText("The week starts on Monday.");
   // Another Bot's fact, and one every Bot shares, are not this Bot's own.
@@ -988,7 +1055,7 @@ test("Memory lists what this Bot formed; Add fact says what's wrong on the field
 test("Artifacts lists what was made with this Bot where the server narrows by Bot, each opening in the panel, and only All artifacts where it can't", async () => {
   const reads: string[] = [];
   serving(BOT, [], { reads });
-  const view = draw();
+  const view = await draw();
   const page = await openPage(view, "Artifacts", "Artifacts");
   const made = await within(page).findByRole("button", {
     name: /^Activation by channel/,
@@ -1032,7 +1099,7 @@ test("Artifacts lists what was made with this Bot where the server narrows by Bo
   // An older server would list every artifact as this Bot's: none is listed.
   const older: string[] = [];
   serving(BOT, [], { reads: older, listFilters: false });
-  const before = await openPage(draw(), "Artifacts", "Artifacts");
+  const before = await openPage(await draw(), "Artifacts", "Artifacts");
   await within(before).findByRole("button", { name: "All artifacts" });
   expect(
     within(before).queryByRole("button", { name: /^Activation by channel/ }),

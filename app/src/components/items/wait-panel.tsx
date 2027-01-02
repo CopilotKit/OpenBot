@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -8,7 +7,9 @@ import {
 } from "@/components/approvals/waiting";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { Composer } from "@/components/channels/composer";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import { Button } from "@/components/ui/button";
 import {
   DialogBody,
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
+import { answerLine } from "@/lib/channels/unsent";
 import { inBackground } from "@/lib/in-background";
 import { openItemDialog } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
@@ -183,14 +185,13 @@ function QuestionBody({
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-medium text-sm">{name}</span>
-          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+          {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
+          <GalleryMarkdown className="card-words text-sm">
             {question.question}
-          </p>
-          {question.why ? (
-            <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
-              {question.why}
-            </p>
-          ) : null}
+          </GalleryMarkdown>
+          <GalleryMarkdown className="card-words text-muted-foreground text-sm">
+            {question.why}
+          </GalleryMarkdown>
         </div>
       </div>
       {options.length ? (
@@ -216,7 +217,7 @@ function QuestionBody({
       ) : null}
       {answer.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
     </>
@@ -238,7 +239,7 @@ function QuestionBox({
     <>
       {answer.error ? (
         <p className="pb-2 text-destructive text-sm" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
       <Composer

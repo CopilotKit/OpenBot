@@ -920,9 +920,12 @@ test("an approval's summary never says its title again, for every kind", () => {
     botId: "bot-lead",
     toolRef: "openbot-settings/stop_jobs",
     scope: "openbot-settings",
-    args: { tasks: ["task-signup", "task-billing"] },
+    args: { tasks: ["task-signup", "task-billing", "task-notes"] },
+    // As the server writes it: the two still going, counted once each (the third had finished).
     target: {
       change: {
+        before: { "task-signup": "at_work", "task-billing": "at_work" },
+        count: 2,
         summary:
           "Stop 2 jobs in this conversation. Work they already finished stays done",
         changes: [

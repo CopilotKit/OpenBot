@@ -28,6 +28,7 @@ import {
   rowTitle,
   runChoices,
 } from "../src/dock/dock-words";
+import { clearOf, NO_EDGES, scrollEdges } from "../src/dock/scroll-edges";
 
 /** Requests as listRequests answers them for a Bot's main chat, trimmed to what the dock orders by. */
 const item = (
@@ -45,6 +46,12 @@ const renewals = item("req_renewals", "2026-12-31T09:12:04Z");
 const slackPost = item("req_slack_post", "2026-12-31T09:14:40Z");
 const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
+const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
+const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
+// One step's three questions, raised at one moment, listed in the order asked, with ids that sort the other way.
+const stepCity = item("rq_zz_city", "2027-01-02T09:05:00.000Z");
+const stepDay = item("rq_mm_day", "2027-01-02T09:05:00.000Z");
+const stepTime = item("rq_aa_time", "2027-01-02T09:05:00.000Z");
 
 /** Every scenario: the steps the person and the server take, from an empty dock. */
 const SCENARIOS: Record<string, DockAction[]> = {
@@ -198,6 +205,38 @@ const SCENARIOS: Record<string, DockAction[]> = {
     { type: "sync", items: [renewals] },
     { type: "sync", items: [] },
   ],
+  // A Bot asked two questions in one step: both wait, raised a moment apart.
+  "two questions of one step: 1 of 2, each answered brings the next into its place":
+    [
+      { type: "sync", items: [offsiteCity, offsiteDay] },
+      // The one shown (the newer) is answered.
+      { type: "sync", items: [offsiteCity] },
+      { type: "sync", items: [] },
+    ],
+  /*
+   * A step's requests, raised at one moment: the dock keeps the list's order and opens on the first, whatever the ids.
+   * A card it chose that waits its turn gives way to the live one; one the person paged to stays.
+   */
+  "a step's requests, raised together, keep the server's order": [
+    { type: "sync", items: [stepCity, stepDay, stepTime] },
+    {
+      type: "sync",
+      items: [
+        stepCity,
+        { ...stepDay, waitsItsTurn: true },
+        { ...stepTime, waitsItsTurn: true },
+      ],
+    },
+    { type: "page", step: 1 },
+    {
+      type: "sync",
+      items: [
+        stepCity,
+        { ...stepDay, waitsItsTurn: true },
+        { ...stepTime, waitsItsTurn: true },
+      ],
+    },
+  ],
 };
 
 const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
@@ -211,6 +250,22 @@ const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
 };
 
 describe("the dock's order", () => {
+  test("a step's requests keep the server's order and open on the first; what the person paged to stays", () => {
+    const [read, live, paged, after] = run(
+      dockReducer,
+      SCENARIOS[
+        "a step's requests, raised together, keep the server's order"
+      ] ?? [],
+    );
+    const ids = [stepCity.id, stepDay.id, stepTime.id];
+    expect(read?.order).toEqual(ids);
+    expect(read?.selectedId).toBe(stepCity.id);
+    expect(live?.order).toEqual(ids);
+    expect(live?.selectedId).toBe(stepCity.id);
+    expect(paged?.selectedId).toBe(stepDay.id);
+    expect(after?.selectedId).toBe(stepDay.id);
+  });
+
   test("arrivals newest first, the first waiting selected", () => {
     const [state] = run(
       dockReducer,
@@ -278,7 +333,7 @@ describe("the dock's order", () => {
     expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_invoice"]);
   });
 
-  // Staging build 282: the dock opened on the request remembered from last time, 3 of 9, and the
+  // Seen in real use: the dock opened on the request remembered from last time, 3 of 9, and the
   // reply typed for the chat's own question answered that one.
   test("opening a chat shows what it asks first, 1 of all, over a remembered request", () => {
     const [opened] = run(
@@ -294,7 +349,7 @@ describe("the dock's order", () => {
     });
   });
 
-  // Staging build 294: the dock opened, after a reload, on something other than what it showed.
+  // Seen in real use: the dock opened, after a reload, on something other than what it showed.
   test("opening a chat again shows what it showed, when what the chat asked was counted then", () => {
     const [opened] = run(
       dockReducer,
@@ -303,6 +358,26 @@ describe("the dock's order", () => {
       ] ?? [],
     );
     expect(opened?.selectedId).toBe("req_budget_limit");
+  });
+
+  // The dock draws its counter ("1 / 2, show all requests") while more than one waits.
+  test("two questions of one step read 1 of 2; answered, the other takes its place and the counter goes", () => {
+    const [both, one, none] = run(
+      dockReducer,
+      SCENARIOS[
+        "two questions of one step: 1 of 2, each answered brings the next into its place"
+      ] ?? [],
+    );
+    expect(both?.order).toEqual(["req_offsite_day", "req_offsite_city"]);
+    expect(both?.selectedId).toBe("req_offsite_day");
+    expect(both && dockPaging(both)).toMatchObject({ position: 1, total: 2 });
+    expect(one?.order).toEqual(["req_offsite_city"]);
+    expect(one?.selectedId).toBe("req_offsite_city");
+    expect(one && dockPaging(one)).toMatchObject({ position: 1, total: 1 });
+    expect(none?.order).toEqual([]);
+    expect(countNews(0, 2, "Which day should the offsite start?")).toBe(
+      "2 requests pending. Which day should the offsite start?",
+    );
   });
 
   test("what is shown keeps its place; a new request joins after, never taking the selection", () => {
@@ -464,6 +539,28 @@ test("a reply begun to one version is never the reply to the next", () => {
   memory.forgetAll();
   expect(memory.replyText(v1)).toBe("");
   expect(memory.rememberedSelection("c_launch")).toBeNull();
+});
+
+// A stop-all card's list of jobs, 412 tall, in a dock giving it 236 on a 390-wide phone.
+test("a card's body fades at an edge with more beyond it, and not once it fits or is scrolled to its end", () => {
+  expect(scrollEdges({ offset: 0, viewport: 236, content: 412 })).toEqual({
+    above: false,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 90, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 176, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: false,
+  });
+  // A card that fits, to the pixel or with a fraction of one to spare, has no fade.
+  expect(scrollEdges({ offset: 0, viewport: 120, content: 120.5 })).toEqual(
+    NO_EDGES,
+  );
+  expect(clearOf("#242426")).toBe("#24242600");
+  expect(clearOf("rgb(36, 36, 38)")).toBe("transparent");
 });
 
 test("a change in how many wait is said once, with what is selected", () => {

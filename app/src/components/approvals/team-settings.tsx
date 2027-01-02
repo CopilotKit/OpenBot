@@ -39,6 +39,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { MODE_LABELS } from "./ask-first-copy";
 import {
@@ -244,17 +245,24 @@ export function TeamApprovalSettings() {
             <Item render={<Link to="/admin/approvals/guidance" />} size="sm">
               <ItemContent>
                 <ItemTitle>Guidance for auto-review</ItemTitle>
-                <ItemDescription>
-                  {guidance.isPending
-                    ? null
-                    : guidance.error
+                {guidance.isPending ? (
+                  <NotReadYet
+                    loading="Loading the guidance"
+                    read={guidance}
+                    said="Couldn't load the guidance. Try again in a moment."
+                    shape="line"
+                  />
+                ) : (
+                  <ItemDescription>
+                    {guidance.error
                       ? loadFailure(
                           guidance.error,
                           "Couldn't load the guidance. Try again in a moment.",
                         )
                       : (guidance.data ??
                         "None. Tell the reviewer what your organization needs a person for.")}
-                </ItemDescription>
+                  </ItemDescription>
+                )}
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />

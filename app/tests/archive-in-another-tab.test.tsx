@@ -51,7 +51,7 @@ import { settleReactWork } from "./settle-react-work";
  * the server sends (parsed as the socket's handler parses them), on a stand-in server that answers
  * listConversations and getConversation as the spec says.
  *
- * FOUND ON STAGING (build 344, two tabs of one person): a new subthread reached the other tab in
+ * SEEN IN REAL USE (two tabs of one person): a new subthread reached the other tab in
  * about a second and a rename at once, but an archived subthread never left the other tab's list.
  * The server's word of an archive is the person's own `pinned` frame, the pin as it stands; the
  * handler patched the pin, saw nothing change, and left every list as it was.
@@ -288,8 +288,8 @@ async function secondTab(at = "/") {
 
 /** The rows the list draws, by the conversation each opens. */
 const shown = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLElement>("button[data-topic]")).map(
-    (button) => button.dataset.ref,
+  Array.from(root.querySelectorAll<HTMLElement>("a[data-topic]")).map(
+    (row) => row.dataset.ref,
   );
 
 /** A conversation's row in the roster this tab holds. */

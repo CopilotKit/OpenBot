@@ -657,6 +657,10 @@
     "_authed/settings/notifications_.checks_.instructions.tsx": {
       "screen": "chief_of_staff_instructions"
     },
+    "_authed/settings/notifications_.checks_.made.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "What the Bots it covers made for you, opened from Made in Checks across Bots."
+    },
     "_authed/settings/organization.tsx": {
       "screen": "organization"
     },

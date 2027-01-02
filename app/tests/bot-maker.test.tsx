@@ -145,11 +145,12 @@ beforeEach(() => {
           botAdmin,
           partialBotChanges,
         });
-      const filed = Object.keys(instructionsFiles).find(
+      // getBotDetermined answers for every Bot wherever Bot Admin is offered, edited or not.
+      const folder = [...listed.map((bot) => bot.id), "agent_copy"].find(
         (id) => path === `${botPath(id)}/determined`,
       );
-      if (filed && method === "GET")
-        return Response.json(determinedFolder(filed));
+      if (botAdmin && folder && method === "GET")
+        return Response.json(determinedFolder(folder));
       if (path === `${botPath("agent_copy")}/determined/instructions`) {
         fileWrites.push({ path, body });
         instructionsFiles.agent_copy = body.text;
@@ -215,17 +216,27 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-/** A Bot's determined/ folder as getBotDetermined answers it: its INSTRUCTIONS.md and no skills. */
+/**
+ * A Bot's determined/ folder as getBotDetermined answers it: its INSTRUCTIONS.md and no skills. As the
+ * server keeps it, the file is always there (`supported`); until somebody edits it, nothing is stored
+ * and it shows what the Bot runs on (`edited` false).
+ */
 function determinedFolder(botId: string) {
+  const bot = listed.find((each) => each.id === botId);
+  const filed = instructionsFiles[botId];
   return {
     botId,
     instructions: {
       path: "INSTRUCTIONS.md",
       supported: true,
-      text: instructionsFiles[botId] ?? "",
-      edited: false,
-      editedBy: null,
-      editedAt: null,
+      text:
+        filed ??
+        (bot
+          ? (bot.ownInstructions ?? bot.instructions ?? bot.roleDescription)
+          : ""),
+      edited: filed !== undefined,
+      editedBy: filed === undefined ? null : { id: "maya", name: "Maya Chen" },
+      editedAt: filed === undefined ? null : "2026-12-29T15:30:00Z",
       maxLength: 20000,
     },
     skills: [],
@@ -566,6 +577,40 @@ test("in the personal edition, a copy of the starter Bot takes edited Instructio
   expect(writes.filter((write) => write.includes(botPath(STARTER.id)))).toEqual(
     [`POST ${botOperationPath(STARTER.id, "duplicate")}`],
   );
+});
+
+/*
+ * Where Bot Admin is offered, the original has an INSTRUCTIONS.md nobody has edited (as General
+ * Assistant had on staging, 2 Jan 2027): it only shows what the Bot runs on, so an edit goes to the
+ * copy's own instructions, never to a file the original doesn't follow.
+ */
+test("with Bot Admin, a copy of a Bot whose INSTRUCTIONS.md nobody edited takes edited Instructions as its own", async () => {
+  botAdmin = true;
+  partialBotChanges = true;
+  listed = [STARTER];
+  const created: string[] = [];
+  const { view, user } = await draw(
+    <BotMaker
+      copyFrom={STARTER}
+      onClose={() => {}}
+      onCreated={(id) => created.push(id)}
+      open
+    />,
+  );
+  const guide = (await view.findByLabelText(
+    "Instructions",
+  )) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(guide.value).toBe("Keep every answer to three bullets."),
+  );
+  await user.clear(guide);
+  await user.type(guide, "Answer in one line.");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  expect(fileWrites).toEqual([]);
+  expect(changes).toHaveLength(1);
+  expect(changes[0]?.body.ownInstructions).toBe("Answer in one line.");
+  expect(changes[0]?.body).not.toHaveProperty("roleDescription");
 });
 
 test("a copy of the starter Bot whose Instructions aren't touched sends neither them nor its description", async () => {

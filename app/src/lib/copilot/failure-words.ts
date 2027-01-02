@@ -17,6 +17,15 @@
  * on." offers Continue (`asksToCarryOn`, which the server's own sentences use). So only an entry that
  * already offers Continue ends that way.
  */
+import {
+  ANSWER_NOT_SENT,
+  ANSWER_UNREACHED,
+  ANSWER_UNREACHED_DESKTOP,
+  NOT_SENT,
+  UNREACHED_NOT_SENT,
+  UNREACHED_NOT_SENT_DESKTOP,
+} from "@openbot/shared/unsent-words";
+import { pageSurface } from "@/lib/desktop/shell";
 
 /** The one thing a failure notice tells the person they can do. */
 export type FailureWay =
@@ -35,11 +44,23 @@ export type FailureWay =
   | "check-first";
 
 export type FailureWords = {
-  /** What the person reads. */
+  /** What the person reads, in a browser tab (and, where `inDesktop` is absent, in Desktop too). */
   readonly words: string;
+  /**
+   * What the person reads in OpenBot Desktop's window, where the thing to do differs there: quitting
+   * and reopening the app, which a browser tab has no way to do.
+   */
+  readonly inDesktop?: string;
   /** The one thing it tells them to do. */
   readonly way: FailureWay;
 };
+
+/** An entry's words where this page is (`pageSurface`): its Desktop words in Desktop's window. */
+export function wordsHere(entry: FailureWords): string {
+  return pageSurface() === "desktop" && entry.inDesktop
+    ? entry.inDesktop
+    : entry.words;
+}
 
 export const FAILURE_WORDS = {
   /** Upstream words that named something by its id, which is no person's to read. */
@@ -81,27 +102,25 @@ export const FAILURE_WORDS = {
       "OpenBot couldn't go on with the Bot's reply, so it stopped before it finished. What it saved is shown here. Tell it to carry on, or ask an admin if this keeps happening.",
     way: "carry-on",
   },
-  /** OpenBot answered the message and refused it, with no words for the person. Offers Try again. */
-  runNotStarted: {
-    words:
-      "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
-    way: "try-again",
-  },
   /** OpenBot answered opening the conversation and refused it, with no words for the person. */
   connectNotOpened: {
     words:
       "OpenBot couldn't open this conversation. Try again, or ask an admin if it keeps happening.",
     way: "try-again",
   },
-  /** The message never reached OpenBot. Offers Try again. */
+  /**
+   * The message never reached OpenBot. Offers Try again. Every send says it, Home's, a group's and
+   * OpenBot Mobile's too, so it lives with the phone's copy (shared/unsent-words.ts).
+   */
   runUnreached: {
-    words:
-      "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+    words: UNREACHED_NOT_SENT,
+    inDesktop: UNREACHED_NOT_SENT_DESKTOP,
     way: "try-again",
   },
   /** Opening the conversation never reached OpenBot. */
   connectUnreached: {
-    words: "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.",
+    words: "Couldn't reach OpenBot. Check your connection and try again.",
+    inDesktop: "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.",
     way: "try-again",
   },
   /** A Bot whose setup OpenBot can't run, though it is still the person's. */
@@ -156,14 +175,29 @@ export const FAILURE_WORDS = {
       "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.",
     way: "carry-on",
   },
-  /** A message that never left the browser, its words back in the box. Offers Try again. */
+  /**
+   * A message OpenBot answered and failed, with no words for the person, or that never left the
+   * browser, its words back in the box: the one sentence every send says for it (a Bot's main chat,
+   * a subthread, a group, Home, OpenBot Mobile), so the chat keeps none of its own. Offers Try again.
+   * Shared with OpenBot Mobile (shared/unsent-words.ts).
+   */
   notSent: {
-    words: "Your message wasn't sent. Try again.",
+    words: NOT_SENT,
     way: "try-again",
   },
-  /** An answer to a Bot's question that never left the browser. */
+  /**
+   * An answer to a Bot's question that never left the browser, and every answer to a Bot's request
+   * or question OpenBot answered and failed with no sentence for the person (an approval, a choice, a
+   * file, a reply: lib/channels/unsent.ts `answerLine`). Shared with OpenBot Mobile.
+   */
   answerNotSent: {
-    words: "Your answer wasn't sent. Try again.",
+    words: ANSWER_NOT_SENT,
+    way: "try-again",
+  },
+  /** An answer nothing answered. Shared with OpenBot Mobile. */
+  answerUnreached: {
+    words: ANSWER_UNREACHED,
+    inDesktop: ANSWER_UNREACHED_DESKTOP,
     way: "try-again",
   },
   /** An answer sent while the Bot was still going. */

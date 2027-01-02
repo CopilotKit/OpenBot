@@ -28,6 +28,7 @@ import {
   shareForBot,
 } from "./approval-words";
 import { Text } from "./components";
+import { BotMarkdown } from "./components/bot-markdown";
 import {
   isPauseVerdict,
   PAUSE_ANSWERS,
@@ -37,6 +38,7 @@ import {
   pausedOutcomeOf,
   pausedOutcomeSaid,
 } from "./run-paused";
+import { answerSaid } from "./unsent";
 
 /**
  * The cards a person answers what waits on them with: an approval, a question, and a run paused at its limit, and
@@ -107,12 +109,9 @@ export function useAnswering({
     if (outcome) {
       setPausedSaid((said) => ({ ...said, [id]: pausedOutcomeSaid(outcome) }));
       await refreshList();
-    } else
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
+    }
+    // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+    else setError(answerSaid(failure));
     setBusy("");
   }
   async function respond(id: string) {
@@ -277,10 +276,9 @@ export function QuestionCard({
           <Text variant="label">{question.question}</Text>
         </>
       ) : null}
+      {/* Why it asks, in the Bot's own words: drawn as the chat draws its reply. */}
       {question.why ? (
-        <Text tone="muted" className="text-sm leading-5">
-          {question.why}
-        </Text>
+        <BotMarkdown size="card-muted" text={question.why} />
       ) : null}
       <View className="mt-2 gap-2">
         <TextField>

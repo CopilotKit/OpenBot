@@ -18,7 +18,7 @@ export function opensAsGroup(channel: {
  * routine's conversation, the Bot it was started with, whoever was added later; for any other, its
  * first Bot. Undefined for a conversation with no Bot.
  *
- * FOUND ON STAGING (1.5, E2E 317): a subthread started from General Assistant's chat opened under
+ * SEEN IN REAL USE: a subthread started from General Assistant's chat opened under
  * Knowledge once Knowledge was added, because the server put the Bots in the order of their ids.
  */
 export function botItSitsUnder(channel: {

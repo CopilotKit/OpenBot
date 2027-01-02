@@ -107,6 +107,10 @@ import {
   useHidingHeader,
 } from "../hiding-header";
 import { IconChevronRight, IconTool } from "../icons";
+import {
+  ConversationMenu,
+  drawsConversationMenu,
+} from "../main-chat/conversation-menu";
 import { conversationOf, showConversation } from "../on-screen";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
@@ -127,6 +131,7 @@ import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useToolNames } from "../tool-names";
+import { unsentSaid } from "../unsent";
 import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -300,6 +305,8 @@ export function SharedConversation({
   const redesign = useRedesign(Boolean(me)).on;
   const deployment = useLoad(queries.deployment(), Boolean(me)).data;
   const attaching = redesign && sharedAttachingOffered(deployment);
+  // Its bar's options, in the new design (../main-chat/conversation-menu.tsx).
+  const menu = drawsConversationMenu(conversation, redesign);
   const chatFiles = useChatFiles(channelId);
   // Take over pressed, or its answer: null while the conversation's own reading stands.
   const [taking, setTaking] = useState<DriverState | null>(null);
@@ -667,7 +674,12 @@ export function SharedConversation({
       noteSharedRefusal(failure);
       setText(text);
       setPicked(picked);
-      setError(said(failure, "Your message could not be sent."));
+      // Said as every send says it (../unsent.ts), a shared refusal by its code.
+      setError(
+        failure instanceof ApiError
+          ? sharedFailureSaid(failure.code, unsentSaid(failure))
+          : unsentSaid(failure),
+      );
     } finally {
       setSending(null);
       settle();
@@ -917,7 +929,25 @@ export function SharedConversation({
                 </View>
               </KeyboardBar>
             </Animated.View>
-            <HidingHeader shown={hiding.shown} back={Boolean(back)}>
+            <HidingHeader
+              shown={hiding.shown}
+              back={Boolean(back)}
+              /*
+               * The new design: its bar ends in Subthread options, as the web app's shared conversation and every other
+               * conversation's bar: People in this group, Rename, Pin, Archive, and Leave group or Delete
+               * (../main-chat/conversation-menu.tsx). Its heading still opens its people.
+               */
+              {...(menu
+                ? {
+                    trailing: (
+                      <ConversationMenu
+                        addPeople={false}
+                        conversation={conversation}
+                      />
+                    ),
+                  }
+                : {})}
+            >
               <SharedHeading
                 title={title}
                 bots={bots}
@@ -933,7 +963,8 @@ export function SharedConversation({
             {here.length ? (
               <View
                 pointerEvents="none"
-                className="absolute right-4"
+                // Beside the options where the bar ends in them (a 44pt glyph), else at the bar's end.
+                className={menu ? "absolute right-[60px]" : "absolute right-4"}
                 style={{ top: headerHeight - 36 }}
                 accessible
                 accessibilityLabel={`Here now: ${listSaid(here.map((one) => one.name))}`}

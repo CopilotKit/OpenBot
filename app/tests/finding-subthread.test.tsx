@@ -12,7 +12,10 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import { useFindingHead } from "@/components/channels/finding-origin";
+import {
+  useFindingHead,
+  withOneFailureNotice,
+} from "@/components/channels/finding-origin";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -148,18 +151,45 @@ afterAll(async () => {
  * turn never named the finding, by the finding from its task's link (`useFindingHead`), and a turn
  * that couldn't finish said over the box.
  */
-function Subthread({ messages }: { messages: Message[] }) {
-  const { head, failure } = useFindingHead(SUBTHREAD, messages, true, false);
+function Subthread({
+  messages,
+  said,
+}: {
+  messages: Message[];
+  said: Said | undefined;
+}) {
+  const finding = useFindingHead(SUBTHREAD, messages, true, false);
+  // What else the conversation heard of the failure, through its one rule (`withOneFailureNotice`).
+  const { ending, refusals } = withOneFailureNotice(
+    finding,
+    said?.ending ?? null,
+    said?.refusals ?? new Map(),
+  );
   return (
     <>
-      <ChatTranscript messages={messages} {...(head ? { intro: head } : {})} />
-      {failure}
+      <ChatTranscript
+        messages={messages}
+        refusals={refusals}
+        {...(ending ? { stopped: ending } : {})}
+        {...(finding.head ? { intro: finding.head } : {})}
+      />
+      {finding.failure}
     </>
   );
 }
 
+/**
+ * What the conversation itself heard of a failure: how the latest turn ended, turns refused, and
+ * what the person sent after the Bot's answer, if anything.
+ */
+type Said = {
+  ending?: { message: string };
+  refusals?: ReadonlyMap<string, string>;
+  later?: string;
+};
+
 /** The subthread's transcript as the server keeps it: the app's line for the item, the Bot's answer. */
-function transcript(origin: Record<string, unknown> | null) {
+function transcript(origin: Record<string, unknown> | null, said?: Said) {
   const messages = (
     origin === null
       ? []
@@ -176,6 +206,9 @@ function transcript(origin: Record<string, unknown> | null) {
             },
           },
           { id: "answer", role: "assistant", content: ANSWER },
+          ...(said?.later === undefined
+            ? []
+            : [{ id: "later", role: "user", content: said.later }]),
         ]
   ) as Message[];
   const router = createRouter({
@@ -185,7 +218,7 @@ function transcript(origin: Record<string, unknown> | null) {
     routeTree: createRootRoute({
       component: () => (
         <CopilotKitProvider runtimeUrl="http://openbot.invalid/api/copilotkit">
-          <Subthread messages={messages} />
+          <Subthread messages={messages} said={said} />
         </CopilotKitProvider>
       ),
     }),
@@ -231,7 +264,7 @@ test("a worked finding's subthread opens on the finding: found by a proactive ch
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never ran held no message, so
+ * SEEN IN REAL USE: a finding's subthread whose turn never ran held no message, so
  * nothing named the finding, and it opened as an empty new subthread with the Bot's starter. Its task
  * still links to the finding: the subthread is headed by the finding from that link.
  */
@@ -274,7 +307,7 @@ test("a subthread whose turn named the finding is headed once, by that line, not
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 297): the turn named the finding, then the AI provider refused it, and the
+ * SEEN IN REAL USE: the turn named the finding, then the AI provider refused it, and the
  * subthread said nothing: the worker ran it, so the browser never heard it fail. Said once, from the
  * task, with Try again, the finding still heading it once.
  */
@@ -292,6 +325,65 @@ test("a subthread whose named turn couldn't finish says so once, with Try again"
   (await view.findByRole("button", { name: "Try again" })).click();
   await waitFor(() => expect(retried).toEqual(["task_trial"]));
   task = workOnIt("working", null);
+});
+
+/*
+ * People met this: the provider refused the finding's work, and the subthread said so twice:
+ * Couldn't finish with Try again over the box, and the transcript's own notice under the ask.
+ * One failure, one notice: the finding's.
+ */
+const SAID_TWICE =
+  "Anthropic couldn't answer this request. It has been reported.";
+
+test("a finding's work that couldn't finish has one notice, its Couldn't finish, never the transcript's as well", async () => {
+  task = workOnIt("failed", "your AI provider refused the request");
+  const view = transcript(
+    {},
+    {
+      ending: { message: SAID_TWICE },
+      refusals: new Map([[`turn-origin:${ITEM}`, SAID_TWICE]]),
+    },
+  );
+  await view.findByText("Your AI provider refused the request.");
+  await settleReactWork();
+  expect(
+    view.container.querySelectorAll('[data-slot="finding-turn-failed"]'),
+  ).toHaveLength(1);
+  expect(
+    view.queryAllByRole("group", { name: "How the turn ended" }),
+  ).toHaveLength(0);
+  expect(view.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+  task = workOnIt("working", null);
+});
+
+test("after a finding's work couldn't finish, a message the person sent that fails keeps its own notice", async () => {
+  task = workOnIt("failed", "your AI provider refused the request");
+  const view = transcript(
+    {},
+    { later: "Try it with 14 days.", ending: { message: SAID_TWICE } },
+  );
+  await view.findByText("Your AI provider refused the request.");
+  await view.findByText("Try it with 14 days.");
+  await settleReactWork();
+  expect(
+    view.container.querySelectorAll('[data-slot="finding-turn-failed"]'),
+  ).toHaveLength(1);
+  expect(
+    view.getAllByRole("group", { name: "How the turn ended" }),
+  ).toHaveLength(1);
+  task = workOnIt("working", null);
+});
+
+test("while a finding's work goes on, a turn the transcript says ended keeps its own notice", async () => {
+  task = workOnIt("working", null);
+  const view = transcript({}, { ending: { message: SAID_TWICE } });
+  await view.findByText("30-day trial");
+  expect(
+    await view.findAllByRole("group", { name: "How the turn ended" }),
+  ).toHaveLength(1);
+  expect(
+    view.container.querySelector('[data-slot="finding-turn-failed"]'),
+  ).toBeNull();
 });
 
 test("a reply the person wrote on the finding's page is their own message under the finding, never the Bot's ask", async () => {

@@ -29,6 +29,7 @@ import {
   useArchive,
   useSharedUndo,
 } from "@/components/redesign-shell/subthread-list/undo-toast";
+import { LeaveConversationDialog } from "@/components/shared-conversation/leave-conversation";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -38,7 +39,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/toast";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { conversationTitle } from "@/lib/channels/label";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -80,7 +82,70 @@ import { useStartSubthread } from "./use-start-subthread";
  *   rows here (`tools`), its Add people to Start a group, and on the narrowest phones Call does too.
  * - Wherever the head is too narrow for what it carries, what it folds (`folded`, head-fold.tsx) is a
  *   row here: the same rows, and the Chief of Staff's own (`foldedRows`) first.
+ *
+ * EVERY CONVERSATION OPENED HERE HAS IT (`optionsPlaceOf`), not only a main chat and a subthread
+ * started from one: an older conversation and one imported from ChatGPT, Claude or Grok are listed
+ * with the subthreads, and their own screen offers the same Subthread options (Pin, Rename, Move to…,
+ * Archive, Delete…). Before, those screens had no options at all, and the list's "All subthread
+ * options" opened nothing for them. A conversation whose Bot is no longer in the person's list keeps
+ * every option that is about the conversation; the ones that open the Bot are left out
+ * (`OptionsBot.unlisted`), since there is no Bot of theirs to open.
  */
+
+/**
+ * Where a conversation's options place it: a Bot's main chat, or any other conversation with a Bot,
+ * which the list of subthreads lists as one (a subthread, a Bot's handed-out work, an older or an
+ * imported conversation). `origin`: the main chat it came from, where it came from one, where its
+ * Back to {Bot} goes. Null only for a conversation with no Bot, which opens as a group on its own
+ * screen with its own menu.
+ */
+export type OptionsPlace = {
+  kind: "main" | "subthread";
+  lead: string;
+  origin: string | null;
+};
+
+export function optionsPlaceOf(channel: AgentChannel): OptionsPlace | null {
+  const lead = botItSitsUnder(channel);
+  if (lead === undefined) return null;
+  return {
+    kind: channel.main === true ? "main" : "subthread",
+    lead,
+    origin:
+      channel.main === true ? null : (channel.originConversationId ?? null),
+  };
+}
+
+/**
+ * The Bot a conversation's options speak for, as `Listed.shown` names it. `checks`: the coordinator's
+ * Bot in the new design, whose settings are Checks across Bots and whose subthreads go back to the
+ * Inbox. `unlisted`: a Bot no longer in the person's list (deleted, or no longer shared with them),
+ * named as the conversation names it.
+ */
+export type OptionsBot = {
+  id: string;
+  name: string;
+  checks?: boolean;
+  unlisted?: boolean;
+};
+
+/**
+ * Whom the open conversation's options speak for, or undefined while that isn't known or where the
+ * conversation has none (`optionsPlaceOf`). The Bot from the person's list where it is there; once
+ * the list is read and it isn't, the conversation's own Bot, `unlisted`. The conversation's screen
+ * draws the options wherever this gives a Bot, so every kind of conversation has them.
+ */
+export function optionsBotOf(
+  channel: AgentChannel,
+  listed: OptionsBot | undefined,
+  botsKnown: boolean,
+): OptionsBot | undefined {
+  const place = optionsPlaceOf(channel);
+  if (!place) return undefined;
+  if (listed) return listed;
+  if (!botsKnown) return undefined;
+  return { id: place.lead, name: channel.name, unlisted: true };
+}
 
 /** What the head hands over on a phone, where its own buttons for them are hidden. */
 export type HeadTools = {
@@ -168,12 +233,8 @@ export function ConversationOptions({
   taskDetails,
 }: {
   channel: AgentChannel;
-  /**
-   * The Bot the conversation is headed by, the main chat's own, as `Listed.shown` names it. `checks`:
-   * the coordinator's Bot in the new design, whose settings are Checks across Bots and whose subthreads
-   * go back to the Inbox.
-   */
-  bot: { id: string; name: string; checks?: boolean };
+  /** The Bot the conversation sits under (`optionsBotOf`). */
+  bot: OptionsBot;
   tools?: HeadTools;
   /** The head's call: no Move to… while one is on; Call here where the head has no room for it. */
   callSlot?: CallSlot | null;
@@ -184,7 +245,13 @@ export function ConversationOptions({
   /** Task details, where the head folded its button. */
   taskDetails?: () => void;
 }) {
-  const place = chatPlaceOf(channel);
+  const place = optionsPlaceOf(channel);
+  // Participants brings Bots into a subthread of a main chat, where the box takes their mentions.
+  const inMainChats = chatPlaceOf(channel)?.kind === "subthread";
+  // Main chats and conversations from no main chat are on the roster; a subthread of one is not.
+  const onRoster = place !== null && place.origin === null;
+  // What opens the Bot (its settings, its work, a new subthread, a routine, a group with it).
+  const botOpens = bot.unlisted !== true;
   const slotted = useCallSlot(callSlot);
   const phase = useCallPhase(callSlot);
   const inCall = phase !== "idle";
@@ -213,18 +280,20 @@ export function ConversationOptions({
     ...routinesQueryOptions(),
     select: (data) =>
       data.routines.find((one) => one.conversation.id === channel.id),
-    enabled: place?.kind === "subthread",
+    enabled: place?.kind === "subthread" && botOpens,
   });
   const [open, setOpen] = useState(false);
-  // The sidebar omits main chats. As in ConversationActions, the first roster page holds every
-  // pin. Only ask for it when opening a main chat's menu without a known row.
+  // The sidebar omits main chats, and a conversation opened from a link may be in no list read yet.
+  // As in ConversationActions, the first roster page holds every pin. Only ask for it when opening
+  // the menu of a conversation the roster lists without a known row.
   const roster = useInfiniteQuery({
     ...channelListQueryOptions(),
-    enabled: open && place?.kind === "main" && !summary,
+    enabled: open && onRoster && !summary,
   });
   const [renaming, setRenaming] = useState(false);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   // "All subthread options" in the list opens the subthread with this open.
   useEffect(() => {
     if (takeOptionsAsk(channel.id)) setOpen(true);
@@ -248,6 +317,14 @@ export function ConversationOptions({
   const archived = Boolean(summary?.archivedAt);
   // A shared conversation opens on its own screen, with its people: here it is never one.
   const group = channel.shared === true || summary?.shared === true;
+  // Delete and Leave by the one rule every menu asks: never on a main chat; Delete for its owner,
+  // Leave for anybody else in it.
+  const ends = conversationEndingsOf({
+    main: channel.main,
+    shared: group,
+    owner: summary?.owner,
+    canRename: summary?.canRename,
+  });
   const movable = maySubthreadMove({
     offered: movesBots,
     botCount: channel.agentIds.length,
@@ -261,7 +338,7 @@ export function ConversationOptions({
   });
 
   const people: Row[] =
-    (sharedOffered || folded.has("people")) && !group
+    (sharedOffered || folded.has("people")) && !group && botOpens
       ? [
           {
             key: "group",
@@ -318,37 +395,43 @@ export function ConversationOptions({
       },
   ];
   const toolRows = maybeTools.filter((row): row is Row => Boolean(row));
-  const work: Row[] = [
-    {
-      key: "tasks",
-      label: "Tasks",
-      icon: <ChatIcon.tasks />,
-      run: () => plan.openTasks(bot, chat),
-      ruleBefore: true,
-    },
-    {
-      key: "routines",
-      label: "Routines",
-      icon: <ChatIcon.routines />,
-      run: () => plan.openRoutines(bot, chat),
-    },
-    {
-      key: "goals",
-      label: "Goals",
-      icon: <ChatIcon.goals />,
-      run: () => plan.openGoals(bot, chat),
-    },
-  ];
+  const work: Row[] = !botOpens
+    ? []
+    : [
+        {
+          key: "tasks",
+          label: "Tasks",
+          icon: <ChatIcon.tasks />,
+          run: () => plan.openTasks(bot, chat),
+          ruleBefore: true,
+        },
+        {
+          key: "routines",
+          label: "Routines",
+          icon: <ChatIcon.routines />,
+          run: () => plan.openRoutines(bot, chat),
+        },
+        {
+          key: "goals",
+          label: "Goals",
+          icon: <ChatIcon.goals />,
+          run: () => plan.openGoals(bot, chat),
+        },
+      ];
   const more: Row[] = [
-    {
-      key: "bot-settings",
-      label: "Bot settings",
-      icon: <ChatIcon.botSettings />,
-      run: () =>
-        bot.checks
-          ? void navigate({ to: COORDINATOR_WORDS.openPath })
-          : openBotSettings(panel, { botId: bot.id, chatId: channel.id }),
-    },
+    ...(botOpens
+      ? [
+          {
+            key: "bot-settings",
+            label: "Bot settings",
+            icon: <ChatIcon.botSettings />,
+            run: () =>
+              bot.checks
+                ? void navigate({ to: COORDINATOR_WORDS.openPath })
+                : openBotSettings(panel, { botId: bot.id, chatId: channel.id }),
+          },
+        ]
+      : []),
     {
       key: "settings",
       label: "Global settings",
@@ -356,33 +439,51 @@ export function ConversationOptions({
       run: () => void navigate({ to: "/settings" }),
     },
   ];
+  // Out of a conversation that is going: back to the main chat it came from, else Home, as the
+  // panel beside an open conversation left it (ConversationActions' `leave`).
+  const leave = () =>
+    place.origin
+      ? navigate({
+          to: "/channel/$channelId",
+          params: { channelId: place.origin },
+        })
+      : navigate({ to: "/" });
 
   const pinLabel = pinned ? "Unpin" : "Pin";
   const pin: Row = {
     key: "pin",
     label: main ? `${pinLabel} conversation` : pinLabel,
     icon: <ChatIcon.pin />,
-    disabled: setPinned.isPending || (main && !summary && !roster.isSuccess),
+    disabled:
+      setPinned.isPending || (onRoster && !summary && !roster.isSuccess),
     run: () =>
       setPinned.mutate(
         { channelId: channel.id, pinned: !pinned },
         { onError: said },
       ),
   };
+  // The settings, a rule before the first of them.
+  const settingsRows: Row[] = more.map((row, index) =>
+    index === 0 ? { ...row, ruleBefore: true } : row,
+  );
+  const origin = place.origin;
   const rows: Row[] = main
     ? [
-        {
-          key: "new",
-          label: "New Subthread",
-          icon: <ChatIcon.newSubthread />,
-          run: () => void newSubthread.start(bot.id),
-        },
+        ...(botOpens
+          ? [
+              {
+                key: "new",
+                label: "New Subthread",
+                icon: <ChatIcon.newSubthread />,
+                run: () => void newSubthread.start(bot.id),
+              },
+            ]
+          : []),
         ...people,
         ...toolRows,
         pin,
         ...work,
-        { ...(more[0] as Row), ruleBefore: true },
-        ...more.slice(1),
+        ...settingsRows,
         {
           key: "home",
           label: "OpenBot home",
@@ -391,20 +492,25 @@ export function ConversationOptions({
         },
       ]
     : [
-        {
-          key: "back",
-          label: bot.checks ? CHECKS_SAID.back : `Back to ${bot.name}`,
-          icon: <ChatIcon.back />,
-          run: () =>
-            void (bot.checks
-              ? navigate({ to: CHECKS_SAID.backPath })
-              : navigate({
-                  to: "/channel/$channelId",
-                  params: { channelId: place.lead },
-                })),
-        },
+        // Back to the main chat it came from, as its heading's Back goes; none without one.
+        ...(bot.checks || origin
+          ? [
+              {
+                key: "back",
+                label: bot.checks ? CHECKS_SAID.back : `Back to ${bot.name}`,
+                icon: <ChatIcon.back />,
+                run: () =>
+                  void (bot.checks || !origin
+                    ? navigate({ to: CHECKS_SAID.backPath })
+                    : navigate({
+                        to: "/channel/$channelId",
+                        params: { channelId: origin },
+                      })),
+              },
+            ]
+          : []),
         // Who is in it, and Mention a Bot (the design's `team` row, left out of a group).
-        ...(group
+        ...(group || !inMainChats
           ? []
           : [
               {
@@ -437,35 +543,35 @@ export function ConversationOptions({
               },
             ]
           : []),
-        routine
-          ? {
-              key: "routine",
-              label: "Edit routine",
-              icon: <ChatIcon.routines />,
-              run: () =>
-                void navigate({
-                  to: "/routines/schedules/$routineId/edit",
-                  params: { routineId: routine.id },
-                }),
-            }
-          : {
-              key: "routine",
-              label: "Schedule a routine",
-              icon: <ChatIcon.routines />,
-              run: () =>
-                void navigate({
-                  to: "/routines/new",
-                  search: { agentId: bot.id, channelId: channel.id },
-                }),
-            },
+        ...(!botOpens
+          ? []
+          : routine
+            ? [
+                {
+                  key: "routine",
+                  label: "Edit routine",
+                  icon: <ChatIcon.routines />,
+                  run: () =>
+                    void navigate({
+                      to: "/routines/schedules/$routineId/edit",
+                      params: { routineId: routine.id },
+                    }),
+                },
+              ]
+            : [
+                {
+                  key: "routine",
+                  label: "Schedule a routine",
+                  icon: <ChatIcon.routines />,
+                  run: () =>
+                    void navigate({
+                      to: "/routines/new",
+                      search: { agentId: bot.id, channelId: channel.id },
+                    }),
+                },
+              ]),
         // The Bot's work, where the head folded its Work into this menu.
-        ...(folded.has("work")
-          ? [
-              ...work,
-              { ...(more[0] as Row), ruleBefore: true },
-              ...more.slice(1),
-            ]
-          : more),
+        ...(folded.has("work") ? [...work, ...settingsRows] : more),
         {
           key: "archive",
           label: archived ? "Unarchive" : "Archive",
@@ -478,7 +584,18 @@ export function ConversationOptions({
             ),
           ruleBefore: true,
         },
-        ...(mayDeleteConversation(channel)
+        ...(ends.leave
+          ? [
+              {
+                key: "leave",
+                label: "Leave conversation",
+                icon: <ChatIcon.leave />,
+                run: () => setLeaving(true),
+                danger: true,
+              },
+            ]
+          : []),
+        ...(ends.delete
           ? [
               {
                 key: "delete",
@@ -551,19 +668,28 @@ export function ConversationOptions({
       ) : null}
       <DeleteConversationDialog
         channelId={channel.id}
-        // Out of the subthread before it goes: back to the Bot's main chat.
-        leave={() =>
-          navigate({
-            to: "/channel/$channelId",
-            params: { channelId: place.lead },
-          })
-        }
+        // Out of the conversation before it goes (`leave`).
+        leave={leave}
         onOpenChange={setDeleting}
-        // A group never has this menu (chatPlaceOf leaves it out), so what it deletes is a subthread.
+        // A group opens on its own screen with its own menu, so what this deletes is a subthread, as
+        // the list names every row it lists beside the main chats.
         kind="subthread"
         open={deleting}
         title={title}
       />
+      {leaving ? (
+        <LeaveConversationDialog
+          channelId={channel.id}
+          leave={leave}
+          onLeft={() =>
+            shell.announce(`You left ${title || "the conversation"}.`)
+          }
+          onOpenChange={setLeaving}
+          open
+          shared={group}
+          title={title}
+        />
+      ) : null}
     </>
   );
 }

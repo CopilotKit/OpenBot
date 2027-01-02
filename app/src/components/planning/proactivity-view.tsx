@@ -1,22 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ProactivityPanelProvider } from "@/components/bot-proactivity/in-panel";
 import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { loadFailure } from "@/lib/load-failure";
+import { useProactivityInPanelValue } from "./proactivity-pages";
 
 /*
  * A BOT'S PROACTIVITY, in the panel: the Bot's own Proactivity tab, the same screen its page draws,
- * so there is one place each setting lives.
+ * so there is one place each setting lives. Its rows open their pages in the panel, over it
+ * (proactivity-pages.tsx), rather than today's pages.
  */
 export function ProactivityView({
   botId,
+  chat,
 }: {
   botId: string;
   chat: string | null;
 }) {
   const bot = useQuery(agentQueryOptions(botId));
   const listed = useListedBot();
+  const inPanel = useProactivityInPanelValue(botId, chat);
   if (bot.error)
     return (
       <p className="plan-empty" role="alert">
@@ -48,7 +53,9 @@ export function ProactivityView({
         />
         <h2 className="plan-title">{shown.name}</h2>
       </div>
-      <ProactivityTab agent={agent} />
+      <ProactivityPanelProvider value={inPanel}>
+        <ProactivityTab agent={agent} />
+      </ProactivityPanelProvider>
     </div>
   );
 }

@@ -271,7 +271,7 @@ export function handBackMutationOptions(queryClient: QueryClient) {
  * profile): the server's one main chat, on the conversation screen, which heads it "Chat with {Bot}".
  *
  * A PRESS NEVER THROWS. Every place presses it without waiting (`void open(id)`), so a refusal that
- * escaped was an uncaught error on the page: on staging (1.5, E2E 337) a member of somebody else's
+ * escaped was an uncaught error on the page: in real use a member of somebody else's
  * group got "Couldn't find that Bot." that way. A refusal stays on the page instead, as `error`, and
  * the page stays where it was. It answers whether the chat opened, for a caller that goes elsewhere
  * when it didn't.

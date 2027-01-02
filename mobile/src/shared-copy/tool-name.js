@@ -6338,9 +6338,9 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
-  "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
-  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
+  "Returns the exact date and time now, with its UTC offset, in the person's time zone (UTC when theirs is not known).",
+  "You have no clock of your own. The note on the person's message gives today's date and the hour this run began: use it for anything by the day (today, this week, 'as of today', a due date, what is late). Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day ('the last hour', 'this morning', hours or minutes until or since something). On a long job (past the note's hour, or after a wait) call it before such an answer."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6741,6 +6741,16 @@ function supersededAcknowledgements(messageIds) {
   }
   return superseded;
 }
+function latestSteers(messageIds) {
+  const latest = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer")
+      latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+var TOLD_IT = "You told it:";
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -6811,10 +6821,10 @@ var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
-  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
-  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
+  "Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then the moment a step is done, never saving the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Cancelled is only for a step you did not do at all.",
+  "You need not tick the last step: once you have answered, every open step is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
@@ -7334,6 +7344,18 @@ function approvalPhrase(action, whose, titleOf) {
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
 var SETTINGS_APP = "openbot-settings";
+function stopJobsCount(said) {
+  if (!said || typeof said !== "object")
+    return;
+  const held = said;
+  const change = held.change && typeof held.change === "object" ? held.change : said;
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return;
+}
 function settingsAsk(tool, args, target) {
   const asked = args && typeof args === "object" ? args.action : undefined;
   switch (tool) {
@@ -7563,9 +7585,7 @@ function settingsAsk(tool, args, target) {
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
     case "stop_jobs": {
-      const given = target && typeof target === "object" ? target.change?.count : undefined;
-      const named = args && typeof args === "object" ? args.tasks : undefined;
-      const count = typeof given === "number" && Number.isInteger(given) && given >= 0 ? given : Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      const count = stopJobsCount(target) ?? 0;
       if (count === 1)
         return "stop a job in this conversation";
       return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
@@ -8705,17 +8725,20 @@ function containsPhrase(haystack, needle) {
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
 var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var SHOWN_CARD_OPENING = "Shown to the person as a card above your reply:";
 var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var SHOWN_CARD_ON_OUTCOME = /^((?:Ran|Partly ran|Already done): [^\n]*?) Shown to the person as a card above your reply:[^\n]*/;
+var SHOWN_CARD_NOTE = /\s*Shown to the person as a card above your reply:[^\n]*\s*$/;
 var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
   if (!card)
     return outer;
-  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+  return withoutNoteField(outer) ?? outer.replace(SHOWN_CARD_ON_OUTCOME, "$1").replace(SHOWN_CARD_NOTE, "").replace(UNSEEN_CARD_NOTE, "");
 }
 function withoutNoteField(text) {
   const trimmed = text.trim();
@@ -8730,7 +8753,7 @@ function withoutNoteField(text) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     return;
   const { [NOTE_FIELD]: note, ...answer } = parsed;
-  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
+  return typeof note === "string" && (note.startsWith(UNSEEN_CARD_OPENING) || note.startsWith(SHOWN_CARD_OPENING)) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -8744,7 +8767,7 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(SHOWN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {
@@ -11328,6 +11351,7 @@ export {
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  TOLD_IT,
   activityLookRun,
   appName,
   approvalPhrase,
@@ -11343,6 +11367,7 @@ export {
   formatTime,
   knowShortenedToolNames,
   knowToolTitles,
+  latestSteers,
   lookRunning,
   lookSentences,
   lookWaitsOnYou,
@@ -11352,6 +11377,7 @@ export {
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
+  readTaskReport,
   readToolName,
   researchRoleOfToolName,
   routinesAsk,

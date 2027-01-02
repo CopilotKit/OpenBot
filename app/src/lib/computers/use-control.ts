@@ -21,10 +21,23 @@ import {
 } from "./control";
 import { nextReadIn, STEADY_READS } from "./poll-pace";
 
-type Action = "take" | "release" | "cancel";
+export type ControlAction = "take" | "release" | "cancel";
+type Action = ControlAction;
 type Snapshot = {
   control: ControlState | null;
   busy: boolean;
+  /**
+   * What the press that is going asks for, while `busy`: every view of this computer says the same ("Handing back…")
+   * from the press until the server's answer, the status line and the button alike. One view saying "You have control"
+   * while another offered Take control was the wheel read two ways.
+   */
+  changing: Action | null;
+  /**
+   * When a press last turned the wheel (the server's answer to it), by the page's clock: every control on it, a
+   * Take control just under the pointer or a Hand back in the screen the take opened, lets that double click pass
+   * (lib/swap-press.ts).
+   */
+  turnedAt: number | null;
   problem: string | null;
   /**
    * The last read was refused because this person may not reach the Bot's computer (`BOT_GONE`): a teammate on a
@@ -36,6 +49,8 @@ type Snapshot = {
 const EMPTY: Snapshot = {
   control: null,
   busy: false,
+  changing: null,
+  turnedAt: null,
   problem: null,
   refused: false,
 };
@@ -104,8 +119,8 @@ function createControlStore(computerId: string): ControlStore {
     if (paced === null) return;
     /*
      * A READ THAT FAILED IS ASKED AGAIN LATER EACH TIME, never sooner than the server said, and not on
-     * a timer at all when asking again can't change the answer (`failure-wait.ts`). Found on staging
-     * (build 333): a computer that could not be reached was asked every second for as long as the
+     * a timer at all when asking again can't change the answer (`failure-wait.ts`). Seen in real
+     * use: a computer that could not be reached was asked every second for as long as the
      * conversation stayed open, and a 429 was asked again a second later whatever it said, so one tab
      * was refused on every other read too. Looking at the window again, or a hint about this
      * computer, still reads at once.
@@ -230,7 +245,7 @@ function createControlStore(computerId: string): ControlStore {
     }
     version++;
     reading?.abort();
-    publish({ ...snapshot, busy: true, problem: null });
+    publish({ ...snapshot, busy: true, changing: action, problem: null });
     try {
       const next =
         action === "take"
@@ -247,6 +262,8 @@ function createControlStore(computerId: string): ControlStore {
         ...snapshot,
         control: next ?? control,
         busy: false,
+        changing: null,
+        turnedAt: next ? Date.now() : snapshot.turnedAt,
         problem: next
           ? null
           : "Control could not be changed. Check the connection and retry.",
@@ -256,6 +273,7 @@ function createControlStore(computerId: string): ControlStore {
       publish({
         ...snapshot,
         busy: false,
+        changing: null,
         problem: "The computer could not be reached. Retry when it reconnects.",
       });
       return false;

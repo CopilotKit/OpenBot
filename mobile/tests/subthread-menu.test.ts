@@ -159,6 +159,7 @@ test("the bar's menu on a subthread puts the settings after the subthread's own 
   });
   expect(ids(rows)).toEqual([
     "back-to-bot",
+    "participants",
     "add-people",
     "files",
     "rename",
@@ -183,15 +184,16 @@ test("each group after the first is drawn as its own section, with a line before
   );
   expect(actions.map((action) => action.id)).toEqual([
     "back-to-bot",
+    "participants",
     "section-1",
     "section-2",
   ]);
-  expect(actions[1]?.displayInline).toBe(true);
-  expect(actions[2]?.subactions?.map((action) => action.id)).toEqual([
+  expect(actions[2]?.displayInline).toBe(true);
+  expect(actions[3]?.subactions?.map((action) => action.id)).toEqual([
     "archive",
     "remove",
   ]);
-  expect(actions[2]?.subactions?.[1]?.attributes?.destructive).toBe(true);
+  expect(actions[3]?.subactions?.[1]?.attributes?.destructive).toBe(true);
 });
 
 test("a group's menu has People in this group, its details, in Add people's place", () => {
@@ -202,9 +204,13 @@ test("a group's menu has People in this group, its details, in Add people's plac
     group: true,
     subthread: bar({ botCount: 2 }),
   });
-  expect(ids(rows).slice(0, 2)).toEqual(["back-to-bot", "people-in-group"]);
+  expect(ids(rows).slice(0, 3)).toEqual([
+    "back-to-bot",
+    "participants",
+    "people-in-group",
+  ]);
   expect(ids(rows)).not.toContain("add-people");
-  expect(rows[1]?.title).toBe("People in this group");
+  expect(rows[2]?.title).toBe("People in this group");
 });
 
 test("a row's All subthread options opens the subthread with its whole menu, the bar's own, and strands no details", () => {
@@ -222,9 +228,10 @@ test("a row's All subthread options opens the subthread with its whole menu, the
   expect(read("src", "main-chat", "use-main-chat.tsx")).toContain(
     "runChatRow(",
   );
-  // A group's details stay reachable: People in this group opens them, from the bar and the sheet alike.
+  // A group's details stay reachable: People in this group opens them (a shared conversation's, its people), from the
+  // bar and the sheet alike (chat-menu.test.ts holds `peopleRowScreen` to each).
   expect(read("src", "main-chat", "run-chat-row.ts")).toMatch(
-    /"people-in-group"\)[\s\S]{0,300}pathname: "\/conversation-info"/,
+    /"people-in-group"\)[\s\S]{0,300}pathname: peopleRowScreen\(shared\)/,
   );
   expect(read("app", "_layout.tsx")).toContain('name="subthread-options"');
 });
@@ -241,10 +248,14 @@ test("the new design's sheets and questions say the design's words; the old desi
     "The Bot you choose gets this subthread and responds from here.",
   );
   expect(copied.MOVE_SUBTHREAD.placeholder).toBe("Search Bots");
-  // Delete names what it deletes (FOUND ON STAGING, 1.5, 351: a group was asked "Delete subthread?").
+  // Delete names what it deletes (SEEN IN REAL USE: a group was asked "Delete subthread?").
   expect(copied.DELETE_BY_KIND.confirm).toBe("Delete");
   expect(copied.DELETE_BY_KIND.subthread.title).toBe("Delete subthread?");
   expect(copied.DELETE_BY_KIND.group.title).toBe("Delete group?");
+  // The menu's row names the same thing as the question it opens, in both apps (SEEN ON THE PHONE: a group's owner
+  // was offered "Delete subthread", which asked "Delete group?").
+  expect(copied.DELETE_BY_KIND.subthread.menu).toBe("Delete subthread");
+  expect(copied.DELETE_BY_KIND.group.menu).toBe("Delete group");
   expect(copied.deleteByKindOutcome("group", "", "personal")).toBe(
     "This group and all its messages will be deleted. Its Bots stay. You can't undo this.",
   );

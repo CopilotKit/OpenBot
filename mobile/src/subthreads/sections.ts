@@ -121,7 +121,7 @@ export function matchesDriver(
 /**
  * Whether the filter shows a row: its driver's, or one waiting on the person whoever drives it. A filter never hides
  * what a Bot asks the person, so work a Bot drives that asks is in For review under You're driving too; dismissed or
- * put off for Later, the driver decides again. The server's list keeps the same rows. FOUND ON STAGING (1.5, 258): a
+ * put off for Later, the driver decides again. The server's list keeps the same rows. SEEN IN REAL USE: a
  * task a Bot handed out asked a question, and You're driving showed it nowhere.
  */
 export function shownByFilter(

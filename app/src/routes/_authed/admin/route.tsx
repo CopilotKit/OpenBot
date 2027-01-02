@@ -33,7 +33,7 @@ export const Route = createFileRoute("/_authed/admin")({
 function RouteComponent() {
   /*
    * Neither design's frame until the design is known (`useFrameDesign`): not known is never today's
-   * Admin. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment read answered 503, and Admin was
+   * Admin. SEEN IN REAL USE, 1 JAN 2027: the deployment read answered 503, and Admin was
    * drawn in today's frame and stayed so. A failed read is the error page saying OpenBot isn't
    * answering, and asking again.
    */

@@ -32,7 +32,7 @@ import { settleReactWork } from "./settle-react-work";
  * answers listConversations as the server does: a subthread (one the person started from the main
  * chat, or a task its Bot handed out) is on a Bot's list only with withSubthreads.
  *
- * FOUND ON STAGING (1.5, candidate 237): a task the Bot started and a subthread where it asked never
+ * SEEN IN REAL USE: a task the Bot started and a subthread where it asked never
  * appeared in the list, even after a reload: the list read the Bot's conversations without its
  * subthreads, and the live event for a conversation the roster doesn't hold read no list again.
  */
@@ -236,16 +236,14 @@ function view() {
 }
 
 const rows = (root: HTMLElement) =>
-  Array.from(root.querySelectorAll<HTMLElement>("button[data-topic]")).map(
-    (button) => button.dataset.ref,
+  Array.from(root.querySelectorAll<HTMLElement>("a[data-topic]")).map(
+    (row) => row.dataset.ref,
   );
 
 const forReview = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="review"] button[data-topic]',
-    ),
-  ).map((button) => `${button.dataset.ref} ${button.dataset.stateKey}`);
+    root.querySelectorAll<HTMLElement>('[data-group="review"] a[data-topic]'),
+  ).map((row) => `${row.dataset.ref} ${row.dataset.stateKey}`);
 
 /** A line the Bot said in a conversation, as the conversation-events socket brings it. */
 function botSaid(channelId: string, text: string) {

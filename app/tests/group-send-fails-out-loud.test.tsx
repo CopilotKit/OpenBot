@@ -36,7 +36,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * A MESSAGE TO A GROUP THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT.
  *
- * FOUND ON STAGING E2E (build 317): once a subthread was a group, its sends went to the group's
+ * SEEN IN REAL USE: once a subthread was a group, its sends went to the group's
  * messages, and a send that failed said "Couldn't reach OpenBot. Check your connection and try
  * again." as red text over the box, with no notice and no Try again, on both engines. A conversation
  * with one Bot says it as the app's notice ("How the turn ended"), with Try again sending the same

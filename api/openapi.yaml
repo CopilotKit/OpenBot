@@ -26,7 +26,7 @@ info:
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
-    An app that starts a Bot's turn through this API (sendConversationMessage, carryOnConversation) says which of the Bot's results it draws as cards in the header `OpenBot-Cards`: a JSON object, the same one a run the web app starts sends in its forwardedProps as `openbotCards`, such as `OpenBot-Cards: {"tools":["suggest_next_step"],"appAccess":true}`. `tools` names each tool whose result the app draws as a card, by its name or its ref (`openbot-settings/add_custom_mcp`); `appAccess` says it draws the card for an app the Bot can't use yet (connect, another account). The turns that answer are told these, so a Bot points the person to a card only where the app draws one, and says the step in words, with a link, where it doesn't. Optional: without it, or with a value that isn't such an object, the turn is told no card is drawn, as for a message from Slack. Nothing is refused for it, and a server from before it ignores it.
+    An app that starts a Bot's turn through this API (sendConversationMessage, carryOnConversation) says which of the Bot's results it draws as cards in the header `OpenBot-Cards`: a JSON object, the same one a run the web app starts sends in its forwardedProps as `openbotCards`, such as `OpenBot-Cards: {"tools":["suggest_next_step"],"appAccess":true}`. `tools` names each tool whose result the app draws as a card, by its name or its ref (`openbot-settings/add_custom_mcp`), and each kind of app answer it draws as a card of its own as `result/` and the kind (`result/events`, `result/emails`, `result/messages`, `result/files`, `result/pages`, `result/tasks`, `result/contacts`); `appAccess` says it draws the card for an app the Bot can't use yet (connect, another account). The turns that answer are told these, so a Bot points the person to a card only where the app draws one, and says the step in words, with a link, where it doesn't. Optional: without it, or with a value that isn't such an object, the turn is told no card is drawn, as for a message from Slack. Nothing is refused for it, and a server from before it ignores it.
 
     Every answer carries `X-Request-Id`, the id OpenBot's server logs the request under, and a problem's requestId is the same id. So does every other answer under /api, the four addresses outside /api/v2 included. Quote it when reporting a failure, so the request can be found in the server's logs.
 
@@ -355,7 +355,7 @@ paths:
         - Bots
       operationId: createBot
       summary: Create a Bot
-      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
+      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
       security:
         - webSession: []
         - appOAuth:
@@ -2781,7 +2781,7 @@ paths:
         - Organization settings
       operationId: previewAppsNarrowing
       summary: Preview which Bots lose an app when who may give it narrows
-      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. An app, a skill or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
+      description: 'Say what one narrowing of who may give an app, named in the body (AppsNarrowing), would take back, without changing anything, the same way previewAppsLockDown says it for locking down (AppsLockDownPreview): one app kept to administrators (app with ownerGrants, as updateApp sets it), teams taken off one app (app with removeTeams, as updateAppTeamGrants takes them, the last one included, and with addTeams where the same change grants it to others), or a team deleted (deleteTeam, as deleteTeam drops its grants). A Bot loses the app when its owner may no longer give it once the change is made, or, where the app stays granted to teams, when its owner is in a team that has it now and in none that will; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewAllChanges, it also says it for the other narrowings updateApp makes: an app put back to the default for who may give it (app with ownerGrants null, which takes it only where the default keeps it to administrators), an app no longer given to every Bot (app with everyBot false), and a server added by its address made just the caller''s (app with visibility private). Those last two take back what no owner gave, so every Bot that loses it counts, an administrator''s included: what giving it to every Bot gave, and the server from every Bot the caller doesn''t own. Where getDeployment says skillsNarrowingPreview, it also says it for teams taken off a skill (skill with removeTeams, and any addTeams, as updateSkillTeamGrants takes them), and a team deleted also counts the skills granted to it, each in skills: a Bot loses a skill when its owner put it there under a team they are in now and in none that will have it; a Bot an administrator owns keeps it. Where getDeployment says appsNarrowingPreviewFirstTeams, it also says it for an app given its first teams (app with addTeams alone, as updateAppTeamGrants or replaceAppTeamGrants grants them to an app no team had): every owner could give it before, so a Bot loses it when its owner is in none of those teams; a Bot an administrator owns keeps it. An app some team already has takes nothing back that way. An app, a skill or a team that isn''t there takes nothing back, so it answers none, and so does a change updateApp would refuse or that changes nothing. Any other mix is refused. The narrowing travels in the body, so a change of any size is asked about whole. It is safe: it writes nothing and keeps no answer, and sending it again, with the same Idempotency-Key or another, reads it afresh. Only an administrator may ask, apart from app with visibility private, which whoever updateApp lets make that server just theirs may ask too. Where appsNarrowingPreview in getDeployment is absent or false, as from an older OpenBot, this is not served.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -4988,7 +4988,7 @@ paths:
         - Conversations
       operationId: takeOverConversation
       summary: Take over a subthread or a shared conversation
-      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, until somebody takes it over). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn''t in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot''s turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).'
+      description: 'Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot''s turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot''s computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, from its first message until somebody takes it over; before anything is said in it, nobody). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn''t in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot''s turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).'
       security:
         - webSession: []
         - appOAuth:
@@ -11247,7 +11247,7 @@ paths:
         - Bot grants
       operationId: replaceAppTeamGrants
       summary: Grant an app to teams
-      description: Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
+      description: Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it off Bots as updateAppTeamGrants does, and previewAppsNarrowing says first how many.
       security:
         - webSession: []
         - appOAuth:
@@ -11302,7 +11302,7 @@ paths:
         - Bot grants
       operationId: updateAppTeamGrants
       summary: Grant an app to some teams, or take it from some
-      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app.
+      description: Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served. Where getDeployment says appsNarrowingPreview, previewAppsNarrowing with app and removeTeams says first how many Bots lose the app. Where getDeployment says appsNarrowingPreviewFirstTeams, granting an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an admin owns, and taking those teams off again gives none of it back; previewAppsNarrowing with app and addTeams alone says first how many Bots lose it.
       security:
         - webSession: []
         - appOAuth:
@@ -22602,7 +22602,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch. With connectedApps none, the copy starts with none of the caller''s connected apps (see BotConnectedApps). Sent with no body, it is copied as before.'
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch. With connectedApps none, the copy starts with none of the caller''s connected apps (see BotConnectedApps). Sent with no body, it is copied as before. The copy carries the original''s instructions only for a caller who may manage the original; anybody else''s copy gets its name, picture and the description they can read, or a plain one, and runs on that.'
       security:
         - webSession: []
         - appOAuth:
@@ -33766,7 +33766,7 @@ paths:
         - Conversations
       operationId: stopConversationRun
       summary: Stop a Bot's run in a conversation
-      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
+      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run that has ended, whose Stop also stopped something it left going (a step the person allowed, or the turn that went on from one), answers 202 and still says how it ended, a success as 200 is. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
       security:
         - webSession: []
         - appOAuth:
@@ -33790,7 +33790,7 @@ paths:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
         '202':
-          description: The run is being stopped. Its outcome is null until it ends.
+          description: The run is being stopped, and its outcome is null until it ends. Or the run had ended, and what it left going was stopped now; its outcome then says how the run itself ended.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -44797,7 +44797,7 @@ components:
           description: The subtitle under its name. May be empty.
         roleDescription:
           type: string
-          description: What it does, in its owner's words.
+          description: 'What it does, in its owner''s words. Empty for a caller who can''t manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot''s instructions reach only whoever may manage it.'
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
@@ -45080,6 +45080,7 @@ components:
           $ref: '#/components/schemas/BotIsolated'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+          description: What a Bot with no endpoint is told, 1 to 5000 characters once trimmed, kept apart from roleDescription, which the people who use it read. Only whoever may manage the Bot reads them back (getBotDetermined). Absent, the Bot runs on its roleDescription, as before, and that roleDescription is then shown only to whoever may manage it. Ignored with an endpoint. A server older than this keeps them only for the starter Bot; getDeployment says botInstructionsOnCreate where every Bot keeps them.
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.
@@ -46327,6 +46328,9 @@ components:
         triggerSamples:
           type: boolean
           description: 'Whether runGoalTriggerSample is served: a goal started now as if one of its triggers had received an event it listens for. Absent from a server older than it, which doesn''t serve it.'
+        botInstructionsOnCreate:
+          type: boolean
+          description: 'Whether createBot keeps instructions as what a Bot with no endpoint is told, apart from its roleDescription. Absent from a server older than it, which keeps them only for the starter Bot and runs every other Bot on its roleDescription: an app there sends what the Bot is told as roleDescription.'
         partialSkillChanges:
           type: boolean
           description: 'Whether updateSkill is served, which changes only the fields it is sent and a skill''s tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.'
@@ -46511,6 +46515,9 @@ components:
         skillsNarrowingPreview:
           type: boolean
           description: 'Whether previewAppsNarrowing also says which Bots lose a skill: for teams taken off a skill (skill with removeTeams), and, for a team deleted, for each skill granted to it, in its answer''s skills. Taking teams off a skill, or deleting a team it is granted to, then takes it off those Bots at once, and granting it again gives none of it back. Absent or false, as from an older OpenBot, it refuses skill, its answer has no skills, and an app says no count before taking teams off a skill.'
+        appsNarrowingPreviewFirstTeams:
+          type: boolean
+          description: Whether previewAppsNarrowing also takes an app given its first teams (app with addTeams alone), and giving an app no team had its first teams takes it at once off each Bot whose owner is in none of them, apart from a Bot an administrator owns, so taking those teams off again gives none of it back. Absent or false, as from an older OpenBot, it refuses addTeams without removeTeams, and an app says no count before giving an app its first teams.
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -48854,7 +48861,7 @@ components:
             $ref: '#/components/schemas/NarrowingPreviewSkill'
     AppsNarrowing:
       type: object
-      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams). Any other mix is refused.'
+      description: 'One narrowing of who may give an app, as previewAppsNarrowing reads it: app with ownerGrants, app with removeTeams (and any addTeams), deleteTeam alone, or, where getDeployment says appsNarrowingPreviewAllChanges, app with everyBot or app with visibility, or, where getDeployment says skillsNarrowingPreview, skill with removeTeams (and any addTeams), or, where getDeployment says appsNarrowingPreviewFirstTeams, app with addTeams alone. Any other mix is refused.'
       additionalProperties: false
       properties:
         app:
@@ -48862,7 +48869,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility.
+          description: The app whose audience narrows, as listApps names it. Sent with ownerGrants, removeTeams, everyBot or visibility, or, where getDeployment says appsNarrowingPreviewFirstTeams, with addTeams alone.
         ownerGrants:
           oneOf:
             - type: string
@@ -48902,7 +48909,7 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams.'
+          description: 'With app and removeTeams: teams granted that app in the same change (updateAppTeamGrants with addTeams), so a Bot whose owner is in one of them keeps it; with skill and removeTeams, the same for that skill (updateSkillTeamGrants with addTeams). Never a team also in removeTeams. Where getDeployment says appsNarrowingPreviewFirstTeams, with app alone: the first teams granted an app no team had, so a Bot whose owner is in none of them loses it.'
           items:
             type: string
             minLength: 1
@@ -49197,7 +49204,7 @@ components:
       description: 'Who drives the conversation: person, the person, as in a conversation a person started; bot, a Bot, as in a delegated task''s own conversation, which a Bot works through on its own. Take over makes it person and Hand back makes it bot. Absent from a server that predates it. An app reads absence and a value it doesn''t know alike: as person.'
     ConversationDriverPerson:
       type: string
-      description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
+      description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
     ConversationOwnedByCaller:
       type: boolean
       description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
@@ -49371,7 +49378,7 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: 'The Bots in the conversation. A subthread, a task''s or a routine''s own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.'
+          description: 'The Bots in the conversation, the Bot it was started with first, while that Bot is still in it, whoever is added later: a group''s or a shared conversation''s first Bot, one it was started with several Bots for the first given, a subthread''s the Bot of the main chat it was started from, a task''s or a routine''s own conversation its Bot. A subthread, a task''s or a routine''s own conversation sits under that Bot. The other Bots follow in no set order.'
           items:
             type: string
         threadId:
@@ -49610,7 +49617,7 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: 'The Bots in the conversation. A subthread, a task''s or a routine''s own conversation lists the Bot it was started with first, while that Bot is still in it, whoever is added later: it is the Bot the conversation sits under. The other Bots follow in no set order.'
+          description: 'The Bots in the conversation, the Bot it was started with first, while that Bot is still in it, whoever is added later: a group''s or a shared conversation''s first Bot, one it was started with several Bots for the first given, a subthread''s the Bot of the main chat it was started from, a task''s or a routine''s own conversation its Bot. A subthread, a task''s or a routine''s own conversation sits under that Bot. The other Bots follow in no set order.'
           items:
             type: string
         threadId:
@@ -51845,6 +51852,12 @@ components:
             - $ref: '#/components/schemas/TaskEnding'
             - type: 'null'
           description: The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.
+        endings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TaskEnding'
+          description: Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.
         resolvedAt:
           type:
             - string
@@ -64290,6 +64303,7 @@ components:
           type: string
         roleDescription:
           type: string
+          description: What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.
         mine:
           type: boolean
           description: Whether the caller published it.
@@ -70063,7 +70077,7 @@ components:
           $ref: '#/components/schemas/SupportAccessDuration'
           deprecated: true
           x-deprecation-date: '2026-12-31'
-          x-sunset: '2028-01-01'
+          x-sunset: '2028-07-01'
           description: 'Deprecated. Send expiresAt instead. How long from now support access stays on: 4 hours, 24 hours or 7 days.'
     SupportSession:
       type: object
@@ -77629,6 +77643,10 @@ components:
           type: number
           minimum: 0
           description: Its estimated spend, in US dollars, as BotUsageSpend says.
+        unpricedRequests:
+          type: integer
+          minimum: 0
+          description: 'How many of its model requests added nothing to estimatedUsd, because their model has no known price or they reported no token counts, as BotUsageSpend says. So an estimatedUsd of 0 with some here is not priced, rather than free. Absent from a server older than it: read that as 0.'
         lastActiveAt:
           type: string
           format: date-time
@@ -100011,11 +100029,13 @@ components:
             conversations: 182
             people: 17
             estimatedUsd: 96.46
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T15:02:11Z'
           - botId: research-assistant
             conversations: 120
             people: 23
             estimatedUsd: 61.1
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T14:40:03Z'
     BotSpendLimitExample:
       value:

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import real from "../fixtures/progress-updates-real.json";
-import { isProgressLine } from "../progress-update";
+import { isProgressLine, isWorkingPhase } from "../progress-update";
 import rule from "../progress-update-rule.json";
 
 /*
@@ -26,6 +26,19 @@ test("a refusal said as the line is dropped", () => {
   expect(isProgressLine("I can’t summarize this content.")).toBe(false);
   // A line that only mentions sorry or help later on is work.
   expect(isProgressLine("Found the help article; reading it next.")).toBe(true);
+});
+
+/*
+ * A message GPT marks as commentary is a line about the work, shown as one; a final answer, or words
+ * with no mark, are the answer. The line is one a GPT Bot's reply opened with in real use.
+ */
+test("a commentary line is a progress line, and only commentary is", () => {
+  const line =
+    "The pricing thread changed course: the team skipped the proposed A/B test. I'll separate decisions like that from updates that don't identify who approved them.";
+  expect(isWorkingPhase("commentary")).toBe(true);
+  expect(isProgressLine(line)).toBe(true);
+  for (const phase of ["final_answer", null, undefined, "", "Commentary"])
+    expect(isWorkingPhase(phase)).toBe(false);
 });
 
 test("the rule's patterns each say why", () => {

@@ -2,9 +2,7 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
   type ComponentType,
   createContext,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
-  type PointerEvent as ReactPointerEvent,
   Suspense,
   useCallback,
   useContext,
@@ -41,6 +39,7 @@ import {
   PanelPath,
   type PanelPlace,
 } from "@/lib/sidebar-layout/panel-path";
+import { ResizeGrip } from "../resize-grip";
 import { RAILS_TOGGLE_ID, useMedia, useShell } from "../shell-state";
 import { preloadPanelViews } from "./lazy-view";
 
@@ -452,7 +451,7 @@ type Restoring = PanelAddress & { chat: string | null };
  * THE PANELS THAT ARE ONE CONVERSATION'S OWN: its canvas, and its Files and links and a file from
  * them. They never go with the person to another page or another conversation, as every other panel
  * does: carried, one canvas opened in a chat stood over every page after it (the whole screen, on a
- * phone; staging build 282). ChatGPT's canvas and Claude's artifacts belong to the chat that made
+ * phone; seen in real use). ChatGPT's canvas and Claude's artifacts belong to the chat that made
  * them and are reopened from it (help.openai.com/en/articles/9930697,
  * support.claude.com/en/articles/9487310). A reload of the conversation's own address still reopens
  * them: the person asked for that address.
@@ -660,7 +659,7 @@ function WidePanel() {
       }}
       style={host.width === null ? undefined : { width: host.width }}
     >
-      <ResizeGrip />
+      <PanelGrip />
       <PanelHead />
       <PanelBody />
       <PhoneFooter />
@@ -784,10 +783,8 @@ export function panelWidth(
  * The grip on the panel's edge: drag it to resize, click it to switch between a wide panel (48% of
  * the window) and the default, or press ← and → for 32px at a time.
  */
-function ResizeGrip() {
+function PanelGrip() {
   const host = useContext(HostContext);
-  const origin = useRef(0);
-  const dragged = useRef(false);
   if (!host) return null;
   const size = (asked: number) => {
     const rails =
@@ -795,34 +792,17 @@ function ResizeGrip() {
     host.setWidth(panelWidth(asked, window.innerWidth, rails));
   };
   return (
-    <button
-      aria-controls={PANEL_ID}
-      aria-label="Toggle wider panel"
-      className="side-panel-grip"
-      onClick={(event) => {
-        if (dragged.current && event.detail) return;
+    <ResizeGrip
+      at={(clientX) => window.innerWidth - clientX}
+      controls={PANEL_ID}
+      label="Toggle wider panel"
+      now={() => host.panelRef.current?.offsetWidth ?? 0}
+      size={size}
+      toggle={() => {
         if (host.width === null) size(window.innerWidth * 0.48);
         else host.setWidth(null);
       }}
-      onKeyDown={(event: ReactKeyboardEvent<HTMLButtonElement>) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        const now = host.panelRef.current?.offsetWidth ?? 0;
-        size(now + (event.key === "ArrowLeft" ? 32 : -32));
-      }}
-      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => {
-        origin.current = event.clientX;
-        dragged.current = false;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event: ReactPointerEvent<HTMLButtonElement>) => {
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        if (Math.abs(event.clientX - origin.current) < 3) return;
-        dragged.current = true;
-        size(window.innerWidth - event.clientX);
-      }}
-      title="Drag to resize or click to toggle width"
-      type="button"
+      widens="ArrowLeft"
     />
   );
 }

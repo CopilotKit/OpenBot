@@ -387,7 +387,7 @@ test("a line in a conversation the roster is reading again for rereads only its 
   /*
    * A task's thread: the roster, read again, still does not hold it, but the new design's Subthreads
    * list does, under the Bot that spoke in it (listConversations `withSubthreads`). So that Bot's
-   * list is read again, and no other. FOUND ON STAGING (1.5, candidate 237): a task the Bot started
+   * list is read again, and no other. SEEN IN REAL USE: a task the Bot started
    * never appeared in the list until a reload.
    */
   void client.invalidateQueries({ queryKey: channelKeys.list() });

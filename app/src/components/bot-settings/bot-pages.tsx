@@ -24,6 +24,7 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { MemorySources } from "@/components/memory/sources";
+import { BrowserNotifications } from "@/components/settings/browser-notifications";
 import { Button } from "@/components/ui/button";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -34,6 +35,7 @@ import {
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import {
   AddFactPage,
@@ -231,6 +233,8 @@ function PageContent({
         <>
           <NotifyLevel bot={bot} />
           <p className="bot-settings-copy">Badges always show in OpenBot.</p>
+          {/* The same row as Settings → Notifications' "This browser", in every state. */}
+          <BrowserNotifications look="panel" />
           <After>
             <LinkRow
               icon={IconBell}
@@ -326,7 +330,13 @@ function NotifyLevel({ bot }: { bot: AgentProfile }) {
           notify.reset();
           notify.mutate({ agentId: bot.id, notify: level });
         }}
-        value={lifecycle.data?.notify ?? "all"}
+        // Never a level nobody read: none while it isn't known, and the line under it says why.
+        value={lifecycle.data ? (lifecycle.data.notify ?? "all") : null}
+      />
+      <ValueUnknownLine
+        className="bot-settings-refused"
+        read={lifecycle}
+        said={`Couldn't load how much of ${bot.name}'s work reaches you. Try again in a moment.`}
       />
       {notify.error ? (
         <p className="bot-settings-refused" role="alert">

@@ -427,6 +427,12 @@ export type DeploymentCapabilities = {
    */
   skillsNarrowingPreview?: boolean;
   /**
+   * Whether giving a connector its first teams says first how many Bots lose it
+   * (`appsNarrowingPreviewFirstTeams`): open to every owner before, it is kept to those teams' people
+   * after. False from a server that doesn't say: there that save asks for no count.
+   */
+  appsNarrowingPreviewFirstTeams?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -1185,7 +1191,7 @@ export function useRedesignAnswer(): boolean | undefined {
  * `useRedesignAnswer`, undefined while the answer is on its way (draw neither design's frame,
  * `AppFrameSkeleton`); and where the read failed with no answer kept, it throws
  * `DesignUnknownError`, so the route's error page says OpenBot isn't answering and asks again by
- * itself, never today's frame in its place. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment
+ * itself, never today's frame in its place. SEEN IN REAL USE, 1 JAN 2027: the deployment
  * read answered 503, and Admin was drawn whole in today's design and stayed so.
  */
 export function useFrameDesign(): boolean | undefined {
@@ -1228,7 +1234,7 @@ function useDesignReads(): {
  * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
  * check knows who this is, the last one kept), else undefined: draw neither design's frame.
  *
- * Unlike `useRedesignAnswer`, not knowing is never "today's design". FOUND ON STAGING BUILD 305, 1 JAN
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". SEEN IN REAL USE, 1 JAN
  * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
  * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
  * the placeholder drew today's frame whenever the answer wasn't a yes.
@@ -1569,6 +1575,8 @@ export function deploymentCapabilitiesQueryOptions() {
         appsNarrowingPreviewAllChanges:
           body.appsNarrowingPreviewAllChanges === true,
         skillsNarrowingPreview: body.skillsNarrowingPreview === true,
+        appsNarrowingPreviewFirstTeams:
+          body.appsNarrowingPreviewFirstTeams === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1790,6 +1798,17 @@ export function useOffersSkillsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.skillsNarrowingPreview === true;
+}
+
+/**
+ * Whether giving a connector its first teams says first how many Bots lose it
+ * (`appsNarrowingPreviewFirstTeams`): true once the server has said so, false from a server that
+ * doesn't, and `undefined` while the answer is on its way.
+ */
+export function useOffersAppsNarrowingPreviewFirstTeams(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreviewFirstTeams === true;
 }
 
 export function useConversationSearchWords(): boolean {

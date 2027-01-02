@@ -1,6 +1,7 @@
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
+  latestSteers,
   readDelegateResult,
   readTaskActionResult,
   readTaskReport,
@@ -22,6 +23,30 @@ function cardOf(item: TranscriptItem): string | null {
 }
 
 /**
+ * The rows where a task's app cards are drawn with its result: each task's newest result, one per
+ * task. The cards are read from the task's whole thread, so drawn under each of its results a task
+ * that carried on showed its first answer's calendar twice (`TaskAppCards`).
+ */
+export function resultsWithAppCards(
+  items: readonly TranscriptItem[],
+): ReadonlySet<string> {
+  const newest = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== "text") continue;
+    const report = readTaskReport(item.id);
+    if (report?.kind === "result") newest.set(report.taskId, item.id);
+  }
+  return new Set(newest.values());
+}
+
+/** The rows where "You told it" is drawn (`latestSteers`, shared/orchestration.ts). */
+export function steerLines(items: readonly TranscriptItem[]): Set<string> {
+  return latestSteers(
+    items.flatMap((item) => (item.kind === "text" ? [item.id] : [])),
+  );
+}
+
+/**
  * The reports drawn directly under their own task's card: nothing between them but what that task
  * itself said (its needs-you line, the line saying what the person told it, an earlier result).
  *
@@ -40,7 +65,7 @@ export function reportsUnderTheirCards(
   items.forEach((item, index) => {
     if (item.kind !== "text") return;
     const report = readTaskReport(item.id);
-    // A steer is drawn in its card, never as a message of its own.
+    // A steer is its own line, where it happened (`steerLines`), never a report under the card.
     if (!report || report.kind === "steer") return;
     for (let at = index - 1; at >= 0; at -= 1) {
       const before = items[at] as TranscriptItem;

@@ -87,6 +87,9 @@ const ada = {
 /** A picture's bytes: every value a byte can have, so a wrong turn into text shows. */
 const PICTURE = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
 
+/** How the server answers a message sent to the conversation `refused-send`. */
+let sendAnswer = { status: 503, body: "", type: "application/json" };
+
 /** The access token a request was sent with, as `Authorization: Bearer`. */
 const bearer = (request: Request) =>
   request.headers.get("authorization")?.replace(/^Bearer /, "") ?? null;
@@ -132,6 +135,15 @@ const server = Bun.serve({
         status: deploymentAnswer.status,
       });
     }
+    // A message sent to a conversation, answered as `sendAnswer` says.
+    if (
+      url.pathname === `${ORG}/conversations/refused-send/messages` &&
+      request.method === "POST"
+    )
+      return new Response(sendAnswer.body, {
+        status: sendAnswer.status,
+        headers: { "content-type": sendAnswer.type },
+      });
     // A picture, as the real server sends one: its own bytes, to be kept nowhere.
     if (url.pathname === `${ORG}/people/me/approvals/asked/pictures/shot`)
       return bearer(request)
@@ -668,6 +680,131 @@ test("a refusal arrives as ApiError with the server's sentence, status and code"
     status: 404,
     code: "DEVICE_NOT_FOUND",
   });
+});
+
+/*
+ * SEEN IN REAL USE: a Bot's main chat in the web app said a generic line for a send the server refused
+ * 503 with its own sentence, and Home and a chat said nothing answering in two different sentences. Every send on the
+ * phone says it through the same rule as the web app (src/unsent.ts, shared/unsent-words.ts): the server's sentence,
+ * one sentence for nothing answering, and never the platform's words or a status.
+ */
+test("a message that wasn't sent says the server's sentence, one sentence for no answer, and never a status", async () => {
+  const { sendConversationMessage } = await import(
+    "../src/api/generated/conversations/conversations"
+  );
+  const { unsentSaid } = await import("../src/unsent");
+  const { NOT_SENT, unsentSentence } = await import(
+    "../src/shared-copy/unsent-words"
+  );
+  const sent = () =>
+    sendConversationMessage(ORGANIZATION_ID, "refused-send", {
+      id: "m1",
+      text: "Summarise my inbox",
+    }).then(
+      () => {
+        throw new Error("the send was not refused");
+      },
+      (error: unknown) => unsentSaid(error),
+    );
+  const SAID = "Messages can't be sent right now. Try again in a moment.";
+  sendAnswer = {
+    status: 503,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "about:blank",
+      title: "Service Unavailable",
+      status: 503,
+      detail: SAID,
+    }),
+  };
+  expect(await sent()).toBe(SAID);
+  // OpenBot failing itself, with or without its own words: the one sentence every screen says for it.
+  sendAnswer = {
+    status: 500,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/internal",
+      title: "Internal error",
+      status: 500,
+      detail: "Couldn't start the run.",
+    }),
+  };
+  expect(await sent()).toBe(NOT_SENT);
+  expect(NOT_SENT).toBe(
+    unsentSentence({ reached: true, status: 500 }, "phone", "message"),
+  );
+  // Only a gateway in front of OpenBot answered, with a bare status: OpenBot not reached, as a Bot's
+  // main chat in the web app says it. SEEN IN REAL USE: the phone said "not sent" where the web said
+  // "couldn't reach".
+  sendAnswer = { status: 503, type: "text/plain", body: "" };
+  expect(await sent()).toBe(
+    "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+  );
+  // Nothing answered: the platform's fetch fails ("Network request failed" in React Native).
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError("Network request failed");
+  }) as unknown as typeof fetch;
+  try {
+    // OpenBot Mobile has nothing to quit: the connection is the thing to check. FOUND ON STAGING:
+    // every send said "Try again, or quit and reopen OpenBot.", Desktop's words.
+    expect(await sent()).toBe(
+      "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+/*
+ * An answer to a Bot's request or question says the same kinds in an answer's words, as the web app's answer boxes
+ * do. SEEN IN REAL USE: a reply in the phone's dock said "Request failed (500)." and a task's choice said a message
+ * wasn't sent.
+ */
+test("an answer that wasn't sent says the rule's answer sentences, never a status", async () => {
+  const { sendConversationMessage } = await import(
+    "../src/api/generated/conversations/conversations"
+  );
+  const { answerSaid } = await import("../src/unsent");
+  const { ANSWER_NOT_SENT, ANSWER_UNREACHED } = await import(
+    "../src/shared-copy/unsent-words"
+  );
+  const said = () =>
+    sendConversationMessage(ORGANIZATION_ID, "refused-send", {
+      id: "m2",
+      text: "Yes, go ahead",
+    }).then(
+      () => {
+        throw new Error("the send was not refused");
+      },
+      (error: unknown) => answerSaid(error),
+    );
+  sendAnswer = {
+    status: 500,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/internal",
+      title: "Internal error",
+      status: 500,
+      detail: "Couldn't start the run.",
+    }),
+  };
+  expect(await said()).toBe(ANSWER_NOT_SENT);
+  sendAnswer = {
+    status: 409,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/conflict",
+      title: "Conflict",
+      status: 409,
+      detail: "This question was already answered somewhere else.",
+    }),
+  };
+  expect(await said()).toBe(
+    "This question was already answered somewhere else.",
+  );
+  sendAnswer = { status: 502, type: "text/html", body: "<html></html>" };
+  expect(await said()).toBe(ANSWER_UNREACHED);
 });
 
 test("a 204 answers nothing", async () => {

@@ -13,7 +13,7 @@ import {
  * what the conversation itself says of them (its read names and draws every Bot in it,
  * group-known-bots.tsx) and never asks for their state, their main chat or their settings.
  *
- * FOUND ON STAGING (1.5, E2E 337): a member opening a group somebody else owned asked for the
+ * SEEN IN REAL USE: a member opening a group somebody else owned asked for the
  * owner's Bot's state (`/lifecycle`), twice, and its main chat, and the page threw "Couldn't find
  * that Bot." Every Bot read a conversation screen makes by id goes through this first.
  *

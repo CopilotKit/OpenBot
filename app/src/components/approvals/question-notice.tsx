@@ -7,7 +7,8 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { IconX } from "@/components/icons";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
+import { IconPencil, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Questionnaire,
@@ -170,6 +171,11 @@ export function shownAnswer(
 
 type QuestionPart = NonNullable<WaitingQuestion["parts"]>[number];
 
+/** A field drawn when the person asked for it (Other) takes the typing at once. */
+function focusOnOpen(field: HTMLInputElement | null) {
+  field?.focus();
+}
+
 /** The form field a decision's answer is posted under. */
 const fieldOf = (index: number) => `part-${index}`;
 
@@ -191,8 +197,13 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
 
 /**
  * A question asked in parts as a questionnaire: one decision at a time, its options as a numbered
- * list with a field for an answer in the person's own words, and Send on the last. What is sent is
- * one answer, a line per decision.
+ * list, Other for an answer in the person's own words, and Send on the last. What is sent is one
+ * answer, a line per decision.
+ *
+ * Other opens the field, as Claude Code's questions and the agent tools that copy them offer free
+ * text: a choice that opens a field, never a field drawn beside every list. A decision with no options
+ * is its field. Nothing here scrolls: every choice, the field and the row under them are drawn whole,
+ * and only what the card says gives way to a short window (lib/requests/dock-room.ts).
  *
  * One decision is a questionnaire of one, and reads as a single question: no "Question 1 of 1",
  * and one answer to send rather than answers.
@@ -208,6 +219,8 @@ export function QuestionParts({
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
+  // The decisions whose own-words field is open: Other was pressed.
+  const [ownWords, setOwnWords] = useState<ReadonlySet<number>>(new Set());
   const several = parts.length > 1;
   return (
     <Questionnaire
@@ -230,7 +243,7 @@ export function QuestionParts({
     >
       {parts.map((part, index) => (
         <QuestionnaireItem
-          className="-mx-1 max-h-[min(35dvh,14rem)] gap-2 overflow-y-auto px-1 pb-1"
+          className="-mx-1 gap-2 px-1 pb-1"
           key={fieldOf(index)}
           name={fieldOf(index)}
           required
@@ -254,13 +267,29 @@ export function QuestionParts({
               ))}
             </QuestionnaireChoices>
           ) : null}
-          <QuestionnaireInput
-            aria-label={`${part.header}, in your own words`}
-            className="min-h-8"
-            placeholder={
-              part.options ? "Or answer in your own words" : "Your answer"
-            }
-          />
+          {part.options && !ownWords.has(index) ? (
+            <Button
+              className="self-start text-muted-foreground"
+              disabled={disabled}
+              onClick={() => setOwnWords((open) => new Set(open).add(index))}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <IconPencil aria-hidden />
+              Other
+            </Button>
+          ) : (
+            <QuestionnaireInput
+              aria-label={`${part.header}, in your own words`}
+              className="min-h-8"
+              // Opened by Other: the field takes the typing at once.
+              ref={part.options ? focusOnOpen : undefined}
+              placeholder={
+                part.options ? "Or answer in your own words" : "Your answer"
+              }
+            />
+          )}
           <QuestionnaireError />
         </QuestionnaireItem>
       ))}
@@ -357,21 +386,18 @@ export function QuestionNotice({
                 : "max-h-20 space-y-1.5 overflow-y-auto"
             }
           >
+            {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
             {repeatedByChoice ? null : (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
+              <GalleryMarkdown className="card-words text-sm leading-snug">
                 {question.question}
-              </p>
+              </GalleryMarkdown>
             )}
-            {detail ? (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
-                {detail}
-              </p>
-            ) : null}
-            {question.why ? (
-              <p className="whitespace-pre-wrap text-muted-foreground text-xs">
-                {question.why}
-              </p>
-            ) : null}
+            <GalleryMarkdown className="card-words text-sm leading-snug">
+              {detail}
+            </GalleryMarkdown>
+            <GalleryMarkdown className="card-words text-muted-foreground text-xs">
+              {question.why}
+            </GalleryMarkdown>
           </div>
         ) : null}
         {!usesComposer && question.parts ? (

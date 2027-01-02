@@ -1,15 +1,19 @@
+import { DELETE_BY_KIND } from "@openbot/shared/conversation-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
+import { privacyChangeSaid } from "@/components/bot-admin/sharing/conversation-privacy";
 import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
+import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
-import { ChatIcon } from "@/components/icons";
+import { ChatIcon, IconLock, IconUsers } from "@/components/icons";
 import {
   said,
   useListedSummary,
 } from "@/components/main-chat/conversation-options";
 import { takeOptionsAsk } from "@/components/main-chat/conversation-options-request";
+import type { HeadFoldKey } from "@/components/main-chat/head-fold";
 import {
   openParticipantsPanel,
   PARTICIPANTS_WORDS,
@@ -28,16 +32,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { setConversationAudienceMutationOptions } from "@/lib/bot-sharing/mutations";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { subthreadTitle } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel } from "@/lib/channels/queries";
+import { BACK_HOME, useWayBack } from "@/lib/channels/way-back";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { queryClient } from "@/query-client";
 import { LeaveConversationDialog } from "./leave-conversation";
 import { openPeoplePanel } from "./people-line-opener";
+
+const NOTHING_FOLDED: ReadonlySet<HeadFoldKey> = new Set();
 
 type Row = {
   key: string;
@@ -58,32 +66,46 @@ type Row = {
  * - Whoever owns it (`creator` on its people: who started it, until somebody else is made its owner)
  *   has Rename and **Delete subthread**, which takes only them out while others are in it
  *   (deleteConversation). Anybody else has **Leave group** and no Rename or Delete, as the design
- *   gives a member (P:9565, H:12875).
+ *   gives a member (P:9565, H:12875). The owner of a shared conversation has Leave beside Delete, as
+ *   its row in the list does. Delete and Leave ask the one rule every menu asks
+ *   (`conversationEndingsOf`).
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
- * - Back to its lead Bot and Bot settings only where the person can use that Bot.
+ * - Back, by the one rule (`useWayBack`, shared/way-back.ts): to the Bot it was started with for whoever
+ *   started it, else the first of its Bots the person can use, never one they can't; with none of its
+ *   Bots theirs, Back to Home, where its list is. Bot settings only for a Bot of theirs.
  * - A subthread a Bot was added to (a plain group with an origin) has Participants, as any subthread
  *   does: its Bots, each to mention there, and Mention a Bot. A shared conversation has People in
  *   this group instead.
  * - Left out, as 1.5 has no way to do them in a group yet: Move to… (never in a group, P:9558) and
  *   Schedule a routine (a routine runs into a conversation with one Bot).
+ * - What the head folded for want of room (head-fold.tsx) is a row here, as in Chat options.
  */
 export function GroupOptions({
   channel,
   shared,
+  folded = NOTHING_FOLDED,
+  openFiles,
+  privacyChange,
 }: {
   channel: AgentChannel;
   /** A shared conversation; false for a plain group. */
   shared: boolean;
+  /** What the head folded into here for want of room; each is a row. */
+  folded?: ReadonlySet<HeadFoldKey>;
+  /** Opens Files and links beside it, for the row that stands for the head's button once folded. */
+  openFiles?: () => void;
+  /** Bot Admin: Keep private or Share again is the reader's to make, with whether it is private now. */
+  privacyChange?: { private: boolean };
 }) {
   const navigate = useNavigate();
   const panel = useSidePanel();
   const shell = useShell();
   const undo = useSharedUndo();
   const summary = useListedSummary(channel.id);
-  const lead = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel.agentIds[0],
-  );
+  // Where its Back goes for this reader (`useWayBack`, the one rule the head reads too).
+  const back = useWayBack(channel.agentIds);
+  const lead = back?.kind === "bot" ? back.bot : undefined;
   const openMainChat = useOpenMainChat();
   const people = useQuery({
     ...groupQueryOptions(channel.id, { shared }),
@@ -93,6 +115,11 @@ export function GroupOptions({
   // Unknown until its people are read: neither Leave nor Delete is offered on a guess.
   const self = people?.find((person) => person.userId === me?.id);
   const owner = self === undefined ? undefined : self.creator === true;
+  // Delete and Leave by the one rule every menu asks; none while who owns it is still unknown.
+  const ends =
+    owner === undefined
+      ? { delete: false, leave: false }
+      : conversationEndingsOf({ main: channel.main, shared, owner });
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -102,6 +129,9 @@ export function GroupOptions({
     if (takeOptionsAsk(channel.id)) setOpen(true);
   }, [channel.id]);
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
+  const setAudience = useMutation(
+    setConversationAudienceMutationOptions(queryClient),
+  );
   const archive = useArchive({
     offer: undo ?? ((text) => shell.announce(text)),
     announce: shell.announce,
@@ -122,6 +152,13 @@ export function GroupOptions({
       icon: <ChatIcon.back />,
       run: () => void openMainChat.open(lead.id),
     },
+    // None of its Bots is theirs: back where its list is, never a Bot they can't open.
+    back?.kind === "came-from" && {
+      key: "back",
+      label: BACK_HOME.label,
+      icon: <ChatIcon.back />,
+      run: () => void navigate({ to: BACK_HOME.to }),
+    },
     // A subthread that grew a Bot: who is in it, and Mention a Bot. Never in a shared one (P:9560).
     !shared &&
       Boolean(channel.originConversationId) && {
@@ -136,6 +173,24 @@ export function GroupOptions({
       icon: <ChatIcon.people />,
       run: () => openPeoplePanel(panel, channel.id, shared),
     },
+    folded.has("privacy") &&
+      privacyChange !== undefined && {
+        key: "privacy",
+        label: privacyChangeSaid(privacyChange.private),
+        icon: privacyChange.private ? <IconUsers /> : <IconLock />,
+        run: () =>
+          setAudience.mutate(
+            { conversationId: channel.id, private: !privacyChange.private },
+            { onError: said },
+          ),
+      },
+    folded.has("files") &&
+      openFiles !== undefined && {
+        key: "files",
+        label: FILES_AND_LINKS,
+        icon: <ChatIcon.files />,
+        run: openFiles,
+      },
     owner === true && {
       key: "rename",
       label: "Rename",
@@ -178,16 +233,17 @@ export function GroupOptions({
         ),
       ruleBefore: true,
     },
-    owner === false && {
+    ends.leave && {
       key: "leave",
       label: "Leave group",
       icon: <ChatIcon.leave />,
       run: () => setLeaving(true),
       danger: true,
     },
-    owner === true && {
+    ends.delete && {
       key: "delete",
-      label: "Delete subthread",
+      // Named as the question it opens names it ("Delete group?"), from the one wording both apps read.
+      label: DELETE_BY_KIND.group.menu,
       icon: <ChatIcon.remove />,
       run: () => setDeleting(true),
       danger: true,

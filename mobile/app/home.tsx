@@ -21,6 +21,7 @@ import { keepHomeRecipient, readHomeRecipient } from "../src/home-recipient";
 import { sendFromHome } from "../src/home-send";
 import { queries } from "../src/queries";
 import { redesignOffer } from "../src/redesign";
+import { unsentSaid } from "../src/unsent";
 import { useLoad } from "../src/use-load";
 import { usePickableBots } from "../src/use-pickable-bots";
 
@@ -127,11 +128,8 @@ export default function Home() {
         params: tagged.length ? { channelId } : { channelId, agentId: bot.id },
       });
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your message. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure));
     } finally {
       setBusy(false);
     }

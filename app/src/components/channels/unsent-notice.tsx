@@ -1,8 +1,7 @@
 import { useCallback, useState } from "react";
 import { TurnEndedNotice } from "@/components/channels/chat-transcript";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
-import { CANT_SEND_HERE } from "@/lib/channels/send-refused";
-import { unsentSaid } from "@/lib/channels/unsent";
+import { unsentNotice } from "@/lib/channels/unsent";
 import type { Failure } from "@/lib/load-failure";
 
 /**
@@ -13,7 +12,7 @@ import type { Failure } from "@/lib/load-failure";
  * said by its code, with no Try again (send-refused.ts); a hold is said calmly, with nothing to press.
  *
  * Before, each of these screens said it as red text over the box, with nothing to press: the same gap
- * a group's send had (staging E2E build 317).
+ * a group's send had (seen in real use).
  *
  * `sendAgainKey` is the box's (`Composer` `sendAgainKey`).
  */
@@ -24,20 +23,16 @@ export function useUnsentNotice(sendAgainKey: string) {
     again?: () => void;
   } | null>(null);
   /**
-   * Says `error`. `words` is the screen's own sentence for it, kept for anything the send-refusal
-   * table doesn't name (a file the server refused, a start that didn't reach OpenBot): the one the
-   * screen always said. `again` sends the same message once more, for words that never were in the
-   * box (a suggestion pressed): Try again then sends them, not the box.
+   * Says `error`. `words` is the screen's own sentence for it, kept only for a failure that never was
+   * OpenBot's answer, and a refusal for good the table doesn't name (`unsentNotice`): whatever OpenBot
+   * answered, or nothing answering, is said by the one rule. `again` sends the same message once
+   * more, for words that never were in the box (a suggestion pressed): Try again then sends them,
+   * not the box.
    */
   const say = useCallback(
     (error: unknown, words: Failure, again?: () => void) => {
-      const said = unsentSaid(error);
-      const named = !said.sendsAgain && said.ending.message !== CANT_SEND_HERE;
-      setUnsent({
-        reason: named ? said.ending : words,
-        sendsAgain: said.sendsAgain,
-        ...(again ? { again } : {}),
-      });
+      // Whatever OpenBot answered, or nothing answering, said by the one rule (lib/channels/unsent.ts).
+      setUnsent({ ...unsentNotice(error, words), ...(again ? { again } : {}) });
     },
     [],
   );

@@ -293,10 +293,8 @@ function home() {
 /** The rows of the Subthreads section, by the conversation each opens. */
 const shownIds = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="rest"] button[data-topic]',
-    ),
-  ).map((button) => button.dataset.ref);
+    root.querySelectorAll<HTMLElement>('[data-group="rest"] a[data-topic]'),
+  ).map((row) => row.dataset.ref);
 
 const filterButton = (root: HTMLElement) =>
   root.querySelector<HTMLButtonElement>("button[data-driver-filter]");
@@ -407,7 +405,7 @@ test("a main chat a server sends on the list of subthreads is never drawn as a s
 });
 
 /*
- * FOUND ON STAGING (1.5, 244): a subthread a Bot asked the person a question in listed as an ordinary
+ * SEEN IN REAL USE: a subthread a Bot asked the person a question in listed as an ordinary
  * row, with no For review section, and with the Bot's main chat open the list marked a subthread as
  * the one open. The row's own state (listConversations `state`) puts it in For review; only the open
  * conversation's own id marks a row open.
@@ -423,7 +421,7 @@ test("a subthread the server says waits on the person is in For review, an appro
   approving.state = "approval";
   /*
    * As staging's server did: the main chat sent on the list too, which drew it marked open. And
-   * holding an open question of its own (FOUND ON STAGING, 1.5, 252: For review listed the main chat
+   * holding an open question of its own (SEEN IN REAL USE: For review listed the main chat
    * itself): a main chat's question lives in its dock and Inbox, never in For review.
    */
   sendsMains = true;
@@ -459,16 +457,15 @@ test("a subthread the server says waits on the person is in For review, an appro
     const review = () =>
       Array.from(
         container.querySelectorAll<HTMLElement>(
-          '[data-group="review"] button[data-topic]',
+          '[data-group="review"] a[data-topic]',
         ),
-      ).map((button) => button.dataset.ref);
+      ).map((row) => row.dataset.ref);
     await waitFor(() => expect(review()).toEqual(["sub_5", "sub_3"]), {
       timeout: 3000,
     });
     expect(shownIds(container)).not.toContain("sub_3");
     expect(
-      container.querySelectorAll('button[data-topic][aria-current="page"]')
-        .length,
+      container.querySelectorAll('a[data-topic][aria-current="page"]').length,
     ).toBe(0);
   } finally {
     sendsMains = false;
@@ -573,8 +570,8 @@ test("a shared group chat opened from Home keeps Home chosen and Home's list", a
       </QueryClientProvider>,
     );
     const button = () =>
-      container.querySelector<HTMLButtonElement>(
-        'button[data-topic][data-ref="grp_shared"]',
+      container.querySelector<HTMLAnchorElement>(
+        'a[data-topic][data-ref="grp_shared"]',
       );
     await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
     act(() => button()?.click());

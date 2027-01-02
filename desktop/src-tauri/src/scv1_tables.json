@@ -300,6 +300,10 @@
       "class": "read-here",
       "said": "which Bots may ask each other"
     },
+    "bot_task_endings": {
+      "class": "history",
+      "why": "The lines OpenBot said as a task's job ended, kept to show in its conversation. Nothing reads them to decide what happens next; the tasks and their conversations are carried."
+    },
     "bot_task_runs": {
       "class": "exported",
       "said": "your tasks"

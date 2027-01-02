@@ -20,6 +20,7 @@ import {
   MESSAGE_PROMPT,
   messagePrompt,
 } from "../src/shared-copy/message-box-words";
+import { unsentSaid } from "../src/unsent";
 import { useLoad } from "../src/use-load";
 
 /**
@@ -68,11 +69,8 @@ export default function NewSubthread() {
         params: { channelId, agentId: botId },
       });
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't start the subthread. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure));
       setBusy(false);
     }
   }

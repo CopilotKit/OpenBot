@@ -166,7 +166,7 @@ const FRESH = [
     shot: "goal",
   },
   { address: "/bots", panel: "explore-bots", shot: "explore-bots" },
-  // The address the release candidate opened and found no panel (staging 272).
+  // The address the release candidate opened and found no panel (seen in real use).
   { address: "/bots?explore", panel: "explore-bots", shot: "bots-explore" },
   { address: "/bots?new=true", panel: null, shot: "new-bot" },
 ] as const;

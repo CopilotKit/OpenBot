@@ -10,7 +10,7 @@
  *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
  *   over, Hand back on the box's + menu.
  */
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -31,10 +31,12 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
+import { takeMention } from "../shared-conversation/mention-request";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
+import { backBotOf } from "./back-bot";
 import type { ChatMenuRowId } from "./chat-menu";
 import {
   canHandBack,
@@ -45,6 +47,7 @@ import {
 import { DriverBar } from "./driver-bar";
 import { handRowsUnder } from "./hand-row";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
+import { readSubthreadJob, type SubthreadJob } from "./job-end-rows";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
 import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
@@ -138,6 +141,8 @@ export type MainChat = {
   inPlace?: ReactNode;
   /** A Take over the server refused, in its words. */
   notice?: string;
+  /** In a subthread, its job: whether its Bot still drives, how it ended, and where each line it ended on sits. */
+  job?: SubthreadJob;
   /** The middle of the bar heading the screen. */
   title?: ReactNode;
   /** The start of the bar, in a subthread: Back to its Bot. */
@@ -179,6 +184,13 @@ export function useMainChat(input: MainChatInput): MainChat {
     setDivider(null);
   }
   const on = place !== null;
+  /*
+   * Where a subthread's Back goes for this person (the one rule, ../shared-copy/way-back.ts): the Bot it was started
+   * with for whoever started it, else the first of its Bots they can use; null where none is theirs, and the bar's
+   * own back goes where they came from. SEEN IN REAL USE: a member of a shared subthread whose Bots were all the
+   * owner's was offered "Back to" the owner's private Bot, into a main chat only the owner can open.
+   */
+  const back = conversation ? backBotOf(conversation, bots) : undefined;
   // A subthread's own rows of its bar menu: Rename, Pin, Move to…, Schedule a routine, Archive, Delete or Leave.
   const ownMenu = useSubthreadMenu({
     conversation,
@@ -186,13 +198,9 @@ export function useMainChat(input: MainChatInput): MainChat {
     enabled: place?.kind === "subthread",
     // Deleted or left, it is gone from under the person: back to its Bot's main chat first, as Back to {Bot} goes.
     leave: () =>
-      router.dismissTo({
-        pathname: "/conversation",
-        params: {
-          channelId: conversation?.originConversationId ?? "",
-          agentId: place?.lead ?? "",
-        },
-      }),
+      conversation && back
+        ? backToBotOf(conversation, back.id)
+        : router.dismissTo("/"),
   });
   // Files and links is offered where the server lists a conversation's files.
   const { data: session } = authClient.useSession();
@@ -255,6 +263,29 @@ export function useMainChat(input: MainChatInput): MainChat {
     [tags, shown],
   );
 
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, by the web app's rule (../shared-copy/job-end.ts): the one under way, else
+   * the newest. Once it has ended its Bot no longer drives here, so there is no driver bar and the message box is the
+   * person's; the subthread says how it ended, with the line OpenBot said as it ended and the strip under it
+   * ("{Bot} · Stopped"), until the person writes there again. Each line it ended on stays in the history, at its
+   * moment. FOUND ON 1.5: the phone never read the job, so a job the person stopped kept "{Bot} is driving" with Take
+   * over, and its subthread ended on its last step with nothing saying how it ended.
+   */
+  const jobHere = place?.kind === "subthread";
+  const tasks = useLoad(queries.tasks(), jobHere && Boolean(session)).data;
+  const job = useMemo<SubthreadJob | undefined>(
+    () =>
+      jobHere
+        ? readSubthreadJob(
+            tasks ?? [],
+            input.channelId,
+            input.messages,
+            leadId ?? "",
+          )
+        : undefined,
+    [jobHere, tasks, input.channelId, input.messages, leadId],
+  );
+
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
   // further up, and gone once they send.
   const inMain = place?.kind === "main";
@@ -298,6 +329,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     setTagged([]);
     setDivider((held) => nextDivider(held, { type: "sent" }));
   }, []);
+  // Back from a subthread's Participants with a Bot to mention (app/participants.tsx): it is tagged in the box, as
+  // the web app's row puts it there. Taken only where the box takes tags, so a shared conversation's pick stays its own.
+  const channelId = input.channelId;
+  useFocusEffect(
+    useCallback(() => {
+      if (!on) return;
+      const pick = takeMention(channelId);
+      if (pick?.kind !== "bot") return;
+      setTagged((held) => (held.includes(pick.id) ? held : [...held, pick.id]));
+    }, [on, channelId]),
+  );
 
   const off: MainChat = {
     on: false,
@@ -361,12 +403,17 @@ export function useMainChat(input: MainChatInput): MainChat {
   const backToBot = () =>
     lead.checks
       ? router.push({ pathname: "/approvals" })
-      : backToBotOf(conversation, lead.id);
+      : back && backToBotOf(conversation, back.id);
+  // The Bot its menu's Back to and Bot settings name: a main chat's own, else the one Back goes to, or none.
+  const menuBot =
+    place.kind === "main" || lead.checks
+      ? { id: lead.id, name: lead.name }
+      : back;
   // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
   const menuPressed = (row: ChatMenuRowId) =>
     runChatRow(row, {
       conversation,
-      leadId: lead.id,
+      leadId: menuBot?.id ?? lead.id,
       runOwn: ownMenu.run,
       appUrl: deployment?.appUrl,
       organizationId,
@@ -401,8 +448,11 @@ export function useMainChat(input: MainChatInput): MainChat {
         setTagged((held) => held.filter((id) => id !== botId)),
     },
     ...(scope ? { scopeLine: <ScopeLine scope={scope} bots={byId} /> } : {}),
-    ...(notice && composerLocked(chat) ? { notice } : {}),
-    ...(composerLocked(chat)
+    ...(job ? { job } : {}),
+    ...(notice && composerLocked(chat) && (job?.driving ?? true)
+      ? { notice }
+      : {}),
+    ...(composerLocked(chat) && (job?.driving ?? true)
       ? {
           inPlace: (
             <DriverBar
@@ -455,11 +505,12 @@ export function useMainChat(input: MainChatInput): MainChat {
       ) : (
         <SubthreadTitle title={title} />
       ),
-    ...(inSubthread
+    // With none of its Bots the person's, no Back to {Bot}: the bar's own back goes where they came from.
+    ...(inSubthread && (lead.checks || back)
       ? {
           back: (
             <BackToBot
-              botName={lead.checks ? "Inbox" : lead.name}
+              botName={lead.checks ? "Inbox" : (back?.name ?? lead.name)}
               onPress={backToBot}
             />
           ),
@@ -471,7 +522,7 @@ export function useMainChat(input: MainChatInput): MainChat {
           actions: (
             <ChatMenu
               kind={kind}
-              botName={lead.name}
+              botName={menuBot?.name ?? null}
               addPeople={Boolean(input.addPeople)}
               files={files}
               group={opensAs(conversation, false) === "group"}

@@ -99,7 +99,7 @@ import {
   useShowAddressedMessage,
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
-import { settleUnsent, type Unsent } from "@/lib/channels/unsent";
+import { answerLine, settleUnsent, type Unsent } from "@/lib/channels/unsent";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import {
@@ -262,7 +262,7 @@ function GroupChatHere({
   /*
    * A MESSAGE THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT (lib/channels/unsent.ts):
    * the app's notice under the conversation, the words back in the box, and Try again sending them
-   * once, under the id the message first went under. FOUND ON STAGING E2E (build 317): here it was red
+   * once, under the id the message first went under. SEEN IN REAL USE: here it was red
    * text over the box ("Couldn't reach OpenBot..."), with no notice and no Try again.
    *
    * Settled by the message's id first: the request went, so the server may have taken it and its
@@ -564,8 +564,9 @@ function GroupChatHere({
   const drivenTurn = newLook ? turnDrivenByOther(read, me?.id) : undefined;
   /*
    * WHO DRIVES IT, in the new design: the member the server names (`driverPersonId`), its owner until
-   * somebody takes it over. Another person driving is said above the box, with Take over for anyone
-   * who can post. Taken over from another tab or by another person, the live event moves it at once.
+   * somebody takes it over, and nobody before anything is said in it. Another person driving is said
+   * above the box, with Take over for anyone who can post. Taken over from another tab or by another
+   * person, or named by its first message, the live event moves it at once.
    */
   const conversation = useQuery({
     ...channelQueryOptions(channelId),
@@ -1241,14 +1242,16 @@ function GroupChatHere({
           // The dock on the box's glass, drawn by its stack (`MessageBoxDock`).
           dock={readOnly ? null : requestDock.dock}
         >
+          {/* An answer the person typed is a send: said by the one rule, never its error's text. */}
           {answer.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
-              {failureSaid(answer.error)}
+              {failureSaid(answerLine(answer.error))}
             </p>
           ) : null}
           {answerShared.error ? (
             <p className="pb-2 text-sm text-destructive" role="alert">
-              {sharedFailureSaid(answerShared.error)}
+              {sharedRefusalSaid(answerShared.error) ??
+                failureSaid(answerLine(answerShared.error))}
             </p>
           ) : null}
           {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}

@@ -59,6 +59,40 @@ export function mayMoveConversation({
   );
 }
 
+/**
+ * WHETHER DELETE AND LEAVE ARE OFFERED for a conversation, in every menu of every app: a list's row, a phone's held
+ * row, the options at the top of a conversation, a group's options and the panel beside a conversation. One rule, so a
+ * menu added later can't offer Delete where the others don't (app/tests/conversation-delete-offered).
+ *
+ * - A Bot's main chat: neither. It is the person's one chat with that Bot, and the server refuses deleting it
+ *   (deleteConversation, 409).
+ * - Every other conversation, whatever its kind (a subthread, an older or an imported conversation, a group, a shared
+ *   one), offers Delete to whoever owns it, as every conversation did before main chats. In one other people are in,
+ *   Delete takes only the caller out; nobody deletes it for everyone.
+ * - Somebody who doesn't own it has Leave in Delete's place. The owner of a shared conversation has Leave beside
+ *   Delete, as Slack, Google Chat and Teams offer an owner both; its Leave asks first.
+ * - Owner unknown (a server that says neither `owner` nor `canRename`): Delete, as before; the server refuses anybody
+ *   it must in its own words.
+ */
+export type ConversationEndings = { delete: boolean; leave: boolean };
+
+export function conversationEndings({
+  main,
+  shared,
+  owner,
+}: {
+  /** Whether it is a Bot's main chat (`main`). Required, so no menu forgets to ask. */
+  main: boolean | undefined;
+  /** Whether other people are in it (`shared`). */
+  shared: boolean | undefined;
+  /** Whether this person owns it (`owner`, else `canRename`); undefined while unknown. */
+  owner: boolean | undefined;
+}): ConversationEndings {
+  if (main === true) return { delete: false, leave: false };
+  if (owner === false) return { delete: false, leave: true };
+  return { delete: true, leave: shared === true && owner === true };
+}
+
 /** How much of a name a delete question quotes before it is cut. */
 const NAME_LIMIT = 60;
 
@@ -170,17 +204,23 @@ export function deleteKindOf({
  * Delete, in the new design: its question, its button, what the list says once it's gone, and a refusal we word
  * ourselves, by what is deleted. The design asks "Delete subthread?" (P:8324); a group is asked about as a group.
  *
- * FOUND ON STAGING (1.5, 351): deleting a group chat asked "Delete subthread?".
+ * SEEN IN REAL USE: deleting a group chat asked "Delete subthread?".
+ *
+ * `menu` is the row that opens the question, in a conversation's options on the web app and the phone, so the row
+ * names what the question does. SEEN ON THE PHONE: the owner of a group or a shared conversation was offered
+ * "Delete subthread", which then asked "Delete group?".
  */
 export const DELETE_BY_KIND = {
   confirm: "Delete",
   group: {
+    menu: "Delete group",
     title: "Delete group?",
     unnamed: "This group",
     deleted: "Group deleted.",
     failed: "Couldn't delete this group.",
   },
   subthread: {
+    menu: "Delete subthread",
     title: "Delete subthread?",
     unnamed: "This subthread",
     deleted: "Subthread deleted.",

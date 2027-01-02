@@ -79,6 +79,7 @@ import {
   BrowserWaitFor,
 } from "@/components/computer/help-request-card";
 import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
+import { ConnectorResultCards, InWorkFold } from "@/components/connector-cards";
 import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
@@ -121,8 +122,12 @@ import {
   StopReceipt,
   stopReceiptState,
 } from "@/components/tasks/job-report";
-import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
-import { SteerLanded } from "@/components/tasks/task-steer";
+import {
+  reportsUnderTheirCards,
+  resultsWithAppCards,
+  steerLines,
+} from "@/components/tasks/report-under-card";
+import { SteerLanded, TaskSteer } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
@@ -560,6 +565,11 @@ type ChatTranscriptProps = {
    */
   closing?: React.ReactNode;
   /**
+   * Lines drawn above a message, by its id: each line a job ended on stays in the history where it
+   * was said, above what came after it (`transcriptClosing`).
+   */
+  linesAbove?: ReadonlyMap<string, React.ReactNode>;
+  /**
    * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
    * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
    * of "Thinking", "Retrying in 8s · attempt 2/10" (`retryingLine`), under whatever the Bot said
@@ -588,6 +598,8 @@ export type OlderMessages = {
   reading: boolean;
   /** The last page couldn't be read: said at the top, with a way to try again. */
   failed: boolean;
+  /** What the next older page is read before: another one each time a page comes in. */
+  before: string;
   /** Read the next older page. Does nothing while one is on its way or a turn is going. */
   load: () => void;
 };
@@ -720,7 +732,7 @@ const LIVE_ROW = {} as const;
  * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
  * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
  * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
- * a card whose renderer drew an empty fragment. FOUND ON STAGING (1.5, build 358): a finished job's
+ * a card whose renderer drew an empty fragment. SEEN IN REAL USE: a finished job's
  * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
  * nothing once did (`render_ui`, fixed for that one tool only).
  */
@@ -2290,6 +2302,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   threadId,
   messageId,
   underItsCard = false,
+  steerShown = false,
+  appCardsShown = false,
   refused = false,
 }: {
   mainChat: boolean;
@@ -2311,6 +2325,10 @@ const TranscriptMessage = memo(function TranscriptMessage({
   refused?: boolean;
   /** A task's result drawn directly under that task's card. See `reportsUnderTheirCards`. */
   underItsCard?: boolean;
+  /** This is its task's latest steer, where "You told it" is drawn. See `latestSteers`. */
+  steerShown?: boolean;
+  /** Its task's newest result, where the task's app cards are drawn. See `resultsWithAppCards`. */
+  appCardsShown?: boolean;
   /** The people and channels this conversation's Slack steps named, for mentions in the reply. */
   slackNames?: SlackNames;
   threadId?: string;
@@ -2396,10 +2414,19 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const answerer = isUser ? null : answeredBy(messageId);
   const report = isUser ? null : readTaskReport(messageId);
   /*
-   * What the person told a task in its own thread, written here so the Bot knows of it. The person
-   * reads it on the line under the task's card, once, so the transcript draws no message for it.
+   * What the person told a task in its own thread, written here so the Bot knows of it, at the moment
+   * they said it. The person reads it as "You told it", drawn here, where it happened, at the task's
+   * latest steer only (`latestSteers`): one line per task, never a message for each.
    */
-  if (report?.kind === "steer") return <SteerLanded taskId={report.taskId} />;
+  if (report?.kind === "steer")
+    return (
+      <>
+        <SteerLanded taskId={report.taskId} />
+        {steerShown ? (
+          <TaskSteer words={text} {...(createdAt ? { at: createdAt } : {})} />
+        ) : null}
+      </>
+    );
   /*
    * In the new design a job's report is a reply like any other, in the incoming bubble with its words
    * as they came and Inspect work in its tools; a Stop's receipt and outcome draw the Stop mark beside
@@ -2492,6 +2519,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
              * job it is about and what the job made (`HandOffReport`).
              */
             <HandOffReport
+              appCards={appCardsShown}
               kind={report.kind}
               shape={shape}
               taskId={report.taskId}
@@ -2570,6 +2598,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
                     <HandOffReport
+                      appCards={appCardsShown}
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -3439,7 +3468,7 @@ function SpeakerIndent({
  */
 /**
  * A ROW CUT OFF AT THE END OF A JOB AT WORK IS BEING CARRIED ON, NOT INTERRUPTED: its cut-off steps
- * as still under way, or null when none of them was cut off. FOUND ON STAGING (1.5, build 348): after
+ * as still under way, or null when none of them was cut off. SEEN IN REAL USE: after
  * Hand back, the step that had waited on the person read "Run a command, interrupted pwd" until the
  * carried turn answered it ("Ran a command"). The server runs that step first in the carried turn
  * (its held step), so nothing was interrupted. The word a cut-off step says is read from the job's
@@ -3559,6 +3588,13 @@ export function drawnAsSteps(
   return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
+/** The calls among a folded line's rows, in order: a run of lines' steps, and a call drawn alone. */
+function callsIn(rows: readonly { item: TranscriptItem }[]) {
+  return rows.flatMap(({ item }) =>
+    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [],
+  );
+}
+
 /*
  * Exported for the lines of a shared conversation and a group (`BotTurnSteps`, turn-steps.tsx): every
  * conversation draws a Bot's tool calls through this one row, so a chart, a card or a file is the
@@ -3655,6 +3691,12 @@ export const ToolRow = memo(function ToolRow({
               />
             )}
           </Arriving>
+          {/*
+           * An app's answer, drawn as its card under the row that read it (`ConnectorResultCards`):
+           * a calendar's events as a day's agenda, emails as a mailbox's rows. Inside a turn's folded
+           * line none is drawn here: the line draws its steps' cards under itself.
+           */}
+          <ConnectorResultCards calls={steps} />
         </ToolRenderBoundary>
       </TurnInFlightContext.Provider>
     </CutOffWordContext.Provider>
@@ -4331,6 +4373,7 @@ export function ChatTranscript({
   onDismissStopped,
   working,
   closing,
+  linesAbove,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
   partsNotLoaded = NO_PARTS_NOT_LOADED,
@@ -4801,6 +4844,8 @@ export function ChatTranscript({
   const sentHere = useSentHere(items, restoring);
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
+  const steersShown = steerLines(items);
+  const withAppCards = resultsWithAppCards(items);
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -4849,6 +4894,7 @@ export function ChatTranscript({
   const loadOlderRef = useRef(older?.load);
   loadOlderRef.current = older?.load;
   const olderToRead = older !== undefined && !olderReading && !olderFailed;
+  const olderBefore = older?.before;
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
@@ -4874,14 +4920,19 @@ export function ChatTranscript({
    * which past about fifty pages is more nested updates than React allows. A frame later the
    * position is the restored one, and a page is only drawn if the reader really is still near the
    * top. Each extra page lands above the fold and is held in place, so the wait is never seen.
+   *
+   * And after every older page read, by what the next one is read before (`olderBefore`). A page
+   * answered before React drew "reading" changed nothing else here, and a reader resting at the top
+   * got no more until they scrolled.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `olderBefore` says a page came in, which is when to check again.
   useLayoutEffect(() => {
     if (restoring) return;
     const frame = window.requestAnimationFrame(() =>
       drawEarlierNearTop(pagesFrom),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, restoring, drawEarlierNearTop]);
+  }, [pagesFrom, restoring, drawEarlierNearTop, olderBefore]);
 
   /* Activities that may be waiting on their renderers; see `LateRenderersWatch`. */
   const [renderersVersion, setRenderersVersion] = useState(0);
@@ -5311,6 +5362,20 @@ export function ChatTranscript({
   const fallbackAbove = placedAbove(items, modelFallbacks);
   // Where each run's note of parts that didn't load is said: the same way, above what came next.
   const partsAbove = placedAbove(items, partsNotLoaded);
+  /*
+   * Where each line a job ended on is drawn (`linesAbove`): above the first row of the message that
+   * came after it, by the row's own id or its message's. Each once.
+   */
+  const endingAbove = new Map<string, React.ReactNode>();
+  if (linesAbove && linesAbove.size > 0) {
+    const drawn = new Set<React.ReactNode>();
+    for (const item of items) {
+      const node = linesAbove.get(item.id) ?? linesAbove.get(turnOf(item));
+      if (node === undefined || drawn.has(node)) continue;
+      drawn.add(node);
+      endingAbove.set(item.id, node);
+    }
+  }
 
   const rowContent = (
     item: TranscriptItem,
@@ -5319,9 +5384,11 @@ export function ChatTranscript({
   ) => {
     const fallback = fallbackAbove.get(item.id);
     const parts = partsAbove.get(item.id);
+    const ending = endingAbove.get(item.id);
     const body = rowBody(item, index, expanded);
-    return fallback || parts ? (
-      <div className="flex w-full flex-col gap-3">
+    return fallback || parts || ending ? (
+      <div className={cn("flex w-full flex-col", ending ? "gap-4" : "gap-3")}>
+        {ending}
         {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
         {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
         {body}
@@ -5415,6 +5482,8 @@ export function ChatTranscript({
         role={item.role}
         slackNames={slackNames}
         underItsCard={underTheirCards.has(item.id)}
+        steerShown={steersShown.has(item.id)}
+        appCardsShown={withAppCards.has(item.id)}
         refused={refusedUnder.has(item.id)}
         streaming={
           busy && item.role === "assistant" && index === items.length - 1
@@ -5477,48 +5546,60 @@ export function ChatTranscript({
               ? { waiting: retryingWords }
               : {})}
           >
-            {work.rows.map((row, at) => {
-              // Steps the Bot's words had split into rows of their own sit as one list: its words
-              // are drawn outside this line, and the gap they left says nothing in here. Only rows
-              // drawn alike: a card is not a step. In a conversation every run of steps is drawn
-              // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
-              const above = work.rows[at - 1];
-              const listOfSteps = (item: TranscriptItem) =>
-                item.kind === "tools" &&
-                drawnAsSteps(item.steps, isDrawn, {
-                  folds: true,
-                  openAmongRows: true,
-                });
-              const shape = taskThread ? stepsShape(row.item) : "list";
-              const joins =
-                above !== undefined &&
-                (taskThread
-                  ? stepsShape(above.item) === shape &&
-                    rowApps(above.item).last !== undefined &&
-                    rowApps(row.item).first !== undefined
-                  : listOfSteps(above.item) && listOfSteps(row.item));
-              const content = rowContent(row.item, row.index, !taskThread);
-              /*
-               * What the Bot said on the way, among its steps in a conversation's line: its own
-               * words, quieter than its answer, as the steps' rows are.
-               */
-              const drawn =
-                !taskThread &&
-                row.item.kind === "text" &&
-                row.item.role === "assistant" ? (
-                  <div className="text-muted-foreground text-sm [&_*]:text-inherit">
-                    {content}
-                  </div>
-                ) : (
-                  content
+            <InWorkFold.Provider value={true}>
+              {work.rows.map((row, at) => {
+                // Steps the Bot's words had split into rows of their own sit as one list: its words
+                // are drawn outside this line, and the gap they left says nothing in here. Only rows
+                // drawn alike: a card is not a step. In a conversation every run of steps is drawn
+                // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
+                const above = work.rows[at - 1];
+                const listOfSteps = (item: TranscriptItem) =>
+                  item.kind === "tools" &&
+                  drawnAsSteps(item.steps, isDrawn, {
+                    folds: true,
+                    openAmongRows: true,
+                  });
+                const shape = taskThread ? stepsShape(row.item) : "list";
+                const joins =
+                  above !== undefined &&
+                  (taskThread
+                    ? stepsShape(above.item) === shape &&
+                      rowApps(above.item).last !== undefined &&
+                      rowApps(row.item).first !== undefined
+                    : listOfSteps(above.item) && listOfSteps(row.item));
+                const content = rowContent(row.item, row.index, !taskThread);
+                /*
+                 * What the Bot said on the way, among its steps in a conversation's line: its own
+                 * words, quieter than its answer, as the steps' rows are.
+                 */
+                const drawn =
+                  !taskThread &&
+                  row.item.kind === "text" &&
+                  row.item.role === "assistant" ? (
+                    <div className="text-muted-foreground text-sm [&_*]:text-inherit">
+                      {content}
+                    </div>
+                  ) : (
+                    content
+                  );
+                return (
+                  <Fragment key={row.item.id}>
+                    {joins ? (
+                      <div className={JOINED[shape]}>{drawn}</div>
+                    ) : (
+                      drawn
+                    )}
+                  </Fragment>
                 );
-              return (
-                <Fragment key={row.item.id}>
-                  {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
-                </Fragment>
-              );
-            })}
+              })}
+            </InWorkFold.Provider>
           </WorkedFor>
+          {/*
+           * WHAT THE APPS ANSWERED STAYS IN VIEW, FOLDED OR NOT. The steps fold into the line; the
+           * events, emails and files they read are part of the answer, drawn as their cards under it
+           * and above the Bot's words, as Claude and ChatGPT draw an app's card above its reply.
+           */}
+          <ConnectorResultCards calls={callsIn(work.rows)} />
           {replyEnded !== undefined && replyCopy !== undefined ? (
             <ReplyActions
               copy={replyCopy}

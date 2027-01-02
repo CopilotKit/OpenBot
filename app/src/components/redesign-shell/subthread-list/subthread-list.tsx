@@ -50,7 +50,7 @@ import {
   useScrollParent,
 } from "@/hooks/use-scroll-parent";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -71,6 +71,7 @@ import {
   restoreEntriesMutationOptions,
 } from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { keepsPlace } from "@/lib/list-place";
 import {
   failureToastType,
   loadFailure,
@@ -88,8 +89,11 @@ import {
   reorderShown,
   subthreadSections,
 } from "@/lib/sidebar-layout/subthread-sections";
+import { useConversationView } from "@/lib/settings/conversation-view";
+import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
+import { BotChatLink } from "../bot-link";
 import { FROM_HOME, type ShellScope, useShell } from "../shell-state";
 import { useSidePanel } from "../side-panel/side-panel";
 import { BotChoices, useBotsInRailOrder } from "./bot-choices";
@@ -104,8 +108,10 @@ import {
   stopRow,
 } from "./pin-drag";
 import {
+  drawsBotLine,
   type Group,
   type RowActions,
+  type RowAddress,
   type RowOption,
   type RowPreview,
   rowOptions,
@@ -353,6 +359,9 @@ export function ScopedList({
   const draftBot = bots?.find((one) => one.id === draftBotId);
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
+  // How the person chose the list reads (Settings > General > Conversation list).
+  const [conversationView] = useConversationView();
+  const emphasis = useMessageListEmphasis();
   const list = useRef<HTMLDivElement>(null);
   /*
    * The frame's one Undo, which a subthread's own options share. A phone's full-screen list keeps
@@ -491,7 +500,7 @@ export function ScopedList({
       const button = (id: string | undefined) =>
         id
           ? root.querySelector<HTMLElement>(
-              `button[data-topic][data-ref="${CSS.escape(id)}"]`,
+              `[data-topic][data-ref="${CSS.escape(id)}"]`,
             )
           : null;
       const target =
@@ -545,25 +554,24 @@ export function ScopedList({
   const deleted = (row: ListRow) =>
     shell.announce(DELETE_BY_KIND[kindOf(row)].deleted);
 
+  const address = (row: ListRow): RowAddress => ({
+    to: opensAsGroup(row.channel) ? "/group/$channelId" : "/channel/$channelId",
+    params: { channelId: row.id },
+    /*
+     * Opened from Home's list, a subthread keeps Home's list and Home chosen in the rail, as the
+     * design's `enter` keeps the global list; a Bot's main chat is its Bot's, and opens there.
+     */
+    ...(scope.kind === "home" && !row.channel.main ? { state: FROM_HOME } : {}),
+  });
   const open = (row: ListRow) => {
-    void navigate({
-      to: opensAsGroup(row.channel)
-        ? "/group/$channelId"
-        : "/channel/$channelId",
-      params: { channelId: row.id },
-      /*
-       * Opened from Home's list, a subthread keeps Home's list and Home chosen in the rail, as the
-       * design's `enter` keeps the global list; a Bot's main chat is its Bot's, and opens there.
-       */
-      ...(scope.kind === "home" && !row.channel.main
-        ? { state: FROM_HOME }
-        : {}),
-    });
+    void navigate(address(row));
     leave();
   };
 
   const actions: RowActions = {
+    address,
     open,
+    followed: leave,
     // "All subthread options" opens the subthread with its own menu open there, which holds the rest.
     options: (row) => {
       askForOptions(row.id);
@@ -653,16 +661,18 @@ export function ScopedList({
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
-  // On a phone, All Bots shows a second line. The list measures each row once drawn.
-  const estimate = phone ? (home ? 56 : 44) : ROW;
+  // A second line under each title: on a phone's All Bots, and at Home under Detailed
+  // (`drawsBotLine`). The list measures each row once drawn.
+  const botLine = drawsBotLine({ home, phone, view: conversationView });
+  const estimate = phone ? (home ? 56 : 44) : botLine ? 56 : ROW;
   const rowFor = (row: ListRow, group: Group, index: number) => {
     const view = (
       <SubthreadRowView
         actions={actions}
         archive={personalOrder}
         botName={botName(row)}
-        // The phone's All Bots draws each row's Bot under its title, as the design's does.
-        botLine={phone && home}
+        botLine={botLine}
+        emphasis={emphasis}
         canMove={group === "pinned" && canMove}
         current={row.id === openId}
         draft={hasDraft(row.id)}
@@ -892,6 +902,7 @@ export function ScopedList({
           id="phoneTopics"
           ref={list}
           {...SCROLL_ROOT}
+          {...keepsPlace("subthreads")}
         >
           {botTools ? (
             <PhoneBotTools
@@ -953,7 +964,7 @@ export function ScopedList({
         />
       ) : null}
       {/* One Delete for every conversation: in a shared one it takes only this person out. */}
-      {deleting && mayDeleteConversation(deleting.channel) ? (
+      {deleting && conversationEndingsOf(deleting.channel).delete ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           onDeleted={() => deleted(deleting)}
@@ -1032,12 +1043,12 @@ function BotHeader({
     shown?.name === BOT_SETTINGS_PANEL && shown.bot === botId;
   return (
     <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
-      <button
+      <BotChatLink
         aria-current={current ? "page" : undefined}
+        botId={botId}
         className="botChat"
         id="botConversation"
-        onClick={openMain}
-        type="button"
+        onOpen={openMain}
       >
         <span aria-hidden="true" className="orbSlot" id="currentOrb">
           <BotOrb finish={finish} name={name} seed={seed} size={24} />
@@ -1047,7 +1058,7 @@ function BotHeader({
           <bdi id="conversationName">{name}</bdi>
         </span>
         <ListIcon.chat aria-hidden="true" />
-      </button>
+      </BotChatLink>
       <button
         aria-expanded={settingsOpen}
         aria-label={`${name} settings`}
@@ -1091,12 +1102,12 @@ function PhoneBotTools({
   return (
     <div className="chatSpot" data-nav-bot={botId} {...rowFinish(seed, finish)}>
       <div className="botHeader">
-        <button
+        <BotChatLink
           aria-current={current ? "page" : undefined}
+          botId={botId}
           className="botChat"
           data-bot-chat=""
-          onClick={openMain}
-          type="button"
+          onOpen={openMain}
         >
           <span aria-hidden="true" className="orbSlot">
             <BotOrb finish={finish} name={name} seed={seed} size={24} />
@@ -1105,7 +1116,7 @@ function PhoneBotTools({
             <span className="chatWith">Chat with </span>
             <bdi>{name}</bdi>
           </span>
-        </button>
+        </BotChatLink>
         <button
           aria-label={`${name} settings`}
           className="botConfig"

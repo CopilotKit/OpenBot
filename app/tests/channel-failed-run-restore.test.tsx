@@ -11,6 +11,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -45,6 +46,7 @@ import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A conversation whose last run failed still says so after a reload.
@@ -152,6 +154,11 @@ type RunPlan =
   | { kind: "held"; detail: string }
   /** The back end answers the run request with a server error. */
   | { kind: "breaks" }
+  /**
+   * OpenBot's server refuses the run for now with its own sentence for the person: 503 with a
+   * problem whose `detail` says it, or 429 with a problem and its wait (`Retry-After`).
+   */
+  | { kind: "said"; status: 503 | 429; detail: string }
   /** The run request never reaches a back end at all. */
   | { kind: "unreachable" }
   /** The run request is taken and nothing of it ever comes back: its server died under it. */
@@ -339,6 +346,27 @@ function run(input: RunAgentInput): Response {
   }
   if (plan.kind === "breaks")
     return NativeResponse.json({ error: "Bad gateway" }, { status: 502 });
+  if (plan.kind === "said")
+    return NativeResponse.json(
+      {
+        // OpenBot's own problem, as the server refuses a run for now.
+        type:
+          plan.status === 429
+            ? "https://open.bot/errors/too-many-requests"
+            : "https://open.bot/errors/service-unavailable",
+        title:
+          plan.status === 429 ? "Too Many Requests" : "Service Unavailable",
+        status: plan.status,
+        detail: plan.detail,
+      },
+      {
+        status: plan.status,
+        headers: {
+          "content-type": "application/problem+json",
+          ...(plan.status === 429 ? { "Retry-After": "30" } : {}),
+        },
+      },
+    );
   if (plan.kind === "unreachable") throw new TypeError("Failed to fetch");
   if (plan.kind === "silent")
     return new NativeResponse(new ReadableStream<Uint8Array>(), {
@@ -1284,7 +1312,9 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   const live = open();
   const user = await send(live, "Summarise my inbox");
   await live.findByText("Reading your inbox");
-  await user.click(await live.findByRole("button", { name: "Stop the Bot" }));
+  await user.click(
+    await whenReady(live.findByRole("button", { name: "Stop the Bot" })),
+  );
   await waitFor(() => expect(stopRequests).toEqual([channel.threadId]));
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
@@ -1437,8 +1467,44 @@ test("a usage limit whose time to go on has passed is said as the limit it was",
   expect(live.queryByRole("button", { name: "Stop" })).toBeNull();
 });
 
-const UNREACHABLE =
-  "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+const UNREACHABLE = UNREACHED_NOT_SENT;
+
+/*
+ * SEEN IN REAL USE (Chromium and WebKit): a Bot's main chat whose run the server
+ * refused 503 with its own sentence said "OpenBot's backend couldn't start this turn..." in its place,
+ * while a group and Home said the sentence. A main chat, a subthread and a dock reply all send through
+ * this screen's run. Whichever way the run travels, the notice says the server's sentence.
+ */
+const SAID = "Messages can't be sent right now. Try again in a moment.";
+test.each(["intelligence", "sse"] as const)(
+  "runs over %s: a run the server refused with its own sentence says that sentence, with Try again",
+  async (how) => {
+    transport = how;
+    plans = [{ kind: "said", status: 503, detail: SAID }];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    const shown = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(within(shown).getByRole("alert").textContent).toBe(SAID),
+    );
+    within(shown).getByRole("button", { name: "Try again" });
+    expect(live.queryByText(/HTTP \d{3}/)).toBeNull();
+  },
+);
+
+// Too many for now is said calmly, in the server's words, with nothing to press while it waits.
+test("a run refused as too many for now is said calmly, in the server's words", async () => {
+  const BUSY_SAID = "You're sending messages too fast. Try again in a minute.";
+  plans = [{ kind: "said", status: 429, detail: BUSY_SAID }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(within(shown).getByRole("status").textContent).toBe(BUSY_SAID),
+  );
+  expect(shown.getAttribute("data-ending")).toBe("held");
+  expect(within(shown).queryByRole("alert")).toBeNull();
+});
 
 test.each(["intelligence", "sse"] as const)(
   "a message to a Bot that was taken away from the person says the Bot isn't shared with them any more (runs over %s)",
@@ -2076,8 +2142,8 @@ test("a Bot's failure beside Try again doesn't also tell the person to send thei
 });
 
 /*
- * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. FOUND ON STAGING (1.5,
- * E2E 360): a provider's refusal told the person to start a new conversation beside the notice's Try
+ * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. SEEN IN REAL
+ * USE: a provider's refusal told the person to start a new conversation beside the notice's Try
  * again. A conversation the provider turned down as too long or too large offers New conversation
  * alone, since the same conversation sent again is turned down again; a request the provider couldn't
  * answer says so without blaming OpenBot and offers Try again alone. Live and after a reload, whoever
@@ -2286,7 +2352,7 @@ test("a turn that ran several steps, shown and then gone, and then failed says t
 });
 
 /*
- * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY SAY TO SEND AGAIN. FOUND ON STAGING 361, WEBKIT: after a
+ * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY SAY TO SEND AGAIN. SEEN IN REAL USE, IN WEBKIT: after a
  * reload whose join WebKit turned away ("access control checks"), the turn that had run a step was
  * said from the server's record of its run alone, with none of its events, and the notice said to
  * start a new conversation with no word to check first. Whether its events failed to load or are

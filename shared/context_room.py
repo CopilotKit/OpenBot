@@ -246,7 +246,7 @@ def room_rule(
             table["keep_recent_tokens"],
             math.floor(trigger * (1 - table["low_share"]) / 2),
         ),
-        # A whole band, as Anthropic's own clearing is told (see the TypeScript: candidate 2).
+        # A whole band, as Anthropic's own clearing is told (see the TypeScript).
         clear_at_least=native_clear_at_least(trigger, table),
         preview_chars=table["preview_chars"],
         chars_per_token=chars_per_token_of(),
@@ -760,7 +760,7 @@ def plan_room(
     elif tokens <= rule.trigger:
         return unchanged
     latest_calls = set(latest.calls if latest else [])
-    # The latest two steps' results stay whole, by count (PX-57, candidate 3), the step before the
+    # The latest two steps' results stay whole, by count (PX-57), the step before the
     # latest only while what nothing clears leaves a band under the ceiling (EA56); a harder try
     # after a refusal keeps only the latest step (see the TypeScript).
     turn_from = -1
@@ -899,7 +899,7 @@ def plan_room(
 
     # 2. Still over, and old steps' calls and notes alone fill the room, or clearing results alone
     # frees less than a band: the oldest steps left out whole, in the same batch, down to the low
-    # mark (FOUND ON CANDIDATE 3, PX-51; see the TypeScript).
+    # mark (SEEN IN REAL USE, PX-51; see the TypeScript).
     left_out_added: list[str] = []
     newly_left_out: set[str] = set()
     short_of_band = clear_results and freed / cpt < rule.clear_at_least
@@ -981,7 +981,7 @@ def plan_room(
 
     # 3. Past the ceiling and still over with nothing else left: a helper's, another Bot's or the
     # person's answer from an earlier turn goes last; never one given in the turn under way, unless
-    # a provider already refused the turn (FOUND ON CANDIDATE 3, EA56; see the TypeScript).
+    # a provider already refused the turn (SEEN IN REAL USE, EA56; see the TypeScript).
     turn_start = -1
     for at, entry in enumerate(entries):
         if entry["kind"] == "other" and entry.get("fromPerson") is True:

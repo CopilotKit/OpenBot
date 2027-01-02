@@ -23,6 +23,7 @@ import {
   useUserPreferences,
 } from "@/lib/settings/message-list";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { briefDays, CHECKS_PATH, NavRow } from "./parts";
 
@@ -93,6 +94,11 @@ function ProactivityRow() {
     preferences.data?.proactive;
   const byAdmin = allowed.data === false;
   const on = chosen === "on" && !byAdmin;
+  /*
+   * As today's switch: while the person's own choice isn't known (failed, offline or being asked
+   * again), the row says so and its switch can't be pressed, rather than showing Off and saving On
+   * over a choice nobody saw.
+   */
   return (
     <Item data-checks-row="proactivity" size="sm">
       <ItemContent>
@@ -102,6 +108,10 @@ function ProactivityRow() {
             ? "Turned off by your admin."
             : "Let your Bots look for work that needs you."}
         </ItemDescription>
+        <ValueUnknownLine
+          read={preferences}
+          said="Couldn't load your proactivity settings. Try again in a moment."
+        />
         {save.error ? (
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(save.error)}
@@ -113,7 +123,7 @@ function ProactivityRow() {
           aria-label="Proactivity for all your Bots"
           checked={on}
           data-proactivity-setting="proactivity"
-          disabled={byAdmin || save.isPending || preferences.isPending}
+          disabled={byAdmin || save.isPending || !preferences.data}
           onCheckedChange={(next) =>
             save.mutate({ proactive: next ? "on" : "off" })
           }

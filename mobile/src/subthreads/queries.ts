@@ -35,8 +35,8 @@ export function subthreadPages({
   personalOrder: boolean;
   /**
    * The subthreads the person started from a main chat and the work Bots handed out, on the list too,
-   * only where getDeployment says mainConversations: a plain list leaves every one of them out. Found
-   * on staging (1.5, candidate 237): a new task or subthread never showed in the list, even after a reload.
+   * only where getDeployment says mainConversations: a plain list leaves every one of them out. Seen
+   * in real use: a new task or subthread never showed in the list, even after a reload.
    */
   withSubthreads?: boolean;
 }): NewestLoad<ConversationSummary> {

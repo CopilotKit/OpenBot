@@ -22,7 +22,9 @@
  *   phone keeps another, so the phone never shows a second clock beside the web app's; and `withoutOpenBotNotes`
  *   (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for the model, so a step that
  *   worked never reads as one that didn't; and `supersededAcknowledgements` (shared/orchestration.ts), so a job's
- *   acknowledgement and its outcome are one message on the phone as on the web; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
+ *   acknowledgement and its outcome are one message on the phone as on the web; and `latestSteers`, `readTaskReport`
+ *   and `TOLD_IT` (shared/orchestration.ts), so what the person told a job in its thread reads "You told it" where
+ *   they said it, once per job, never as the Bot's words; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
  *   the one rule for whether a Bot looks, so a Bot's row on the phone never says it looks where its tab says it
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
  *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
@@ -76,6 +78,10 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
+ *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
+ *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
+ *   job, so an ended one kept its Bot driving with no line saying how it ended.
  * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
  *   reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
@@ -105,6 +111,9 @@
  *   missing. Both dropped every page read when a later one failed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - participants.ts: shared/participants.ts, word for word, so a subthread's Participants on the phone lists the Bots
+ *   the web app's panel lists, each row saying and doing what it does there (Mention in this subthread, Open chat),
+ *   with Mention a Bot or Take over after the list. It imports only mention-words.ts, copied beside it.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
  *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
@@ -112,6 +121,12 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - search-covers.ts: shared/search-covers.ts, word for word, so the phone's Subthreads and Bots searches cover what
+ *   every search in the web app covers (a Bot by name, its main chat, every subthread) in the same groups. The
+ *   phone's Subthreads search dropped a Bot's main chat, which a search on the phone had always found (1 Jan 2027).
+ *   It imports only search-words.ts, copied beside it.
+ * - conversation-title.ts: shared/conversation-title.ts, word for word, so a conversation a search on the phone finds
+ *   is called what the web app's search calls it: a main chat "Chat with {Bot}", any other its name.
  * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
@@ -122,9 +137,15 @@
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
  *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
  *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
+ * - unsent-words.ts: shared/unsent-words.ts, word for word, so a message that wasn't sent says the same on the phone
+ *   as in the web app: the server's own sentence where it gave one, one sentence for nothing answering, and never a
+ *   status. The phone's sends said the platform's "Network request failed" and "Request failed (503)." in their place.
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
+ * - way-back.ts: shared/way-back.ts, word for word, so a conversation's Back on the phone goes where the web app's
+ *   goes: its first Bot the reader can use, else where they came from, never a Bot they can't use. A member of a
+ *   shared conversation whose Bots were all the owner's had no way back on the web, and the phone named the owner's Bot.
  * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
  *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
@@ -167,10 +188,12 @@ export const COPIED = [
   "conversation-actions.ts",
   "conversation-names.ts",
   "conversation-state.ts",
+  "conversation-title.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",
+  "job-end.ts",
   "job-end-words.ts",
   "inbox-words.ts",
   "live-join.ts",
@@ -183,16 +206,22 @@ export const COPIED = [
   "old-design-words.ts",
   "open-requests-read.ts",
   "outside-steps.ts",
+  "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
   "reply-model.ts",
   "retry-wait.ts",
+  "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
+  "swap-press.ts",
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
+  "turn-stopped.ts",
+  "unsent-words.ts",
   "unread.ts",
+  "way-back.ts",
   "web-address.ts",
 ] as const;
 
@@ -288,7 +317,7 @@ const TOOL_NAME_ENTRY = [
   'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
   'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
   'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
-  'export { supersededAcknowledgements } from "../../../shared/orchestration";',
+  'export { latestSteers, readTaskReport, supersededAcknowledgements, TOLD_IT } from "../../../shared/orchestration";',
   'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
   'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
   'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',

@@ -853,7 +853,15 @@ export function sendGroupMessageMutationOptions(
   });
 }
 
-/** The group's members changed here: its next read reads them again, not only what is new. */
+/**
+ * The group's members changed here: its next read reads them again, not only what is new.
+ *
+ * EVERY WRITE TO WHO IS IN IT CALLS THIS, a person's or a Bot's, added or taken out, and the owner
+ * handed over. The reads made while a reply streams skip the members, so a write that only asked for
+ * a read again left its list as it was until the reply ended: found on staging, a Bot added to a
+ * fresh group while its first Bot was still thinking, and neither the People panel nor the head
+ * count showed it until the page was opened again.
+ */
 function membersChanged(queryClient: QueryClient, channelId: string) {
   queryClient.setQueryData<GroupConversation>(
     groupKeys.detail(channelId),
@@ -1320,7 +1328,7 @@ export class TurnNotStartedError extends Error {
  * `botId`). Asked for afresh for every connection: a token opens one socket. Asked for only once the
  * Bot's thread has a run (getConversationRunStatus with `botId`, shared/live-join.ts): a first
  * turn's line is running a moment before its run begins, and a token asked for then was refused
- * (409) and the turn never followed live (FOUND ON STAGING, 1.5, 351 and 358). `waits` between reads
+ * (409) and the turn never followed live (SEEN IN REAL USE). `waits` between reads
  * of the status, short in a test.
  */
 export function joinSharedTurnMutationOptions(
@@ -1452,14 +1460,18 @@ export function addGroupBotMutationOptions(
     },
     onSettled: () => {
       if (visit.aborted) return;
-      return Promise.all([
-        settleShared(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: channelKeys.detail(channelId),
-        }),
-      ]);
+      return botsChanged(queryClient, channelId);
     },
   });
+}
+
+/** A Bot added or taken out: the members are read again with the transcript, running reply or not. */
+function botsChanged(queryClient: QueryClient, channelId: string) {
+  membersChanged(queryClient, channelId);
+  return Promise.all([
+    settleShared(queryClient, channelId),
+    queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),
+  ]);
 }
 
 /** Take a Bot out: the person who started the conversation, or the Bot's owner. */
@@ -1474,13 +1486,7 @@ export function removeGroupBotMutationOptions(
       });
     },
     onError: (error) => noteSharedRefusal(queryClient, error),
-    onSettled: () =>
-      Promise.all([
-        settleShared(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: channelKeys.detail(channelId),
-        }),
-      ]),
+    onSettled: () => botsChanged(queryClient, channelId),
   });
 }
 

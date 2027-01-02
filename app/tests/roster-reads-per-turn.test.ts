@@ -12,7 +12,7 @@ import { busyEvent, listedRow } from "./roster-rows";
  * Chatting in a conversation the roster never lists (a subthread, a task's thread) reads the roster
  * a couple of times, to learn that it isn't there, and then not at all, however many turns follow.
  *
- * FOUND ON STAGING (build 342, 1 Jan 2027): three short turns in a new subthread read the roster's
+ * SEEN IN REAL USE (1 Jan 2027): three short turns in a new subthread read the roster's
  * first page about 20 times. Every event of a turn (the person's line, busy, the Bot's line, not
  * busy) named a conversation the roster didn't hold, and each was taken as the roster being stale.
  * With two tabs open, those reads were what would meet the server's limit on requests at once first.
