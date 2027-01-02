@@ -402,7 +402,7 @@ test("a question that ended reads the same on its card and on Inbox, however it 
     const said = badgeOf(card);
     expect(said.length).toBeGreaterThan(0);
     const label = receipt.getAttribute("aria-label") ?? "";
-    expect(label === said || label.startsWith(`${said}. `)).toBe(true);
+    expect(label.split(". ")[0]).toBe(said);
     // Nobody answered it: nothing is said to have come of it (never "Outcome unknown").
     if (state === "withdrawn") expect(label).toBe(said);
     expect(receipt.getAttribute("data-state")).toBe(state);

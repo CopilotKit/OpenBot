@@ -566,7 +566,9 @@ test("every way a request ends takes it out of the dock, and the dock closes whe
   // and Inbox say it (shared/request-ending.ts), never "Outcome unknown" for one nobody answered.
   await waitFor(() => expect(dock.getAttribute("data-count")).toBe("1"));
   await within(dock).findByRole("heading", { name: "Which quarter?" });
-  const newest = closed.slice(-3).reverse();
+  // The dock keeps the first three that left its list (its list is newest asked first), read by
+  // their ids, and shows them by when they closed, the newest first.
+  const newest = closed.slice(0, 3).reverse();
   await waitFor(() =>
     expect(
       [
@@ -583,9 +585,9 @@ test("every way a request ends takes it out of the dock, and the dock closes whe
     ),
   );
   expect(newest.map((one) => one.id)).toEqual([
-    "q-no-access",
-    "q-put-down",
-    "q-withdrawn",
+    "a-denied",
+    "a-approved",
+    "q-answered",
   ]);
   expect(dock.textContent).not.toContain("Outcome unknown");
 
@@ -636,7 +638,7 @@ test("a request answered in this dock folds away without a receipt of its own", 
   expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
 });
 
-test("an outcome the app corrected after the work was stopped says so on Inbox, and it leaves the dock, read again on reconnect", async () => {
+test("an outcome the app corrected after the work was stopped says so on Inbox and over what still waits, read again on reconnect", async () => {
   const approval = request({
     id: "a-send",
     kind: "approval",
@@ -701,10 +703,12 @@ test("an outcome the app corrected after the work was stopped says so on Inbox, 
   closed = [closedCopy(approval, receipt)];
   act(() => applyEveryHint(queryClient));
 
-  // Gone from the dock; what still waits is there to answer.
+  // Gone from the dock's requests; what still waits is there to answer, with the receipt over it.
   await within(dock).findByRole("heading", { name: "Which quarter?" });
   await waitFor(() => expect(dock.getAttribute("data-count")).toBe("1"));
-  expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
+  const inDock = await waitFor(() => receiptIn(dock, "a-send"));
+  expect(inDock.getAttribute("aria-label")).toBe("Allowed once. Done");
+  expect(inDock.hasAttribute("data-corrected")).toBe(true);
   // Its receipt is on its Inbox row, with the correction.
   const row = await view.findByRole("article", { name: "Row a-send" });
   const shown = await waitFor(() => receiptIn(row, "a-send"));
