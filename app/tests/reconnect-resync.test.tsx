@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
   type QueryKey,
   useInfiniteQuery,
+  useQuery,
 } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -22,10 +23,14 @@ import {
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { REQUESTS_AT_ONCE } from "@/lib/client";
 import { missedHintKinds } from "@/lib/live/apply-hints";
-import { keptBySocket, RESYNC_SPREAD_MS } from "@/lib/live/resync";
-import { taskKeys } from "@/lib/tasks/queries";
+import { RESYNC_SPREAD_MS, resyncCovers } from "@/lib/live/resync";
+import {
+  delegatingConversationsQueryOptions,
+  taskKeys,
+  taskQueryOptions,
+} from "@/lib/tasks/queries";
 import { OpenBotQueryClient } from "@/query-client";
-import { CONVERSATIONS_PATH, problem } from "./conversations-api";
+import { CONVERSATIONS_PATH, problem, TASKS_PATH } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -107,8 +112,38 @@ const row = (one: Subthread) => ({
   archivedAt: one.archived ? "2026-12-31T09:00:00.000Z" : null,
 });
 
-/** A read of one of the two lists, and whether it went to the browser in the background lane. */
-type ListRead = { list: "waiting" | "subthreads"; low: boolean };
+/** A task sa handed out, as the API answers it: whether the person has reviewed it yet. */
+let taskStatus = "working";
+const wireTask = () => ({
+  id: "t1",
+  botId: LEDGER,
+  conversationId: "t1_thread",
+  threadId: "t1_t",
+  title: "Task t1",
+  why: null,
+  origin: "delegated",
+  suggestionId: null,
+  sourceApp: null,
+  sourceLink: null,
+  originConversationId: MAIN,
+  status: taskStatus,
+  failure: null,
+  failedAt: null,
+  next: null,
+  resolvedAt: null,
+  lastActivityAt: "2027-01-01T09:00:00.000Z",
+  createdAt: "2027-01-01T09:00:00.000Z",
+  updatedAt: "2027-01-01T09:00:00.000Z",
+});
+
+/**
+ * A read of one of the lists (the dock's, the subthreads, the task list) or of the task's card, and
+ * whether it went to the browser in the background lane.
+ */
+type ListRead = {
+  list: "waiting" | "subthreads" | "tasks" | "card";
+  low: boolean;
+};
 let listReads: ListRead[] = [];
 /** Requests in flight now and at most, and refusals for too many. */
 let inFlight = 0;
@@ -127,13 +162,17 @@ type Globals = { WebSocket: typeof WebSocket };
 const globals = globalThis as unknown as Globals;
 
 const listOf = (url: URL): ListRead["list"] | undefined =>
-  url.pathname !== CONVERSATIONS_PATH
-    ? undefined
-    : url.searchParams.get("needsInput") === "true"
-      ? "waiting"
-      : url.searchParams.get("subthreads") === "true"
-        ? "subthreads"
-        : undefined;
+  url.pathname === TASKS_PATH
+    ? "tasks"
+    : url.pathname === `${TASKS_PATH}/t1`
+      ? "card"
+      : url.pathname !== CONVERSATIONS_PATH
+        ? undefined
+        : url.searchParams.get("needsInput") === "true"
+          ? "waiting"
+          : url.searchParams.get("subthreads") === "true"
+            ? "subthreads"
+            : undefined;
 
 /** The server's answer, as it stands the moment it is asked. */
 function answer(url: URL): Response {
@@ -149,6 +188,9 @@ function answer(url: URL): Response {
       conversations: all.filter((one) => !one.archived).map(row),
       nextCursor: null,
     });
+  if (list === "tasks")
+    return NativeResponse.json({ tasks: [wireTask()], nextCursor: null });
+  if (list === "card") return NativeResponse.json({ task: wireTask() });
   return problem(404, "Not here.");
 }
 
@@ -237,6 +279,18 @@ const onShown = (listener: () => void) => {
   };
 };
 
+/** Whether the chat also shows a task it handed out: its card, and the sidebar's read of the task list. */
+let withTasks = false;
+
+/** A task's card under the reply that handed it out, and the sidebar that reads the task list. */
+function Tasks() {
+  const card = useQuery(taskQueryOptions("t1")).data;
+  useQuery(delegatingConversationsQueryOptions());
+  return card ? (
+    <article aria-label="Task t1" data-state={card.status} />
+  ) : null;
+}
+
 /** A Bot's main chat: the dock's list of what waits on the person, and the subthreads. */
 function Lists() {
   const waiting = useInfiniteQuery(waitingOnQueryOptions(LEDGER)).data;
@@ -255,6 +309,7 @@ function Lists() {
           <li aria-label={one.id} key={one.id} />
         ))}
       </ul>
+      {withTasks ? <Tasks /> : null}
     </>
   );
 }
@@ -312,13 +367,22 @@ const driverOf = (tab: OpenTab, id: string) =>
   )
     .getByRole("listitem", { name: id })
     .getAttribute("data-driver");
+const cardStateOf = (tab: OpenTab) =>
+  within(tab.view.container)
+    .getByRole("article", { name: "Task t1" })
+    .getAttribute("data-state");
 const subthreadsOf = (tab: OpenTab) =>
   within(within(tab.view.container).getByRole("list", { name: "Subthreads" }))
     .queryAllByRole("listitem")
     .map((item) => item.getAttribute("aria-label"));
 
-/** A fresh server, and the tabs' lists shown at once (`shown`) or only once asked to. */
-function seed({ shown }: { shown: boolean }) {
+/**
+ * A fresh server, and the tabs' lists shown at once (`shown`) or only once asked to, with a task's
+ * card and the task list or without (`tasks`).
+ */
+function seed({ shown, tasks = false }: { shown: boolean; tasks?: boolean }) {
+  withTasks = tasks;
+  taskStatus = "working";
   server = new Map(
     ["sa", "sb", "sc"].map((id) => [
       id,
@@ -391,17 +455,25 @@ test("two tabs whose sockets dropped show a take over and an archive made meanwh
   expect(tooMany).toBe(0);
 });
 
-test("a take over made after the lists were answered but before the socket first opened shows once it has", async () => {
-  // The page's lists are read as it loads, before its socket is live.
-  seed({ shown: true });
+test("a take over and a task's end made after the chat was read but before the socket first opened show once it has", async () => {
+  // The page's lists and the task's card are read as it loads, before its socket is live.
+  seed({ shown: true, tasks: true });
   const tab = openTab();
   await settle();
   expect(driverOf(tab, "sa")).toBe("bot");
+  expect(cardStateOf(tab)).toBe("working");
   const load = listReads.length;
-  expect(load).toBe(2);
+  expect(listReads.map((read) => read.list).sort()).toEqual([
+    "card",
+    "subthreads",
+    "tasks",
+    "waiting",
+  ]);
 
-  // Between the lists' answer and the socket opening, sa is taken over: the socket never tells it.
+  // Between those answers and the socket opening, sa is taken over and the task finishes: the
+  // socket never tells either.
   takeOver("sa");
+  taskStatus = "ready_for_review";
   (ServerSocket.opened[0] as ServerSocket).open();
   await settle();
   expect(listReads).toHaveLength(load);
@@ -412,10 +484,13 @@ test("a take over made after the lists were answered but before the socket first
 
   await runHeld("readAgain");
   expect(driverOf(tab, "sa")).toBe("person");
-  // Each list read again once, in the background lane.
+  expect(cardStateOf(tab)).toBe("ready_for_review");
+  // Each list read again once, in the background lane. The card is laid from the task list's answer,
+  // as a word that some task moved lays it (lib/tasks/live.ts), never read on its own.
   const again = listReads.slice(load);
   expect(again.map((read) => read.list).sort()).toEqual([
     "subthreads",
+    "tasks",
     "waiting",
   ]);
   expect(again.every((read) => read.low)).toBe(true);
@@ -451,11 +526,12 @@ test("a list still being answered as the socket first opens is read again once i
 
 /*
  * WHAT THE RESYNC READS IS WHAT THE SOCKET WRITES. Every key the socket's handler patches or marks
- * stale, for every kind of frame it is sent, is one a resync reads again (`keptBySocket`), so a patch
- * added for a new kind of frame can't leave its reads stale after a reconnect unnoticed.
+ * stale, for every kind of frame it is sent, is one a resync brings up to date (`resyncCovers`): read
+ * again itself, or, for a task's card with the task list on screen, laid from the list read again. So
+ * a patch added for a new kind of frame can't leave its reads stale after a reconnect unnoticed.
  */
-test("every read a socket frame patches or marks stale is one a reconnect reads again", async () => {
-  seed({ shown: false });
+test("every read a socket frame patches or marks stale is one a reconnect brings up to date", async () => {
+  seed({ shown: false, tasks: true });
   const tab = openTab();
   await settle();
   (ServerSocket.opened[0] as ServerSocket).open();
@@ -535,11 +611,8 @@ test("every read a socket frame patches or marks stale is one a reconnect reads 
     taskKeys.one("t1"),
   ])
     expect(keys).toContain(JSON.stringify(key));
-  const roster = JSON.stringify(channelKeys.list());
   const unread = written.filter(
-    (key) =>
-      JSON.stringify(key) !== roster &&
-      !keptBySocket({ queryKey: key, meta: undefined }),
+    (key) => !resyncCovers(client, { queryKey: key, meta: undefined }),
   );
   expect(unread).toEqual([]);
 });

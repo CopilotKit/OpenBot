@@ -8,6 +8,7 @@ import {
 import { channelKeys } from "@/lib/channels/queries";
 import { refreshRoster } from "@/lib/channels/roster-head";
 import { ROW_LISTS } from "@/lib/channels/row-lists";
+import { isTaskCard, isTaskList, listFeedsCards } from "@/lib/tasks/live";
 import { taskKeys } from "@/lib/tasks/queries";
 import { missedHintKinds, readsFor } from "./apply-hints";
 import { fedBy, tellHint } from "./hinted";
@@ -174,6 +175,10 @@ export function readBeforeLive(
  * answer may be as old as its asking. The roster reads its first page alone, settling the rows it
  * said were busy. After a reconnect (`missed`), whatever listens for hints is told every kind was
  * missed.
+ *
+ * A task's cards are read as a word that some task moved reads them (lib/tasks/live.ts): where the
+ * task list is on screen, it is read again and every card is laid from its answer, and the cards are
+ * not read one by one; only where no screen reads the list is each card read.
  */
 export function resync(
   queryClient: QueryClient,
@@ -185,41 +190,84 @@ export function resync(
     cancelRefetch: false,
     meta: RESYNC_READ,
   } as RefetchOptions;
-  const stale = staleSince(live);
   const cache = queryClient.getQueryCache();
+  const laid = listFeedsCards(queryClient);
+  /** Read itself: everything stale but a card the list lays. */
+  const readsItself = (query: Query) =>
+    keptBySocket(query) && !(laid && isTaskCard(query));
+  // A card the list lays that may be old: the list is read again for it, however fresh it is itself.
+  const cardsOld =
+    laid &&
+    cache.findAll({
+      predicate: (query) => isTaskCard(query) && askedBefore(query, live),
+    }).length > 0;
+  const due = (query: Query) =>
+    readsItself(query) &&
+    (askedBefore(query, live) || (cardsOld && isTaskList(query)));
   const reads: Promise<unknown>[] = [];
   const roster = cache.findAll({ predicate: isRoster });
   if (roster.some((query) => askedBefore(query, live)))
     reads.push(refreshRoster(queryClient, { settleBusy: true }));
-  const underWay = cache.findAll({
-    predicate: (query) => keptBySocket(query) && askedBefore(query, live),
-    fetchStatus: "fetching",
-  });
   reads.push(
     queryClient.invalidateQueries(
       {
         predicate: (query) =>
-          !isRoster(query) &&
-          stale(query) &&
-          query.state.fetchStatus !== "fetching",
+          due(query) && query.state.fetchStatus !== "fetching",
         refetchType: "active",
       },
       options,
     ),
   );
-  for (const query of underWay)
+  const readAfter = (query: Query, readAgain: () => Promise<unknown>) =>
+    (query.promise ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => (askedBefore(query, live) ? readAgain() : undefined));
+  const again = (predicate: (query: Query) => boolean) => () =>
+    queryClient.invalidateQueries(
+      { predicate, refetchType: "active" },
+      options,
+    );
+  // Under way, asked before: read again once answered; a card the list lays, by the list, once.
+  for (const query of cache.findAll({
+    predicate: (query) => readsItself(query) && askedBefore(query, live),
+    fetchStatus: "fetching",
+  }))
     reads.push(
-      (query.promise ?? Promise.resolve())
-        .catch(() => undefined)
-        .then(() =>
-          askedBefore(query, live)
-            ? queryClient.invalidateQueries(
-                { predicate: (one) => one === query, refetchType: "active" },
-                options,
-              )
-            : undefined,
-        ),
+      readAfter(
+        query,
+        again((one) => one === query),
+      ),
+    );
+  const cardsUnderWay = laid
+    ? cache.findAll({
+        predicate: (query) => isTaskCard(query) && askedBefore(query, live),
+        fetchStatus: "fetching",
+      })
+    : [];
+  if (cardsUnderWay.length > 0)
+    reads.push(
+      Promise.all(
+        cardsUnderWay.map((query) => readAfter(query, async () => true)),
+      ).then((stillOld) =>
+        stillOld.some(Boolean) ? again(isTaskList)() : undefined,
+      ),
     );
   if (missed) tellHint({ changed: missedHintKinds() });
   return Promise.all(reads);
+}
+
+/**
+ * Whether a resync brings a read up to date: read again itself, or, for a task's card where the task
+ * list lays the cards, laid from the list read again. The guard that every key a socket frame writes is
+ * covered asks this.
+ */
+export function resyncCovers(
+  queryClient: QueryClient,
+  query: Pick<Query, "queryKey" | "meta">,
+): boolean {
+  if (isRoster(query)) return true;
+  if (!keptBySocket(query)) return false;
+  if (isTaskCard(query) && listFeedsCards(queryClient))
+    return keptBySocket({ queryKey: taskKeys.list, meta: undefined });
+  return true;
 }

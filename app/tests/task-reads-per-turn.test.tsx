@@ -129,6 +129,8 @@ const server = { tasks: new Map<string, WireTask>() };
 
 /** Every GET tasks/:id, by task. */
 let taskReads = new Map<string, number>();
+/** Every GET tasks, the task list. */
+let listReads = 0;
 const readsOf = (id: string) => taskReads.get(id) ?? 0;
 const allReads = () => [...taskReads.values()].reduce((sum, n) => sum + n, 0);
 
@@ -169,6 +171,7 @@ const serve = ((input: RequestInfo | URL) => {
   const path = new URL(String(input), "http://127.0.0.1:3010").pathname;
   const one = path.match(/\/tasks\/([^/]+)$/);
   if (one?.[1]) taskReads.set(one[1], readsOf(one[1]) + 1);
+  if (path === `${BASE}/tasks`) listReads += 1;
   return new Promise<Response>((resolve) =>
     setTimeout(() => resolve(answer(path)), ANSWER_MS),
   );
@@ -388,12 +391,15 @@ test("three short turns with the General Assistant read each task once, and the 
    * The socket's first opening reads again, once and after a random moment, whatever the socket keeps
    * current that was asked before it was live (lib/live/resync.ts): the cards were read as the page
    * drew, before the socket opened, so what changed between their answer and the opening was never
-   * told. Each card is read a second time, and no more.
+   * told. The sidebar reads the task list, so the list is read again and lays every card; no card is
+   * read on its own for it.
    */
   expect(readAgain).toHaveLength(1);
+  const listReadsBefore = listReads;
   for (const run of readAgain.splice(0)) act(() => run());
   await landed();
-  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([2, 2, 2]);
+  expect(listReads).toBe(listReadsBefore + 1);
+  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
 
   await shortTurn("What's 17 times 23?", "391.");
   await shortTurn("Which day is 4 July?", "A Sunday.");
@@ -448,11 +454,10 @@ test("three short turns with the General Assistant read each task once, and the 
     ).toBe("ready_for_review"),
   );
 
-  // The three finished tasks were not read again after the first opening: nothing of theirs moved.
-  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([2, 2, 2]);
-  // The new one: its first read, and once at each edge of its own turn. Asked once the socket was
-  // live, it is never read for the opening.
+  // The three finished tasks were not read again: nothing of theirs moved.
+  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
+  // The new one: its first read, and once at each edge of its own turn.
   expect(readsOf("t4")).toBeLessThanOrEqual(3);
-  expect(allReads()).toBeLessThanOrEqual(9);
+  expect(allReads()).toBeLessThanOrEqual(6);
   expect(readAgain).toEqual([]);
 }, 30_000);
