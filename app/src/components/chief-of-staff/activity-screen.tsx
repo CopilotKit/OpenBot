@@ -38,9 +38,10 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { NotReadYet } from "@/lib/value-unknown";
 import { HeldWhy } from "./held-why";
-import { RaiseAnywayAction, useRaiseAnyway } from "./raise-anyway";
 import { BACK_TO_SETTINGS } from "./page-frame";
+import { RaiseAnywayAction, useRaiseAnyway } from "./raise-anyway";
 
 const EVERY_BOT = "every";
 
@@ -131,7 +132,14 @@ export function ChiefOfStaffActivityScreen() {
       description="See every look from the last 30 days: what woke it, what it read, how it ended and what it cost."
       title="Activity"
     >
-      {activity.isPending ? null : activity.error ? (
+      {activity.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the activity"
+          read={activity}
+          said="Couldn't load the activity. Try again in a moment."
+        />
+      ) : activity.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             activity.error,

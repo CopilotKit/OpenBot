@@ -16,13 +16,14 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { PAUSED_LABEL } from "@/lib/bot-proactivity/looking";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
-import { failureSaid, unavailableSaid } from "@/lib/load-failure";
+import { failureSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { briefDays, CHECKS_PATH, NavRow } from "./parts";
 
@@ -94,10 +95,10 @@ function ProactivityRow() {
   const byAdmin = allowed.data === false;
   const on = chosen === "on" && !byAdmin;
   /*
-   * As today's switch: while the person's own choice couldn't be read, the row says so and its switch
-   * can't be pressed, rather than showing Off and saving On over a choice nobody saw.
+   * As today's switch: while the person's own choice isn't known (failed, offline or being asked
+   * again), the row says so and its switch can't be pressed, rather than showing Off and saving On
+   * over a choice nobody saw.
    */
-  const unread = preferences.error !== null && !preferences.data;
   return (
     <Item data-checks-row="proactivity" size="sm">
       <ItemContent>
@@ -107,11 +108,10 @@ function ProactivityRow() {
             ? "Turned off by your admin."
             : "Let your Bots look for work that needs you."}
         </ItemDescription>
-        {unread && !unavailableSaid(preferences.error) ? (
-          <p className="text-destructive text-sm" role="alert">
-            Couldn't load your proactivity settings. Try again in a moment.
-          </p>
-        ) : null}
+        <ValueUnknownLine
+          read={preferences}
+          said="Couldn't load your proactivity settings. Try again in a moment."
+        />
         {save.error ? (
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(save.error)}
@@ -123,9 +123,7 @@ function ProactivityRow() {
           aria-label="Proactivity for all your Bots"
           checked={on}
           data-proactivity-setting="proactivity"
-          disabled={
-            byAdmin || save.isPending || preferences.isPending || unread
-          }
+          disabled={byAdmin || save.isPending || !preferences.data}
           onCheckedChange={(next) =>
             save.mutate({ proactive: next ? "on" : "off" })
           }

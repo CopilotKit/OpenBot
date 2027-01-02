@@ -5,6 +5,7 @@ import {
   watchWindowAttention,
   windowAttention,
 } from "@/lib/desktop/window-attention";
+import { waitAfterFailure } from "@/lib/failure-wait";
 
 /**
  * Poll closed screens for control/secret prompts so blocked Bots can surface outside the screen.
@@ -30,17 +31,38 @@ export function useNeedsYou(botId: string | undefined, when: boolean): boolean {
     let unchanged = 0;
     let last: boolean | undefined;
     let attention = windowAttention();
+    let failures = 0;
+    let failed: unknown;
     const plan = () => {
       clearTimeout(timer);
       timer = undefined;
       if (!live) return;
       const wait = nextReadIn(attention, unchanged, INTERVAL_MS);
-      if (wait !== null) timer = setTimeout(() => void check(), wait);
+      // A read that failed waits at least the app's one rule for it (doubled, never sooner than
+      // Retry-After, lib/failure-wait.ts), so a 429 is not asked again on the usual beat.
+      const held =
+        failures > 0 ? waitAfterFailure(failed, failures, INTERVAL_MS) : null;
+      if (wait !== null)
+        timer = setTimeout(
+          () => void check(),
+          held === null ? wait : Math.max(wait, held),
+        );
     };
     const check = async () => {
       checking = true;
-      const state = await readControl(botId).catch(() => null);
+      let refused = false;
+      const state = await readControl(botId, undefined, undefined, (error) => {
+        failed = error;
+        refused = true;
+      }).catch(() => null);
       if (!live) return;
+      failures = refused ? failures + 1 : 0;
+      // A read that failed says nothing about whether the Bot needs the person: what was shown stays.
+      if (refused) {
+        checking = false;
+        plan();
+        return;
+      }
       const now = Boolean(
         state &&
           (state.requested ||

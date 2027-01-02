@@ -281,15 +281,11 @@ function view(path: string) {
 /** The rows of the Subthreads section, top to bottom, by the conversation each opens. */
 const subthreadIds = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="rest"] button[data-topic]',
-    ),
-  ).map((button) => button.dataset.ref);
+    root.querySelectorAll<HTMLElement>('[data-group="rest"] a[data-topic]'),
+  ).map((row) => row.dataset.ref);
 
 const sharedButton = (root: HTMLElement) =>
-  root.querySelector<HTMLButtonElement>(
-    `button[data-topic][data-ref="${SHARED}"]`,
-  );
+  root.querySelector<HTMLAnchorElement>(`a[data-topic][data-ref="${SHARED}"]`);
 
 /** The count drawn on the shared row, if any. */
 const mentionBadge = (root: HTMLElement) =>

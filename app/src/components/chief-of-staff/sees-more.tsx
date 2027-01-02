@@ -42,7 +42,10 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+const APPS_UNREAD = "Couldn't load your connectors. Try again in a moment.";
 
 /**
  * What the Chief of Staff's page shows of what it sees beyond its Bots, on a server that has it: the
@@ -250,12 +253,17 @@ export function AppsSection({ off }: { off: string | null }) {
       learnMore="It has read-only access. Switching a connector off here keeps it available to your other Bots. Newly connected accounts are included by default."
       title={APPS_TITLE}
     >
-      {apps.isPending ? null : apps.error ? (
+      {apps.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your connectors"
+          read={apps}
+          rows={3}
+          said={APPS_UNREAD}
+        />
+      ) : apps.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            apps.error,
-            "Couldn't load your connectors. Try again in a moment.",
-          )}
+          {loadFailure(apps.error, APPS_UNREAD)}
         </p>
       ) : list.length === 0 ? (
         <PageEmpty
