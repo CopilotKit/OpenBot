@@ -69,6 +69,12 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
   },
   toolSteps: "complete",
   retentionDays: 90,
+  conversationRun: {
+    number: 2,
+    of: 3,
+    previousRunId: "run_7d10",
+    nextRunId: "run_9a41",
+  },
   steps: [
     {
       id: "message",
@@ -112,6 +118,8 @@ export const getGetBotRunTraceResponseMock = (): BotRunTrace => ({
         prompt: "hidden",
       },
       output: { outputTokens: 212, firstTokenMs: 640, answer: "hidden" },
+      prefixChange: "system",
+      prefixChangeAt: null,
     },
   ],
 });

@@ -12,6 +12,7 @@ import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
@@ -198,11 +199,19 @@ const MOVE = {
   ],
 };
 
+/** The person's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
+
 /**
  * What the server answers: an admin of a company's own OpenBot with one conversation. With
  * `banners`, OpenBot Cloud after a move: Gmail to connect again, and the offer to self-host open.
  */
 function answer(path: string, banners = false): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (banners) {
     switch (path) {
       case `${ORGANIZATION}/imports`:
@@ -262,21 +271,6 @@ function answer(path: string, banners = false): unknown {
         ssoConfigured: false,
         ssoRequired: false,
         hostedSignIn: banners,
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       };
     case `${ORGANIZATION}/management`:
       return { state: "not-connected", agentInstalledByChart: true };

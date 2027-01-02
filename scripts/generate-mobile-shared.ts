@@ -21,7 +21,8 @@
  *   way a scheduled time is said (shared/scheduled-time.ts), on the person's kept clock with its zone named when the
  *   phone keeps another, so the phone never shows a second clock beside the web app's; and `withoutOpenBotNotes`
  *   (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for the model, so a step that
- *   worked never reads as one that didn't; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
+ *   worked never reads as one that didn't; and `supersededAcknowledgements` (shared/orchestration.ts), so a job's
+ *   acknowledgement and its outcome are one message on the phone as on the web; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
  *   the one rule for whether a Bot looks, so a Bot's row on the phone never says it looks where its tab says it
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
  *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
@@ -37,8 +38,14 @@
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
+ * - affirmation-words.ts: shared/affirmation-words.ts, word for word: the one list of what only agrees ("yes",
+ *   "ok", "go ahead"), which the server holds a send by while a request waits on the person, so no app keeps a
+ *   second list of its own.
  * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
  *   on the phone as the person's own, as the web app never draws it.
+ * - person-answer.ts: shared/person-answer.ts, word for word, so a person's answer to a Bot's question shows on the
+ *   phone as in the web app: only their words, never the question it quotes or the line naming a file, which are
+ *   for the Bot. The phone drew the quoted question on every answer (1 Jan 2027).
  * - approval-choices.ts: shared/approval-choices.ts, word for word, so an approval's answers on the phone name
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
@@ -65,6 +72,8 @@
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
+ * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
+ *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -93,6 +102,8 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
+ *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
@@ -114,7 +125,7 @@ const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -122,7 +133,9 @@ const TOOL_NAME_HEADER = `/**
 /** The files copied word for word from shared/, by the name each has in both places. */
 export const COPIED = [
   "account-places.ts",
+  "affirmation-words.ts",
   "app-note.ts",
+  "person-answer.ts",
   "ai-providers.ts",
   "ai-provider-brands.ts",
   "approval-choices.ts",
@@ -142,10 +155,12 @@ export const COPIED = [
   "conversation-state.ts",
   "coordinator.ts",
   "feature-gates.ts",
+  "hand-back-words.ts",
   "home-recipient.ts",
   "inbox-words.ts",
   "membership-words.ts",
   "mention-words.ts",
+  "mentionable.ts",
   "message-box-words.ts",
   "new-bot.ts",
   "new-conversation-words.ts",
@@ -153,7 +168,9 @@ export const COPIED = [
   "outside-steps.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
+  "reply-model.ts",
   "retry-wait.ts",
+  "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
   "transcript-head.ts",
@@ -253,6 +270,7 @@ const TOOL_NAME_ENTRY = [
   'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
   'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
   'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
+  'export { supersededAcknowledgements } from "../../../shared/orchestration";',
   'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
   'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
   'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',

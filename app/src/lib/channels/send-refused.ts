@@ -72,6 +72,14 @@ export const SEND_REFUSED_SAID: Readonly<
   },
 };
 
+/**
+ * Whether `code` is a refusal this table knows: one that needs somebody to change something before
+ * the same message can go, so no Try again (`sendsAgain` in lib/copilot/stopped-turn.ts).
+ */
+export function refusedForGood(code: string | undefined): boolean {
+  return code !== undefined && Object.hasOwn(SEND_REFUSED_SAID, code);
+}
+
 /** Said for a refusal this table doesn't know. */
 export const CANT_SEND_HERE =
   "This message can't be sent here. Your words are still in the box, so you can start a new conversation with them.";

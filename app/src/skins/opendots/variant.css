@@ -79,6 +79,17 @@
   width: 54px;
 }
 
+/*
+ * ONE COMPUTER BUTTON. Where the page's head puts a conversation's own computer button in the bar
+ * (head-slot.tsx), the bar's toggle, which does the same, steps aside: the conversation's button
+ * opens the same Bot's computer and carries its needs-you dot.
+ */
+.redesign-shell[data-skin-variant="opendots"]
+  [data-opendots-topbar]:has([data-skin-head-slot] [data-computer-button])
+  [data-opendots-computer] {
+  display: none;
+}
+
 .redesign-shell[data-skin-variant="opendots"][data-small]
   [data-opendots-toggle-room] {
   width: 52px;

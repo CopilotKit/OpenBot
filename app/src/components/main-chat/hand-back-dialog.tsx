@@ -15,6 +15,8 @@ import { failureSaid } from "@/lib/load-failure";
 import {
   HAND_BACK_NOTE_MAX,
   handBackDetail,
+  handBackSummary,
+  handBackTitle,
   type Waiting,
 } from "@/lib/main-chat/driver";
 import { useHandBack } from "@/lib/main-chat/mutations";
@@ -23,14 +25,18 @@ import { useHandBack } from "@/lib/main-chat/mutations";
  * Hand a subthread the person took over back to its Bot, with what it should do next if they want to
  * say. The Bot reports back in the main chat.
  *
- * The design's hand-back dialog: "Hand back to {Bot}?", what will happen (an approval still needs
- * their decision, a question stays open, the computer stays as it is, the draft stays here), and an
- * optional instruction of up to 2000 characters. It can't go ahead during a call, with messages still
- * queued, a message still sending or a file still uploading, and says which.
+ * The design's hand-back dialog, named for the Bot AND the work first ("Hand back {work} to {Bot}?",
+ * the orchestrator design's R60: the person sees which work goes back to whom before anything else),
+ * what will happen (an approval still needs their decision, a question stays open, the computer stays
+ * as it is, the draft stays here), and an optional instruction of up to 2000 characters. Handing back
+ * leaves computer control and approvals alone: it decides nothing and gives no computer back. It can't
+ * go ahead during a call, with messages still queued, a message still sending or a file still
+ * uploading, and says which.
  */
 export function HandBackDialog({
   conversationId,
   botName,
+  work,
   waiting,
   computerStep = false,
   unsent = false,
@@ -41,6 +47,8 @@ export function HandBackDialog({
 }: {
   conversationId: string;
   botName: string;
+  /** The work going back: the subthread's title. Absent or empty, the dialog names the Bot alone. */
+  work?: string;
   waiting: Waiting;
   computerStep?: boolean;
   /** Something is typed in the message box and not sent. */
@@ -80,12 +88,9 @@ export function HandBackDialog({
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            Hand back to <bdi>{botName}</bdi>?
-          </DialogTitle>
+          <DialogTitle>{handBackTitle(botName, work)}</DialogTitle>
           <DialogDescription>
-            <bdi>{botName}</bdi> will report back in your chat.
-            {detail ? ` ${detail}` : ""}
+            {handBackSummary(botName, detail)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4">

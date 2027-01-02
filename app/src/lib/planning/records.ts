@@ -1,6 +1,6 @@
 import type { GoalMeasure } from "@/lib/api/generated/model";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
-import type { RoutineRecord } from "@/lib/routines/queries";
+import { conversationOpens, type RoutineRecord } from "@/lib/routines/queries";
 import { scheduleWords, WAITING_STATUS } from "@/lib/routines/words";
 
 /*
@@ -40,11 +40,46 @@ export function recordOn(record: PlanRecord): boolean {
     : record.goal.status === "active";
 }
 
+/**
+ * Whether a run of it waits on the person, where they answer it, and how many of its times were
+ * skipped meanwhile. Read from the routine's `waiting`, which a later skipped or Run now run doesn't
+ * hide; from a server that predates it, a last run that waits, answered in the routine's own
+ * conversation. Null when nothing waits.
+ *
+ * FOUND 1 JAN 2027: a routine skips its times while its run waits (cron's overlap rule), so its
+ * newest run became a skipped one, and the row read "Skipped" or its schedule: nothing about the
+ * question that was waiting.
+ */
+export function recordWaiting(
+  record: PlanRecord,
+): { conversationId: string | null; skippedRuns: number } | null {
+  if (record.kind !== "routine") return null;
+  const { routine } = record;
+  if (routine.waiting)
+    return {
+      conversationId: routine.waiting.conversationId,
+      skippedRuns: routine.waiting.skippedRuns,
+    };
+  if (routine.lastRun?.status !== WAITING_STATUS) return null;
+  return {
+    conversationId: conversationOpens(routine) ? routine.conversation.id : null,
+    skippedRuns: 0,
+  };
+}
+
 function waiting(record: PlanRecord): boolean {
-  return (
-    record.kind === "routine" &&
-    record.routine.lastRun?.status === WAITING_STATUS
-  );
+  return recordWaiting(record) !== null;
+}
+
+/** "2 runs skipped": a waiting routine's times skipped meanwhile, said the same on Routines and Inbox. */
+export function skippedRunsWords(skippedRuns: number): string {
+  return `${skippedRuns} ${skippedRuns === 1 ? "run" : "runs"} skipped`;
+}
+
+/** "Waiting for your decision", with how many of its times were skipped meanwhile. */
+export function waitingFact(skippedRuns: number): string {
+  if (skippedRuns <= 0) return "Waiting for your decision";
+  return `Waiting for your decision · ${skippedRunsWords(skippedRuns)}`;
 }
 
 /** A routine's last run failed. A goal says what its newest run said, not how it ended. */
@@ -77,7 +112,8 @@ export function goalWhen(
 
 /** The row's one line: the first fact worth knowing, in the order above. */
 export function recordFact(record: PlanRecord, localZone?: string): string {
-  if (waiting(record)) return "Waiting for your decision";
+  const waits = recordWaiting(record);
+  if (waits) return waitingFact(waits.skippedRuns);
   if (recordRunning(record)) return "Running now";
   if (conversationGone(record)) return "Conversation deleted";
   if (failedLast(record)) return "Couldn't finish the last run";

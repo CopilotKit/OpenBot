@@ -102,6 +102,14 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   bugReports: params.get("bugReports") !== "off",
 });
 
+/*
+ * Each conversation is drawn as its route draws it: the transcript is told which conversation it is
+ * (`conversationId`, the id in its address, as `ConversationView` passes `channelId`). A message the
+ * address names (`#message-<id>`, the way back from a reply's report) is landed on only by the
+ * transcript of that conversation (`useShowAddressedMessage`), so a transcript drawn without it
+ * never lands, whatever the product does.
+ */
+
 /** A screen in the app's panel, as the shell draws one: the panel's color and its height. */
 function Panel({ children }: { children: React.ReactNode }) {
   return (
@@ -116,6 +124,7 @@ function ReportConversation() {
   return (
     <CopilotKitProvider runtimeUrl="/api/copilotkit">
       <ChatTranscript
+        conversationId="report-review"
         threadId="thread-report-review"
         messages={[
           {
@@ -176,7 +185,11 @@ function LongConversation() {
   return (
     <div className="contents" onClickCapture={opensFromHere}>
       <CopilotKitProvider runtimeUrl="/api/copilotkit">
-        <ChatTranscript threadId="thread-long-review" messages={messages} />
+        <ChatTranscript
+          conversationId="report-long"
+          threadId="thread-long-review"
+          messages={messages}
+        />
       </CopilotKitProvider>
     </div>
   );

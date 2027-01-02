@@ -1,6 +1,6 @@
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva, type VariantProps } from "class-variance-authority";
-import { useTabStrip } from "@/lib/tab-strip";
+import { useTabStrip } from "@/components/ui/tab-strip";
 import { cn } from "@/lib/utils";
 
 function Tabs({

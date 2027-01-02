@@ -19,6 +19,7 @@ import {
   LINK_TOOL,
   REACT_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "@openbot/shared/orchestration";
 import { SEND_FILE_CONTENTS_TOOL } from "@openbot/shared/send-file";
 import type { QueryClient } from "@tanstack/react-query";
@@ -72,6 +73,7 @@ export const DRAWN_TOOL_CARDS: readonly string[] = [
   LINK_TOOL,
   FOLLOW_UP_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
   SEND_FILE_CONTENTS_TOOL,
   GENERATE_IMAGE_TOOL,
   ARTIFACT_COMMENTS_READ_TOOL,

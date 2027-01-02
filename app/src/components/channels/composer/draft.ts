@@ -1,5 +1,6 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
+  chip,
   getChipsByTrigger,
   isSegmentsEmpty,
   mergeAdjacentTextSegments,
@@ -7,6 +8,7 @@ import {
   segmentsToPlainText,
   text,
 } from "prompt-area/helpers";
+import { botLinkRuns, botTag } from "@/lib/shared-conversations/mention-parts";
 
 /**
  * Pure boundary between prompt-area segments and OpenBot's message draft model.
@@ -47,9 +49,37 @@ export type ComposerDraft = {
   attachments: Attachment[];
 };
 
+/**
+ * A Bot's chip as the words carry it where a message is sent with `botTags`: `[@Sales](openbot://bot/<id>)`
+ * (shared/mention-words.ts `botTag`), so the Bot picked is the one the server reaches, whatever its name
+ * and however many Bots share it. A person's chip stays `@Name`: whom it names travels in `personIds`.
+ */
+function taggedById(segments: Segment[]): Segment[] {
+  return segments.map((segment) =>
+    segment.type === "chip" &&
+    segment.trigger === AGENT_TRIGGER &&
+    !segment.value.startsWith(PERSON_MENTION)
+      ? text(botTag({ id: segment.value, name: segment.displayText }))
+      : segment,
+  );
+}
+
+/**
+ * Words going back into the box (a failed send, a kept first message): every Bot link is the chip it
+ * was written from again, so the message that goes next still names that Bot by its id.
+ */
+export function wordsToSegments(words: string): Segment[] {
+  return botLinkRuns(words).map((run) =>
+    "words" in run
+      ? text(run.words)
+      : chip({ trigger: AGENT_TRIGGER, value: run.id, displayText: run.name }),
+  );
+}
+
 export function toDraft(
   segments: Segment[],
   attachments: Attachment[] = [],
+  { botTags = false }: { botTags?: boolean } = {},
 ): ComposerDraft {
   const mentionChips = getChipsByTrigger(segments, AGENT_TRIGGER);
   const agentChips = mentionChips.filter(
@@ -66,16 +96,15 @@ export function toDraft(
   ];
   const commandChips = getChipsByTrigger(segments, COMMAND_TRIGGER);
 
+  const spaced = spacedAfterChips(
+    segments.map((segment) =>
+      segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
+        ? { ...segment, displayText: segment.value }
+        : segment,
+    ),
+  );
   return {
-    text: segmentsToPlainText(
-      spacedAfterChips(
-        segments.map((segment) =>
-          segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
-            ? { ...segment, displayText: segment.value }
-            : segment,
-        ),
-      ),
-    ).trim(),
+    text: segmentsToPlainText(botTags ? taggedById(spaced) : spaced).trim(),
     agentId: agentChips.at(-1)?.value ?? null,
     agentIds: [...new Set(agentChips.map((chip) => chip.value))],
     ...(personIds.length > 0 ? { personIds } : {}),

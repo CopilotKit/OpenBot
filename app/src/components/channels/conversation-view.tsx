@@ -31,7 +31,10 @@ import {
   type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
-import { StillWorkingError } from "@/components/channels/composer/queue";
+import {
+  isKeptForTheNextPage,
+  StillWorkingError,
+} from "@/components/channels/composer/queue";
 import {
   onQueuedInChanged,
   queuedIn,
@@ -110,6 +113,7 @@ export function ConversationView({
   agents = [],
   commands,
   channelId,
+  sendAgainKey,
   holdsFilesUntilSent = false,
   severalAgents = false,
   attachmentLimits,
@@ -231,6 +235,11 @@ export function ConversationView({
    * first send.
    */
   channelId?: string;
+  /**
+   * For a screen with no channel yet: the key its Try again presses this box's Send by
+   * (`useUnsentNotice`). Forwarded to the composer.
+   */
+  sendAgainKey?: string;
   /**
    * No channel yet, and files are still welcome: the composer holds them until the first message
    * creates the conversation. See `Composer`.
@@ -624,6 +633,20 @@ export function ConversationView({
       if (messages.length === 0) {
         return;
       }
+      /*
+       * A PAGE THAT IS GOING PUTS NOTHING BACK IN THE QUEUE THAT IT KEPT FOR THE NEXT PAGE: THE KEPT
+       * COPY IS THE MESSAGE'S ONE OWNER. Leaving a page stops the requests it has out, and a send
+       * stopped so can read as refused (`StillWorkingError`) or as failed. Its message is kept in
+       * this browser until the server has it, and a page going never lets go of that copy
+       * (`forgetUnsent`, kept-first-message.ts): the next page reads the thread and puts the words
+       * back in the box only if the server never got them. Parked here as well, the queue (kept in
+       * the tab, `queue-store.ts`) held the same words too, and the next page sent them by itself
+       * from the queue while its box offered them again: one message with two owners, sent twice or
+       * shown twice. So a run whose message was kept so (`isKeptForTheNextPage`, noted by `say` in
+       * channel-chat.tsx) is not restored here, whatever it failed with. One refused before it was
+       * kept (the Bot still had the turn) is parked as before: the queue is its only owner.
+       */
+      if (isKeptForTheNextPage(error)) return;
       const stillWorking = error instanceof StillWorkingError;
       // Before the restore, not after: the effect reads both off refs, and the guard has to be
       // true by the moment the queue is non-empty again rather than one statement later.
@@ -1253,6 +1276,7 @@ export function ConversationView({
             // Typing anywhere in the conversation writes here, as ChatGPT's does.
             takesPageTyping
             {...(channelId ? { channelId } : {})}
+            {...(sendAgainKey ? { sendAgainKey } : {})}
             holdsFilesUntilSent={holdsFilesUntilSent}
             // No channel yet: this box's Send makes the conversation (`/channel/new`).
             startsConversation={channelId === undefined}

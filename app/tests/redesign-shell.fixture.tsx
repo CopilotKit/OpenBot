@@ -11,6 +11,7 @@ import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel"
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The new design's frame for redesign-shell.test.tsx to bundle and load in a real browser.
@@ -24,6 +25,9 @@ import { router } from "@/router";
 const params = new URLSearchParams(location.search);
 const redesign = params.get("redesign") !== "0";
 const ORG = { id: "org_acme", slug: "acme", name: "Acme" };
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 
 /**
  * With `frame=app`: one Bot, its main chat, a subthread of it and a chat it shares with a second
@@ -93,6 +97,8 @@ async function answer(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `/api/v2/organizations/${ORG.id}/deployment`
@@ -114,12 +120,6 @@ async function answer(
     (one) => path === `/api/v2/organizations/${ORG.id}/bots/${one.id}`,
   );
   if (method === "GET" && bot) return Response.json({ bot });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `/api/v2/organizations/${ORG.id}/people/me`)

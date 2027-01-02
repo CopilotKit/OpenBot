@@ -1,6 +1,7 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
+import { refusedForGood } from "@/lib/channels/send-refused";
 import { ClientError } from "@/lib/client";
 import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
@@ -43,16 +44,27 @@ export function stoppedReason(reported: unknown): string {
       : typeof reported === "string"
         ? reported
         : "";
-  notePlanRefusal(reported, said);
+  notePlanRefusal(reported);
   if (threadBusy(reported)) return THREAD_BUSY;
   const busy = tooManyRuns(reported);
   if (busy) return busy.message;
-  const refused = refusalForPerson(said);
+  const refused = refusalForPerson(reported);
   if (refused) return refused;
-  const notStarted = backEndRefused(said);
+  const notStarted = backEndRefused(reported);
   if (notStarted) return notStarted;
-  const unreachable = backEndUnreachable(said);
+  const unreachable = backEndUnreachable(reported);
   if (unreachable) return unreachable;
+  /*
+   * NOTHING CAME BACK AT ALL: this browser's own request failed before anything answered it. The
+   * Intelligence client wraps that (`REST run request failed: Failed to fetch`, above); AG-UI's HTTP
+   * agent, which carries every run on one computer, throws it as it came, and it was drawn word for
+   * word ("Failed to fetch", WebKit's "Load failed"). Only as thrown here: words a Bot's RUN_ERROR
+   * carries are the Bot's. A run that began and was then cut is `laterRunFailure`'s to say.
+   */
+  if (reported instanceof Error && FETCH_FAILED.test(said.trim())) {
+    console.warn("OpenBot couldn't reach its backend.", said);
+    return RUN_UNREACHED;
+  }
   if (RUNNER_DROPPED.test(said.trim())) return TURN_INTERRUPTED;
   if (AG_UI_RULE_BROKEN.test(said)) {
     console.warn("A Bot's event stream broke AG-UI's rules.", said);
@@ -70,12 +82,26 @@ export function stoppedReason(reported: unknown): string {
    * its id were written for whoever debugs it ("Thread <its id> is locked", found on OpenBot
    * Cloud). They go to the console, and the person reads a sentence in plain words.
    */
-  if (NAMES_AN_ID.test(said)) {
+  /*
+   * NOR A STATUS. `HTTP 503: …` is how AG-UI's HTTP agent words a request refused, written for whoever
+   * debugs it. Thrown here it is the runtime refusing the run, said above; anywhere else (a RUN_ERROR
+   * that passed it on) it goes to the console the same way, and the person reads a sentence.
+   */
+  if (NAMES_AN_ID.test(said) || HTTP_REFUSED.test(said.trim())) {
     console.warn("A turn ended in words written for debugging.", said);
     return STOPPED_UNNAMED;
   }
   return said.trim() || FAILURE_WORDS.stoppedSilent.words;
 }
+
+/**
+ * The browser's own words for a request that got nothing back, or whose answer was cut part way:
+ * Chromium's "Failed to fetch" and "network error", WebKit's "Load failed" and "The network
+ * connection was lost.", Firefox's "NetworkError when attempting to fetch resource." and "Error in
+ * input stream".
+ */
+const FETCH_FAILED =
+  /failed to fetch|load failed|networkerror|^network error$|network connection|^error in input stream$/i;
 
 /** A UUID anywhere in the words: something named by its id, which is no person's to read. */
 const NAMES_AN_ID =
@@ -259,18 +285,18 @@ export function laterRunFailure(reported: unknown): string | null {
       : typeof reported === "string"
         ? reported
         : "";
-  if (refusalForPerson(said) || tooManyRuns(reported))
+  if (refusalForPerson(reported) || tooManyRuns(reported))
     return stoppedReason(reported);
   // Answered and refused: the backend was reached, so it is not said to have stopped answering.
-  if (backendAnswered(said)) {
+  if (backendAnswered(reported)) {
     console.warn("OpenBot's backend refused a later run of a turn.", said);
     return TURN_REFUSED;
   }
   // Thrown here, a cut connection is this browser's own, to OpenBot's backend: not the Bot's.
   if (
-    REST_REQUEST_FAILED.test(said.trim()) ||
+    failedRequestOf(reported) !== null ||
     CONNECTION_CUT.test(said.trim()) ||
-    /failed to fetch|load failed|networkerror|network connection/i.test(said)
+    FETCH_FAILED.test(said.trim())
   ) {
     console.warn(
       "OpenBot couldn't reach its backend part way through a turn.",
@@ -292,12 +318,49 @@ export function laterRunFailure(reported: unknown): string | null {
  */
 const REST_REQUEST_FAILED = /^REST (\w+) request failed\b:?\s*/;
 
-/** The body of a REST failure the runtime's client reported, parsed, or null when there is none. */
-function refusedBody(said: string): unknown {
-  const match = REST_REQUEST_FAILED.exec(said.trim());
-  if (!match) return null;
+/** How AG-UI's HTTP agent words a refused request: `HTTP <status>: <the body>`, the status kept beside it. */
+const HTTP_REFUSED = /^HTTP (\d{3}):\s*/;
+
+/**
+ * A request to the runtime that failed, in the words of whichever client made it, and what came back.
+ *
+ * TWO CLIENTS, ONE FAILURE. On OpenBot Cloud a run goes through CopilotKit's Intelligence agent,
+ * which throws `REST <mode> request failed: <the body>`. On OpenBot run on one computer the runtime
+ * streams each run on its own request (`/info` answers `mode: "sse"`), through AG-UI's HTTP agent,
+ * which throws `HTTP <status>: <the body>` with the status kept on the error. Only the first was read,
+ * so the same refused run said "Your message wasn't sent" with Try again on Cloud, and "HTTP 503: …"
+ * with no way on, on one computer.
+ *
+ * AG-UI's HTTP agent words a join's failure the same way as a run's. A conversation says one only for
+ * a turn waiting on its reply, so it is read as the run's. Only as thrown, status and all: words a
+ * RUN_ERROR carries are not a request (`stoppedReason`).
+ */
+function failedRequestOf(
+  reported: unknown,
+): { request: "run" | "connect"; body: string } | null {
+  const said = errorText(reported).trim();
+  const rest = REST_REQUEST_FAILED.exec(said);
+  if (rest)
+    return {
+      request: rest[1] === "run" ? "run" : "connect",
+      body: said.slice(rest[0].length),
+    };
+  const http = HTTP_REFUSED.exec(said);
+  if (
+    http &&
+    reported instanceof Error &&
+    typeof (reported as Error & { status?: unknown }).status === "number"
+  )
+    return { request: "run", body: said.slice(http[0].length) };
+  return null;
+}
+
+/** The body of a failed request the runtime's client reported, parsed, or null when there is none. */
+function refusedBody(reported: unknown): unknown {
+  const failed = failedRequestOf(reported);
+  if (!failed) return null;
   try {
-    return JSON.parse(said.trim().slice(match[0].length));
+    return JSON.parse(failed.body);
   } catch {
     return null;
   }
@@ -309,12 +372,12 @@ function refusedBody(said: string): unknown {
  * Through Intelligence the refusal is the problem in the client's words; over the plain event stream
  * the error keeps the response's status, 402.
  */
-function notePlanRefusal(reported: unknown, said: string): void {
+function notePlanRefusal(reported: unknown): void {
   const status =
     reported instanceof Error
       ? (reported as Error & { status?: unknown }).status
       : undefined;
-  const body = refusedBody(said);
+  const body = refusedBody(reported);
   if (isPlanRequired(body)) showCardNeeded(body);
   else if (status === 402) showCardNeeded({});
 }
@@ -328,13 +391,7 @@ const OPENBOT_PROBLEM = "https://open.bot/errors/";
  * the organization needs): its own problem, with a sentence for them. See `refusalForPerson`.
  */
 export function refusedForPerson(reported: unknown): boolean {
-  const said =
-    reported instanceof Error
-      ? reported.message
-      : typeof reported === "string"
-        ? reported
-        : "";
-  return refusalForPerson(said) !== null;
+  return refusalForPerson(reported) !== null;
 }
 
 /**
@@ -346,8 +403,8 @@ export function refusedForPerson(reported: unknown): boolean {
  * OpenBot problem, about the request (4xx), with a `detail`. Anything else, a raw `{ error }`
  * included, is not, and is still the backend failing.
  */
-function refusalForPerson(said: string): string | null {
-  const body = refusedBody(said);
+function refusalForPerson(reported: unknown): string | null {
+  const body = refusedBody(reported);
   if (!body || typeof body !== "object") return null;
   const { type, status, detail } = body as Record<string, unknown>;
   return typeof type === "string" &&
@@ -362,9 +419,6 @@ function refusalForPerson(said: string): string | null {
     ? detail.trim()
     : null;
 }
-
-/** How AG-UI's HTTP agent words a refused request: `HTTP <status>: <the body>`, the status kept beside it. */
-const HTTP_REFUSED = /^HTTP (\d{3}):\s*/;
 
 /**
  * A run the runtime refused because the person asked too much of OpenBot at once (429), as the
@@ -388,7 +442,7 @@ export function tooManyRuns(reported: unknown): ClientError | undefined {
       ? (reported as Error & { status?: unknown }).status
       : undefined;
   const http = HTTP_REFUSED.exec(said.trim());
-  let body = refusedBody(said);
+  let body = refusedBody(reported);
   if (body === null && http) {
     try {
       body = JSON.parse(said.trim().slice(http[0].length));
@@ -416,21 +470,21 @@ export function tooManyRuns(reported: unknown): ClientError | undefined {
 }
 
 /**
- * Whether a REST failure is the backend's own answer.
+ * Whether a failed request (`failedRequestOf`) is the backend's own answer.
  *
  * The client throws what came back after its prefix: the body of the answer, else its status text,
  * else the fetch's own words. The backend answers in JSON, its refusals and its faults alike. A
  * fetch that failed ("Failed to fetch", Safari's "Load failed"), a proxy's page in front of a backend
  * that is down, or a status text alone is the backend not answering.
  */
-function backendAnswered(said: string): boolean {
-  const body = refusedBody(said);
+function backendAnswered(reported: unknown): boolean {
+  const body = refusedBody(reported);
   return typeof body === "object" && body !== null && !Array.isArray(body);
 }
 
-/** Whether a REST failure is the runtime's answer for a Bot it has not built for this person. */
-function agentNotFound(said: string): boolean {
-  const body = refusedBody(said);
+/** Whether a failed request is the runtime's answer for a Bot it has not built for this person. */
+function agentNotFound(reported: unknown): boolean {
+  const body = refusedBody(reported);
   return (
     typeof body === "object" &&
     body !== null &&
@@ -443,31 +497,21 @@ function agentNotFound(said: string): boolean {
  * start what was asked. The body goes to the console for whoever is debugging. Null when the backend
  * did not answer, which `backEndUnreachable` says.
  */
-function backEndRefused(said: string): string | null {
-  const match = REST_REQUEST_FAILED.exec(said.trim());
-  if (!match || !backendAnswered(said)) return null;
-  console.warn("OpenBot's backend refused the request.", said);
-  return match[1] === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
+function backEndRefused(reported: unknown): string | null {
+  const failed = failedRequestOf(reported);
+  if (!failed || !backendAnswered(reported)) return null;
+  console.warn("OpenBot's backend refused the request.", errorText(reported));
+  return failed.request === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
 }
 
 /** Said when a run's request never reached OpenBot's backend. */
 export const RUN_UNREACHED = FAILURE_WORDS.runUnreached.words;
 
-/**
- * The failures of a message that never reached the Bot and that sending it again can fix: the backend
- * out of reach, or failing to start the run. Drawn with Try again. Not a refusal, a Bot no longer
- * shared or one whose setup isn't finished, which the same words sent again meet again.
- */
-export const SENDS_AGAIN: ReadonlySet<string> = new Set([
-  RUN_UNREACHED,
-  RUN_NOT_STARTED,
-]);
-
-function backEndUnreachable(said: string): string | null {
-  const match = REST_REQUEST_FAILED.exec(said.trim());
-  if (!match) return null;
-  console.warn("OpenBot couldn't reach its backend.", said);
-  return match[1] === "run"
+function backEndUnreachable(reported: unknown): string | null {
+  const failed = failedRequestOf(reported);
+  if (!failed) return null;
+  console.warn("OpenBot couldn't reach its backend.", errorText(reported));
+  return failed.request === "run"
     ? RUN_UNREACHED
     : FAILURE_WORDS.connectUnreached.words;
 }
@@ -490,7 +534,7 @@ function refusedRequest(reported: unknown): "run" | "connect" | null {
         ? reported
         : "";
   // The server already said why, for the person: nothing to ask it again.
-  if (refusalForPerson(said)) return null;
+  if (refusalForPerson(reported)) return null;
   const rest = REST_REQUEST_FAILED.exec(said.trim())?.[1];
   if (rest) return rest === "run" ? "run" : "connect";
   const status =
@@ -529,7 +573,7 @@ export async function failedRunReason(
   reported: unknown,
   botId: string,
   noLongerUsable: (botId: string) => Promise<boolean> = botNoLongerUsable,
-): Promise<Failure> {
+): Promise<RunFailure> {
   // Too many requests for now: the server already said so, and asking it about the Bot is one more.
   const busy = tooManyRuns(reported);
   if (busy) return busy;
@@ -538,22 +582,47 @@ export async function failedRunReason(
   if (!request) return said;
   const asked = await askAboutBot(botId, noLongerUsable);
   if (asked.held) return asked.held;
+  /*
+   * Neither goes if sent again until somebody changes something, so neither offers Try again: the
+   * Bot read back as not found (the API's own code for it), or one the runtime can't build.
+   */
   if (asked.gone)
     return {
       message:
         request === "run" ? BOT_NOT_SHARED_MESSAGE_NOT_SENT : BOT_NOT_SHARED,
+      code: BOT_NOT_FOUND,
+      retryable: false,
     };
   /*
    * Still theirs, the server says, and the runtime has no such Bot to run: it can't build it from the
    * setup it has. Said only when the server answered both, so a read that failed keeps the sentence
    * it had.
    */
-  if (asked.known && agentNotFound(errorText(reported)))
+  if (asked.known && agentNotFound(reported))
     return {
       message:
         request === "run" ? BOT_CANNOT_RUN_MESSAGE_NOT_SENT : BOT_CANNOT_RUN,
+      retryable: false,
     };
   return said;
+}
+
+/** The API's code for a Bot the person can't use: not there, or not shared with them (getBot's 404). */
+export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
+
+/**
+ * WHETHER A SEND WHOSE TURN NEVER BEGAN (no RUN_STARTED) OFFERS TRY AGAIN, whichever way it travelled:
+ * unless its failure says sending it again can't go until somebody changes something, by the server's
+ * `retryable: false` or by a code that means so (lib/channels/send-refused.ts). A failure with neither
+ * (the backend out of reach, the runtime refusing the run, a connected Bot nobody answers at) may pass
+ * if sent again, so it offers Try again. Decided by the code, never by the words, which change with
+ * the copy.
+ */
+export function sendsAgain(failure: {
+  readonly code?: string;
+  readonly retryable?: boolean;
+}): boolean {
+  return failure.retryable !== false && !refusedForGood(failure.code);
 }
 
 /** What a reported failure says, as `stoppedReason` reads it. */
@@ -640,6 +709,11 @@ export type RunFailure = Failure & {
    * AI connection's card knows the turn ended for the reason it is about.
    */
   readonly refusalKind?: string;
+  /**
+   * False where sending the same message again can't go until somebody changes something, as the
+   * server's problems say it (`retryable`): no Try again (channel-chat.tsx `sendsAgain`).
+   */
+  readonly retryable?: boolean;
 };
 
 /**
@@ -943,13 +1017,7 @@ export function useStoppedTurn(agentId: string): Failure | null {
 
 /** The request id the problem body of a failed run carries (`REST run request failed: {…}`), if any. */
 export function failureRequestId(reported: unknown): string | undefined {
-  const said =
-    reported instanceof Error
-      ? reported.message
-      : typeof reported === "string"
-        ? reported
-        : "";
-  return problemRequestId(refusedBody(said));
+  return problemRequestId(refusedBody(reported));
 }
 
 /**
@@ -984,10 +1052,16 @@ export function watchStoppedTurn(
 ): () => void {
   // Which run a sentence is about, so one that arrives after the next run began is dropped.
   let run = 0;
+  // Whether this run began (RUN_STARTED heard): a failure after that is a turn cut off, not one unsent.
+  let begun = false;
   const subscription = agent.subscribe?.({
     onRunInitialized: () => {
       run += 1;
+      begun = false;
       setStopped(null);
+    },
+    onRunStartedEvent: () => {
+      begun = true;
     },
     onRunErrorEvent: ({ event }) => {
       const sentence = stoppedReason(event?.message);
@@ -995,8 +1069,9 @@ export function watchStoppedTurn(
       recordFailedRun(sentence, event?.message);
     },
     onRunFailed: ({ error }) => {
-      if (!requestNotMade(error)) {
-        const sentence = stoppedReason(error);
+      if (begun || !requestNotMade(error)) {
+        const sentence =
+          (begun ? laterRunFailure(error) : null) ?? stoppedReason(error);
         setStopped({ message: sentence });
         recordFailedRun(sentence, error);
         return;

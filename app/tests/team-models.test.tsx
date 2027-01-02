@@ -4,7 +4,6 @@ import {
   beforeAll,
   beforeEach,
   expect,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -46,6 +45,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settingsBody } from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
 
@@ -61,7 +61,9 @@ setDefaultTimeout(15_000);
  * Each team's list is kept as the server would keep it, and every write is recorded as it arrived.
  * Marks resolve as the app resolves them, from the files vendored in `shared/marks`.
  */
-mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
+await mockModuleForThisFile("@/lib/marks", () => ({
+  markFor: vendoredMarkFor,
+}));
 
 // After the stub: a static import is hoisted and would load the real marks module first.
 const { TeamDetailPage } = await import("@/components/teams/team-page");

@@ -4,12 +4,12 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
-import { meBody } from "./accounts-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { meBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
+import { test } from "./renderer-crash";
 
 /**
  * WHAT THE PERSON TYPED SURVIVES A HOSTED SIGN-IN RENEWAL, in a real browser. On a hosted OpenBot
@@ -68,6 +68,12 @@ const member = (id: string, name: string, role: string, joined: number) => ({
 /** The search typed: as long as the field takes (200), Japanese with an emoji, so never a toy. */
 const SEARCH = "山田太郎さんのチームの🚚配送担当者".repeat(20).slice(0, 200);
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "owner" }],
+  { canCreate: true },
+);
+
 /** One hosted OpenBot on 127.0.0.1: the page, the API it reads, and its hosted sign-in. */
 class HostedOpenBot {
   proofValid = false;
@@ -119,6 +125,7 @@ class HostedOpenBot {
   private answer(request: Request): Response {
     const url = new URL(request.url);
     const path = url.pathname;
+    const listed = ORGANIZATIONS.answer(request);
     if (path === "/app.js")
       return new Response(this.script, {
         headers: { "content-type": "text/javascript" },
@@ -155,23 +162,7 @@ class HostedOpenBot {
         }),
       );
     // Read again once the removal is sent again, as everything the page shows is.
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "default",
-              slug: "acme",
-              name: "Acme Freight",
-              role: "owner",
-              personal: false,
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return Response.json(listed);
     if (path === `${ORGANIZATION}/deployment`)
       return Response.json(
         GetDeploymentResponse.parse({
@@ -279,6 +270,10 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         viewport: { width: 1280, height: 800 },
         reducedMotion: "reduce",
       });
+      // Pop-ups blocked, so the renewal's own window doesn't open and the page makes the trip.
+      await context.addInitScript(() => {
+        window.open = () => null;
+      });
       const page = await context.newPage();
       page.on("pageerror", (error) => console.error(error));
       try {
@@ -302,6 +297,9 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           .getByRole("dialog")
           .getByRole("button", { name: "Remove" })
           .press("Enter");
+
+        // Asked in place; with its own window blocked, Continue takes the page through the sign-in.
+        await page.getByRole("button", { name: "Continue" }).press("Enter");
 
         // Away through the hosted sign-in and back, opened again from nothing.
         await opened;

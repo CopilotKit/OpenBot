@@ -4,6 +4,7 @@ import {
   type TranscriptHead,
   transcriptHead,
 } from "@openbot/shared/transcript-head";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
@@ -45,6 +46,8 @@ import {
   dividerRow,
   nextDivider,
 } from "@/lib/main-chat/unread-divider";
+import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
+import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
 import { MainChatStack } from "./main-chat-stack";
@@ -172,6 +175,23 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const place = on ? chatPlaceOf(input.channel) : null;
   const tags = useWorkTags(input.agent, input.channel.id, place !== null);
   const takeOver = useTakeOver(input.channel.id);
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, while it is open: what the bar's Stop stops, the same
+   * server stop as its row's Stop in the conversation that handed it out (stopTask), so every run of
+   * that job ends, its helpers with it, and nothing else.
+   */
+  const job = useQuery({
+    ...taskListQueryOptions(),
+    enabled: place?.kind === "subthread",
+    select: (tasks) =>
+      tasks.find(
+        (task) =>
+          task.channelId === input.channel.id &&
+          (task.status === "working" || task.status === "needs_input"),
+      ) ?? null,
+  }).data;
+  const queryClient = useQueryClient();
+  const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
   // What Hand back waits on and what it keeps, read from the conversation itself.
   const handBack = useHandBackBlockers(input.channel.id, input.inCall === true);
@@ -322,6 +342,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
+            work={title}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
@@ -342,7 +363,13 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           composerHeader: <SendScopeLine bots={input.bots} scope={scope} />,
         }
       : {}),
-    ...(composerLocked(chat)
+    /*
+     * Locked while its Bot drives, except for a reply to one of its requests (R58): until the server
+     * accepts Take over the Bot directs the subthread, but the person can still answer what it asks,
+     * in their own words too. The box is then that reply's alone (its own draft, sent by the request's
+     * id); closing the reply brings the bar back. Nothing else gets round the lock.
+     */
+    ...(composerLocked(chat) && input.replying !== true
       ? {
           inPlaceOfComposer: (
             <DriverBar
@@ -358,6 +385,20 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
                   }
                 : {})}
               pending={takeOver.pending}
+              {...(job
+                ? {
+                    stop: {
+                      name: job.title,
+                      pending: stopJob.isPending,
+                      onStop: () => {
+                        stopJob.mutate(job.id, {
+                          onSuccess: () =>
+                            setAnnouncement(`You stopped ${job.title}.`),
+                        });
+                      },
+                    },
+                  }
+                : {})}
               waiting={waiting}
             />
           ),

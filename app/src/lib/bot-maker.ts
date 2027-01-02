@@ -91,7 +91,9 @@ export function useGoToNewBot(): (agentId: string) => void {
     void navigate({ params: { agentId }, search: {}, to: "/bots/$agentId" });
   return (agentId) => {
     if (!redesign) return toPage(agentId);
-    mainChat.open(agentId).catch(() => toPage(agentId));
+    void mainChat.open(agentId).then((opened) => {
+      if (!opened) toPage(agentId);
+    });
   };
 }
 

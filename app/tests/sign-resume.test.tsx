@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -14,6 +14,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { resumeUrlFor } from "@/lib/auth/resume";
+import { mockModuleForThisFile } from "./module-mock";
 
 /*
  * The Better Auth client is replaced at the module boundary: its fetch is captured when it is built,
@@ -29,7 +30,6 @@ type DomainSignInSpy = (
   start: unknown,
   callbackURL?: string,
 ) => Promise<void>;
-const realAuthClient = { ...(await import("@/lib/auth/client")) };
 let signInSpy: SignInSpy = async () => {};
 let domainSignInSpy: DomainSignInSpy = async () => {};
 /*
@@ -40,7 +40,7 @@ let domainSignInSpy: DomainSignInSpy = async () => {};
  * real client dropping a callbackURL it was handed — is pinned in `auth-client.test.ts`, which
  * drives the real functions through their injectable starter. The two together cover the handoff.
  */
-mock.module("@/lib/auth/client", () => ({
+await mockModuleForThisFile("@/lib/auth/client", () => ({
   providerName: () => "Google",
   signInWith: (...args: Parameters<SignInSpy>) => signInSpy(...args),
   signInWithEmailDomain: (...args: Parameters<DomainSignInSpy>) =>
@@ -59,8 +59,7 @@ afterEach(() => {
   cleanup();
 });
 afterAll(() => {
-  // Module mocks are process-wide in bun: hand the real client back to whatever runs next.
-  mock.module("@/lib/auth/client", () => realAuthClient);
+  // The real client goes back to whatever runs next through mockModuleForThisFile.
   GlobalRegistrator.unregister();
 });
 

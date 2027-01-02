@@ -3,6 +3,7 @@ import type {
   CheckInItemWork,
   LostBotItems,
   OrganizationPlan,
+  Routine,
   TaskListEntry,
   TaskListPage,
 } from "@/lib/api/generated/model";
@@ -12,6 +13,7 @@ import { appAccess } from "./app-access-fixture";
 import { botAppBody, botAppPath } from "./bot-grants-api";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 import { conversationOf } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * THE INBOX'S WORLD, as the server answers it, shared by the Inbox's browser test
@@ -76,7 +78,7 @@ export const FINDING: CheckInItem = {
   detail:
     "The trial link in today's 2 PM email opens a missing page. I checked the published pricing page and it works. There's still time to update the draft.",
   sourceApp: "Google Drive",
-  sourceRef: "Launch email · Test send",
+  sourceRef: "googledrive/find_file",
   sourceLink: "https://drive.google.com/file/d/launch-email-test-send",
   status: "open",
   pingId: null,
@@ -614,6 +616,78 @@ export const WORK: CheckInItemWork = {
   conversation: { id: "conv_fix_link", message: FINDING.title, started: true },
 };
 
+/**
+ * WORK ON IT WHERE THE SERVER RUNS TASKS IN CONVERSATIONS OF THEIR OWN (`world.work`): the answer
+ * names the task and its subthread, and the finding, started, names them from then on
+ * (`CheckInItem.task`). Its turn is working, or was refused by the AI provider with a 400 (staging,
+ * E2E 297), in the provider's words as the server keeps them.
+ */
+export const WORK_TASK = {
+  id: "task_fix_link",
+  conversationId: "conv_fix_link",
+};
+export const WORK_FAILURE =
+  "your AI provider refused the request: messages.0.content: text content blocks must be non-empty";
+const STARTED: CheckInItem = {
+  ...FINDING,
+  status: "started",
+  conversationId: null,
+  task: WORK_TASK,
+};
+export const TASK_WORK: CheckInItemWork = {
+  checkInItem: STARTED,
+  task: WORK_TASK,
+  conversation: null,
+};
+
+/** The task Work on it made, as getTask answers it, as the world has it now. */
+function workTask(world: World) {
+  const task = getGetTaskResponseMock().task;
+  const failed = world.work === "failed" && !world.retried;
+  return {
+    task: {
+      ...task,
+      id: WORK_TASK.id,
+      botId: BOT.campaign.id,
+      conversationId: WORK_TASK.conversationId,
+      originConversationId: null,
+      title: FINDING.title,
+      origin: "check_in" as const,
+      suggestionId: FINDING_ID,
+      status: failed ? ("failed" as const) : ("working" as const),
+      failure: failed ? WORK_FAILURE : null,
+      failedAt: failed ? at("10:53") : null,
+      stoppedAt: null,
+      stopReason: null,
+      canTryAgain: true,
+      resolvedAt: null,
+    },
+  };
+}
+
+/** The subthread Work on it made, as the person's conversations list it: a Bot's, under it. */
+function workConversationSummary() {
+  return {
+    id: WORK_TASK.conversationId,
+    name: BOT.campaign.name,
+    botIds: [BOT.campaign.id],
+    threadId: "thread_fix_link",
+    active: true,
+    lastMessageAt: at("10:52"),
+    summary: FINDING.title,
+    opening: null,
+    lastMessage: null,
+    lastMessageBotId: null,
+    createdAt: at("10:52"),
+    pinned: false,
+    lastReadAt: null,
+    canRename: true,
+    task: true,
+    work: [],
+    driver: "bot",
+  };
+}
+
 /** One request the page made, as the server saw it. */
 export type Asked = {
   method: string;
@@ -729,11 +803,81 @@ export type World = {
   /** What each answer sent, by request id, as the server took it. */
   answers?: Record<string, unknown>;
   /**
+   * Work on it makes a task in a subthread of its own (`TASK_WORK`), whose turn is working, or
+   * couldn't finish (`failed`). Unset: it answers a conversation, as a server without task threads.
+   */
+  work?: "working" | "failed";
+  /** Work on it was pressed: the finding is started, and names its task. */
+  worked?: boolean;
+  /** Try again was pressed on the task: it is working again. */
+  retried?: boolean;
+  /**
+   * The started item names no task (`CheckInItem.task` absent, as a server from before answers it):
+   * the task is found on the person's task list (listTasks), by its link to the finding.
+   */
+  unnamed?: boolean;
+  /**
    * The conversations the rows are answered in are listed (listConversations), and found by their
    * words (`q`), as the server finds them. None are listed by default.
    */
   conversations?: boolean;
+  /**
+   * The person's routines are listed (listRoutines): Sales's renewal reminders, whose run waits on
+   * the approval in `conv_renewals` with its times skipped meanwhile (`ROUTINE_SKIPPED`), and one
+   * that waits on nothing. None by default.
+   */
+  routines?: boolean;
 };
+
+/** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
+export const ROUTINE_WAITING_ENTRY = "approval:renewals";
+export const ROUTINE_SKIPPED = 3;
+
+/** listRoutines, as the server answers it: each routine in the API's own shape. */
+function routinesPage(): { routines: Routine[]; nextCursor: null } {
+  const routine = (given: Partial<Routine> & { id: string }): Routine => ({
+    botId: BOT.sales.id,
+    schedule: "Every weekday at 9:00 AM",
+    cron: "0 9 * * 1-5",
+    timezone: "UTC",
+    instruction: "Send the renewal reminders for this month.",
+    title: "Renewal reminders",
+    conversation: {
+      id: `conv_${given.id}`,
+      name: "Sales",
+      title: "Renewal reminders",
+      gone: false,
+      started: true,
+    },
+    enabled: true,
+    nextRunAt: "2027-01-01T09:00:00.000Z",
+    lastRun: { status: "skipped", at: at("09:00") },
+    goalId: null,
+    createdAt: "2026-12-01T09:00:00.000Z",
+    ...given,
+  });
+  return {
+    routines: [
+      routine({
+        id: "rt_renewals",
+        waiting: {
+          runId: "run_renewals",
+          conversationId: "conv_renewals",
+          since: "2026-12-28T09:00:00.000Z",
+          skippedRuns: ROUTINE_SKIPPED,
+        },
+      }),
+      routine({
+        id: "rt_signups",
+        botId: BOT.growth.id,
+        title: "Signups digest",
+        instruction: "Send the weekly signups digest.",
+        lastRun: { status: "succeeded", at: at("08:00") },
+      }),
+    ],
+    nextCursor: null,
+  };
+}
 
 /**
  * The conversation each row with one is answered in, as listConversations lists it: named after its
@@ -767,7 +911,11 @@ function rowConversations(scene: Scene) {
  * server narrows it (every word in the conversation's name or summary, in any case).
  */
 function conversationsPage(world: World, url: URL) {
-  const all = world.conversations ? rowConversations(world.scene) : [];
+  // The rows' conversations, where listed, and Work on it's subthread once made.
+  const all = [
+    ...(world.conversations ? rowConversations(world.scene) : []),
+    ...(world.worked ? [workConversationSummary()] : []),
+  ];
   const words = (url.searchParams.get("q") ?? "")
     .toLowerCase()
     .split(/\s+/)
@@ -866,6 +1014,19 @@ export function answerInbox(
     /^\/api\/v2\/organizations\/default\/tasks\/([^/]+)(?:\/(reopen|retry|stop))?$/.exec(
       path,
     );
+  // The person's tasks (listTasks): Work on it's, once made.
+  if (path === `${ORGANIZATION}/tasks` && method === "GET")
+    return Response.json({
+      tasks: world.worked ? [workTask(world).task] : [],
+      nextCursor: null,
+    });
+  if (taskPath && taskPath[1] === WORK_TASK.id && world.worked) {
+    if (!taskPath[2] && method === "GET") return Response.json(workTask(world));
+    if (taskPath[2] === "retry" && method === "POST") {
+      world.retried = true;
+      return Response.json(workTask(world));
+    }
+  }
   if (taskPath) {
     const [, id = "", write] = taskPath;
     const task = taskOf(id);
@@ -899,9 +1060,13 @@ export function answerInbox(
     method === "GET"
   )
     return Response.json({
-      checkInItem: world.served
-        ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-        : FINDING,
+      checkInItem: world.worked
+        ? world.unnamed
+          ? { ...FINDING, status: "started", conversationId: null }
+          : STARTED
+        : world.served
+          ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+          : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (
@@ -929,10 +1094,18 @@ export function answerInbox(
   if (
     path === `${ORGANIZATION}/check-in-items/${FINDING_ID}/work-on` &&
     method === "POST"
-  )
-    return Response.json(WORK);
+  ) {
+    if (!world.work) return Response.json(WORK);
+    world.worked = true;
+    return Response.json(TASK_WORK);
+  }
   if (path === `${ORGANIZATION}/plan` && method === "GET")
     return Response.json(planOf(world.usedUp));
+  // The person's routines, read for what a routine's run waits on: none unless the world lists them.
+  if (path === `${ORGANIZATION}/routines` && method === "GET")
+    return Response.json(
+      world.routines ? routinesPage() : { routines: [], nextCursor: null },
+    );
   // Whether an admin lets the person's Bots check in (`allowed`), read for the notice when it is off.
   if (path === `${ORGANIZATION}/check-ins` && method === "GET")
     return Response.json({
@@ -972,6 +1145,11 @@ export function answerInbox(
 }
 
 const PEOPLE = "/api/v2/people/me";
+
+/** Northwind, the admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed([
+  { id: "default", slug: "default", name: "Northwind", role: "admin" },
+]);
 
 /**
  * What the app's frame reads around the page, for a signed-in admin of one organization: who they
@@ -1027,21 +1205,8 @@ export function answerFrame(
       requests: true,
       personalOrder: true,
     });
-  if (path === `${PEOPLE}/organizations`)
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "default",
-          name: "Northwind",
-          role: "admin",
-          active: true,
-          personal: false,
-        },
-      ],
-      canCreate: false,
-      nextCursor: null,
-    });
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (path === `${PEOPLE}/invitations`)
     return Response.json({ invitations: [], nextCursor: null });
   if (path === PERSON)
@@ -1065,6 +1230,12 @@ export function answerFrame(
     });
   if (path === `${ORGANIZATION}/shortened-tool-names`)
     return Response.json({ names: {} });
+  if (
+    world.worked &&
+    path === `${ORGANIZATION}/conversations/${WORK_TASK.conversationId}` &&
+    method === "GET"
+  )
+    return Response.json({ conversation: workConversationSummary() });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return Response.json(conversationsPage(world, url));
   return (

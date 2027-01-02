@@ -32,8 +32,8 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { Toaster } from "@/components/ui/toast";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { closeBotMaker } from "@/lib/bot-maker";
+import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { queryClient } from "@/query-client";
 import {
   answerBotsList,
@@ -50,6 +50,7 @@ import {
   type SentRequest,
   sentRequest,
 } from "./bots-api";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -603,12 +604,16 @@ test("Notifications sets how much of the Bot's work reaches you, on the Bot's li
   const page = await view.findByRole("complementary", {
     name: "Notifications",
   });
-  const level = (await within(page).findByRole("combobox", {
+  const level = await within(page).findByRole("combobox", {
     name: "Notifications from Growth Analyst",
-  })) as HTMLSelectElement;
-  await waitFor(() => expect(level.disabled).toBe(false));
-  expect(level.value).toBe("all");
-  fireEvent.change(level, { target: { value: "needs_input" } });
+  });
+  await waitFor(() => expect(level.hasAttribute("data-disabled")).toBe(false));
+  expect(level.textContent).toBe("Everything");
+  const person = userEvent.setup({ document });
+  await person.click(level);
+  await person.click(
+    await view.findByRole("option", { name: "Only when it needs me" }),
+  );
   await waitFor(() =>
     expect(
       writes.find((write) =>
@@ -891,9 +896,23 @@ function servingComputer(
     : [];
   const inDays = (days: number) =>
     new Date(Date.now() + days * 86_400_000).toISOString();
+  // Dana's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(
+    [
+      {
+        id: "default",
+        slug: "acme",
+        name: "Acme",
+        role: admin ? "owner" : "member",
+      },
+    ],
+    { canCreate: true },
+  );
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = sentRequest(input, init);
     const path = sent.path.split("?")[0];
+    const listed = organizations.answer(sent.path, { method: sent.method });
+    if (listed) return Response.json(listed);
     if (path === "/api/v2/organizations/default/deployment")
       return Response.json({
         generativeUi: true,
@@ -905,20 +924,6 @@ function servingComputer(
         botComputers: true,
         botBrowserSignIns: true,
         conversationFiles: true,
-      });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme",
-            role: admin ? "owner" : "member",
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       });
     if (path === ME_PATH)
       return Response.json({

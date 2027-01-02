@@ -22,7 +22,7 @@ info:
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket. A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket; and `request-held`, a message that only agrees (such as "yes", "ok" or "go ahead", alone or with "please" or "thanks") sent into a conversation where a request waits on the caller is held: it is not posted, no run starts and no request is answered or closed, and the send is answered with that request's id (sendConversationMessage's heldFor; a run through the chat runtime, with the problem REQUEST_WAITING and its heldFor). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
@@ -5960,7 +5960,7 @@ paths:
         - Conversations
       operationId: sendConversationMessage
       summary: Send a message for the server to answer
-      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address.'
+      description: 'Send the caller''s message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message''s id is the caller''s own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender''s files. Whoever is no longer in the conversation can''t read them, at any address. For a caller whose OpenBot-Capabilities header names request-held, a message that only agrees, sent while a request waits on them in the conversation, is not posted and starts no run, and the answer names that request in heldFor.'
       security:
         - webSession: []
         - appOAuth:
@@ -32543,7 +32543,7 @@ paths:
       operationId: getBotDelegation
       x-openbot-singleton: true
       summary: Read a Bot's delegation
-      description: 'Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot''s hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot''s owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot''s owner can no longer use, is listed with available false, and the Bot hands it nothing.'
+      description: 'Return how a Bot the caller can see works: on its own agent (mode self, every Bot made before agents were a list), or handing work to the agents it may use (mode orchestrate). The first agent is its default: a Bot in mode self runs on it, and a Bot in mode orchestrate hands it work the Bot names no agent for and every run nobody is waiting on (a routine, a check-in, a goal, another Bot''s hand-off, a group conversation). Whoever uses a Bot uses its agents: an agent that is private to the Bot''s owner still does the work for everybody the Bot is shared with, and to anybody else it is named Private agent, with its description withheld. An agent that was deleted, or that the Bot''s owner can no longer use, is listed with available false, and the Bot hands it nothing. A read answers modeChosen false until a person chooses the mode, and again once it is put back to the default.'
       security:
         - webSession: []
         - appOAuth:
@@ -32585,7 +32585,7 @@ paths:
         - Agents
       operationId: replaceBotDelegation
       summary: Set a Bot's delegation
-      description: 'Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task''s thread and handing work to an agent, plus reading the person''s memory, and each agent works with the Bot''s apps as the person who asked. model and effort are the Bot''s own when it orchestrates, one the model catalogue offers, or null for the organization''s default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed.'
+      description: 'Replace how a Bot works. Mode self takes exactly one agent, which the Bot runs on with its apps, as every Bot did before agents were a list. Mode orchestrate takes one to twenty agents, in order, the first being the default: the Bot then answers on its own model with only the tools for replying, reacting, finding a task''s thread and handing work to an agent, plus reading the person''s memory, and each agent works with the Bot''s apps as the person who asked. model and effort are the Bot''s own when it orchestrates, one the model catalogue offers, or null for the organization''s default; they are ignored in mode self. instructions steer how it hands work out and answers, and are read only in mode orchestrate. Every agent named must be one the caller can see, or one the Bot already has. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Mode null puts how the Bot works back to the default, as though nobody had chosen: it then works as a Bot nobody set works on this server, the mode a read answers with modeChosen false, and it takes agents as that mode does.'
       security:
         - webSession: []
         - appOAuth:
@@ -32609,6 +32609,14 @@ paths:
                   agentIds:
                     - bag_4f7c1e2a9d0b4c63
                     - bag_9a2d7e1c3b5f4086
+              default:
+                value:
+                  mode: null
+                  model: null
+                  effort: null
+                  instructions: ''
+                  agentIds:
+                    - bag_4f7c1e2a9d0b4c63
       responses:
         '200':
           description: The Bot's delegation after the change.
@@ -33680,6 +33688,64 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/reply-models:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationReplyModels
+      summary: See which model wrote each of a Bot's replies
+      description: 'Return one page of a Bot''s runs in the caller''s thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot''s answer to another Bot''s ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn''t say it) is left out. A client finds a reply''s run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to read.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of runs, each with its model.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyModelPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ReplyModelPageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -42145,6 +42211,8 @@ paths:
 
         Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
 
+        Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+
         Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
       x-openbot-singleton: true
       security:
@@ -46269,6 +46337,9 @@ components:
         conversationSearchWords:
           type: boolean
           description: Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.
+        conversationActivityMessageId:
+          type: boolean
+          description: Whether recordConversationActivity takes messageId, the id of the message that was said, so a search that finds a conversation by the person's first words or its last message says which message it was (ConversationSummary's matchedMessage) and an app opens the conversation there. An app sends messageId only where it is true. Absent from a server older than it, which refuses a body with messageId.
         midTurnMessages:
           type: boolean
           description: Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.
@@ -47773,6 +47844,9 @@ components:
           format: uri-reference
           maxLength: 2048
           description: On SEAT_REQUIRED, where an owner or an admin goes in the browser to add one more seat to the organization's plan. It comes back to OpenBot once the seat is added, and the invitation can be sent then. Null for anyone who can't add a seat.
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
+          description: On REQUEST_WAITING, the request a message that only agrees was held for, as sendConversationMessage's heldFor names it. Not requestId, which is this request's own.
     ConversationJoinToken:
       type: object
       description: 'What a client needs to watch a conversation live: a token, and the socket and topic to use it on (the threadStream channel of api/asyncapi.yaml).'
@@ -48173,6 +48247,25 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotRequestKind:
+      type: string
+      description: 'What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn''t know as other, shows its subject, and offers to open its conversation.'
+      x-extensible-enum:
+        - question
+        - approval
+        - run_limit
+    SendHeldFor:
+      type: object
+      description: 'The message only agreed ("yes", "ok", "go ahead", alone or with "please" or "thanks") while a request waits on the caller in this conversation, so it was held: not posted, no run started, and no request answered or closed. Only the request''s own controls answer it: the app brings its card forward and keeps the words in the box. queued is false and there is no id. Sent only to a request whose OpenBot-Capabilities header names request-held; any other is sent as before.'
+      required:
+        - requestId
+        - kind
+      properties:
+        requestId:
+          type: string
+          description: 'The request the message was held for, as listRequests and getRequest name it: the caller''s newest in this conversation they didn''t save for later, else their newest.'
+        kind:
+          $ref: '#/components/schemas/BotRequestKind'
     BotFinish:
       type: string
       description: 'The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName''s names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn''t know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.'
@@ -49204,6 +49297,29 @@ components:
     ConversationUnread:
       type: boolean
       description: 'Whether something in it is new to the caller, as the server decides it: a message from a Bot or another person since they last read it. A Bot saying it took a piece of work on, or how far it has got, is never new, so it doesn''t make a conversation unread; its result, a question for the caller, or a failure does. Absent from a server that predates it, where an app decides from lastMessageAt and lastReadAt as before.'
+    ConversationMatchedMessage:
+      type: object
+      description: On a page of listConversations with q, the message the words were found in, when they were in the person's first words in it or in the last thing said in it. Absent when they were only in what it is called or its Bots' names, on a page without q, and from a server that predates it. An app opens a conversation with an id here at that message and quotes text under it, and opens one without matchedMessage as before.
+      required:
+        - id
+        - text
+        - part
+      properties:
+        id:
+          type:
+            - string
+            - 'null'
+          maxLength: 500
+          description: 'The message''s id, as the conversation''s messages name it, to open the conversation at it. Null when the server can''t say which message it was: words kept before the server kept their message, reported by an app that didn''t name it, or a last line that is a notice (lastMessageIsNotice), which is no message. An app then opens the conversation as it would without a match, and still quotes text.'
+        text:
+          type: string
+          description: 'The words to quote under the conversation: the found words in a few words of the message around them, on one line, with … where the message was cut.'
+        part:
+          type: string
+          x-extensible-enum:
+            - opening
+            - last
+          description: 'Which message it was: the person''s first words in it (opening) or the last thing said in it (last). When both hold the words, opening. An app reads a value it doesn''t know as a message it can''t name.'
     ConversationSummary:
       type: object
       description: A conversation as the caller's list shows it.
@@ -49363,6 +49479,8 @@ components:
           $ref: '#/components/schemas/ConversationRunNumber'
         unread:
           $ref: '#/components/schemas/ConversationUnread'
+        matchedMessage:
+          $ref: '#/components/schemas/ConversationMatchedMessage'
     ConversationDriverCounts:
       type: object
       required:
@@ -49791,6 +49909,12 @@ components:
           type: string
           format: date-time
           description: When it was said.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: 'The id of the message that was said, as the conversation''s messages name it, so a search that finds the conversation by these words opens it at this message (matchedMessage). Optional: left out, the words are kept as before and a search that finds them opens the conversation as it always has. A client sends it only where getDeployment says conversationActivityMessageId.'
     ConversationBusy:
       type: object
       additionalProperties: false
@@ -50072,6 +50196,13 @@ components:
         account:
           type: string
           description: Which of the person's accounts at the app, where they hold several.
+        toolTitle:
+          type: string
+          maxLength: 81
+          description: 'The tool''s own name for people, as its app listed it: an MCP tool''s title (or its annotations'' title), or a broker''s display name. Absent where the app gave none, and for OpenBot''s own tools, whose words are their own. A client shows it in place of the tool''s name.'
+        appTitle:
+          type: string
+          description: The name of the app the action calls, as the Apps page shows it. Absent for OpenBot's own tools and for an action on no app.
         pictures:
           type: array
           maxItems: 10
@@ -50368,7 +50499,7 @@ components:
           description: The job it belongs to (a Task's id), when it names one. Absent on a combined result, which names its jobs in taskIds.
         taskIds:
           type: array
-          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started. When one message starts several jobs, the server holds their results and says them in one result once each of them has finished, failed or stopped to wait on the person (failed true when any failed). A job waiting on the person is named in it as waiting, and its own result is said later, on its own, once. A lone job''s result names it in taskId, as before.'
+          description: 'On a combined result: every job that started from the same message of the person''s, in the order they started (failed true when any failed). Only older messages carry it: a server that gives each job''s result its own message, as soon as it lands, names the job in taskId, and keeps taskIds on the combined results it said before.'
           minItems: 2
           items:
             type: string
@@ -50663,9 +50794,12 @@ components:
         files:
           type: array
           maxItems: 20
-          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
+          description: In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        question:
+          type: string
+          description: In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.
         origin:
           $ref: '#/components/schemas/TurnOrigin'
         event:
@@ -50805,6 +50939,8 @@ components:
         queued:
           type: boolean
           description: 'True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person''s alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.'
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
     RefusedTurnMessage:
       type: object
       description: The message a refused turn was for.
@@ -56282,6 +56418,29 @@ components:
             - 'null'
           format: date-time
           description: When it finished, or null while it is still open.
+    RoutineWaiting:
+      type: object
+      description: 'Present while a run of the routine waits on the caller: an approval, a question, a sign-in, or whether to carry on past its limit. Its newest run can be a later one, so this, not lastRun, says it waits. While it waits, the routine''s scheduled times are skipped, and it runs as usual once they answer. Pausing or changing the routine leaves the question open to answer. Absent when nothing waits, and from a server from before it.'
+      required:
+        - runId
+        - conversationId
+        - since
+        - skippedRuns
+      properties:
+        runId:
+          type: string
+          description: The run that waits.
+        conversationId:
+          type: string
+          description: The conversation the question is in, where the caller answers it.
+        since:
+          type: string
+          format: date-time
+          description: When that run started.
+        skippedRuns:
+          type: integer
+          minimum: 0
+          description: How many of the routine's scheduled times were skipped since, because it still waits.
     Routine:
       type: object
       description: 'One of a person''s routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.'
@@ -56343,6 +56502,8 @@ components:
             - $ref: '#/components/schemas/RoutineLastRun'
             - type: 'null'
           description: Its newest run, or null when it has never run.
+        waiting:
+          $ref: '#/components/schemas/RoutineWaiting'
         goalId:
           type:
             - string
@@ -57042,6 +57203,19 @@ components:
         - now
         - today
       description: 'How soon it matters. now is a decision or risk that can''t wait for the next brief: it is pushed within a minute. today is everything else: it is never pushed and waits for the morning brief. A Bot says it with `suggest_next_step`''s optional `speed`; left out, today. Approvals, questions and cards a run is stopped on are now; the rest are today.'
+    CheckInItemTask:
+      type: object
+      description: The task Work on it made of an item.
+      required:
+        - id
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The task's id.
+        conversationId:
+          type: string
+          description: The task's own conversation.
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -57136,7 +57310,12 @@ components:
           type:
             - string
             - 'null'
-          description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+          description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (`task` names it), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+        task:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemTask'
+            - type: 'null'
+          description: 'Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.'
         nextSteps:
           type: array
           maxItems: 3
@@ -59605,13 +59784,6 @@ components:
       enum:
         - open
         - closed
-    BotRequestKind:
-      type: string
-      description: 'What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn''t know as other, shows its subject, and offers to open its conversation.'
-      x-extensible-enum:
-        - question
-        - approval
-        - run_limit
     BotRequestState:
       type: string
       description: 'Where the request stands. open: it waits on the person. answered: it was answered, here or elsewhere; the receipt says how and by whom. expired: its time ran out (expiresAt) before anyone answered. withdrawn: it no longer waits and was never answered: its work was stopped, the conversation went on without it, or it was deleted (receipt.reason says which). A client reads a state it doesn''t know as closed.'
@@ -59693,7 +59865,7 @@ components:
           $ref: '#/components/schemas/BotRequestJobState'
         canStop:
           type: boolean
-          description: 'Whether a client offers Stop for this work beside the request. False while the work waits on an approval: an approval is decided (Deny), never stopped. False once it is stopping or ended. Stopping the work withdraws its open questions and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
+          description: 'Whether a client offers Stop for this work beside the request. True while the work is open (working or waiting), an approval waiting included: stopping the work is not deciding the approval, which closes unrun. False once it is stopping or ended. Stopping the work withdraws its open questions, approvals and paused runs: each closes as withdrawn, with receipt.reason stopped, once the server confirms the stop.'
     BotRequestLater:
       type: object
       description: The person put this request off until later (deferRequest), at its current version.
@@ -59744,13 +59916,14 @@ components:
           $ref: '#/components/schemas/BotRequestGivenFile'
     BotRequestClosedReason:
       type: string
-      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. A client reads a reason it doesn''t know as withdrawn.'
+      description: 'Why a withdrawn request stopped waiting. stopped: its work was stopped. moved_on: the conversation went on without it. deleted: its conversation or its work was deleted. dismissed: the person put a question down unanswered after its work ended (dismissQuestion). access_lost: the person can no longer answer it, as when they left a shared conversation. changed: the person changed the work it was for, so what it asked about is no longer what the work will do. A client reads a reason it doesn''t know as withdrawn.'
       x-extensible-enum:
         - stopped
         - moved_on
         - deleted
         - dismissed
         - access_lost
+        - changed
     BotRequestOutcome:
       type: string
       description: 'What came of the answer, as far as the server knows. pending: the work carries on with it and hasn''t said yet (an allowed action may still be running). done: it was acted on (an allowed action ran; a question''s answer reached the Bot; a paused run carried on or wrapped up). not_done: it was answered, but the action failed or was not run (message says why). declined: it was denied, so nothing was done. unknown: the server can''t tell whether it was acted on, and never claims it was. A client reads an outcome it doesn''t know as unknown, and never says an allowed action happened unless the outcome is done.'
@@ -59801,6 +59974,33 @@ components:
             - string
             - 'null'
           description: The sentence that says what came of it, in the person's words, or null when there is nothing more to say than the outcome.
+        organizationId:
+          type: string
+          description: The organization the request was raised in. Absent on a receipt from a server from before it said.
+        botId:
+          type: string
+          description: The Bot whose request it was (the same as the request's botId). Absent on a receipt from a server from before it said.
+        taskId:
+          type:
+            - string
+            - 'null'
+          description: The job that asked (getTask), or null when it was asked outside one. Absent on a receipt from a server from before it said.
+        runId:
+          type:
+            - string
+            - 'null'
+          description: The run that asked, or null when no run is known. Absent on a receipt from a server from before it said.
+        actionId:
+          type:
+            - string
+            - 'null'
+          description: On an approval, OpenBot's own id for the action the answer let go out (the same id on every retry of it), or null when nothing went out. Absent otherwise.
+        correctedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When a later result from the app changed the outcome (an action whose outcome was unknown turned out to have gone out, or not), or null when the outcome is as first recorded. The outcome and message already say the corrected result. Absent on a receipt from a server from before it said.
     TaskListPausedRunReason:
       type: string
       x-extensible-enum:
@@ -69426,6 +69626,9 @@ components:
         canManage:
           type: boolean
           description: Whether the caller may change it.
+        modeChosen:
+          type: boolean
+          description: 'Whether a person chose the mode. False for a Bot nobody set, or one put back to the default: mode is then how such a Bot works on this server. Absent from a server that predates it.'
     ReplaceBotDelegationRequest:
       type: object
       additionalProperties: false
@@ -69437,7 +69640,10 @@ components:
         - agentIds
       properties:
         mode:
-          $ref: '#/components/schemas/BotDelegationMode'
+          description: self or orchestrate, which is then the mode a person chose. null puts it back to the default, as though nobody had chosen, as model and effort take null for theirs.
+          oneOf:
+            - $ref: '#/components/schemas/BotDelegationMode'
+            - type: 'null'
         model:
           type:
             - string
@@ -69463,7 +69669,7 @@ components:
           minItems: 1
           maxItems: 20
           uniqueItems: true
-          description: The agents it may use, in order, the first being its default. Exactly one in mode self.
+          description: The agents it may use, in order, the first being its default. Exactly one in mode self. With mode null, as many as the mode the Bot then works in takes.
           items:
             type: string
             minLength: 1
@@ -70439,6 +70645,61 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ConversationRun'
+    ReplyModel:
+      type: object
+      description: One of a Bot's runs in a conversation, and the model that wrote its reply.
+      required:
+        - runId
+        - askedMessageId
+        - lastMessageId
+        - model
+        - name
+        - startedAt
+      properties:
+        runId:
+          type: string
+          minLength: 1
+          description: The run's id, as its events carry it.
+        askedMessageId:
+          type:
+            - string
+            - 'null'
+          description: The id of the person's message the run answered, as the thread keeps it. Null for a run nobody typed (a routine's, a task's).
+        lastMessageId:
+          type:
+            - string
+            - 'null'
+          description: The id of the last message the run wrote into the thread. Null while it is going, and for a run that wrote none.
+        model:
+          type: string
+          minLength: 1
+          description: The model, as provider/model, or as the Bot's own stream named it.
+        name:
+          type: string
+          minLength: 1
+          description: The model's name as the caller's AI connection lists it (Claude Sonnet 4.5), or the model's own id where it lists none.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the run started.
+    ReplyModelPage:
+      type: object
+      required:
+        - replyModels
+        - nextCursor
+      properties:
+        replyModels:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ReplyModel'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     CarryOnConversationRequest:
       type: object
       required:
@@ -77690,6 +77951,51 @@ components:
           type: object
           additionalProperties: true
           description: What came out, without content, as input.
+        prefixChange:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - none
+            - model
+            - tools
+            - system
+            - params
+            - messages
+          description: 'For a model call after the first of its conversation, where its prompt first changed against the conversation''s previous call: none (it only grew at its end, so a prompt cache could be read whole), model, tools, system (the system prompt), params (the call''s settings) or messages (an earlier message changed or went, at prefixChangeAt, as when a conversation is compacted). Null for the first call, and where it couldn''t be told. Hashes are compared, never content. Read a value you don''t know as a change.'
+        prefixChangeAt:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: For prefixChange messages, the index of the first item of the conversation that changed or went.
+    BotRunTraceConversationRun:
+      type: object
+      description: Where a run sits among the Bot's runs in its conversation, over the trace window, oldest first.
+      required:
+        - number
+        - of
+        - previousRunId
+        - nextRunId
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: The run's place in the conversation, from 1.
+        of:
+          type: integer
+          minimum: 1
+          description: How many runs of the Bot the conversation has in the window.
+        previousRunId:
+          type:
+            - string
+            - 'null'
+          description: The run before it, whose trace getBotRunTrace reads. Null for the first.
+        nextRunId:
+          type:
+            - string
+            - 'null'
+          description: The run after it. Null for the last.
     BotRunTrace:
       type: object
       description: One run of a Bot, step by step, without what anybody wrote.
@@ -77784,6 +78090,11 @@ components:
           type: integer
           minimum: 1
           description: How many days traces are kept.
+        conversationRun:
+          description: Where the run sits among the Bot's runs in its conversation, so each of them can be read in turn. Null where the run has no conversation.
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTraceConversationRun'
+            - type: 'null'
     BotComplianceLearnedItem:
       type: object
       required:
@@ -94325,7 +94636,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later: null
         receipt: null
     BotRequestAnsweredExample:
@@ -94428,7 +94739,7 @@ components:
           runId: run_3
           title: Weekly summary
           state: waiting
-          canStop: false
+          canStop: true
         later:
           at: '2026-12-31T09:20:00Z'
         receipt: null
@@ -96701,6 +97012,7 @@ components:
             framework: OpenBot
             available: true
         canManage: true
+        modeChosen: false
     OrchestratingBotDelegation:
       summary: A Bot that hands work to two agents.
       value:
@@ -96723,6 +97035,7 @@ components:
             framework: LangChain
             available: true
         canManage: true
+        modeChosen: true
     ManagementNotConnectedExample:
       value:
         state: not-connected
@@ -97092,6 +97405,23 @@ components:
           failure:
             message: OpenBot hit an error while sending this conversation to Claude. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.
             code: malformed_request
+    ReplyModelPageExample:
+      summary: Two replies, one written on the model Auto chose
+      value:
+        replyModels:
+          - runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            askedMessageId: msg_8a2f
+            lastMessageId: msg_9c3d
+            model: anthropic/claude-sonnet-4-5
+            name: Claude Sonnet 4.5
+            startedAt: '2026-11-14T12:04:02.000Z'
+          - runId: 5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40
+            askedMessageId: msg_6b0c
+            lastMessageId: msg_7d1e
+            model: openai/gpt-4.1
+            name: GPT-4.1
+            startedAt: '2026-11-14T11:58:40.000Z'
+        nextCursor: null
     ConversationRunStoppingExample:
       summary: A run being stopped
       value:
@@ -99613,6 +99943,11 @@ components:
           codeRuns: 0
         toolSteps: complete
         retentionDays: 90
+        conversationRun:
+          number: 2
+          of: 3
+          previousRunId: run_7d10
+          nextRunId: run_9a41
         steps:
           - id: message
             kind: message
@@ -99656,6 +99991,8 @@ components:
               outputTokens: 212
               firstTokenMs: 640
               answer: hidden
+            prefixChange: system
+            prefixChangeAt: null
     BotComplianceExportExample:
       value:
         kind: openbot.bot_compliance_export

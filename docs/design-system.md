@@ -240,6 +240,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   button a pill, redraws every screen at once. A new look is a new variant, agreed first. A size
   of our own goes beside shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is
   for a page's own menu, Settings and Admin, and the app's main sidebar keeps `default` (32px).
+  `SelectTrigger`'s `row` (44px) is the menu in one of the new design's settings rows.
+- **A menu is the app's `Select`, never a native `<select>`.** Safari draws a native one about 22px
+  tall whatever its height and padding say, and opens the system's list, not ours.
 - **A button's label is semibold** before the new design and the design's weight in it, and its
   keyboard focus is every control's solid ring (below), the same on every variant. Its corner is a
   control's, `rounded-md`, from `--radius`.
@@ -414,6 +417,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) | The surface levels keep their order, and `theme.css` declares only shadcn's tokens and ours. |
 | [`app/tests/color-scheme.test.ts`](../app/tests/color-scheme.test.ts) | No class from Tailwind's palette in a screen. |
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
+| [`app/tests/no-native-select.test.ts`](../app/tests/no-native-select.test.ts) | No native `<select>` in a component: a menu is the app's `Select`. |
 | [`app/tests/ui-primitives-look.test.ts`](../app/tests/ui-primitives-look.test.ts) | Every primitive keeps the look's corner and shadow steps, a copied shadcn one included. |
 | [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line in one see-through color. |
 | [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |

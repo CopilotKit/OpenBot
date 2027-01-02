@@ -1,7 +1,9 @@
+import { heldAnnouncement } from "@openbot/shared/affirmation-words";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -33,13 +35,25 @@ import {
   WorkIcon,
 } from "@/components/icons";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
-import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import { wantsFile } from "@/components/requests/file-request";
+import {
+  type AgentChannel,
+  channelQueryOptions,
+  heldRow,
+} from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
+  answeredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
+import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
+import {
+  newestCounted,
   rememberedSelection,
   rememberSelection,
   replyDraftKey,
@@ -60,10 +74,17 @@ import {
 import {
   type BotRequest,
   openRequestsQueryOptions,
+  requestQueryOptions,
   useRequestsServed,
 } from "@/lib/requests/queries";
+import { receiptWords } from "@/lib/requests/receipt";
+import { withdrawnSaid } from "@/lib/requests/which-job";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
+import { RequestReceipt } from "./request-receipt";
+
+/** The most receipts the dock holds at once: the newest, so a stop that closes many can't fill it. */
+const RECEIPTS_SHOWN = 3;
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
@@ -177,7 +198,52 @@ export type RequestDock = {
   startReply: (requestId: string) => void;
   /** Save one request for Later, as its Later does (a work item's menu). */
   later: (requestId: string) => void;
+  /**
+   * The person sent a message here (never a reply to a request). An approval still waiting comes
+   * forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision; the
+   * message is only a message, and only the approval's own control gives permission (R50).
+   *
+   * `heldFor`: the server held the message for this request, a question as much as an approval
+   * (lib/requests/held-for.ts): it comes forward instead, and a screen reader hears that it still
+   * waits, again on every held message, the same words or not.
+   */
+  messageSent: (heldFor?: string) => void;
 };
+
+/**
+ * The request a message sent in this conversation points the person to. The one the server held the
+ * message for (`heldFor`), when it is listed, whatever its kind. Else an approval they can decide now
+ * and didn't save for Later, raised in this conversation first, else the newest (the server lists
+ * newest first). Null when none waits.
+ */
+export function requestToBringForward(
+  requests: readonly BotRequest[],
+  conversationId: string,
+  heldFor?: string,
+): BotRequest | null {
+  const held = heldFor
+    ? requests.find((request) => request.id === heldFor)
+    : undefined;
+  if (held) return held;
+  const waiting = requests.filter(
+    (request) =>
+      request.kind === "approval" &&
+      request.canAnswer &&
+      request.later === null,
+  );
+  return (
+    waiting.find((request) => request.conversationId === conversationId) ??
+    waiting[0] ??
+    null
+  );
+}
+
+/** The dock's words when its list couldn't be read: known requests stay, and some may be missing. */
+export function loadFailedWords(known: boolean): string {
+  return known
+    ? "Couldn't load all requests. Some may be missing."
+    : "Couldn't load all requests.";
+}
 
 /** `botDrivenOf`'s answer while a conversation the dock orders by is still being read. */
 const READING = "\u0000reading";
@@ -231,24 +297,132 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     ),
     enabled: on,
   });
+  /*
+   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read whole, so the
+   * dock keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
+   * nothing known, it still stands, saying it couldn't load them, rather than vanishing as if nothing
+   * waited.
+   */
+  const loadFailed = on && open.isError;
   const requests = useMemo(() => open.data ?? [], [open.data]);
+  /*
+   * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
+   * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
+   * from the person's roster, read only while such a request waits.
+   */
+  const rosterName = useRosterNames(
+    on && !options.nameOf && requests.some(handedOn),
+  );
+  const nameFor = (id: string) =>
+    options.nameOf?.(id) ??
+    (id === options.botId ? options.botName : undefined) ??
+    rosterName(id);
   const byId = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   );
   const [state, dispatch] = useReducer(dockReducer, EMPTY_DOCK);
   const [orphan, setOrphan] = useState<Orphan | null>(null);
+
+  /*
+   * CLOSED SOMEWHERE ELSE, SAID HERE. A request that leaves the list without this tab answering it was
+   * answered on a phone, in another tab, in Slack or by a rule, or closed by the server (its work
+   * stopped, its time ran out). It never just vanishes: the dock reads it by its id and draws the
+   * receipt the server wrote on it (who, where, when, what came of it) until the person puts it away.
+   * Compared list to list of the same conversation only, so opening another one closes nothing.
+   */
+  const listKey = `${options.botId ?? ""}\u0000${options.allWork ? "" : conversationId}`;
+  const [closedIds, setClosedIds] = useState<string[]>([]);
+  const before = useRef<{
+    key: string;
+    byId: ReadonlyMap<string, BotRequest>;
+  } | null>(null);
+  useEffect(() => {
+    if (!on || !open.data) return;
+    const previous = before.current;
+    before.current = { key: listKey, byId };
+    if (previous?.key !== listKey) {
+      if (previous) setClosedIds([]);
+      return;
+    }
+    const gone = [...previous.byId.values()].flatMap((request) =>
+      byId.has(request.id) || answeredHere(request) ? [] : [request.id],
+    );
+    if (gone.length > 0)
+      setClosedIds((shown) =>
+        [...gone, ...shown.filter((id) => !gone.includes(id))].slice(
+          0,
+          RECEIPTS_SHOWN,
+        ),
+      );
+  }, [on, open.data, byId, listKey]);
+  const closedReads = useQueries({
+    queries: closedIds.map((id) => ({
+      ...requestQueryOptions(id),
+      enabled: on,
+    })),
+  });
+  // Only what the server says is closed, with its receipt: one read again since is dropped.
+  const closed = closedReads.flatMap((read) =>
+    read.data && read.data.state !== "open" && read.data.receipt
+      ? [read.data]
+      : [],
+  );
+  const newestClosed = closed[0];
+  const newestClosedSaid = newestClosed?.receipt
+    ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
+    : "";
   const [news, setNews] = useState("");
+  /*
+   * Said again even when it is the same words: the region is emptied first and filled on the next
+   * frame, so a second "yes" held for the same request is heard again, where setting the same text
+   * twice changes nothing a screen reader hears.
+   */
+  const announcing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announce = (words: string) => {
+    if (announcing.current !== null) clearTimeout(announcing.current);
+    setNews("");
+    announcing.current = setTimeout(() => {
+      announcing.current = null;
+      setNews(words);
+    }, 50);
+  };
+  useEffect(
+    () => () => {
+      if (announcing.current !== null) clearTimeout(announcing.current);
+    },
+    [],
+  );
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
   const replyRef = useRef<{ id: string; version: number } | null>(null);
   const sentRef = useRef<string | null>(null);
   const dockRef = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
+  /*
+   * Whether the person's focus is in the dock, and the message box's column it sits in: kept as the
+   * focus comes and goes, so that when a decision takes the request away (its card and the pressed
+   * button with it), the focus moves on rather than falling to the page (R48).
+   */
+  const focusedIn = useRef(false);
+  const columnRef = useRef<HTMLElement | null>(null);
   // What the request being replied to was, for when it has since gone from the list.
   const orphanSource = useRef<BotRequest | null>(null);
   if (state.replyId)
     orphanSource.current = byId.get(state.replyId) ?? orphanSource.current;
+  /*
+   * WHY THE REQUEST BEING REPLIED TO CLOSED, when it went from the list: read from its record. An
+   * approval the person's correction replaced closes withdrawn with reason `changed`, and the band says
+   * so, not only that it closed.
+   */
+  const orphanRead = useQuery({
+    ...requestQueryOptions(orphan?.request.id ?? ""),
+    enabled: on && orphan?.why === "closed",
+  });
+  const orphanWithdrawn =
+    orphan?.why === "closed" && orphanRead.data?.state === "withdrawn"
+      ? (orphanRead.data.receipt?.reason ?? null)
+      : undefined;
 
   /*
    * In a Bot's main chat, where the dock can take work over: who drives each conversation a request
@@ -257,24 +431,51 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * orders what arrived, since an order once shown never jumps.
    */
   const ranks = Boolean(options.allWork && options.canTakeOver);
-  const raisedIns = useMemo(
-    () => [
+  /*
+   * A conversation a list already holds is ranked from its row there (driver and origin ride on
+   * every row, kept live by the socket): only one no list holds is read by its id.
+   *
+   * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
+   * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
+   * one tab went past the twelve a person may have open on a server.
+   */
+  const { held, unheld } = useMemo(() => {
+    const ids = [
       ...new Set(
         requests.flatMap((request) =>
           request.conversationId ? [request.conversationId] : [],
         ),
       ),
-    ],
-    [requests],
-  );
-  const botDriven = useQueries({
-    queries: raisedIns.map((id) => ({
+    ];
+    const rows = ids.flatMap((id) => {
+      const row = heldRow(queryClient, id);
+      return row ? [row] : [];
+    });
+    return {
+      held: rows,
+      unheld: ids.filter((id) => !rows.some((row) => row.id === id)),
+    };
+  }, [requests]);
+  const readDriven = useQueries({
+    queries: unheld.map((id) => ({
       ...channelQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
   });
-  const reading = botDriven === READING;
+  const reading = readDriven === READING;
+  const botDriven = useMemo(
+    () =>
+      [
+        ...(on && ranks
+          ? held.flatMap((row) =>
+              offersTakeOver(row.id, row, []) ? [row.id] : [],
+            )
+          : []),
+        ...(reading ? [] : readDriven.split("\n")),
+      ].join("\n"),
+    [held, readDriven, reading, on, ranks],
+  );
   const items = useMemo<DockItem[]>(() => {
     const driven = new Set(botDriven.split("\n"));
     return requests.map((request) => ({
@@ -309,10 +510,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         dispatch({ type: "closeReply" });
       }
     }
+    const memory = rememberedSelection(conversationId);
     dispatch({
       type: "sync",
       items,
-      remembered: rememberedSelection(conversationId),
+      remembered: memory?.id ?? null,
+      rememberedSeen: memory?.seen ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -333,6 +536,11 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     );
   }, [state.order.length, state.selectedId, byId]);
 
+  // A request closed somewhere else is said once too, by what it was about and how it closed.
+  useEffect(() => {
+    if (newestClosedSaid) setNews(newestClosedSaid);
+  }, [newestClosedSaid]);
+
   // Brought forward by Review: in view, and lit again from the start (the attribute is the page's).
   useEffect(() => {
     if (spotlit === 0) return;
@@ -344,10 +552,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dock.setAttribute("data-spotlight", "");
   }, [spotlit]);
 
-  // Each conversation remembers the request it had selected.
+  /*
+   * Each conversation remembers the request it showed, and the newest it had counted then, through
+   * this one path: whatever changes what is shown (paging, an answer, Later) or what is counted.
+   */
   useEffect(() => {
-    if (state.selectedId) rememberSelection(conversationId, state.selectedId);
-  }, [conversationId, state.selectedId]);
+    if (!state.selectedId) return;
+    const counted = new Set(state.order);
+    rememberSelection(
+      conversationId,
+      state.selectedId,
+      newestCounted(items, counted),
+    );
+  }, [conversationId, state.selectedId, state.order, items]);
 
   /*
    * The person moved: the heading of what they opened takes the focus, never its first answer. The
@@ -377,9 +594,63 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     focusNext.current = false;
     focusShown();
   });
+  /*
+   * AFTER A DECISION, THE NEXT REQUEST TAKES ITS PLACE, AND THE FOCUS GOES WITH IT (R48, the design's
+   * `bind`: a focused dock whose focused control is gone focuses what it shows now). The order already
+   * puts the next request in the answered one's slot, wraps to the first at the end, prefers one
+   * waiting to one saved for Later, and folds when only Later is left (`dock-order.ts`); here the
+   * person's focus follows: to what the dock shows now, its heading first, never an answer. With none
+   * left the dock closes, and the focus goes to the message box, as the design's `decide` sends it,
+   * except on a touch screen, where that would raise the keyboard unasked.
+   */
+  useEffect(() => {
+    if (!focusedIn.current) return;
+    const lost =
+      document.activeElement === null ||
+      document.activeElement === document.body;
+    if (!lost) return;
+    const dock = dockRef.current;
+    if (dock) {
+      focusShown();
+      return;
+    }
+    focusedIn.current = false;
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    if (coarse) return;
+    columnRef.current
+      ?.querySelector<HTMLElement>('[contenteditable="true"]')
+      ?.focus({ preventScroll: true });
+  });
+  const onFocusIn = () => {
+    focusedIn.current = true;
+    columnRef.current =
+      dockRef.current?.closest<HTMLElement>('[data-slot="composer-column"]') ??
+      columnRef.current;
+  };
+  const onFocusOut = (event: FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node) {
+      // Moved somewhere else on the page: theirs to keep.
+      if (!dockRef.current?.contains(next)) focusedIn.current = false;
+      return;
+    }
+    /*
+     * Went nowhere: a control taken away under it (its card answered) or turned off while its answer
+     * goes keeps the dock's claim; anything else (a press on the page, another window) lets it go.
+     */
+    const left = event.target;
+    queueMicrotask(() => {
+      if (left.isConnected && !left.matches(":disabled"))
+        focusedIn.current = false;
+    });
+  };
   useSkipTarget(
     "requests",
-    on && options.active && (state.order.length > 0 || orphan !== null),
+    on &&
+      options.active &&
+      (state.order.length > 0 || orphan !== null || loadFailed),
     () => {
       focusShown();
       // A reply being written has none of those: its first control, then.
@@ -495,6 +766,34 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     focusNext.current = true;
     dispatch({ type: "closeReply" });
   };
+  /*
+   * Escape in the message box while it holds a reply closes the reply and keeps its draft, as Close
+   * does (the design's reply: "Escape returns to the card"): the conversation's own draft comes back
+   * to the box, and the reply's stays with its request, at its version. Only an Escape nothing else
+   * took (an open menu in the box closes first), and never a reply to a request that closed, whose
+   * words stay to copy.
+   */
+  const replyOpen = on && state.view === "reply" && orphan === null;
+  useEffect(() => {
+    if (!replyOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return;
+      const target = event.target;
+      if (
+        !(target instanceof Element) ||
+        !target.closest('[data-slot="composer-column"]') ||
+        dockRef.current?.contains(target)
+      )
+        return;
+      event.preventDefault();
+      replyRef.current = null;
+      focusNext.current = true;
+      dispatch({ type: "closeReply" });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [replyOpen]);
 
   const reply: RequestReply | null = !on
     ? null
@@ -510,8 +809,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       : replying
         ? {
             draftKey: replyDraftKey(botId, replying.id, replying.version),
-            placeholder:
-              replying.kind === "question" || replyCard
+            // A request for a file takes words too: the part of the file the Bot needs, pasted.
+            placeholder: wantsFile(replying)
+              ? "Paste the part it needs"
+              : replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
             label: `Reply to ${replying.subject}`,
@@ -521,6 +822,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               sentRef.current = replying.id;
               try {
                 if (replying.answeredIn !== "here") {
+                  // Answered from this tab, the card's way or by the conversation's next message.
+                  noteAnsweredHere(...requestNames(replying));
                   // A card drawn here takes the words as its own answer, the card's way.
                   if (replyCard?.takesWords) replyCard.submit({ words: text });
                   // A Bot that paused its own run: the conversation's next message is its answer.
@@ -568,6 +871,24 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     setSpotlit((count) => count + 1);
   };
 
+  /*
+   * "YES" IN THE MESSAGE BOX TAKES THE PERSON TO THE DECISION, NEVER MAKES IT (R50; the design: "If the
+   * user says 'yes' while an approval is open, take them to the decision. Never interpret that alone as
+   * a grant"). No reading of the words: whatever was sent, it is a message to the Bot, and an approval
+   * still waiting comes forward, open, selected and lit in the Bot's tone, with its own Allow. The
+   * keyboard stays in the message box, where the person was writing: the box is never taken from
+   * them for a decision (the design's "a decision never disables unrelated communication").
+   */
+  const messageSent = (heldFor?: string) => {
+    if (!on || state.view === "reply") return;
+    const waiting = requestToBringForward(requests, conversationId, heldFor);
+    if (!waiting || !state.order.includes(waiting.id)) return;
+    if (state.view !== "focus" || state.selectedId !== waiting.id)
+      dispatch({ type: "select", id: waiting.id });
+    setSpotlit((count) => count + 1);
+    announce(heldAnnouncement(waiting.subject, waiting.kind));
+  };
+
   const startReply = (requestId: string) => {
     const request = byId.get(requestId);
     if (request) openReply(request);
@@ -580,7 +901,24 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     dispatch({ type: "later", id: request.id });
   };
 
-  if (!on || !options.active || (state.order.length === 0 && !orphan))
+  // The receipts the dock shows on their own: the one a reply band shows is said there instead.
+  const receipts = closed.filter(
+    (request) => request.id !== orphan?.request.id,
+  );
+  const orphanClosed =
+    orphan?.why === "closed"
+      ? (closed.find((request) => request.id === orphan.request.id) ??
+        (orphan.request.receipt ? orphan.request : undefined))
+      : undefined;
+
+  if (
+    !on ||
+    !options.active ||
+    (state.order.length === 0 &&
+      !orphan &&
+      receipts.length === 0 &&
+      !loadFailed)
+  )
     return {
       on,
       dock: null,
@@ -589,6 +927,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       review,
       startReply,
       later: saveForLater,
+      messageSent,
     };
 
   const later = new Set(state.later);
@@ -599,10 +938,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     state.view === "list" && !onlyLater
       ? countWords(activeCount)
       : countWords(paging?.total ?? state.order.length);
-  const sourceOf = (request: BotRequest) =>
-    request.job?.title ??
-    options.nameOf?.(request.askingBotId ?? request.botId) ??
-    options.botName;
+  /*
+   * Where it comes from: its work's title, else the Bot asking. A Bot another handed work to is
+   * named with the Bot it came through ("Designer via General Assistant"), beside the title too.
+   */
+  const sourceOf = (request: BotRequest) => {
+    const asker = askerWords(request, nameFor);
+    const title = request.job?.title;
+    if (!handedOn(request)) return title ?? asker ?? options.botName;
+    const who =
+      asker ?? `A Bot via ${nameFor(request.botId) ?? options.botName}`;
+    return title ? `${title} · ${who}` : who;
+  };
   const subjects = state.order.map((id) => byId.get(id)?.subject);
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&
@@ -845,7 +1192,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             {orphan
               ? orphan.why === "changed"
                 ? "Changed ·"
-                : "Closed ·"
+                : orphanWithdrawn !== undefined
+                  ? "Withdrawn ·"
+                  : "Closed ·"
               : replyTarget.job?.state === "working"
                 ? "Redirecting"
                 : "Replying to"}{" "}
@@ -898,8 +1247,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           <p className="rd-context-prompt">
             {orphan.why === "changed"
               ? "The Bot changed this request. Your reply wasn't sent."
-              : "This request was answered or closed. Your reply wasn't sent."}
+              : orphanWithdrawn === "changed"
+                ? `${withdrawnSaid(orphanWithdrawn)}. Your reply wasn't sent.`
+                : "This request was answered or closed. Your reply wasn't sent."}
           </p>
+          {orphanClosed ? (
+            <RequestReceipt className="rd-receipt" request={orphanClosed} />
+          ) : null}
           <div className="rd-orphan">
             <button
               onClick={() => {
@@ -937,6 +1291,22 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   ) : null;
 
   const writing = Boolean(orphan || state.view === "reply");
+  // The list couldn't be read: said where the dock's own problems are said, with Retry (R49).
+  const loadProblem = loadFailed ? (
+    <div className="rd-alert rd-load" role="alert">
+      <p>{loadFailedWords(state.order.length > 0)}</p>
+      <div className="rd-choices">
+        <button
+          aria-busy={open.isFetching || undefined}
+          disabled={open.isFetching}
+          onClick={() => void open.refetch()}
+          type="button"
+        >
+          {open.isFetching ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    </div>
+  ) : null;
   const dock = (
     <div className="rd-slot">
       <section
@@ -949,9 +1319,41 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         data-editing={writing || undefined}
         data-folded={(!writing && state.view === "folded") || undefined}
         data-slot="request-dock"
+        onBlur={onFocusOut}
+        onFocus={onFocusIn}
         onKeyDown={onKeyDown}
         ref={dockRef}
       >
+        {loadProblem}
+        {!writing && receipts.length > 0 ? (
+          // What closed somewhere else while it waited here: how it closed, until put away.
+          <div className="rd-receipts" data-slot="request-receipts">
+            <div className="rd-receipts-list">
+              {receipts.map((request) => (
+                <RequestReceipt
+                  className="rd-receipt"
+                  key={request.id}
+                  request={request}
+                  subject={request.subject}
+                />
+              ))}
+            </div>
+            <button
+              aria-label={
+                receipts.length === 1 ? "Dismiss receipt" : "Dismiss receipts"
+              }
+              className="rd-receipts-dismiss"
+              onClick={() => {
+                setClosedIds([]);
+                focusNext.current = true;
+              }}
+              title="Dismiss"
+              type="button"
+            >
+              <IconX aria-hidden />
+            </button>
+          </div>
+        ) : null}
         <div
           className="rd-contents"
           hidden={!writing && state.view === "folded"}
@@ -986,7 +1388,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             />
           ) : null}
         </div>
-        {writing ? null : <div className="rd-top">{top}</div>}
+        {writing || state.order.length === 0 || top === null ? null : (
+          <div className="rd-top">{top}</div>
+        )}
       </section>
       <span aria-atomic="true" className="sr-only" role="status">
         {news}
@@ -1001,5 +1405,6 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     review,
     startReply,
     later: saveForLater,
+    messageSent,
   };
 }

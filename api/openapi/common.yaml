@@ -132,7 +132,13 @@ info:
     be, and one with a single Bot is not listed and not found; and
     `browser-ticket`, OpenBot Mobile can open an address with a request
     header, so connectApp and authorizeConnectionAction may answer it
-    browserTicket. A
+    browserTicket; and `request-held`, a message that only agrees (such as
+    "yes", "ok" or "go ahead", alone or with "please" or "thanks") sent into
+    a conversation where a request waits on the caller is held: it is not
+    posted, no run starts and no request is answered or closed, and the send
+    is answered with that request's id (sendConversationMessage's heldFor; a
+    run through the chat runtime, with the problem REQUEST_WAITING and its
+    heldFor). A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
 
@@ -774,6 +780,7 @@ paths:
   /api/v2/organizations/{organizationId}/imports/{importId}/apply: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1apply' }
   /api/v2/organizations/{organizationId}/imports/{importId}/verification: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1verification' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/reply-models: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1reply-models' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}~1stop' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/carry-on: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1carry-on' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/mid-turn-messages: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1mid-turn-messages' }
@@ -1708,6 +1715,12 @@ components:
             add one more seat to the organization's plan. It comes back to
             OpenBot once the seat is added, and the invitation can be sent
             then. Null for anyone who can't add a seat.
+        heldFor:
+          $ref: './conversations.yaml#/components/schemas/SendHeldFor'
+          description: >-
+            On REQUEST_WAITING, the request a message that only agrees was
+            held for, as sendConversationMessage's heldFor names it. Not
+            requestId, which is this request's own.
     ConversationJoinToken: { $ref: './conversations.yaml#/components/schemas/ConversationJoinToken' }
     CredentialKind: { $ref: './model-connections.yaml#/components/schemas/CredentialKind' }
     Credential: { $ref: './model-connections.yaml#/components/schemas/Credential' }

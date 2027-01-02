@@ -33,7 +33,6 @@ import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECTION_CUT_OFF,
   RUN_NOT_STARTED,
-  SENDS_AGAIN,
   TURN_CUT_OFF,
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
@@ -805,9 +804,10 @@ function open(selected = channel) {
 async function send(view: ReturnType<typeof open>, text: string) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
-  await user.clear(box);
+  // Cleared only when it holds words, as a person would: a box a sent turn already emptied is typed in.
+  if ((box.textContent ?? "") !== "") await user.clear(box);
   await user.type(box, text);
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(await view.findByRole("button", { name: "Send message" }));
   return user;
 }
 /** Settled: the history is in and the composer is open again. */
@@ -1026,6 +1026,7 @@ test("a failure that a later run answered is not shown after a reload", async ()
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
+  await settled(live, "Summarise my inbox");
   await send(live, "Try again");
   await live.findByText("Here is your inbox summary.");
   expect(live.queryByTestId("transcript-stopped")).toBeNull();
@@ -1173,6 +1174,12 @@ test.each(["intelligence", "sse"] as const)(
     expect(live.queryByText("1223")).not.toBeNull();
     expect(live.queryByText(/quit and reopen/)).toBeNull();
     expect(live.queryByText(/Try again/)).toBeNull();
+    /*
+     * Never lose typed words: Try again can only fail the same way, so the notice offers Dismiss
+     * alone, and the words are back in the box to take elsewhere.
+     */
+    await waitFor(() => expect(typed(live)).toBe("What is 110 plus 707?"));
+    live.getByRole("button", { name: "Dismiss" });
   },
 );
 
@@ -1182,35 +1189,52 @@ test.each(["intelligence", "sse"] as const)(
  * found" while the Bot was still listed and read back, and the conversation said OpenBot couldn't
  * reach its backend and to quit and reopen it. Only a backend that didn't answer is out of reach.
  */
-test.each([
-  [
-    "the back end cannot be reached at all",
-    "unreachable",
-    "found",
-    UNREACHABLE,
-  ],
-  [
-    "the back end answers with a server error",
-    "breaks",
-    "breaks",
-    RUN_NOT_STARTED,
-  ],
-  [
-    "the run is refused but the Bot is still theirs",
-    "refused",
-    "found",
-    BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
-  ],
-  [
-    "the run is refused and the Bot cannot be read",
-    "refused",
-    "breaks",
-    RUN_NOT_STARTED,
-  ],
-] as const)(
-  "a message that is not sent because %s says what happened",
-  async (_why, kind, read, sentence) => {
-    transport = "intelligence";
+/*
+ * AND THE SAME WHICHEVER WAY THE RUN TRAVELS. On one computer the runtime streams each run on its own
+ * request (`sse`), through AG-UI's HTTP agent, which words a refused run `HTTP <status>: <the body>`
+ * and lets the browser's own fetch failure through as it came. Only Cloud's client was read, so the
+ * same refusal said "HTTP 502: …" there, with no Try again.
+ */
+test.each(
+  (["intelligence", "sse"] as const).flatMap((how) =>
+    (
+      [
+        [
+          "the back end cannot be reached at all",
+          "unreachable",
+          "found",
+          UNREACHABLE,
+          true,
+        ],
+        [
+          "the back end answers with a server error",
+          "breaks",
+          "breaks",
+          RUN_NOT_STARTED,
+          true,
+        ],
+        // Sending it again meets the same refusal until its setup is finished: no Try again.
+        [
+          "the run is refused but the Bot is still theirs",
+          "refused",
+          "found",
+          BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+          false,
+        ],
+        [
+          "the run is refused and the Bot cannot be read",
+          "refused",
+          "breaks",
+          RUN_NOT_STARTED,
+          true,
+        ],
+      ] as const
+    ).map((row) => [how, ...row] as const),
+  ),
+)(
+  "runs over %s: a message that is not sent because %s says what happened",
+  async (how, _why, kind, read, sentence, tryAgain) => {
+    transport = how;
     plans = [{ kind }];
     botRead = read;
     const live = open();
@@ -1220,7 +1244,8 @@ test.each([
     // A message that never reached the Bot is sent again with one press, where that can fix it.
     expect(
       within(shown).queryByRole("button", { name: "Try again" }) !== null,
-    ).toBe(SENDS_AGAIN.has(sentence));
+    ).toBe(tryAgain);
+    expect(live.queryByText(/HTTP \d{3}/)).toBeNull();
     if (kind !== "unreachable")
       expect(live.queryByText(/couldn't reach|quit and reopen/i)).toBeNull();
   },
@@ -1543,8 +1568,38 @@ test("a conversation whose last turn the engine refused shows the notice once af
   ).toContain(ASKED);
 });
 
-test("a turn that failed before it did anything hands the words back to send again", async () => {
+/*
+ * FOUND ON STAGING (1 Jan 2027). A run began (the server stored the message), then ended in a
+ * RUN_ERROR before it did anything: a read the run could have gone without failed. The words went
+ * back in the box as if the message had never gone; the person sent them again, and the turn held the
+ * message twice. A send the server accepted keeps its message where it was sent, once, with the box
+ * empty and nothing kept to send again, live and after a reload.
+ */
+test("a turn the server began and then failed before it did anything keeps its message sent once, and the box stays empty", async () => {
   plans = [{ kind: "fails", message: REJECTED }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  expect(typed(live)).toBe("");
+  expect(live.getAllByText("Summarise my inbox")).toHaveLength(1);
+  // Not offered as unsent: no Try again that would send it a second time.
+  expect(live.queryByRole("button", { name: "Try again" })).toBeNull();
+
+  // Reloaded: nothing was kept to put back, and the message is there once.
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, "Summarise my inbox");
+  await back.findByTestId("transcript-stopped");
+  expect(typed(back)).toBe("");
+  expect(back.getAllByText("Summarise my inbox")).toHaveLength(1);
+});
+
+test("a turn whose run never began hands the words back to send again", async () => {
+  plans = [{ kind: "breaks" }];
   const live = open();
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
