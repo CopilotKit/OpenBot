@@ -21,9 +21,11 @@ import { agentKeys } from "@/lib/agents/queries";
 import { outcomeOf, startedByKindOf } from "@/lib/audit/outcome";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
+import { GONE_BOT } from "@/lib/agents/bot-names";
 import {
   AUDIT_EXPORT_PATH,
   AUDIT_PATH,
+  AUDIT_VOCABULARY_PATH,
   auditExport,
   auditPage,
 } from "./audit-api";
@@ -99,15 +101,15 @@ const TRAIL = [
  * The trail as a server that narrows by these filters answers them, by the same rules the page
  * draws each row by; one older than them ignores them.
  */
-function answered(url: URL, takesFacets: boolean) {
-  if (!takesFacets) return TRAIL;
+function answered(url: URL, takesFacets: boolean, trail = TRAIL) {
+  if (!takesFacets) return trail;
   const values = (name: string) =>
     url.searchParams.get(name)?.split(",").filter(Boolean);
   const outcomes = values("outcome");
   const starts = values("startedBy");
   const bots = values("bot");
   const noBot = url.searchParams.get("noBot") === "true";
-  return TRAIL.filter((event) => {
+  return trail.filter((event) => {
     const one = event as unknown as AuditEvent;
     if (outcomes && !outcomes.includes(outcomeOf(one))) return false;
     if (starts && !starts.includes(startedByKindOf(one))) return false;
@@ -119,7 +121,13 @@ function answered(url: URL, takesFacets: boolean) {
   });
 }
 
-async function activity(auditFacets: boolean | undefined) {
+async function activity(
+  auditFacets: boolean | undefined,
+  {
+    trail = TRAIL,
+    trailBots,
+  }: { trail?: typeof TRAIL; trailBots?: string[] } = {},
+) {
   const listed: URL[] = [];
   const exported: URL[] = [];
   globalThis.fetch = Object.assign(
@@ -127,8 +135,13 @@ async function activity(auditFacets: boolean | undefined) {
       const url = new URL(String(input), "http://127.0.0.1");
       if (url.pathname === AUDIT_PATH) {
         listed.push(url);
-        return auditPage(answered(url, auditFacets === true));
+        return auditPage(answered(url, auditFacets === true, trail));
       }
+      if (url.pathname === `${AUDIT_VOCABULARY_PATH}/bots` && trailBots)
+        return Response.json({
+          bots: trailBots.map((id) => ({ id, name: id, owner: null })),
+          nextCursor: null,
+        });
       if (url.pathname === AUDIT_EXPORT_PATH) {
         exported.push(url);
         return auditExport("id\n");
@@ -169,7 +182,7 @@ async function activity(auditFacets: boolean | undefined) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(rowCount(view)).toBe(3));
+  await waitFor(() => expect(rowCount(view)).toBe(trail.length));
   return { view, listed, exported };
 }
 
@@ -270,6 +283,26 @@ test("where the server narrows by them, the table and Export CSV ask it the same
 
   // The view the page always asks (OpenBot's own working left out) is still asked beside them.
   expect(exported.at(-1)?.searchParams.has("excludeEventType")).toBe(true);
+});
+
+test("the Bot button's deleted Bots stand for every deleted Bot the trail names, not only those loaded", async () => {
+  const trail = [
+    ...TRAIL,
+    row(4, {
+      payload: { bot: "drafter", action: "computer_navigate" },
+    }),
+  ];
+  const { view, listed } = await activity(true, {
+    trail,
+    trailBots: ["research-assistant", "writer", "drafter", "old-scout"],
+  });
+  await tick(view, "Bot", GONE_BOT);
+  await waitFor(() =>
+    expect(listed.at(-1)?.searchParams.get("bot")?.split(",").sort()).toEqual([
+      "drafter",
+      "old-scout",
+    ]),
+  );
 });
 
 test("a server older than these filters is asked nothing new, and they narrow the rows loaded", async () => {
