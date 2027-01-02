@@ -20,7 +20,7 @@ import {
 } from "@/lib/auth/queries";
 import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { appConfig } from "@/lib/generated/application-config";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailureText } from "@/lib/load-failure";
 import { organizationInWords } from "@/lib/organizations/label";
 import {
   acceptInvitationMutationOptions,
@@ -171,7 +171,10 @@ function AcceptInviteScreen() {
     return (
       <AcceptInviteFrame
         title="Couldn't open the invitation"
-        description={`Couldn't reach ${appConfig.brand.productName}. Try again in a moment.`}
+        description={loadFailureText(
+          signIn.error,
+          `Couldn't reach ${appConfig.brand.productName}. Try again in a moment.`,
+        )}
       >
         <Button
           className="h-10 w-full tracking-tight"
@@ -271,6 +274,43 @@ function SignedInInvitation({
     );
 
   if (invitations.isPending || mine.isPending) return null;
+
+  /*
+   * Either read refused, with nothing to go on: said in the server's own sentence (a hold or a busy
+   * OpenBot calmly), with Try again. It fell through to "This invitation isn't for this account",
+   * which sent the person to switch accounts over a refusal that said something else entirely.
+   */
+  const unread =
+    (invitations.data === undefined ? invitations.error : null) ??
+    (mine.data === undefined ? mine.error : null);
+  if (unread) {
+    const retrying = invitations.isFetching || mine.isFetching;
+    return (
+      <AcceptInviteFrame
+        description={loadFailureText(
+          unread,
+          unread.message ||
+            "Couldn't load your invitations. Try again in a moment.",
+        )}
+        title="Couldn't open the invitation"
+      >
+        <Button
+          className="h-10 w-full tracking-tight"
+          data-first-next=""
+          disabled={retrying}
+          onClick={() => {
+            if (invitations.isError) void invitations.refetch();
+            if (mine.isError) void mine.refetch();
+          }}
+          size="lg"
+          variant="outline"
+        >
+          {retrying ? "Trying again…" : "Try again"}
+        </Button>
+        {yourInvitations}
+      </AcceptInviteFrame>
+    );
+  }
 
   if (decline.isSuccess)
     return (

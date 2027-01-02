@@ -49,7 +49,12 @@ const keysOf = (channel: ChannelSummary) =>
     canMove: false,
     archive: true,
     actions: {
+      address: (row) => ({
+        to: "/channel/$channelId",
+        params: { channelId: row.id },
+      }),
       open: nothing,
+      followed: nothing,
       togglePin: nothing,
       rename: nothing,
       options: nothing,

@@ -233,6 +233,13 @@ it ("3 people · 2 Bots") to open **People in this conversation** beside it: the
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 
+To add a Bot to a group, open **People in this group** from its options menu (or the line at the
+top), press **Add a Bot** under its Bots, tick one or more of your Bots, and press **Add**. It's
+listed with the others at once, and everyone in the group who can use it can ask it. The person who
+started the group, or a Bot's owner, can take a Bot out with the × on its row, as long as two Bots
+stay. **Add a Bot** shows where your OpenBot offers shared conversations, and always in a subthread
+of your own.
+
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
 to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
@@ -375,6 +382,16 @@ try again when the wait ends.
   again, or the button at the top left of the page, to bring the list back.
 - ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
   mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- Drag the subthread list's right edge to make it wider or narrower, or focus the edge and press ←
+  or →. Click the edge to switch between the widest list and the usual width. OpenBot remembers the
+  width on this computer. Settings' list follows it.
+
+### Open a conversation or a Bot in a new tab
+
+Every subthread in the list, every Bot in the rail and **Chat with** a Bot are links. ⌘-click on a
+Mac, Ctrl-click on Windows, or middle-click one to open it in a new tab, or right-click it for
+**Open link in new tab** and **Copy link**. A Bot's link opens your chat with it; before you've
+opened that chat in this tab, the new tab opens it with the Bot's settings beside it.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
@@ -462,11 +479,12 @@ At the top are the Bot's orb, its name and what it does. Under them:
   artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
   who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
-  you, or nothing but badges. While this browser's notifications are off, **Browser notifications**
-  comes next, with **Turn on**: the same as turning them on in a conversation or in Settings, so
-  you hear when a Bot needs you (on an iPhone or iPad, it says what to do first). Under it are where
-  updates go for every Bot, and the places outside OpenBot where you can continue a conversation
-  with the Bot.
+  you, or nothing but badges. **Notifications in this browser** comes next, the same row as in
+  Settings → Notifications: its switch turns them on or off, so you hear when a Bot needs you. When
+  your browser blocks them, it says to allow them in the browser's settings for this site; on an
+  iPhone or iPad, it says to add OpenBot to the Home Screen first; and in a browser that can't show
+  them, it says so. Under it are where updates go for every Bot, and the places outside OpenBot
+  where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
@@ -1145,14 +1163,16 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, it says "Your
-  message wasn't sent. Try again." When nothing answered, every screen says "Couldn't reach OpenBot,
-  so your message wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your
-  connection and try again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot
-  is busy, it says so calmly and when to try again.
+  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, every screen
+  says "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps
+  happening." When nothing answered, every screen says "Couldn't reach OpenBot, so your message
+  wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your connection and try
+  again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot is busy, it says so
+  calmly and when to try again.
 - An answer to a Bot's request or question (approve or deny, a choice, a file, a reply) that didn't
-  send says so under it: OpenBot's reason when it gave one, otherwise "Your answer wasn't sent. Try
-  again."
+  send says so under it, the same way: OpenBot's reason when it gave one; "Something went wrong, so
+  your answer wasn't sent." when OpenBot itself failed; and "Couldn't reach OpenBot, so your answer
+  wasn't sent." when nothing answered, with the same next step as a message.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -1290,7 +1310,10 @@ on the same way.
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
 on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). In
+**Simplified** the button says the size, where a size runs the model in use; any other model (one
+picked from the whole list, one a Bot gave a job, or the model of a server of your own) is called by
+its own name, so the button always names the model that runs. Until you
 choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
@@ -2124,6 +2147,15 @@ somewhere to keep artifacts. OpenBot tells you which of two things is in the way
 A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
 **Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and a connector's page.
 
+## When a settings section is loading or couldn't load
+
+A section of **Settings**, **Admin**, a Bot's pages or the Chief of Staff's settings that is still
+being read shows grey placeholder rows after a moment, in the shape of the rows to come. If it can't
+be read (you're offline, OpenBot isn't answering, or it's trying again after a failure), the section
+says so in its place, for example "Couldn't load the Bots you use. Try again in a moment." An empty
+section means there's nothing there; a section that couldn't load always says so. It fills in by
+itself once OpenBot answers.
+
 ## When your free Bot runs are used up
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
@@ -2315,7 +2347,10 @@ Your own organization is called **Personal** everywhere, in Settings and in your
 On a computer, your account menu is your picture at the bottom of the Bot rail. It starts with your
 name and email (choose it to edit your profile), then your organization with **Switch
 organization** under its name, which opens the same page. Then **Account access**, **OpenBot for
-Business** where OpenBot offers it, **Settings** and **Sign out**.
+Business** where OpenBot offers it, **Settings** and **Sign out**. In OpenBot Desktop with OpenBot
+on this computer, nobody signs in, so **Connect to an OpenBot** is there in Sign out's place: it
+opens Settings, **This computer**, at **Connection**, where you connect the app to OpenBot Cloud or
+your company's OpenBot.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -2419,8 +2454,9 @@ the plan's one action (**Set up billing** on the free trial, **Add a card** whil
 **Invoices**. **Billing details** opens the payment company's page, where you change your billing
 address and the email your invoices go to. While the address is missing it says so, with **Add
 address**; nothing stops in the meantime. Adding or changing the card happens on the payment
-company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
-for a card.
+company's own page too. A member sees who manages the plan, **Ask an admin** while their runs wait
+for a card, their own usage, and what the plan costs: **Estimate your bill**, or **Pricing**, which
+opens the pricing page, where there's no price to show.
 
 **Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
 and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:

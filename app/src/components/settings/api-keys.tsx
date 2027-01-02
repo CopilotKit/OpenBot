@@ -43,6 +43,7 @@ import {
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { copyText } from "./linked-accounts";
 
@@ -125,7 +126,13 @@ export function ApiKeysPage() {
     >
       {/* One section, so it carries no heading: the page title already names it. */}
       <PageSection>
-        {list.isPending ? null : list.error ? (
+        {list.isPending ? (
+          <NotReadYet
+            loading="Loading your API keys"
+            read={list}
+            said="Couldn't load your API keys. Try again in a moment."
+          />
+        ) : list.error ? (
           <p className="text-destructive text-sm" role="alert">
             {loadFailure(
               list.error,
