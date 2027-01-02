@@ -2538,11 +2538,14 @@ account is signed in.
 
 ## Report a bug
 
-Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
-a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
-named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
-report**. You go back to where you were, at that answer if you reported one, and a note says the
-report went. Press **Cancel**, or the back link above the title, to go back without sending.
+Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. In the
+new design, it's in **Settings**, **Help**; or search for "report a bug" (Cmd+K or Ctrl+K) over any
+page. Under a Bot's answer, **Report a problem with this response** in its menu does the same, with
+that answer named. Say what went wrong and what you expected, add a screenshot if you have one, and
+press **Send report**. The report says which page you were on when you chose it: from Settings,
+the page you opened Settings from. You go back to where you chose it, at that answer if you
+reported one, and a note says the report went. Press **Cancel**, or the back link above the title,
+to go back without sending.
 
 The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off

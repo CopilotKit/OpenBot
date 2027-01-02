@@ -16,6 +16,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
 import {
   ChatIcon,
+  IconBug,
   IconFile,
   IconInbox,
   IconSearch,
@@ -34,6 +35,7 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { reportedFrom } from "@/lib/bug-reports/from";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationBotNames } from "@/lib/channels/label";
@@ -42,6 +44,7 @@ import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
   useMainChats,
+  useOffersBugReports,
   usePersonalOrder,
 } from "@/lib/deployment/queries";
 import { useInboxCount } from "@/lib/inbox/queries";
@@ -240,9 +243,11 @@ export function SearchMenuBody({
     (scope.kind === "bot"
       ? myBots.find((bot) => bot.id === scope.botId)
       : undefined) ?? myBots.find((bot) => bot.pinned);
-  const chatId = /^\/(?:channel|group)\/([^/]+)/.exec(
-    useRouterState({ select: (state) => state.location.pathname }),
-  )?.[1];
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const chatId = /^\/(?:channel|group)\/([^/]+)/.exec(pathname)?.[1];
+  const reports = useOffersBugReports();
 
   const conversations = useInfiniteQuery({
     ...conversationSearchQueryOptions(serverSearch(settled, chosen, serves)),
@@ -393,6 +398,27 @@ export function SearchMenuBody({
         icon: item.icon,
         run: go(() => void navigate({ to: item.to })),
       })),
+    /*
+     * Report a bug, as today's palette and account menu offer it: from the page under the search, so
+     * the report says where it happened. Not where whoever runs this OpenBot switched reports off.
+     */
+    ...(reports
+      ? [
+          {
+            id: "report-a-bug",
+            label: "Report a bug",
+            aliases: ["bug", "problem", "feedback", "something went wrong"],
+            icon: IconBug,
+            run: go(
+              () =>
+                void navigate({
+                  to: "/report-a-bug",
+                  search: reportedFrom(pathname),
+                }),
+            ),
+          },
+        ]
+      : []),
   ];
 
   const botName = (botId: string) =>
