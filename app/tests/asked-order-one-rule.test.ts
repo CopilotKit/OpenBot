@@ -1,6 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { askedOrder, rankedOrder } from "@openbot/shared/asked-order";
+import type { TaskListEntry } from "@/lib/api/generated/model";
+import { inboxLists } from "@/lib/inbox/model";
+
+// It reads every file under the surfaces' folders: slower than bun's default on a loaded machine.
+setDefaultTimeout(15_000);
 
 /**
  * EVERY SURFACE LISTS WHAT A PERSON'S BOTS ASK THEM BY ONE RULE (shared/asked-order.ts).
@@ -64,7 +69,8 @@ test("every surface that lists a person's requests orders them by the one rule",
       for (const match of code.matchAll(SORT)) {
         // The sort's own call: what it is handed, up to its closing bracket's line.
         const call = code.slice(match.index, match.index + 400);
-        const argument = call.slice(call.indexOf("(") + 1).split("\n)")[0] ?? "";
+        const argument =
+          call.slice(call.indexOf("(") + 1).split("\n)")[0] ?? "";
         if (
           /askedOrder|rankedOrder/.test(argument) ||
           // The phone's Tasks list sorts by `order`, whose last word is `askedOrder` (checked below).
@@ -89,10 +95,12 @@ test("a step's two questions, raised at one moment with ids reversed, list in th
     { id: "rq_00zz-first", at, place: 0 },
     { id: "rq_00aa-second", at, place: 1 },
   ];
-  expect([...listed].reverse().sort(askedOrder).map((one) => one.id)).toEqual([
-    "rq_00zz-first",
-    "rq_00aa-second",
-  ]);
+  expect(
+    [...listed]
+      .reverse()
+      .sort(askedOrder)
+      .map((one) => one.id),
+  ).toEqual(["rq_00zz-first", "rq_00aa-second"]);
   // Something asked later still comes first.
   const later = { id: "rq_00mm-later", at: at + 60_000, place: 2 };
   expect([...listed, later].sort(askedOrder)[0]?.id).toBe("rq_00mm-later");
@@ -101,7 +109,44 @@ test("a step's two questions, raised at one moment with ids reversed, list in th
     { id: "question:ffff", rank: 1, index: 0 },
     { id: "question:0000", rank: 2, index: 1 },
   ];
-  expect([...ranked].reverse().sort(rankedOrder).map((one) => one.id)).toEqual(
-    ["question:ffff", "question:0000"],
-  );
+  expect(
+    [...ranked]
+      .reverse()
+      .sort(rankedOrder)
+      .map((one) => one.id),
+  ).toEqual(["question:ffff", "question:0000"]);
+});
+
+test("Needs you and the Inbox list a step's two questions in the server's order, question 1 first, whatever their ids", () => {
+  const at = "2027-01-02T10:00:00.000Z";
+  const question = (id: string, rank: number): TaskListEntry => ({
+    id,
+    kind: "question",
+    sourceId: id.slice("question:".length),
+    state: "needs_you",
+    speed: "today",
+    rank,
+    title: id,
+    detail: null,
+    ask: "question",
+    bots: [],
+    taskId: null,
+    conversationId: "conv_step",
+    link: null,
+    sourceApp: null,
+    waitingOn: null,
+    looksDone: null,
+    returnedAt: null,
+    raisedAt: at,
+    updatedAt: at,
+    doneAt: null,
+    pausedRun: null,
+    feedback: null,
+  });
+  // As the server lists them: question 1 ranked first, its hashed id sorting after question 2's.
+  const listed = [question("question:ffff", 1), question("question:0000", 2)];
+  expect(inboxLists(listed).today.map((one) => one.id)).toEqual([
+    "question:ffff",
+    "question:0000",
+  ]);
 });

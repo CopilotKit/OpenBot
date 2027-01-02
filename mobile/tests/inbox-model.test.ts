@@ -83,13 +83,22 @@ describe("where an entry goes", () => {
   test("two questions of one step, raised at one moment, ids reversed: the first asked is listed first", () => {
     const at = "2027-01-02T10:00:00.000Z";
     const list = [
-      entry({ id: "question:ffff-first", kind: "question", rank: 1, raisedAt: at }),
-      entry({ id: "question:0000-second", kind: "question", rank: 2, raisedAt: at }),
+      entry({
+        id: "question:ffff-first",
+        kind: "question",
+        rank: 1,
+        raisedAt: at,
+      }),
+      entry({
+        id: "question:0000-second",
+        kind: "question",
+        rank: 2,
+        raisedAt: at,
+      }),
     ];
-    expect(entriesIn([...list].reverse(), "review").map((one) => one.id)).toEqual([
-      "question:ffff-first",
-      "question:0000-second",
-    ]);
+    expect(
+      entriesIn([...list].reverse(), "review").map((one) => one.id),
+    ).toEqual(["question:ffff-first", "question:0000-second"]);
   });
 });
 
