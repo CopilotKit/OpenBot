@@ -1,9 +1,15 @@
 import {
+  SEARCH_GROUPS,
+  SEARCH_HINTS,
+  searchResults,
+} from "@openbot/shared/search-covers";
+import {
   type InfiniteData,
   type UseInfiniteQueryResult,
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import {
@@ -33,6 +39,14 @@ import {
 } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { openBotMaker } from "@/lib/bot-maker";
+import {
+  type BotsConversationSearch,
+  useBotsConversationSearch,
+} from "@/lib/bots/conversation-search";
+import { conversationAt } from "@/lib/channels/conversation-at";
+import { opensAsGroup } from "@/lib/channels/kind";
+import { conversationBotNames } from "@/lib/channels/label";
+import type { ChannelSummary } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -41,6 +55,7 @@ import {
 import { finishAttributes } from "@/lib/finish";
 import { loadFailure } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { conversationTitle, matchLine } from "@/lib/search/match";
 import { LinkRow, useFollow } from "./rows";
 
 /**
@@ -51,7 +66,7 @@ import { LinkRow, useFollow } from "./rows";
  * The head's New Bot opens New Bot here.
  *
  * On a phone the design draws the phone's own Bots list instead (`PhoneBotList`), with its grips,
- * groups and subthreads, as the Bots tab draws it.
+ * groups and subthreads, as the Bots tab draws it, under the same search.
  */
 // Its openers load without it (open-bot-settings.tsx).
 export { EXPLORE_BOTS_PANEL, openExploreBots } from "./open-bot-settings";
@@ -59,29 +74,54 @@ export { EXPLORE_BOTS_PANEL, openExploreBots } from "./open-bot-settings";
 export function ExploreBots() {
   const phone = usePhone();
   const openPhoneList = useOpenPhoneList();
+  const panel = useSidePanel();
+  const openMainChat = useOpenMainChat();
+  const search = useBotSearch();
+  const searching = search.query !== "";
+  const open = (botId: string) => {
+    panel.close({ focus: false });
+    void openMainChat.open(botId);
+  };
   return (
     <div className="bot-settings" data-page="bots">
-      {phone ? (
+      {/*
+       * The search, at every width: on a phone too, over the phone's own list, which had none (main's
+       * Bots page searched at every width). What it finds is what every search finds
+       * (shared/search-covers.ts): the Bots by name, then the conversations, main chats included.
+       */}
+      <div className="px-1 pb-2 phone:px-0">
+        <SearchInput
+          aria-label={SEARCH_HINTS.bots}
+          className="phone:h-11 phone:[&_input]:text-16"
+          maxLength={BOT_SEARCH_MAX}
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder={SEARCH_HINTS.bots}
+          value={search.typed}
+        />
+      </div>
+      {searching ? (
+        <div className="flex flex-col" data-explore-bots="">
+          <Found onOpen={open} query={search.query} typed={search.typed} />
+        </div>
+      ) : phone ? (
         <PhoneBotList
           onSubthreads={(botId) => openPhoneList("chats", {}, botId)}
         />
       ) : (
-        <ExploreList />
+        <ExploreList onOpen={open} />
       )}
     </div>
   );
 }
 
 /**
- * The desktop list: a search, then today's sections (Pinned, Yours, Shared with you, Included with
- * OpenBot), each the server's own read a page at a time with Show more, as the Bots page reads them
+ * The desktop list: today's sections (Pinned, Yours, Shared with you, Included with OpenBot), each
+ * the server's own read a page at a time with Show more, as the Bots page reads them
  * (`ROSTER_SECTIONS`), so every Bot the person can reach is offered, whether it is on their rail or
  * not. The personal edition has nobody to share with, so every Bot that isn't theirs is included.
- * A search asks the server across every section, hidden Bots too.
+ * The search above it asks the server across every section, hidden Bots too (`Found`).
  */
-function ExploreList() {
-  const panel = useSidePanel();
-  const openMainChat = useOpenMainChat();
+function ExploreList({ onOpen: open }: { onOpen: (botId: string) => void }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const sections = {
@@ -89,20 +129,6 @@ function ExploreList() {
     yours: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.yours)),
     shared: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.shared)),
     included: useInfiniteQuery(botPagesQueryOptions(ROSTER_SECTIONS.included)),
-  };
-  const search = useBotSearch();
-  const searching = search.query !== "";
-  const found = useInfiniteQuery({
-    ...botPagesQueryOptions({ search: search.query }),
-    enabled: searching,
-  });
-  const foundHidden = useInfiniteQuery({
-    ...botPagesQueryOptions({ hidden: true, search: search.query }),
-    enabled: searching,
-  });
-  const open = (botId: string) => {
-    panel.close({ focus: false });
-    void openMainChat.open(botId);
   };
   // The one rule of which Bots a list shows, as every other list reads it; the list waits for it.
   const listed = useListedBot();
@@ -146,19 +172,8 @@ function ExploreList() {
   ];
   return (
     <>
-      <div className="px-1 pb-2">
-        <SearchInput
-          aria-label="Search Bots"
-          maxLength={BOT_SEARCH_MAX}
-          onChange={(event) => search.setTyped(event.target.value)}
-          placeholder="Search Bots"
-          value={search.typed}
-        />
-      </div>
       <div className="flex flex-col" data-explore-bots="">
-        {searching ? (
-          <Found found={found} foundHidden={foundHidden} onOpen={open} />
-        ) : loading ? (
+        {loading ? (
           <p className="px-2.5 py-[11px] text-13 text-muted-foreground">
             Loading your Bots…
           </p>
@@ -190,8 +205,8 @@ function ExploreList() {
           )
         )}
       </div>
-      {searching ? null : <HiddenBots onOpen={open} />}
-      {searching ? null : <WhatYourBotsLearn />}
+      <HiddenBots onOpen={open} />
+      <WhatYourBotsLearn />
     </>
   );
 }
@@ -275,43 +290,77 @@ function ExploreHeading({ children }: { children: string }) {
   );
 }
 
-/** What a search found: the Bots on the person's list, then the hidden ones, or No matches. */
+/**
+ * What a search found, by the rule every search keeps (shared/search-covers.ts): the Bots on the
+ * person's list, then the hidden ones, then, where the server searches conversations by their words
+ * (`conversationSearchWords`), every conversation it found, a Bot's main chat as well as a
+ * subthread, under Conversations, as main's Bots page listed them. A main chat whose Bot is listed
+ * above opens from that Bot's row. No matches only when neither found anything.
+ */
 function Found({
-  found,
-  foundHidden,
+  query,
+  typed,
   onOpen,
 }: {
-  found: BotPages;
-  foundHidden: BotPages;
+  /** The Bots' search, as it was when typing last rested. */
+  query: string;
+  /** What is in the box now, which the conversations' search waits on in its own time. */
+  typed: string;
   onOpen: (botId: string) => void;
 }) {
   const listed = useListedBot();
+  const found = useInfiniteQuery(botPagesQueryOptions({ search: query }));
+  const foundHidden = useInfiniteQuery(
+    botPagesQueryOptions({ hidden: true, search: query }),
+  );
+  const conversations = useBotsConversationSearch(typed);
   if (!listed.ready || found.isPending || foundHidden.isPending) return null;
-  if (found.error && found.data === undefined)
-    return (
-      <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
-        {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
-      </p>
-    );
   const shown = listedBots(listed.shows, found);
   const hidden = listedBots(listed.shows, foundHidden);
-  if (shown.length === 0 && hidden.length === 0)
+  const { results, settled } = conversations;
+  const matches = searchResults({
+    bots: [...shown, ...hidden],
+    conversations: conversations.searching
+      ? (results.data ?? []).filter(listed.showsConversation)
+      : [],
+    botIdsOf: (channel) => channel.agentIds,
+  }).conversations;
+  const conversationsAnswered =
+    !conversations.searching || (settled && results.data !== undefined);
+  const botsFailed = found.error && found.data === undefined;
+  if (
+    !botsFailed &&
+    shown.length === 0 &&
+    hidden.length === 0 &&
+    conversationsAnswered &&
+    matches.length === 0
+  )
     return (
       <p className="px-2.5 py-[11px] text-13 text-muted-foreground">
-        No Bot matches. Clear the search to see them all.
+        {conversations.searching
+          ? "No Bot or conversation matches. Clear the search to see all your Bots."
+          : "No Bot matches. Clear the search to see them all."}
       </p>
     );
   return (
     <>
-      {shown.map((bot) => (
-        <ExploreRow
-          bot={bot}
-          key={bot.id}
-          onOpen={onOpen}
-          pinned={bot.pinned === true}
-        />
-      ))}
-      <ShowMore pages={[found]} section="Bots that match" />
+      {botsFailed ? (
+        <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
+          {loadFailure(found.error, "Couldn't search your Bots. Try again.")}
+        </p>
+      ) : shown.length ? (
+        <section aria-label={SEARCH_GROUPS.bots}>
+          {shown.map((bot) => (
+            <ExploreRow
+              bot={bot}
+              key={bot.id}
+              onOpen={onOpen}
+              pinned={bot.pinned === true}
+            />
+          ))}
+          <ShowMore pages={[found]} section="Bots that match" />
+        </section>
+      ) : null}
       {hidden.length ? (
         <section aria-label="Hidden">
           <ExploreHeading>Hidden</ExploreHeading>
@@ -321,7 +370,142 @@ function Found({
           <ShowMore pages={[foundHidden]} section="hidden Bots that match" />
         </section>
       ) : null}
+      {conversations.searching ? (
+        <FoundConversations matches={matches} search={conversations} />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * The conversations a search found, under Conversations, as the design's search draws them: a Bot's
+ * main chat marked with its Bot's orb and called "Chat with {Bot}", any other conversation marked
+ * with the speech bubble and called by its name; under each, where the words were. Each opens its
+ * conversation, at the message the words were in where the server names it, and closes the panel.
+ * While typing settles it says it is searching; a failure says so with Retry, never no matches.
+ */
+function FoundConversations({
+  matches,
+  search,
+}: {
+  matches: ChannelSummary[];
+  search: BotsConversationSearch;
+}) {
+  const panel = useSidePanel();
+  const navigate = useNavigate();
+  const bots = useQuery(agentListQueryOptions()).data;
+  const serverQuotes =
+    useQuery(deploymentCapabilitiesQueryOptions()).data
+      ?.conversationActivityMessageId === true;
+  const { results, settled, term } = search;
+  if (settled && results.data !== undefined && matches.length === 0)
+    return null;
+  const open = (channel: ChannelSummary) => {
+    panel.close({ focus: false });
+    const at = channel.matchedMessage?.id;
+    void navigate(
+      at
+        ? conversationAt(channel.id, at)
+        : {
+            to: opensAsGroup(channel)
+              ? "/group/$channelId"
+              : "/channel/$channelId",
+            params: { channelId: channel.id },
+          },
+    );
+  };
+  return (
+    <section aria-label={SEARCH_GROUPS.conversations}>
+      <ExploreHeading>{SEARCH_GROUPS.conversations}</ExploreHeading>
+      {!settled || results.isPending ? (
+        <p
+          className="px-2.5 py-[11px] text-13 text-muted-foreground"
+          role="status"
+        >
+          Searching your conversations…
+        </p>
+      ) : results.data === undefined ? (
+        <p className="px-2.5 py-[11px] text-13 text-destructive" role="alert">
+          {loadFailure(
+            results.error,
+            "Couldn't search your conversations. Try again.",
+          )}{" "}
+          <button
+            className="font-[510] text-foreground underline underline-offset-4"
+            disabled={results.isFetching}
+            onClick={() => void results.refetch()}
+            type="button"
+          >
+            Retry
+          </button>
+        </p>
+      ) : (
+        <>
+          {matches.map((channel) => {
+            const main = channel.main === true;
+            const bot = main
+              ? bots?.find((each) => each.id === channel.agentIds[0])
+              : undefined;
+            const title = conversationTitle(
+              channel,
+              conversationBotNames(channel, bots),
+            );
+            return (
+              <button
+                className="flex min-h-[42px] w-full items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground leading-[1.42] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 active:bg-accent phone:min-h-12 phone:text-15"
+                data-found-conversation={main ? "main" : "subthread"}
+                key={channel.id}
+                onClick={() => open(channel)}
+                type="button"
+                {...(bot?.avatarSeed
+                  ? finishAttributes(bot.avatarSeed, bot.finish)
+                  : {})}
+              >
+                <span
+                  aria-hidden="true"
+                  className="grid size-6 flex-none place-items-center leading-none"
+                >
+                  {main ? (
+                    <BotOrb
+                      finish={bot?.finish ?? null}
+                      name={bot?.name ?? title}
+                      seed={bot?.avatarSeed || null}
+                      size={24}
+                    />
+                  ) : (
+                    <ListIcon.chat className="size-[17px] text-muted-foreground" />
+                  )}
+                </span>
+                <span className="block min-w-0 flex-1">
+                  <b
+                    className="block truncate font-[510] leading-[1.5]"
+                    dir="auto"
+                  >
+                    {title}
+                  </b>
+                  <em className="mt-0.5 block truncate font-[420] text-12 text-muted-foreground not-italic leading-[1.5] phone:text-13">
+                    {matchLine(channel, term, serverQuotes)}
+                  </em>
+                </span>
+              </button>
+            );
+          })}
+          {results.hasNextPage ? (
+            <button
+              aria-label="Show more conversations that match"
+              className="flex min-h-[42px] w-full items-center rounded-md px-2.5 py-[11px] text-left font-[510] text-13.5 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 disabled:opacity-50"
+              disabled={results.isFetching}
+              onClick={() =>
+                void results.fetchNextPage({ cancelRefetch: false })
+              }
+              type="button"
+            >
+              {results.isFetchingNextPage ? "Loading…" : "Show more"}
+            </button>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 }
 
