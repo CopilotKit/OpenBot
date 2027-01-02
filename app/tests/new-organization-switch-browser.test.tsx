@@ -2,10 +2,8 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page, Request } from "playwright-core";
-import {
-  CreateOrganizationResponse,
-  ListOrganizationsResponse,
-} from "@/lib/api/generated/organizations/organizations.zod";
+import { CreateOrganizationResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { problemBody } from "./conversations-api";
 import {
   asked,
@@ -21,8 +19,8 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import { MY_ORGANIZATIONS_PATH } from "./organizations-served";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A NEW ORGANIZATION IS WHERE THE PERSON WORKS THE MOMENT IT IS MADE, HOWEVER THE CREATE GOT THROUGH.
@@ -42,8 +40,9 @@ import { expectSettled } from "../../tests/support/settled-read";
  * root's real renewal notices, with a real navigation through the hosted sign-in and back:
  *
  * - made straight away: the person works in it at once, with no reload;
- * - refused for renewal first: back from the round trip, the create sent again, the person works in
- *   it, with no reload of their own;
+ * - refused for renewal first, with the renewal's own window blocked: Continue on the offer in place,
+ *   back from the round trip, the create sent again, the person works in it, with no reload of their
+ *   own;
  *
  * and in both, the switcher's checked organization and the server's `active` flag name the new one,
  * its home's box is empty, and switching back finds the message left in the organization they left.
@@ -76,32 +75,16 @@ class Server extends FakeServer {
   creates: (string | null)[] = [];
 
   override organizations() {
-    const listed = super.organizations();
-    return ListOrganizationsResponse.parse({
-      ...listed,
-      organizations: [
-        ...listed.organizations,
-        ...(this.made
-          ? [
-              {
-                ...MADE,
-                role: "owner",
-                personal: false,
-                active: this.active === MADE.id,
-              },
-            ]
-          : []),
-      ],
-    });
+    return [
+      ...super.organizations(),
+      ...(this.made ? [{ ...MADE, role: "owner", personal: false }] : []),
+    ];
   }
 
   override answer(request: Request) {
     const url = new URL(request.url());
     const path = url.pathname;
-    if (
-      path === "/api/v2/people/me/organizations" &&
-      request.method() === "POST"
-    ) {
+    if (path === MY_ORGANIZATIONS_PATH && request.method() === "POST") {
       this.creates.push(request.headers()["idempotency-key"] ?? null);
       if (this.proofExpired)
         return {
@@ -259,13 +242,13 @@ async function switchTo(page: Page, server: Server, id: string, name: string) {
 
 /** The person's organizations as the server lists them, read from the page. */
 async function listedActive(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const answer = await fetch("/api/v2/people/me/organizations");
+  return page.evaluate(async (path) => {
+    const answer = await fetch(path);
     const body = (await answer.json()) as {
       organizations: { id: string; active: boolean }[];
     };
     return body.organizations.filter((one) => one.active).map((one) => one.id);
-  });
+  }, MY_ORGANIZATIONS_PATH);
 }
 
 /** The person works in the new organization: the server, the switcher and home all say so. */
@@ -341,8 +324,28 @@ describe.skipIf(!asked)("a new organization is where the person works", () => {
           await leaveDraft(page, NORTHWIND_WORDS, "brief.png");
           server.proofExpired = true;
 
+          // Pop-ups blocked: the renewal's own window doesn't open, so the page makes the trip.
+          await page.addInitScript(() => {
+            window.open = () => null;
+          });
+          await page.evaluate(() => {
+            window.open = () => null;
+          });
+
           await createFromMenu(page, MADE.name, engine, look);
-          // Through the hosted sign-in and back: the create is sent again, once, with its own key.
+          // The renewal dialog opens above New organization with Continue already focused.
+          // Use the keyboard directly so the test cannot put focus there on the person's behalf.
+          const proceed = page
+            .getByRole("alertdialog")
+            .getByRole("button", { name: "Continue", exact: true });
+          await proceed.waitFor();
+          await expectSettled(() =>
+            proceed.and(page.locator(":focus")).count(),
+          ).toBe(1);
+          expect(server.creates).toHaveLength(1);
+          expect(server.creates[0]).toBeTruthy();
+          await page.keyboard.press("Enter");
+          // The create is sent again, once, with its own key.
           await expectSettled(() => server.creates.length).toBe(2);
           expect(server.creates[1]).toBe(server.creates[0]);
           await style(page);

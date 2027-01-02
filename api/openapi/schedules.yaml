@@ -3293,6 +3293,17 @@ components:
             schedule, not every `intervalMinutes`, and `nextRunAt` is the
             Chief of Staff's next run. False, or absent from a server that
             predates it, when it keeps its own schedule.
+        pause:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInPause"
+            - type: "null"
+          description: >-
+            Its Bot's check-ins are paused for the caller because nothing it
+            raised got an answer for 14 days, or null while they aren't.
+            While paused it doesn't run and `nextRunAt` is not a time it will
+            run; turning it back on (deleteCheckInPause) runs it once at its
+            next pass, then on its interval. Absent from a server that
+            predates it.
         nextRunAt:
           type: string
           format: date-time
@@ -3586,6 +3597,16 @@ components:
             and its conversation, where the work goes on. Null while it is open,
             where it became no task, and once that conversation is deleted. A
             server from before leaves it out."
+        workFailure:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInItemWorkFailure"
+            - type: "null"
+          description: "Where the turn Work on it started in the item's own
+            conversation couldn't finish: why, when, and that conversation. The
+            item is back on the person's lists, open, and Work on it tries again
+            there. Null while nothing failed, once Work on it is pressed again,
+            and where the item became a task (the task says its own state). A
+            server from before leaves it out."
         nextSteps:
           type: array
           maxItems: 3
@@ -3637,6 +3658,27 @@ components:
         conversationId:
           type: string
           description: The task's own conversation.
+    CheckInItemWorkFailure:
+      type: object
+      description: Why the work Work on it started on an item couldn't finish.
+      required:
+        - reason
+        - at
+        - conversationId
+      properties:
+        reason:
+          type: string
+          description: Why, as the turn's failure said it.
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        conversationId:
+          type:
+            - string
+            - "null"
+          description: The item's own conversation, where the turn ran, or null once
+            it is deleted.
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.

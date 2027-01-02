@@ -30,6 +30,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { hinted } from "@/lib/live/hinted";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { everyPage } from "@/lib/routines/queries";
 
 /** A person's Chief of Staff is always their own: the API addresses them as `me`. */
@@ -191,15 +192,21 @@ export const chiefOfStaffWakeUpsQueryOptions = (checkInId: string) =>
 const LIVE = hinted(["activity", "needsYou"]);
 
 export const chiefOfStaffQueryOptions = () =>
-  queryOptions({
-    queryKey: chiefOfStaffKeys.state,
-    queryFn: ({ signal }): Promise<ChiefOfStaffAnswer> =>
-      getChiefOfStaff(organizationId(), ME, {
-        signal,
-        fallback: "Couldn't load your Chief of Staff.",
-      }),
-    ...LIVE,
-  });
+  /*
+   * After what a screen shows, unless it is the Chief of Staff's own (its page asks for nothing else
+   * first, so it goes at once there): lib/request-lanes.ts.
+   */
+  queryOptions(
+    afterFirstContent({
+      queryKey: chiefOfStaffKeys.state,
+      queryFn: ({ signal }): Promise<ChiefOfStaffAnswer> =>
+        getChiefOfStaff(organizationId(), ME, {
+          signal,
+          fallback: "Couldn't load your Chief of Staff.",
+        }),
+      ...LIVE,
+    }),
+  );
 
 /**
  * Every Bot the person uses, owned first, then by name. Before setup, what setting up would cover:

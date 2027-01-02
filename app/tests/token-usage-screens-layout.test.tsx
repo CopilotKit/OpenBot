@@ -9,6 +9,7 @@ import { deploymentBody } from "./admin-settings-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
@@ -300,10 +301,16 @@ class World {
   reports: URLSearchParams[] = [];
   exports: URLSearchParams[] = [];
   constructor(readonly persona: "admin" | "member") {}
+  /** Northwind, the one organization, as the server lists it (organizations-served.ts). */
+  private readonly organizations = new OrganizationsServed(() => [
+    { id: "default", slug: "default", name: "Northwind", role: this.persona },
+  ]);
 
   answer(request: Request): Answer {
     const url = new URL(request.url());
     const path = url.pathname;
+    const listed = this.organizations.answer(url, { method: request.method() });
+    if (listed) return { status: 200, json: listed };
     if (path === `${ORGANIZATION}/deployment`)
       return {
         status: 200,
@@ -365,24 +372,6 @@ class World {
               vendor: "anthropic",
             },
           ],
-        },
-      };
-    if (
-      path === `${ORGANIZATION}/organizations` ||
-      path === "/api/v2/organizations"
-    )
-      return {
-        status: 200,
-        json: {
-          organizations: [
-            {
-              id: "default",
-              name: "Northwind",
-              slug: "default",
-              role: "admin",
-            },
-          ],
-          nextCursor: null,
         },
       };
     return { status: 404, json: { detail: "Not found." } };

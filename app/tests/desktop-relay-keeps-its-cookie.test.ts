@@ -27,10 +27,18 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { deploymentCompatibilityQueryOptions } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
 
 const RELAY = "http://127.0.0.1:49731";
 const OWN = { id: "org_ada", slug: "ada", name: "Ada's organization" };
 const RECORD_PROBLEM = "plugin:openbot-desktop|record_problem";
+/** Ada's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([{ ...OWN, role: "owner" }], {
+  canCreate: true,
+});
 
 beforeAll(() => {
   GlobalRegistrator.register({
@@ -65,18 +73,14 @@ const DEPLOYMENT = {
 
 /** OpenBot Cloud, behind the relay, answering a person signed in through it. */
 function openbot(path: string): Response {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return Response.json(listed);
   if (path === "/api/v2/organizations/default/deployment")
     return problem(404, "ORGANIZATION_NOT_FOUND");
   if (path === `/api/v2/organizations/${OWN.id}/deployment`)
     return ownNotFound
       ? problem(404, "ORGANIZATION_NOT_FOUND")
       : Response.json(DEPLOYMENT);
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...OWN, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   return problem(404, "NOT_FOUND");
 }
 
@@ -133,7 +137,7 @@ test("a page just loaded through the relay reads the deployment with its cookie,
   expect(refused).toEqual([]);
   expect(seen.map(({ path }) => path)).toEqual([
     "/api/v2/organizations/default/deployment",
-    "/api/v2/people/me/organizations",
+    MY_ORGANIZATIONS_PATH,
     `/api/v2/organizations/${OWN.id}/deployment`,
   ]);
 });

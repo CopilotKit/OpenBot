@@ -8,6 +8,7 @@ import { aboutLine, starterFor } from "@/lib/agents/new-bot";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { organizationSignal } from "@/lib/organizations/current";
 
 /*
  * New Bot in the new design, opened from anywhere: the + beside the Bots, a Bot's Setup (Duplicate
@@ -87,11 +88,17 @@ export function useGoToNewBot(): (agentId: string) => void {
   const redesign = useRedesign();
   const navigate = useNavigate();
   const mainChat = useOpenMainChat();
+  // Both the sheet exit and the first chat may finish after a switch. A cancelled
+  // visit is not a refusal that should open the old Bot in the new organization.
+  const visit = organizationSignal();
   const toPage = (agentId: string) =>
     void navigate({ params: { agentId }, search: {}, to: "/bots/$agentId" });
   return (agentId) => {
+    if (visit.aborted) return;
     if (!redesign) return toPage(agentId);
-    mainChat.open(agentId).catch(() => toPage(agentId));
+    void mainChat.open(agentId).then((opened) => {
+      if (!opened && !visit.aborted) toPage(agentId);
+    });
   };
 }
 

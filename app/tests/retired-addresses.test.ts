@@ -16,6 +16,7 @@ import { Route as SettingsMemoryRoute } from "@/routes/_authed/settings/memory";
 import { Route as PasswordsRoute } from "@/routes/_authed/settings/passwords";
 import { Route as SettingsSkillsRoute } from "@/routes/_authed/settings/skills";
 import { Route as ThisComputerRoute } from "@/routes/_authed/settings/this-computer";
+import { redirectedBy } from "./legacy-address";
 
 /**
  * Addresses that are no longer pages but still have to lead somewhere: OpenBot Desktop opens
@@ -24,35 +25,23 @@ import { Route as ThisComputerRoute } from "@/routes/_authed/settings/this-compu
  * a Bot has replaced is here, with where its address leads now.
  */
 
-function redirectOf(route: { options: { beforeLoad?: unknown } }, input = {}) {
-  try {
-    (route.options.beforeLoad as (input: unknown) => void)(input);
-  } catch (thrown) {
-    return (
-      thrown as {
-        options?: { to?: string; search?: unknown; params?: unknown };
-      }
-    ).options;
-  }
-  return undefined;
-}
-
 test.each([
   ["/settings/this-computer", ThisComputerRoute, "this-computer"],
   ["/settings/browsers", BrowsersRoute, "browsers"],
-])("%s opens Settings → Computer at its section", (_from, route, hash) => {
-  expect(redirectOf(route as never)).toMatchObject({
-    to: "/settings/computer",
-    hash,
-  });
-});
+])(
+  "%s opens Settings → Computer at its section",
+  async (_from, route, hash) => {
+    expect(await redirectedBy(route)).toMatchObject({
+      to: "/settings/computer",
+      hash,
+    });
+  },
+);
 
-test("/settings/skills opens Skills and keeps which panel was open", () => {
-  expect(redirectOf(SettingsSkillsRoute as never, { search: {} })?.to).toBe(
-    "/skills",
-  );
+test("/settings/skills opens Skills and keeps which panel was open", async () => {
+  expect((await redirectedBy(SettingsSkillsRoute)).to).toBe("/skills");
   expect(
-    redirectOf(SettingsSkillsRoute as never, {
+    await redirectedBy(SettingsSkillsRoute, {
       search: { edit: "weekly-report" },
     }),
   ).toMatchObject({
@@ -60,14 +49,14 @@ test("/settings/skills opens Skills and keeps which panel was open", () => {
     search: { edit: "weekly-report" },
   });
   expect(
-    redirectOf(SettingsSkillsRoute as never, { search: { new: true } }),
+    await redirectedBy(SettingsSkillsRoute, { search: { new: true } }),
   ).toMatchObject({ to: "/skills", search: { new: true } });
 });
 
-test("the personal edition's skill pages under Settings open the same pages under Skills", () => {
-  expect(redirectOf(NewSkillRoute as never)?.to).toBe("/skills/new");
+test("the personal edition's skill pages under Settings open the same pages under Skills", async () => {
+  expect((await redirectedBy(NewSkillRoute)).to).toBe("/skills/new");
   expect(
-    redirectOf(SkillPageRoute as never, { params: { slug: "weekly-report" } }),
+    await redirectedBy(SkillPageRoute, { params: { slug: "weekly-report" } }),
   ).toMatchObject({
     to: "/skills/$slug",
     params: { slug: "weekly-report" },
@@ -82,28 +71,44 @@ test.each([
   ["/settings/memory", SettingsMemoryRoute, { to: "/memory" }],
   ["/capabilities", CapabilitiesRoute, { to: "/skills" }],
   ["/capabilities/memory", CapabilitiesMemoryRoute, { to: "/memory" }],
+] as const)("%s leads to its new place", async (_from, route, to) => {
+  expect(await redirectedBy(route)).toMatchObject(to);
+});
+
+test.each([
   [
     "/bots/:id/responsibilities",
     BotResponsibilitiesRoute,
-    { to: "/bots/$agentId/routines", params: { agentId: "scout" } },
+    "/bots/$agentId/routines",
+    "routines",
   ],
-  [
-    "/bots/:id/access",
-    BotAccessRoute,
-    { to: "/bots/$agentId/apps", params: { agentId: "scout" } },
-  ],
-] as const)("%s leads to its new place", (_from, route, to) => {
-  expect(
-    redirectOf(route as never, { params: { agentId: "scout" }, search: {} }),
-  ).toMatchObject(to);
-});
+  ["/bots/:id/access", BotAccessRoute, "/bots/$agentId/apps", "connectors"],
+] as const)(
+  "%s keeps the Bot and opens its page in either design",
+  async (_from, route, page, settings) => {
+    const params = { agentId: "scout" };
+    expect(await redirectedBy(route, { params })).toMatchObject({
+      to: page,
+      params,
+      replace: true,
+    });
+    expect(await redirectedBy(route, { params, redesign: true })).toMatchObject(
+      {
+        to: "/bots/$agentId",
+        params,
+        search: { settings },
+        replace: true,
+      },
+    );
+  },
+);
 
-test("/capabilities/skills opens Skills and keeps which panel was open", () => {
+test("/capabilities/skills opens Skills and keeps which panel was open", async () => {
   expect(
-    redirectOf(CapabilitiesSkillsRoute as never, { search: {} }),
+    await redirectedBy(CapabilitiesSkillsRoute, { search: {} }),
   ).toMatchObject({ to: "/skills", search: {} });
   expect(
-    redirectOf(CapabilitiesSkillsRoute as never, {
+    await redirectedBy(CapabilitiesSkillsRoute, {
       search: { edit: "weekly-report" },
     }),
   ).toMatchObject({ to: "/skills", search: { edit: "weekly-report" } });
@@ -118,16 +123,7 @@ async function newKeyLeadsTo(edition: "team" | "personal") {
     localEvaluation: edition === "personal",
     edition,
   });
-  try {
-    await (
-      NewCredentialRoute.options.beforeLoad as unknown as (input: {
-        context: { queryClient: QueryClient };
-      }) => Promise<void>
-    )({ context: { queryClient } });
-  } catch (thrown) {
-    return (thrown as { options?: { to?: string } }).options?.to;
-  }
-  return undefined;
+  return (await redirectedBy(NewCredentialRoute, { queryClient })).to;
 }
 
 test.each([

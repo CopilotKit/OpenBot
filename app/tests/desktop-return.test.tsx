@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   RouterProvider,
@@ -13,16 +13,22 @@ import {
   DESKTOP_LINK,
   DesktopReturn,
 } from "@/components/desktop/desktop-return";
+import { authProvidersQueryOptions } from "@/lib/auth/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { CONSENT_COUNTDOWN_SECONDS } from "@/lib/plugins/consent-handoff";
+import type { RouterContext } from "@/router-context";
+import { Route as DesktopReturnRoute } from "@/routes/desktop-return";
 import { routeTree } from "@/routeTree.gen";
+import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { connectionsProblem } from "./connections-api";
 
 /**
  * The page an app's sign-in started in OpenBot Desktop comes back to, in the person's own browser.
  *
  * That browser is not the window, and the personal edition only admits requests carrying its
- * install's token, which only the window has. So the page asks the API nothing: it says how the
- * sign-in went, counts down so it can be read, then follows `openbot://open` to bring the Desktop
+ * install's token, which only the window has. The route reads the public design before sign-in.
+ * Once that is known the page asks nothing. It says how sign-in went, counts down so it can
+ * be read, then follows `openbot://open` to bring the Desktop
  * window forward, which confirms the account itself when it has the focus again. Loaded in the
  * window itself, it goes to the account's page.
  */
@@ -33,32 +39,59 @@ beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:57220/" }));
 afterEach(() => {
   cleanup();
   globalThis.fetch = realFetch;
+  setCurrentOrganization("default");
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 afterAll(() => GlobalRegistrator.unregister());
 
-/** The page, with an API that refuses the person's browser, as it does without the token. */
+/** The browser arrives outside the signed-in gate. It has no organization or install token. */
 function show(
   app: string | undefined,
   status?: string,
   failure?: { reason: string; code?: string; ref?: string },
+  design: "loaded" | "refused" | "current" | "new" = "loaded",
 ) {
+  setCurrentOrganization(undefined);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  if (design === "loaded")
+    queryClient.setQueryData(authProvidersQueryOptions().queryKey, {
+      providers: [],
+      hosted: false,
+      sso: false,
+      ssoRequired: false,
+      redesign: false,
+    });
   const asked: string[] = [];
   const opened: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     asked.push(`${init?.method ?? "GET"} ${String(input)}`);
+    if (
+      String(input) === DEPLOYMENT_PATH &&
+      (design === "new" || design === "current")
+    )
+      return Response.json({
+        ...deploymentBody(),
+        redesignBeforeSignIn: design === "new",
+      });
     return connectionsProblem(
       403,
       "This OpenBot only answers its own app. Open it from the OpenBot app, or use an API key.",
     );
   }) as unknown as typeof fetch;
-  const root = createRootRoute();
+  const root = createRootRouteWithContext<RouterContext>()();
   const router = createRouter({
+    context: { queryClient },
     history: createMemoryHistory({ initialEntries: ["/desktop-return"] }),
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
         path: "/desktop-return",
+        beforeLoad: DesktopReturnRoute.options
+          .beforeLoad as unknown as (input: {
+          context: RouterContext;
+        }) => Promise<void>,
         component: () => (
           <DesktopReturn
             app={app}
@@ -76,16 +109,33 @@ function show(
     ]),
   });
   const view = render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
   return { asked, opened, router, view };
 }
+
+test.each(["current", "new", "refused"] as const)(
+  "on a fresh browser visit only the public design is read, even when %s",
+  async (design) => {
+    const { asked, opened, view } = show(
+      "composio-gmail",
+      "success",
+      undefined,
+      design,
+    );
+    await view.findByRole("heading", { name: "Gmail is connected" });
+    const card = view.container.querySelector('[data-gate="desktop-return"]');
+    expect(card !== null).toBe(design === "new");
+    fireEvent.click(view.getByRole("link", { name: "Back to OpenBot now" }));
+    expect(opened).toEqual([DESKTOP_LINK]);
+    // A refused public read may be repeated with the install cookie. No account,
+    // connection or sign-in request is ever made, even on that fallback path.
+    expect([...new Set(asked)]).toEqual([`GET ${DEPLOYMENT_PATH}`]);
+    if (design !== "refused") expect(asked).toHaveLength(1);
+  },
+);
 
 test("in the browser, it says the app is connected, counts down, then brings OpenBot Desktop forward", async () => {
   const { asked, opened, view } = show("composio-gmail", "success");

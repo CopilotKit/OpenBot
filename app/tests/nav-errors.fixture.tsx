@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import type { VoiceSession } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import {
@@ -10,7 +11,11 @@ import {
   ORGANIZATION_PATH,
   seedArtifacts,
 } from "./artifacts-api";
-import { budgetArtifact } from "./stand-in-agent-words";
+import {
+  MY_ORGANIZATIONS_PATH,
+  OrganizationsServed,
+} from "./organizations-served";
+import { budgetArtifact, PREVIOUS_CALL } from "./stand-in-agent-words";
 
 /**
  * The whole app, as main.tsx mounts it, on the real route tree, for nav-errors-browser.test.tsx:
@@ -50,6 +55,10 @@ const ORG = { id: orgId, slug: orgId.replace(/^org_/, ""), name: "Acme" };
 const personId = params.get("person") ?? "dana";
 /** Signed out here (`POST /api/auth/sign-out`): OpenBot says nobody is signed in from then on. */
 let signedOut = false;
+/** The one organization the person is in, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([{ ...ORG, role: "owner" }], {
+  canCreate: true,
+});
 const O = `/api/v2/organizations/${ORG.id}`;
 
 const bot = (id: string, name: string) => ({
@@ -189,7 +198,7 @@ seen.answerDeployment = () => {
  * end-to-end run on staging holds them for 5 s: what the page draws while it knows nothing is on
  * screen for as long as the test looks. `window.held` counts the requests held so far.
  */
-const holding = params.get("hold") === "1";
+const holding = params.get("hold");
 let letGo: () => void = () => {};
 const released = new Promise<void>((resolve) => {
   letGo = resolve;
@@ -235,7 +244,10 @@ globalThis.fetch = Object.assign(
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
     seen.inFlight += 1;
     try {
-      if (holding && url.pathname.startsWith("/api/")) {
+      if (
+        (holding === "1" && url.pathname.startsWith("/api/")) ||
+        (holding === "design" && url.pathname === `${O}/deployment`)
+      ) {
         seen.held += 1;
         await released;
       }
@@ -258,16 +270,15 @@ async function answer(
   init?: RequestInit,
 ): Promise<Response> {
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(url, { method });
   // Better Auth's sign-out, as the server answers it; from then on every signed-in read is refused.
   if (method === "POST" && path === "/api/auth/sign-out") {
     signedOut = true;
     return Response.json({ success: true });
   }
-  if (
-    signedOut &&
-    (path === "/api/v2/people/me/organizations" || path.startsWith(O))
-  )
+  if (signedOut && (path === MY_ORGANIZATIONS_PATH || path.startsWith(O)))
     return problem(401, "UNAUTHORIZED");
+  if (listed) return Response.json(listed);
   if (
     path === "/api/v2/organizations/default/deployment" ||
     path === `${O}/deployment`
@@ -319,12 +330,6 @@ async function answer(
         },
       );
   }
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [{ ...ORG, role: "owner", active: true }],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `${O}/people/me`)
@@ -400,6 +405,34 @@ async function answer(
   );
   if (method === "GET" && messagesOf)
     return Response.json({ messages: [], nextCursor: null });
+  // The runtime reads the same empty history as the conversation and its join.
+  // The turns sent here come through the live stream.
+  if (
+    method === "GET" &&
+    CONVERSATIONS.some(
+      (one) => path === `/api/copilotkit/threads/${one.threadId}/messages`,
+    )
+  )
+    return Response.json({ messages: [] });
+  const callsOf = CONVERSATIONS.find(
+    (one) => path === `${O}/conversations/${one.id}/voice-sessions`,
+  );
+  if (method === "GET" && callsOf) {
+    const sessions: VoiceSession[] = [];
+    if (callsOf.id === "main-ledger" && params.get("called") === "1")
+      sessions.push({
+        id: "trip-call",
+        conversationId: callsOf.id,
+        anchorMessageId: null,
+        startedAt: "2026-12-30T09:59:00.000Z",
+        endedAt: "2026-12-30T10:00:00.000Z",
+        durationSeconds: 60,
+        transcript: [{ id: "question", role: "user", text: PREVIOUS_CALL }],
+        summary: PREVIOUS_CALL,
+        summaryStatus: "ready",
+      });
+    return Response.json({ sessions, nextCursor: null });
+  }
   // Nothing has run in any of them: no run going, and no last run.
   const statusOf = CONVERSATIONS.find(
     (one) => path === `${O}/conversations/${one.id}/run-status`,

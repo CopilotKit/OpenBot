@@ -190,7 +190,7 @@ export function SubthreadList({
     [bots.data],
   );
   const waits = useMemo(
-    () => requestAttention(requests.data ?? []),
+    () => requestAttention(requests.data?.requests ?? []),
     [requests.data],
   );
   const main = offer.mainConversations;

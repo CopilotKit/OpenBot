@@ -23,6 +23,7 @@ import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { answerBotsList } from "./bots-api";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Settings, General, with its Delete account section, as a page of its own for
@@ -53,22 +54,20 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
-const MINE = {
-  organizations: [
+const ORGANIZATIONS = new OrganizationsServed(
+  [
     {
       id: "default",
       slug: "dana",
       name: "Dana's organization",
       role: "owner",
       personal: true,
-      active: true,
     },
   ],
-  canCreate: true,
-  nextCursor: null,
-};
+  { canCreate: true },
+);
 queryClient.setQueryData(organizationKeys.mine(), {
-  ...MINE,
+  ...ORGANIZATIONS.page(),
   currentId: "default",
 });
 
@@ -155,6 +154,8 @@ const GHOST_GROUP: GroupFixture = {
 
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
+  const listed = ORGANIZATIONS.answer(input, init);
+  if (listed) return Response.json(listed);
   const method = (init?.method ?? "GET").toUpperCase();
   if (state === "ghost") {
     const answered =
@@ -192,7 +193,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       skin: "openbot",
       proactive: "on",
     });
-  if (path === "/api/v2/people/me/organizations") return Response.json(MINE);
   if (path === "/api/v2/organizations/default/members") {
     const search =
       new URL(String(input), location.origin).searchParams

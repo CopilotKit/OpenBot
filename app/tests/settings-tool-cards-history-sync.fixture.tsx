@@ -30,6 +30,7 @@ import { HistorySyncSourcePage } from "@/routes/_authed/admin/history-sync_.$sou
 import { personBody } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { OrganizationsServed } from "./organizations-served";
 import {
   CHATGPT_SYNC,
   CLAUDE_SYNC,
@@ -51,35 +52,34 @@ import {
 setCurrentOrganization("default");
 
 const ORGANIZATION = "/api/v2/organizations/default";
-const at = "2026-12-09T09:00:00.000Z";
 const DANA = {
   id: "dana",
   name: "Dana Whitfield",
   email: "dana.whitfield@northwind.example",
 };
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === DEPLOYMENT_PATH) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
       person: personBody({ ...DANA, role: "owner" as never }),
       openbotVersion: "v1.4.0",
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: at,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     };
   return undefined;
 }

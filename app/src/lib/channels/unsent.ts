@@ -1,5 +1,6 @@
 import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
 import { ClientError } from "@/lib/client";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
 import { isHeld } from "@/lib/load-failure";
 
@@ -20,7 +21,7 @@ import { isHeld } from "@/lib/load-failure";
  * app/tests/send-fails-one-way.test.ts fails on a screen that sends a message and says its failure
  * any other way.
  */
-export const NOT_SENT = "Your message wasn't sent. Try again.";
+export const NOT_SENT = FAILURE_WORDS.notSent.words;
 
 export type Unsent = {
   /** What the notice says, with the server's code where it refused. */

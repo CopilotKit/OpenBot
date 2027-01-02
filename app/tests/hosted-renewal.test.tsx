@@ -14,30 +14,33 @@ import { RenewalNotices } from "@/components/auth/renewal-notices";
 import { Toaster } from "@/components/ui/toast";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
+  onRenewedInWindow,
   RENEWED_MARKER,
   renewalAddress,
   renewalDeps,
+  sayRenewedInWindow,
+  settleRenewal,
 } from "@/lib/auth/renewal";
 import { ClientError } from "@/lib/client";
+import { queryClient as appQueries } from "@/query-client";
 import {
   currentOrganizationId,
   setCurrentOrganization,
 } from "@/lib/organizations/current";
-import {
-  inviteToOrganizationMutationOptions,
-  renameOrganizationMutationOptions,
-} from "@/lib/organizations/mutations";
+import { inviteToOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { settleReactWork } from "./settle-react-work";
 
 /**
  * A hosted OpenBot's admin action whose proof from OpenBot by CopilotKit ran out: OpenBot refuses
  * it with 401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED` and names where sign-in renews it
- * (`OpenBot-Sign-In`). The app sends the page through that sign-in and back, with a marker, with
- * nothing to click; a refusal again moments later offers "Sign in again" instead of a loop; and
- * none of it is ever taken for being signed out.
+ * (`OpenBot-Sign-In`). None of it is ever taken for being signed out.
+ *
+ * The page never leaves by itself: it asks in place ("Confirm it's you"), the click opens
+ * the sign-in in a window of its own, and once that window is back the invitation is sent again
+ * where it was made, and its screen gets the answer, as Clerk's reverification retries the request.
  *
  * Driven through the app's own transport and mutations, with the server's answers as the API
- * writes them, and the browser's navigation and storage stood in for.
+ * writes them, and the browser's navigation, windows and storage stood in for.
  */
 
 const PAGE = "http://openbot.test/settings/organization?tab=members";
@@ -56,8 +59,10 @@ const RENEWAL = {
 const originalFetch = globalThis.fetch;
 const originalDeps = { ...renewalDeps };
 let sentTo: string[];
+let opened: string[];
+let windowOpens: boolean;
+let closedWindow: number;
 let kept: Map<string, string>;
-let clock: number;
 let originalOrganization: string | undefined;
 
 beforeAll(() => {
@@ -66,10 +71,20 @@ beforeAll(() => {
 });
 beforeEach(() => {
   sentTo = [];
+  opened = [];
+  windowOpens = true;
+  closedWindow = 0;
   kept = new Map();
-  clock = 1_800_000_000_000;
   renewalDeps.navigate = (address) => sentTo.push(address);
-  renewalDeps.now = () => clock;
+  renewalDeps.openWindow = (address) => {
+    if (!windowOpens) return null;
+    opened.push(address);
+    return window;
+  };
+  renewalDeps.closeWindow = () => {
+    closedWindow += 1;
+  };
+  renewalDeps.inWindow = () => false;
   renewalDeps.storage = () =>
     ({
       getItem: (key: string) => kept.get(key) ?? null,
@@ -92,6 +107,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  // A renewal a test left on offer (its page "left" for the round trip) is not the next test's.
+  settleRenewal(false);
   await settleReactWork();
   globalThis.fetch = originalFetch;
   Object.assign(renewalDeps, originalDeps);
@@ -101,80 +118,23 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 
-const expected = (page: string) => {
+const expected = (page: string, marker = "1") => {
   const back = new URL(page);
-  back.searchParams.set(RENEWED_MARKER, "1");
+  back.searchParams.set(RENEWED_MARKER, marker);
   return `/api/auth/hosted/sign-in?returnTo=${encodeURIComponent(back.href)}`;
 };
 
 test("the renewal address is the sign-in OpenBot names, back to this page with the marker, and never another site", () => {
   expect(renewalAddress("/api/auth/hosted/sign-in", PAGE)).toBe(expected(PAGE));
+  expect(renewalAddress("/api/auth/hosted/sign-in", PAGE, true)).toBe(
+    expected(PAGE, "window"),
+  );
   for (const named of [
     null,
     "https://elsewhere.test/sign-in",
     "//elsewhere.test",
   ])
     expect(renewalAddress(named, PAGE)).toBe(expected(PAGE));
-});
-
-test("an admin action refused for renewal goes through the hosted sign-in and back with nothing to click, and a second refusal moments later offers Sign in again", async () => {
-  const queryClient = new QueryClient();
-  const rename = renameOrganizationMutationOptions(queryClient).mutationFn;
-  const refused = await rename?.(
-    { organizationId: "org_acme", name: "Acme Labs" },
-    undefined as never,
-  ).catch((error: unknown) => error);
-  expect(refused).toBeInstanceOf(ClientError);
-  expect(refused).toMatchObject({
-    status: 401,
-    code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
-  });
-  expect(sentTo).toEqual([expected(PAGE)]);
-
-  // Back already, and refused again a moment later: it can't renew by itself, so the person is asked.
-  const view = render(
-    <>
-      <Toaster />
-      <RenewalNotices />
-    </>,
-  );
-  clock += 10_000;
-  await act(async () => {
-    await rename?.(
-      { organizationId: "org_acme", name: "Acme Labs" },
-      undefined as never,
-    ).catch(() => undefined);
-  });
-  expect(sentTo).toHaveLength(1);
-  // The toast is still sliding in, so the accessibility tree has it hidden for now.
-  const again = await view.findByRole("button", {
-    name: "Sign in again",
-    hidden: true,
-  });
-  expect(
-    view.getAllByText("Your sign-in needs renewing before you can do that.")
-      .length,
-  ).toBeGreaterThan(0);
-
-  // Clicked: the same address.
-  const followed: string[] = [];
-  const assign = window.location.assign;
-  window.location.assign = ((address: string) =>
-    followed.push(address)) as typeof window.location.assign;
-  try {
-    await userEvent.setup({ document }).click(again);
-  } finally {
-    window.location.assign = assign;
-  }
-  expect(followed).toEqual([expected(PAGE)]);
-
-  // Long after, a proof that ran out again renews by itself again.
-  clock += 10 * 60_000;
-  await rename?.(
-    { organizationId: "org_acme", name: "Acme Labs" },
-    undefined as never,
-  ).catch(() => undefined);
-  expect(sentTo).toHaveLength(2);
 });
 
 test("a sign-in that needs renewing is never taken for being signed out", async () => {
@@ -190,24 +150,12 @@ test("a sign-in that needs renewing is never taken for being signed out", async 
   expect((read as { error: unknown }).error).toMatchObject({
     code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
   });
-});
-
-test("back from the round trip, the marker comes off the address and the person is told they're signed in again", async () => {
-  window.history.replaceState(null, "", `${PAGE}&${RENEWED_MARKER}=1`);
-  const view = render(
-    <>
-      <Toaster />
-      <RenewalNotices />
-    </>,
-  );
-  await view.findByText("You're signed in again.");
-  await waitFor(() => expect(window.location.href).toBe(PAGE));
+  expect(sentTo).toEqual([]);
 });
 
 /*
- * The write a renewal interrupted is sent again on the way back, once, with the Idempotency-Key it
- * was sent with. The OpenBot here keeps invitations as the API does: a write it has seen the key of
- * is answered as the same write again, never done twice.
+ * The OpenBot here keeps invitations as the API does: a write it has seen the key of is answered as
+ * the same write again, never done twice.
  */
 type Server = {
   proofValid: boolean;
@@ -216,6 +164,13 @@ type Server = {
   answered: Map<string, unknown>;
   posts: { key: string | null }[];
 };
+
+const newServer = (): Server => ({
+  proofValid: false,
+  invitations: [],
+  answered: new Map(),
+  posts: [],
+});
 
 function hostedOpenBot(server: Server): typeof fetch {
   return Object.assign(
@@ -259,16 +214,126 @@ function hostedOpenBot(server: Server): typeof fetch {
   ) as typeof fetch;
 }
 
-async function inviteRefusedForRenewal(server: Server) {
+/** The page as the app draws it: its toasts, and the renewal's notices. */
+function thePage() {
+  return render(
+    <>
+      <Toaster />
+      <RenewalNotices />
+    </>,
+  );
+}
+
+/** Invite, through the app's own mutation: its answer, or its failure, once it settles. */
+function invite(server: Server) {
   globalThis.fetch = hostedOpenBot(server);
-  const invite = inviteToOrganizationMutationOptions(
+  const send = inviteToOrganizationMutationOptions(
     new QueryClient(),
   ).mutationFn;
-  const refused = await invite?.(
+  let settled: { value?: unknown; error?: unknown } | undefined;
+  const sent = send?.(
     { organizationId: "org_acme", email: "kit@example.com", role: "member" },
     undefined as never,
-  ).catch((error: unknown) => error);
-  expect(refused).toMatchObject({ code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED" });
+  ).then(
+    (value) => {
+      settled = { value };
+    },
+    (error: unknown) => {
+      settled = { error };
+    },
+  );
+  return { sent, settled: () => settled };
+}
+
+/** The in-place offer's Continue, reachable as a person and a screen reader reach it. */
+const continueButton = (view: ReturnType<typeof thePage>) =>
+  view.findByRole("button", { name: "Continue" });
+
+// Asked in place, renewed in a window of its own, and sent again where it was made:
+// renewal-stays-on-page.test.tsx.
+
+test("Cancel puts the offer aside: the invitation fails with the refusal it had, and the page still stays", async () => {
+  const server = newServer();
+  const view = thePage();
+  const attempt = invite(server);
+  await continueButton(view);
+
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Cancel" }));
+  await act(async () => {
+    await attempt.sent;
+  });
+  expect(attempt.settled()?.error).toBeInstanceOf(ClientError);
+  expect(attempt.settled()?.error).toMatchObject({
+    code: "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+  });
+  expect(sentTo).toEqual([]);
+  expect(opened).toEqual([]);
+  expect(server.invitations).toEqual([]);
+});
+
+test("the renewal's window, back signed in, tells the page that opened it and closes, and sends nothing itself", async () => {
+  const heard: number[] = [];
+  const stop = onRenewedInWindow(() => heard.push(1));
+  const server = newServer();
+  server.proofValid = true;
+  globalThis.fetch = hostedOpenBot(server);
+  // A copy of the opener's kept write, which a browser may give a window it opens.
+  kept.set(
+    "openbot-renewal-pending",
+    JSON.stringify({
+      path: "/api/v2/organizations/org_acme/invitations",
+      method: "POST",
+      headers: { "idempotency-key": "0123456789abcdef0123456789abcdef" },
+      body: JSON.stringify({ email: "kit@example.com", role: "member" }),
+    }),
+  );
+  try {
+    window.history.replaceState(null, "", `${PAGE}&${RENEWED_MARKER}=window`);
+    thePage();
+    await waitFor(() => expect(heard).toEqual([1]));
+    expect(closedWindow).toBe(1);
+    await waitFor(() => expect(window.location.href).toBe(PAGE));
+    await act(settleReactWork);
+    expect(server.posts).toEqual([]);
+  } finally {
+    stop();
+  }
+});
+
+test("another tab hears the window come back: it reads everything again, who is signed in included, and says nothing", async () => {
+  const probe = ["renewal-probe"];
+  appQueries.setQueryData(probe, 1);
+  const view = thePage();
+  await act(settleReactWork);
+  // The window another tab opened, back signed in.
+  sayRenewedInWindow();
+  await waitFor(() =>
+    expect(appQueries.getQueryState(probe)?.isInvalidated).toBe(true),
+  );
+  await act(settleReactWork);
+  expect(view.queryByText(/signed in again/)).toBeNull();
+  appQueries.removeQueries({ queryKey: probe });
+});
+
+test("back from the round trip, the marker comes off the address and the person is told they're signed in again", async () => {
+  window.history.replaceState(null, "", `${PAGE}&${RENEWED_MARKER}=1`);
+  const view = thePage();
+  await view.findByText("You're signed in again.");
+  await waitFor(() => expect(window.location.href).toBe(PAGE));
+});
+
+/**
+ * Pop-ups blocked: the click on Continue takes the page itself through the hosted sign-in and back,
+ * with the invitation kept, exactly as it was sent.
+ */
+async function inviteWithWindowBlocked(server: Server) {
+  windowOpens = false;
+  const view = thePage();
+  invite(server);
+  await userEvent.setup({ document }).click(await continueButton(view));
+  expect(opened).toEqual([]);
   expect(sentTo).toEqual([expected(PAGE)]);
   // Kept for the way back, exactly as it was sent.
   expect(JSON.parse(kept.get("openbot-renewal-pending") ?? "null")).toEqual({
@@ -279,27 +344,18 @@ async function inviteRefusedForRenewal(server: Server) {
     }),
     body: JSON.stringify({ email: "kit@example.com", role: "member" }),
   });
+  cleanup();
 }
 
 /** Back from the hosted sign-in: the page as it opens with the marker on its address. */
 function backFromTheRoundTrip() {
   window.history.replaceState(null, "", `${PAGE}&${RENEWED_MARKER}=1`);
-  return render(
-    <>
-      <Toaster />
-      <RenewalNotices />
-    </>,
-  );
+  return thePage();
 }
 
-test("an invitation refused for renewal is sent again on the way back, with the same Idempotency-Key, and lands exactly once", async () => {
-  const server: Server = {
-    proofValid: false,
-    invitations: [],
-    answered: new Map(),
-    posts: [],
-  };
-  await inviteRefusedForRenewal(server);
+test("with its window blocked, an invitation refused for renewal is sent again on the way back, with the same Idempotency-Key, and lands exactly once", async () => {
+  const server = newServer();
+  await inviteWithWindowBlocked(server);
 
   // Through the hosted sign-in: the proof is renewed, and the page opens again.
   server.proofValid = true;
@@ -320,13 +376,8 @@ test("an invitation refused for renewal is sent again on the way back, with the 
 });
 
 test("a write that landed before the renewal is answered as a repeat when sent again, and still lands once", async () => {
-  const server: Server = {
-    proofValid: false,
-    invitations: [],
-    answered: new Map(),
-    posts: [],
-  };
-  await inviteRefusedForRenewal(server);
+  const server = newServer();
+  await inviteWithWindowBlocked(server);
   // It landed after all (the refusal came back on another hop): the server already has its key.
   const key = server.posts[0]?.key as string;
   server.invitations.push({ id: "inv_1", email: "kit@example.com" });

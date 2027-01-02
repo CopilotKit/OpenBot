@@ -19,7 +19,13 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
-import { setCurrentOrganization } from "@/lib/organizations/current";
+import { withClientName } from "@/lib/client";
+import { reportCopilotError } from "@/lib/copilot/provider";
+import {
+  currentOrganizationId,
+  organizationHeaders,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
@@ -125,7 +131,17 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
+      {/*
+       * The runtime's requests as the app's own provider sends them (lib/copilot/provider.tsx): with
+       * what this app understands named (`request-held` among it), so the server's hold applies, and
+       * its errors reported as the app reports them.
+       */}
+      <CopilotKitProvider
+        credentials="include"
+        headers={withClientName(organizationHeaders(currentOrganizationId()))}
+        onError={reportCopilotError}
+        runtimeUrl="/api/copilotkit"
+      >
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>

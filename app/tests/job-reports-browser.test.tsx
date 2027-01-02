@@ -2,11 +2,13 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { measure, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(30_000);
@@ -83,7 +85,10 @@ beforeAll(async () => {
   script = await bundle();
   const playwright = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
-  browser = await playwright.chromium.launch({ channel: "chromium" });
+  browser =
+    process.env.OPENBOT_APP_ENGINES === "webkit"
+      ? await playwright.webkit.launch()
+      : await playwright.chromium.launch({ channel: "chromium" });
 }, 120_000);
 
 afterAll(async () => {
@@ -120,10 +125,12 @@ async function open(theme: Theme, window: { width: number; height: number }) {
     });
   });
   await page.goto(`${ORIGIN}/`);
-  await page
-    .locator("a[data-slot=quiet-thread]")
-    .nth(JOBS.length)
-    .waitFor({ state: "attached", timeout: 15_000 });
+  // A Stop's outcome replaces its receipt. Each job has one Inspect work link, in its own reply.
+  await expectSettled(() =>
+    page
+      .locator("[data-slot=task-report] a[data-slot=quiet-thread]")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+  ).toEqual(JOBS.map((job) => `/channel/${job.thread}`));
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -153,7 +160,7 @@ async function opacityIs(tray: Locator, value: "0" | "1") {
 async function shootAround(page: Page, target: Locator, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  const box = await target.boundingBox();
+  const box = await steadyBox(target);
   if (!box) throw new Error(`no box for ${name}`);
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   const top = Math.max(0, box.y - 70);
@@ -183,6 +190,10 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               fullPage: true,
             });
           }
+          // A full-size composer stretched the phone page to 592px and scaled the tools down.
+          await expectSettled(() =>
+            page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBe(window.width);
           // The succeeded jobs' links are gone; the failed and the stopped one's stay.
           expect(
             await page
@@ -203,7 +214,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
           else await result.hover();
           await opacityIs(tray, "1");
           const inspect = tray.locator("a[data-slot=quiet-thread]");
-          const drawn = await inspect.evaluate((link) => {
+          const drawn = await measure(inspect, (link) => {
             const box = link.getBoundingClientRect();
             const label = link.querySelector("[data-slot=quiet-thread-label]");
             const glyph = link.querySelector("svg")?.getBoundingClientRect();
@@ -216,7 +227,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               label: label ? getComputedStyle(label).display !== "none" : false,
             };
           });
-          expect(drawn.name).toBe(`Inspect work: ${DONE.title}`);
+          expect(drawn.name).toBe(`Subthread: Inspect work: ${DONE.title}`);
           expect(drawn.first).toBe(true);
           expect(drawn.glyph).toBe(16);
           if (touch) {
@@ -246,17 +257,13 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
             );
           }
 
-          // A Stop's receipt and its outcome, each a reply with the Stop mark.
+          // A Stop is one reply with the Stop mark: its outcome, in place of its receipt.
           const received = report(page, STOPPED.id, "stop-received");
           const outcome = report(page, STOPPED.id, "stop");
-          await received.scrollIntoViewIfNeeded();
+          await outcome.scrollIntoViewIfNeeded();
           await page.mouse.move(0, 0);
           // at once: the history is fixed and every job was read before `open` returned.
-          expect(
-            await received
-              .locator("[data-slot=stop-receipt]")
-              .getAttribute("data-state"),
-          ).toBe("received");
+          expect(await received.count()).toBe(0);
           // at once: as above.
           expect(
             await outcome

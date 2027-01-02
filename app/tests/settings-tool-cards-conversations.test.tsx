@@ -21,7 +21,6 @@ import {
   type ConversationScene,
   CREATOR_STAYS,
   conversationWaitingRequests,
-  DELETE_NOT_OWNER,
   DELETE_UNATTENDED,
   FILTERS,
   NOT_PINNED,
@@ -238,20 +237,17 @@ test("a rename waits with its before and after, then the conversation reads by i
   ).toBeTruthy();
 });
 
-test("a delete waits saying it can't be undone, once, and who loses it; then it's gone; one nobody asked for is refused", async () => {
+test("a delete in a group waits saying it can't be undone, once, and that the others keep it; then it's gone; one nobody asked for is refused", async () => {
   const view = draw("conversations-delete");
   const [waiting] = await waitingCards(view);
   if (!waiting) throw new Error("no approval");
   const asked = within(waiting);
-  expect(
-    asked.getByText(
-      'Delete "Launch plan with the field team" and all its messages for everyone in it',
-    ),
-  ).toBeTruthy();
   expect(waiting.querySelectorAll("[data-cant-undo]").length).toBe(1);
   expect(asked.getByText("You can't undo this.")).toBeTruthy();
+  // Raj, the other person in it, keeps it: the card never says anybody loses it.
   expect(asked.getByText("Raj Patel")).toBeTruthy();
-  expect(asked.getByText("Loses access")).toBeTruthy();
+  expect(asked.queryByText("Loses access")).toBeNull();
+  expect(waiting.textContent).not.toContain("for everyone");
 
   await view.findByText('Deleted "Launch plan with the field team"');
   const [deleted, refused] = cardsOf(view.container);
@@ -265,30 +261,6 @@ test("a delete waits saying it can't be undone, once, and who loses it; then it'
 
   expect(within(refused).getByText(DELETE_UNATTENDED)).toBeTruthy();
   expect(within(refused).getByText("Delete a conversation")).toBeTruthy();
-});
-
-test("its owner's delete for everyone waits naming who loses it; anybody else asking for it is refused, saying they can leave", async () => {
-  const view = draw("conversations-delete-for-everyone");
-  const [waiting] = await waitingCards(view);
-  if (!waiting) throw new Error("no approval");
-  const asked = within(waiting);
-  expect(
-    asked.getByText(
-      'Delete "Launch plan with the field team" for everyone in it',
-    ),
-  ).toBeTruthy();
-  expect(waiting.querySelectorAll("[data-cant-undo]").length).toBe(1);
-  expect(asked.getByText("Raj Patel")).toBeTruthy();
-  expect(asked.getByText("Loses access")).toBeTruthy();
-
-  await view.findByText(DELETE_NOT_OWNER);
-  const refused = cardsOf(view.container).at(-1);
-  if (!refused) throw new Error("no card");
-  expect(within(refused).getByText("Not changed")).toBeTruthy();
-  // What was asked says "for everyone", so the refusal reads against it.
-  expect(
-    within(refused).getByText("Delete a conversation for everyone"),
-  ).toBeTruthy();
 });
 
 test("a group's people read as its People list says them; adding asks with who joins, then shows who's in it now; leaving as its starter is refused", async () => {

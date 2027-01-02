@@ -17,6 +17,7 @@ import {
 import { Composer } from "@/components/channels/composer/composer";
 import {
   forgetHeldFilesInMemory,
+  keptDraftsHoldFiles,
   STAGED_FILE_HELD_MS,
   savedDraftKey,
   writeSavedDraft,
@@ -244,6 +245,42 @@ test("the box with no conversation yet keeps its words and its held file", async
   await attached(back, "agenda.txt");
   // Held in this tab: nothing was uploaded for a conversation that does not exist yet.
   expect(uploadsMade()).toEqual([]);
+});
+
+test("Home keeps a file if the person leaves as soon as its tile appears, before its text check finishes", async () => {
+  const home = () => (
+    <Composer draftKey="home" holdsFilesUntilSent onSubmit={async () => {}} />
+  );
+  const first = render(home());
+  const file = new File(["freight"], "brief.txt", { type: "text/plain" });
+  // As on a slow device, the first read of the file is still in progress when the person leaves.
+  const reading = Promise.withResolvers<void>();
+  file.stream = () =>
+    new ReadableStream<Uint8Array<ArrayBuffer>>({
+      async start(controller) {
+        await reading.promise;
+        controller.enqueue(new TextEncoder().encode("freight"));
+        controller.close();
+      },
+    });
+  try {
+    await act(async () => typeInto(first.container, "Send the summary"));
+    drop(first.container, [file]);
+    await first.findByRole("button", { name: "Remove brief.txt" });
+    expect(
+      (first.getByLabelText("Send message") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    first.unmount();
+    expect(keptDraftsHoldFiles()).toBe(true);
+  } finally {
+    reading.resolve();
+  }
+  const back = render(home());
+  await attached(back, "brief.txt");
+  expect(typedText(back.container)).toBe("Send the summary");
+  expect(uploadsMade()).toEqual([]);
+  fireEvent.click(back.getByRole("button", { name: "Remove brief.txt" }));
+  await waitFor(() => expect(keptDraftsHoldFiles()).toBe(false));
 });
 
 test("an @ chip comes back as a chip, and a file the server no longer holds is said, not shown", async () => {

@@ -8,7 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { headOverlaps } from "./head-overlaps";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
-import { style } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -621,10 +621,84 @@ describe.skipIf(!asked)("Settings in the new design", () => {
       }
     }, 60_000);
 
+  for (const engine of engines) {
+    test(`a slow Settings page gets focus on its own heading in ${engine}`, async () => {
+      const page = await open("/settings", engine, "light", WIDE);
+      try {
+        await page.evaluate(() => sessionStorage.setItem("delay-profile", "1"));
+        await page.route(`${ORIGIN}/profile-ready`, async (route) => {
+          // Let the next paint run before the new page is available.
+          await page.evaluate(
+            () =>
+              new Promise<void>((done) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => done()),
+                ),
+              ),
+          );
+          await route.fulfill({ status: 204 });
+        });
+        await page
+          .locator('[data-slot="page-body"] a[data-pref=profile]')
+          .press("Enter");
+        await page.waitForURL(`${ORIGIN}/settings/profile`);
+        await expectSettled(() => page.title()).toBe(
+          "Your profile · Settings · OpenBot",
+        );
+        await expectSettled(() =>
+          page.locator('[data-slot="page-title"]:focus').count(),
+        ).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+    for (const size of [WIDE, PHONE]) {
+      test(`the switch keeps its hit area when the checkmark appears in ${engine} at ${size.width}px`, async () => {
+        const page = await open("/settings", engine, "dark", size);
+        try {
+          const toggle = page.getByRole("switch", { name: "Share usage data" });
+          await toggle.scrollIntoViewIfNeeded();
+          const hits = () =>
+            toggle.evaluate((el) => {
+              const box = el.getBoundingClientRect();
+              const x = box.left + box.width / 2,
+                y = box.top + box.height / 2;
+              // Near all four edges, outside the painted 34 by 20 track.
+              return [
+                [0, -21],
+                [0, 21],
+                [-21, 0],
+                [21, 0],
+              ].map(([dx, dy]) =>
+                el.contains(
+                  document.elementFromPoint(x + (dx ?? 0), y + (dy ?? 0)),
+                ),
+              );
+            });
+          for (const checked of [true, false]) {
+            await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+              String(checked),
+            );
+            await expectSettled(hits).toEqual([true, true, true, true]);
+            await toggle.press("Space");
+          }
+          await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+            "true",
+          );
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+    }
+  }
+
   for (const engine of engines)
     test(`Notifications draws the Proactivity switch, Morning brief and Checks across Bots in ${engine}`, async () => {
       const page = await open("/settings/notifications", engine, "light", WIDE);
       try {
+        await expectSettled(() => page.title()).toBe(
+          "Notifications · Settings · OpenBot",
+        );
         await expectSettled(() =>
           page
             .getByRole("switch", { name: "Proactivity for all your Bots" })
@@ -682,6 +756,29 @@ describe.skipIf(!asked)("Settings in the new design", () => {
               await expectSettled(() =>
                 page.locator("[data-slot=page-action]").count(),
               ).toBe(1);
+            if (path === "/settings/usage/tokens" && size === WIDE) {
+              // A classic scrollbar occupies the trailing gutter. It must neither
+              // push the rows off the title nor take width from the column.
+              const body = await drawnBox(
+                page.locator("[data-slot=page-body]"),
+              );
+              const title = await drawnBox(
+                page.locator("[data-slot=page-title]"),
+              );
+              const action = await drawnBox(
+                page.locator("[data-slot=page-action]"),
+              );
+              const overflow = await page
+                .locator("[data-slot=page-scroll]")
+                .evaluate((view) => view.scrollWidth - view.clientWidth);
+              expect(overflow).toBe(0);
+              expect(body.width).toBe(688);
+              expect(body.x).toBeCloseTo(title.x, 0);
+              expect(body.x + body.width).toBeCloseTo(
+                action.x + action.width,
+                0,
+              );
+            }
             if (shots)
               await page.screenshot({
                 path: join(

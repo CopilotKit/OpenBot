@@ -298,10 +298,22 @@ conversation: the step that asked keeps its line, with nothing to press.
 - **Reply.** A question's **Write a reply** turns the message box into your answer to that question:
   the bar above it says **Replying to** and the question. Your conversation draft waits untouched,
   and each reply keeps its own draft. **×** closes the reply and keeps it; **Resume reply** opens it
-  again. Typing "yes" or "approve" in the ordinary message box is a message to the Bot. It never
-  answers a request: only the request's own buttons do.
+  again. Only the request's own buttons answer it.
+- **Correct a task.** In a Bot's main chat, choose **Write a reply** on a task's approval to send
+  a correction to that task. The message leaves the decision open. Only the approval's own buttons
+  allow or deny it. The next message goes to the chat as usual.
+- **"Yes" takes you to the request.** If you send a message that only agrees, such as "yes", "ok",
+  "go ahead" or "yes please", while a request waits on you in that conversation, it isn't sent: the
+  Bot never sees it, nothing runs, and nothing is answered. The request comes forward, your words
+  stay in the message box, and a screen reader hears that it still needs your answer or decision.
+  That holds while your Bot is still working too: the "yes" isn't queued to go when it finishes. A
+  "yes" you queued before the request came stays in the message box instead of going. Answer the
+  request with its own buttons. Anything longer, such as "yes, but use EMEA", is sent as a message
+  as usual. This works the same in the web app, OpenBot Desktop and OpenBot Mobile.
 - **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
-  the list. A reply you were writing to it isn't sent: you can **Copy reply** or **Discard** it.
+  the list. If your reply couldn't be sent, choose **Copy reply** or **Discard**.
+  If you've moved on to another question, the notice names the earlier one. Your new draft stays
+  in the box. Check the question above the box before sending your answer.
 - **Couldn't tell.** If the connection drops as you answer, the request says so and offers
   **Check again**, which looks before anything is sent again. An answer never goes twice.
 - **Stop.** Stopping the work behind a request says **Stopping…** until OpenBot confirms it.

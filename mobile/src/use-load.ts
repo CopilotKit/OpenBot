@@ -9,12 +9,17 @@
  * `updatedAt` changes with each answer, read or kept by the screen, even one that says what the
  * last did.
  */
-import { type QueryKey, useQuery } from "@tanstack/react-query";
+import {
+  type QueryFunctionContext,
+  type QueryKey,
+  useQuery,
+} from "@tanstack/react-query";
 import { useCallback } from "react";
 
 export type Load<T> = {
   queryKey: QueryKey;
-  queryFn: () => Promise<T>;
+  /** The read; given the query's own context (its signal, its key, the query client) where it needs them. */
+  queryFn: (context: QueryFunctionContext) => Promise<T>;
   /** How long an answer is shown as it is when a screen opens on it; ./query-client.ts says the usual. */
   staleTime?: number;
 };

@@ -26,7 +26,8 @@ export type HintKind =
   | "components"
   | "grants"
   | "deliveries"
-  | "memory";
+  | "memory"
+  | "hostAccess";
 
 export const HINT_KINDS: readonly HintKind[] = [
   "approvals",
@@ -41,6 +42,7 @@ export const HINT_KINDS: readonly HintKind[] = [
   "grants",
   "deliveries",
   "memory",
+  "hostAccess",
 ];
 
 export function isHintKind(value: unknown): value is HintKind {

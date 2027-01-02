@@ -35,6 +35,7 @@ import {
 import { MenuRow } from "../src/menu-row";
 import { usePersonZone } from "../src/person-clock";
 import {
+  checksPause,
   closedLine,
   followsChiefOfStaff,
   lookLine,
@@ -114,6 +115,8 @@ export default function BotProactivityScreen() {
 
   const name = bot.data?.bot.name ?? "";
   const own = (checks.data ?? []).filter((check) => check.botId === botId);
+  // Paused by its 14 days unanswered: the Bot's own read, else what its checks carry.
+  const paused = pause.data ?? checksPause(checks.data ?? [], botId);
   const on = pressed ?? own.some((check) => check.enabled);
   const follows = followsChiefOfStaff(checks.data ?? [], botId);
   const interval = own[0]?.intervalMinutes;
@@ -218,7 +221,13 @@ export default function BotProactivityScreen() {
           <Rows iconless>
             <Row
               title="Proactive"
-              description={proactiveLine(on, follows, words, interval)}
+              description={proactiveLine(
+                on,
+                follows,
+                words,
+                interval,
+                paused !== null,
+              )}
               trailing={
                 <Toggle
                   label="Proactive"
@@ -229,10 +238,10 @@ export default function BotProactivityScreen() {
               }
             />
           </Rows>
-          {pause.data ? (
+          {paused ? (
             <Notice
               tone="warning"
-              message={`Proactivity is paused. ${pause.data.why}`}
+              message={`Proactivity is paused. ${paused.why}`}
               action={
                 <Button
                   size="sm"

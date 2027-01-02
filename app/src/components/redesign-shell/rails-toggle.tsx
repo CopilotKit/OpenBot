@@ -102,7 +102,7 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
             aria-expanded={expanded}
             aria-keyshortcuts={hotkeyAriaShortcuts(hotkey)}
             aria-label={label}
-            className="shell-rails-toggle"
+            className="shell-rails-toggle aria-expanded:bg-transparent aria-expanded:hover:bg-muted"
             data-in-head={inHead ? "" : undefined}
             id={RAILS_TOGGLE_ID}
             onClick={() => navigate(!expanded)}

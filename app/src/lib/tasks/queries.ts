@@ -16,6 +16,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
 
 /*
@@ -133,8 +134,9 @@ export const taskKeys = {
 export type { Reaction };
 
 /**
- * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
- * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ * A task is working, on a server that sends no word of what moved: read again soon, so its steps and
+ * its end show. Where the server says so, its own turn's edges and the word that what waits on the
+ * person changed (`needsYou`, `lib/live/hinted.ts`) keep it current instead (`lib/tasks/live.ts`).
  *
  * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
  * the list used to be read every three seconds for as long as one did. Their answer, and anything
@@ -196,6 +198,8 @@ export const taskListQueryOptions = () =>
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
         : hintedInterval("needsYou"),
+    // After what a screen shows: its messages never wait for the task list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 
 /**
@@ -259,12 +263,25 @@ export const taskQueryOptions = (id: string) =>
         throw error;
       }
     },
+    /*
+     * KEPT CURRENT BY THE SERVER'S WORDS, NOT BY EACH PART THAT DRAWS IT (lib/tasks/live.ts). Its turn
+     * starting or ending, and a word that some task moved, read it again (or lay it from the task
+     * list's answer) whatever this says; a card, its steer line and its report mounting one after
+     * another read it once. Only a server that sends no such word has it read every few seconds while
+     * it works.
+     */
     staleTime: (query) =>
       query.state.status === "success" && query.state.data === null
         ? Number.POSITIVE_INFINITY
-        : 0,
+        : hintsSent("needsYou")
+          ? HINTED_STALE_MS
+          : LIVE_MS,
     refetchInterval: (query) =>
-      query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
+      !hintsSent("needsYou") &&
+      query.state.data &&
+      moving(query.state.data.status)
+        ? LIVE_MS
+        : false,
   });
 
 /** One finished turn of a task: what it answered, how long it worked, and which model answered. */
@@ -444,6 +461,49 @@ export function stoppedByYou(
   const job = jobStateOf(task);
   if (job) return job === "stopped" && !stoppedByOpenBot(task ?? {});
   return task?.status === "failed" && Boolean(task.stoppedAt);
+}
+
+/**
+ * WHETHER A JOB IS UNDER WAY: handed out, at work, or waiting on the person. Only then is its Bot
+ * driving it and only then is there anything to stop, so every place that says "{Bot} is driving",
+ * offers Take over or offers the job's Stop reads this one rule: the subthread's bar and the work
+ * item's menu.
+ * Read by the job's state where the server says one this app knows, else by its status, as an older
+ * server says it.
+ */
+export function jobUnderWay(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+    case "waiting_for_you":
+      return true;
+    case undefined:
+      return task?.status === "working" || task?.status === "needs_input";
+    default:
+      return false;
+  }
+}
+
+/**
+ * WHETHER A JOB'S BOT STILL DRIVES THE CONVERSATION IT WORKS IN: only while the job is under way
+ * (`jobUnderWay`). Once it has ended, however it ended (done, couldn't finish, stopped by the person
+ * or by OpenBot), nothing runs or waits there, so nothing says its Bot is driving, and nothing offers
+ * to take it over or stop it: there is no driver bar at all, and the job's row and card say where it
+ * stands. The design's stopped job is over ("the old attempt is terminal"), and a work item's menu
+ * is offered only while the work is open. With no job known (none read yet, or none there) the
+ * conversation's own driver decides, as before.
+ */
+export function jobKeepsItsBotDriving(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | null
+    | undefined,
+): boolean {
+  return !task || jobUnderWay(task);
 }
 
 /** The limit a task's success record holds it to, as its label; nothing for no limit. */

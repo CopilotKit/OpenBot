@@ -21,21 +21,18 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import type * as React from "react";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import type { OrganizationPage } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { browserKeys } from "@/lib/browser/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { learningKeys } from "@/lib/learning/queries";
-import {
-  currentOrganizationId,
-  setCurrentOrganization,
-} from "@/lib/organizations/current";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { type Skill, skillKeys } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { Route as BrowserRoute } from "@/routes/_authed/_app/browser";
 import { Route as SkillsRoute } from "@/routes/_authed/_app/skills";
 import { Route as AdminOverviewRoute } from "@/routes/_authed/admin/index";
 import { Route as AdminLearningRoute } from "@/routes/_authed/admin/learning";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -64,34 +61,23 @@ type Answers = Record<string, boolean | undefined | "unreadable">;
 
 const originalFetch = global.fetch;
 let requested: string[];
-/** The organizations served, so every test can check it was never asked in another one. */
-let served: string[] = [];
 
 /**
  * The server: each organization's deployment at its address, and the person's organizations, the one
- * they work in marked active, as the real server lists them. Without that list the app reads this as
- * an OpenBot that keeps one organization and moves the window to it (`ownOrganizations`), and every
- * answer after that is another organization's.
+ * they work in marked active, as the real server lists them (organizations-served.ts). Without that
+ * list the app reads this as an OpenBot that keeps one organization and moves the window to it
+ * (`ownOrganizations`), and every answer after that is another organization's.
  */
 function serve(answers: Answers) {
-  served = Object.keys(answers);
-  global.fetch = (async (input: RequestInfo | URL) => {
+  const organizations = new OrganizationsServed(
+    Object.keys(answers).map((id) => ({ id, role: "admin" })),
+  );
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     requested.push(url);
     const path = new URL(url, "http://openbot.invalid").pathname;
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: Object.keys(answers).map((id) => ({
-          id,
-          slug: id,
-          name: id,
-          role: "admin",
-          active: id === currentOrganizationId(),
-          personal: false,
-        })),
-        canCreate: false,
-        nextCursor: null,
-      } satisfies OrganizationPage);
+    const listed = organizations.answer(url, init);
+    if (listed) return Response.json(listed);
     const match = /\/api\/v2\/organizations\/([^/]+)\/deployment$/.exec(path);
     if (match?.[1] && match[1] in answers) {
       const learning = answers[match[1]];
@@ -111,12 +97,22 @@ function serve(answers: Answers) {
   }) as unknown as typeof fetch;
 }
 
+const defaults = queryClient.getDefaultOptions();
+const capabilityDefaults = queryClient.getQueryDefaults(
+  deploymentKeys.capabilities(),
+);
+
 beforeEach(() => {
   queryClient.clear();
   requested = [];
   // What a test puts in the cache stays as put; what it doesn't is asked of the server.
   queryClient.setDefaultOptions({
-    queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    ...defaults,
+    queries: {
+      ...defaults.queries,
+      retry: false,
+      staleTime: Number.POSITIVE_INFINITY,
+    },
   });
   // What the deployment can do, as every screen reads it: known already, the same in every organization.
   queryClient.setQueryDefaults(deploymentKeys.capabilities(), {
@@ -126,16 +122,13 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
-  queryClient.setQueryDefaults(deploymentKeys.capabilities(), {});
-  queryClient.setDefaultOptions({});
+  queryClient.setQueryDefaults(
+    deploymentKeys.capabilities(),
+    capabilityDefaults,
+  );
+  queryClient.setDefaultOptions(defaults);
   queryClient.clear();
   setCurrentOrganization(undefined);
-  // Every request was in an organization the test serves: the window was never moved to another.
-  const elsewhere = requested.filter((url) => {
-    const asked = /\/api\/v2\/organizations\/([^/]+)\//.exec(url)?.[1];
-    return asked !== undefined && !served.includes(asked);
-  });
-  expect(elsewhere).toEqual([]);
 });
 
 function capabilities() {

@@ -13,16 +13,17 @@ import {
   GetImportVerificationResponse,
   ListImportsResponse,
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetPreferencesResponse,
   UpdatePreferencesBody,
 } from "@/lib/api/generated/people/people.zod";
 import { movedElsewhereNoticeId } from "@/lib/moves/moved-elsewhere";
+import { OWN_ORGANIZATION_IN_WORDS } from "@/lib/organizations/label";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { styler } from "./page-style";
 import { test } from "./renderer-crash";
 
@@ -189,6 +190,20 @@ class FakeServer {
     this.active = active;
   }
 
+  /** The person's two organizations, as the server lists them (organizations-served.ts). */
+  private readonly organizations = new OrganizationsServed(
+    () =>
+      [
+        { ...ACME, role: "member" },
+        { ...OWN, role: "owner", personal: true },
+      ].map((one) =>
+        this.canMoveIn[one.id] === undefined
+          ? one
+          : { ...one, canMoveIn: this.canMoveIn[one.id] },
+      ),
+    { canCreate: true, active: () => this.active },
+  );
+
   organization(id: string) {
     return [ACME, OWN].find((one) => one.id === id);
   }
@@ -200,34 +215,8 @@ class FakeServer {
   answer(request: Request): Answer {
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (path === "/api/v2/people/me/organizations")
-      return {
-        status: 200,
-        json: ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              ...ACME,
-              role: "member",
-              personal: false,
-              active: this.active === ACME.id,
-              ...(this.canMoveIn[ACME.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[ACME.id] }),
-            },
-            {
-              ...OWN,
-              role: "owner",
-              personal: true,
-              active: this.active === OWN.id,
-              ...(this.canMoveIn[OWN.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[OWN.id] }),
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      };
+    const listed = this.organizations.answer(path, { method });
+    if (listed) return { status: 200, json: listed };
     if (path === "/api/auth/organization/set-active" && method === "POST") {
       const { organizationId } = request.postDataJSON() as {
         organizationId: string;
@@ -428,9 +417,9 @@ class FakeServer {
 
 /**
  * OpenBot Desktop connected to OpenBot Cloud, as the page meets it (`__TAURI_INTERNALS__`), in the
- * organization the move went into.
+ * same organization as the session.
  */
-function desktopConnected() {
+function desktopConnected(organizationId: string) {
   const status = {
     openbotRunning: false,
     openbotHeld: false,
@@ -449,7 +438,7 @@ function desktopConnected() {
     connection: {
       mode: "connected",
       address: "https://api.open.bot",
-      organizationId: "org_sam",
+      organizationId,
       moveToCloud: false,
     },
     status,
@@ -554,7 +543,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  if (desktop) await page.addInitScript(desktopConnected);
+  if (desktop) await page.addInitScript(desktopConnected, server.active);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
@@ -661,33 +650,44 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
         }
       }, 60_000);
 
-      test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}`, async () => {
-        const server = new FakeServer(OWN.id);
-        const page = await open(
-          engine,
-          theme,
-          server,
-          "/settings/computer",
-          true,
-        );
-        try {
-          await page
-            .getByText("https://api.open.bot", { exact: true })
-            .waitFor();
-          // Shot before anything is asserted, so a run against the earlier page keeps its picture.
-          await page.waitForTimeout(500);
-          await shoot(page, "settings-connected", engine, theme);
-          await page.getByText("Signed in as", { exact: true }).waitFor();
-          await page
-            .getByText("sam@example.com, in Sam's organization", {
-              exact: true,
-            })
-            .waitFor();
-          expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+      for (const [organization, label] of [
+        [OWN, OWN_ORGANIZATION_IN_WORDS],
+        [ACME, ACME.name],
+      ] as const)
+        test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}, ${organization.slug}`, async () => {
+          const server = new FakeServer(organization.id);
+          const page = await open(
+            engine,
+            theme,
+            server,
+            "/settings/computer",
+            true,
+          );
+          try {
+            await page
+              .getByText("https://api.open.bot", { exact: true })
+              .waitFor();
+            // The email and current organization belong to this row. The move
+            // banner may name a different organization elsewhere on the page.
+            const signedIn = page.locator("[data-slot=item]").filter({
+              has: page.getByText("Signed in as", { exact: true }),
+            });
+            await expectSettled(() =>
+              signedIn.locator("[data-slot=item-description]").innerText(),
+            ).toBe(`sam@example.com, in ${label}`);
+            await shoot(
+              page,
+              organization === OWN
+                ? "settings-connected"
+                : "settings-connected-acme",
+              engine,
+              theme,
+            );
+            expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
     }
 
   test("working where the newest move is, nothing is said", async () => {

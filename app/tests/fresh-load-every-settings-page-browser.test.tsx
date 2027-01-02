@@ -4,11 +4,17 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
-import { inSettings, sectionOf } from "../src/components/settings-frame/places";
+import {
+  inSettings,
+  SETTINGS_SECTIONS,
+  sectionOf,
+  settingsOwnParent,
+  settingsParent,
+} from "../src/components/settings-frame/places";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { NOON, type World } from "./inbox-scene";
+import { type Asked, NOON, type World } from "./inbox-scene";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -164,12 +170,20 @@ function settingsPages(): { file: string; address: string }[] {
 
 const PAGES = settingsPages();
 
-/** The four staging named first, for the screenshots. */
+/** Pages named for the screenshots, including the full-width editor. */
 const SHOWN = [
+  "/admin/components/new",
   "/settings/every-bot",
   "/settings/account-access",
   "/settings/billing",
   "/settings/usage/tokens",
+];
+
+/** Billing and the pages opened from it, which the design puts under Billing (Billing, Payment, Invoices). */
+const BILLING_PAGES = [
+  "/settings/billing",
+  "/settings/billing/estimate",
+  "/settings/organization/invoices",
 ];
 
 /** Every page staging found sent away: each must stay at its address and draw its title. */
@@ -247,7 +261,10 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** A tab on the app, as a person's browser is: every address is the app, answered by the stand-in. */
-async function tab(deployment?: World["deployment"]): Promise<Page> {
+async function tab(
+  deployment?: World["deployment"],
+  more: Partial<World> = {},
+): Promise<Page> {
   const browser = browsers[0]?.[1];
   if (!browser) throw new Error("no chromium");
   const page = await browser.newPage({
@@ -272,6 +289,7 @@ async function tab(deployment?: World["deployment"]): Promise<Page> {
       organizationInstructions: true,
     },
     ...(deployment ? { deployment } : {}),
+    ...more,
   };
   await page.addInitScript((given) => {
     (window as unknown as { inboxWorld: unknown }).inboxWorld = given;
@@ -347,8 +365,44 @@ function standing(page: Page) {
           '.settings-nav [aria-current="page"]',
         ),
       ].map((item) => item.dataset.section ?? ""),
+      // The page's Back in Settings' bar: where it goes, and what it says.
+      back: (() => {
+        const link =
+          document.querySelector<HTMLAnchorElement>("a.settings-back");
+        return link
+          ? {
+              to: new URL(link.href).pathname,
+              label: link.textContent?.trim() ?? "",
+            }
+          : null;
+      })(),
     };
   });
+}
+
+/** The section address `sectionOf` is asked about: one with no parameter, or the section's own. */
+const SECTION_ADDRESSES = new Map(
+  SETTINGS_SECTIONS.flatMap((section) =>
+    section.to.filter(exists).map((to) => [to, section.id] as const),
+  ),
+);
+
+/**
+ * The section the design lights for a page, read from Settings' tables as the design's prototype
+ * reads its own (`activeSection`: follow the page's parents up to a section): a section's own
+ * address is that section; any other page is its parent's (`settingsParent`, the PARENTS table);
+ * a page with no parent listed, the section whose address is the longest prefix of its own.
+ */
+function designSection(address: string): string {
+  const own = SECTION_ADDRESSES.get(address);
+  if (own) return own;
+  const parent = settingsParent(address)?.linkProps.to;
+  if (typeof parent === "string" && parent !== address)
+    return designSection(parent);
+  const prefix = [...SECTION_ADDRESSES.keys()]
+    .filter((to) => to !== "/settings" && address.startsWith(`${to}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return prefix ? (SECTION_ADDRESSES.get(prefix) as string) : "(no section)";
 }
 
 describe.skipIf(!asked)(
@@ -426,6 +480,57 @@ describe.skipIf(!asked)(
         // at once: the page is still; everything it drew on the way is kept.
         const reloaded = await drawnTrail(page);
         expect(last(reloaded)).toBe(last(trail));
+        // The server here refuses app-setup. The directory must still have its
+        // own heading and a way back, without loading an unconfirmed provider.
+        const directory =
+          /^\/(connections\/browse|admin\/plugins)\/(arcade|composio)$/.test(
+            address,
+          );
+        if (directory) {
+          expect(loaded.address).toBe(address);
+          expect(loaded.titled).toBe(true);
+          expect(loaded.back).toEqual({
+            to: address.startsWith("/connections/")
+              ? "/connections"
+              : "/admin/plugins",
+            label: "Connectors",
+          });
+          await expectSettled(() =>
+            page.locator(".redesign-page").getByRole("alert").count(),
+          ).toBe(1);
+          const reads = await page.evaluate(() =>
+            (window as unknown as { inboxAsked: Asked[] }).inboxAsked.map(
+              ({ path }) => path,
+            ),
+          );
+          expect(reads.some((path) => path.endsWith("/app-setup"))).toBe(true);
+          expect(reads.some((path) => path.endsWith("/app-directory"))).toBe(
+            false,
+          );
+        }
+        if (address === "/admin/components/new") {
+          expect(loaded.back).toEqual({
+            to: "/admin/components",
+            label: "UI components",
+          });
+          await expectSettled(() =>
+            page.evaluate(
+              () =>
+                document.activeElement ===
+                document.querySelector("h1[data-slot=page-title]"),
+            ),
+          ).toBe(true);
+        }
+        // Billing's pages, by name (seen landing on Organization): they light Billing, and go back to it.
+        if (BILLING_PAGES.includes(address)) {
+          expect(loaded.current).toEqual(["billing"]);
+          // Billing itself is a section's own page: its Back leaves Settings.
+          if (address !== "/settings/billing")
+            expect(loaded.back).toEqual({
+              to: "/settings/billing",
+              label: "Billing",
+            });
+        }
         // Wherever it lands that Settings claims, it is in Settings' frame, its section current.
         if (
           inSettings(loaded.address) ||
@@ -436,9 +541,24 @@ describe.skipIf(!asked)(
             current: loaded.current,
           }).toEqual({
             settingsFrame: true,
-            current: [sectionOf(loaded.address, exists)?.id ?? "(no section)"],
+            // As the design lights it: the section its parents lead up to.
+            current: [designSection(loaded.address)],
           });
-        if (shots && SHOWN.includes(address)) {
+        /*
+         * Its Back goes to the parent Settings names for it (the PARENTS table), with the parent's
+         * name: always when the table names the page itself (Invoices, Estimate), and whenever the
+         * page goes back to that parent.
+         */
+        const parent = settingsParent(loaded.address);
+        if (loaded.address === address && parent) {
+          const to = parent.linkProps.to as string;
+          const back = loaded.back;
+          if (settingsOwnParent(address) || back?.to === to)
+            expect(back).toEqual({ to, label: parent.label });
+          // Else its own Back: a nearer page, or where it was opened from (`usePageBack`).
+          else expect(back).not.toBeNull();
+        }
+        if (shots && (SHOWN.includes(address) || directory)) {
           mkdirSync(shots, { recursive: true });
           await restyle(page);
           await page.screenshot({
@@ -451,44 +571,133 @@ describe.skipIf(!asked)(
         }
       }, 120_000);
 
+    // Only an answer from the server can choose the classic design here. With no
+    // remembered answer, a failed read keeps the link intact and asks again.
+    test("when the design's answer fails, the retry opens the requested page without a detour", async () => {
+      const address = "/settings/every-bot";
+      const page = await tab("fails");
+      await page.goto(`${ORIGIN}${address}`);
+      const waiting = page.locator('[data-slot="back-in-a-moment"]');
+      await waiting.getByRole("status").waitFor();
+      await waiting.getByRole("button", { name: "Try again" }).waitFor();
+      expect(new URL(page.url()).pathname).toBe(address);
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await restyle(page);
+        await page.screenshot({
+          path: join(shots, "fresh-load-design-read-fails.png"),
+          animations: "disabled",
+        });
+      }
+      // The server recovers. Let the page itself ask again.
+      await page.evaluate(() => {
+        delete (window as unknown as { inboxWorld: World }).inboxWorld
+          .deployment;
+      });
+      await expectSettled(async () => {
+        const { address, redesign, settingsFrame, titled } =
+          await standing(page);
+        return { address, redesign, settingsFrame, titled };
+      }).toEqual({
+        address,
+        redesign: true,
+        settingsFrame: true,
+        titled: true,
+      });
+      expect(
+        (await drawnTrail(page)).every((step) =>
+          step.startsWith(`${address} `),
+        ),
+      ).toBe(true);
+    }, 120_000);
+
+    test("when the design's answer is missing on an older server, Every Bot goes to classic Settings", async () => {
+      const page = await tab("older");
+      await page.goto(`${ORIGIN}/settings/every-bot`);
+      await expectSettled(async () => {
+        const { address, redesign, titled } = await standing(page);
+        return {
+          address,
+          redesign,
+          navigation: await page.evaluate(
+            () =>
+              document.querySelector('a[href="/settings/notifications"]') !==
+              null,
+          ),
+          titled,
+        };
+      }).toEqual({
+        address: "/settings",
+        redesign: false,
+        navigation: true,
+        titled: true,
+      });
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await restyle(page);
+        await page.screenshot({
+          path: join(shots, "fresh-load-design-read-older.png"),
+          animations: "disabled",
+        });
+      }
+    }, 120_000);
+
     /*
-     * The gate waits for the design's answer, so an answer that never comes right must still let
-     * the app draw: a read that fails, or an older server that says nothing of the new design, is
-     * "not offered", and the page opens as today's design opens it (Every Bot is the new design's
-     * only, so today's sends it to Settings' first page). Meanwhile the gate's own loading frame.
-     * Settings draws with its navigation (its links to its sections) either way. A read that fails
-     * fails for everything else that OpenBot offers too, so General's own content is not asked for
-     * there; from an older server, General draws its title.
+     * An organization no card pays for (no plan yet): each of Billing's screens, opened by its
+     * address, stays on it under Billing, saying there is nothing there yet, as the design has it.
+     * Today's design has no such screens and sends them to the Organization page; the new one must
+     * not (Cancel plan did, found in the staging walk).
      */
-    for (const deployment of ["fails", "older"] as const)
-      test(`when the design's answer ${deployment === "fails" ? "fails" : "is missing (an older server)"}, the page draws in today's design`, async () => {
-        const page = await tab(deployment);
-        await page.goto(`${ORIGIN}/settings/every-bot`);
+    for (const [address, title, empty, shot] of [
+      [
+        "/settings/organization/invoices",
+        "Invoices",
+        "No invoices yet",
+        "invoices",
+      ],
+      [
+        "/settings/organization/cancel-plan",
+        "Cancel plan",
+        "There's no plan to cancel here",
+        "cancel-plan",
+      ],
+    ] as const)
+      test(`${title}, for an organization with no plan, opens on its own empty page under Billing`, async () => {
+        const page = await tab(undefined, { usedUp: true });
+        await page.goto(`${ORIGIN}${address}`);
+        // The first visit after the trial ends opens a modal. Its background
+        // is hidden from assistive technology until the person dismisses it.
+        await restyle(page);
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Not now" })
+          .click();
+        await still(page);
         await expectSettled(async () => {
-          const { address, redesign, titled } = await standing(page);
+          const standsAt = await standing(page);
           return {
-            address,
-            redesign,
-            // Settings' navigation, drawn: a link to one of its sections.
-            navigation: await page.evaluate(
-              () =>
-                document.querySelector('a[href="/settings/notifications"]') !==
-                null,
-            ),
-            ...(deployment === "older" ? { titled } : {}),
+            address: standsAt.address,
+            current: standsAt.current,
+            back: standsAt.back,
+            title: await page
+              .getByRole("heading", { name: title, level: 1 })
+              .isVisible(),
+            // The page's empty state (shadcn's Empty), and what it says: nothing there yet.
+            empty: await page
+              .locator('[data-slot="empty-title"]')
+              .allTextContents(),
           };
         }).toEqual({
-          address: "/settings",
-          redesign: false,
-          navigation: true,
-          ...(deployment === "older" ? { titled: true } : {}),
+          address,
+          current: ["billing"],
+          back: { to: "/settings/billing", label: "Billing" },
+          title: true,
+          empty: [empty],
         });
-        // What it drew, for a person to look at.
         if (shots) {
           mkdirSync(shots, { recursive: true });
-          await restyle(page);
           await page.screenshot({
-            path: join(shots, `fresh-load-design-read-${deployment}.png`),
+            path: join(shots, `fresh-load-${shot}-no-plan.png`),
             animations: "disabled",
           });
         }

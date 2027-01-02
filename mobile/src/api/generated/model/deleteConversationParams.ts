@@ -5,6 +5,4 @@
 export type DeleteConversationParams = {
   /** true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES. */
   discardFailedStart?: boolean;
-  /** true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing. */
-  forEveryone?: boolean;
 };

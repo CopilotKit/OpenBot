@@ -553,7 +553,7 @@ export const ListConversationsResponse = zod.object({
           .boolean()
           .optional()
           .describe(
-            "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+            "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
           ),
         task: zod
           .boolean()
@@ -1078,7 +1078,7 @@ export const CreateConversationResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
         ),
       archivedAt: zod.iso
         .datetime({ offset: true })
@@ -1419,7 +1419,7 @@ export const GetConversationResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
         ),
       archivedAt: zod.iso
         .datetime({ offset: true })
@@ -1552,7 +1552,7 @@ export const UpdateConversationResponse = zod
   .describe("What was changed, as it now stands.");
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversationPathOrganizationIdMin = 1;
@@ -1576,7 +1576,6 @@ export const DeleteConversationParams = zod.object({
 });
 
 export const deleteConversationQueryDiscardFailedStartDefault = false;
-export const deleteConversationQueryForEveryoneDefault = false;
 
 export const DeleteConversationQueryParams = zod.object({
   discardFailedStart: zod
@@ -1584,12 +1583,6 @@ export const DeleteConversationQueryParams = zod.object({
     .default(deleteConversationQueryDiscardFailedStartDefault)
     .describe(
       "true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.",
-    ),
-  forEveryone: zod
-    .boolean()
-    .default(deleteConversationQueryForEveryoneDefault)
-    .describe(
-      "true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.",
     ),
 });
 
@@ -1911,7 +1904,7 @@ export const OpenMainConversationResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
         ),
       archivedAt: zod.iso
         .datetime({ offset: true })
@@ -2201,7 +2194,7 @@ export const CreateSubthreadResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
+          "Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.",
         ),
       archivedAt: zod.iso
         .datetime({ offset: true })
@@ -4218,6 +4211,12 @@ export const SharePrivateAnswerResponse = zod
       .describe(
         "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
       ),
+    question: zod
+      .string()
+      .optional()
+      .describe(
+        "In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.",
+      ),
     origin: zod
       .object({
         kind: zod
@@ -4415,7 +4414,7 @@ export const SharePrivateAnswerResponse = zod
   );
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export const listConversationMessagesPathOrganizationIdMin = 1;
@@ -4446,6 +4445,7 @@ export const listConversationMessagesQueryBotIdMax = 200;
 export const listConversationMessagesQueryAfterMin = 1;
 export const listConversationMessagesQueryAfterMax = 500;
 
+export const listConversationMessagesQueryReportAfterDefault = false;
 export const listConversationMessagesQueryLimitDefault = 50;
 export const listConversationMessagesQueryLimitMin = 1;
 export const listConversationMessagesQueryLimitMax = 200;
@@ -4473,6 +4473,12 @@ export const ListConversationMessagesQueryParams = zod.object({
     .optional()
     .describe(
       "A message's id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.",
+    ),
+  reportAfter: zod
+    .boolean()
+    .default(listConversationMessagesQueryReportAfterDefault)
+    .describe(
+      "With after, say in the answer whether the message after was found (after in the page) instead of refusing one the conversation doesn't hold. An id that is not in the conversation then answers 200 with the newest page, as the read without after or cursor answers it, and its nextCursor pages on without after. Without it, or false, an unknown after is refused with 400, as before. A server from before reportAfter leaves it unread and answers no after in the page.",
     ),
   limit: zod
     .int()
@@ -4517,6 +4523,7 @@ export const listConversationMessagesResponseNextCursorMax = 4096;
 export const listConversationMessagesResponseNextCursorRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const listConversationMessagesResponseAfterMessageIdMax = 500;
 
 export const ListConversationMessagesResponse = zod.object({
   messages: zod.array(
@@ -4684,6 +4691,12 @@ export const ListConversationMessagesResponse = zod.object({
           .optional()
           .describe(
             "In a group conversation, the files a Bot sent from its computer with this reply, in the order it sent them. In a shared conversation, on a person's message, the files they sent with it. In any other conversation, on a person's message, the files it carries, in the order it carries them, a file given in answer to a Bot's question included. Each is an attachment of the conversation, read at its attachment address by anyone in it, and by nobody once they are no longer in it.",
+          ),
+        question: zod
+          .string()
+          .optional()
+          .describe(
+            "In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field.",
           ),
         origin: zod
           .object({
@@ -4941,10 +4954,24 @@ export const ListConversationMessagesResponse = zod.object({
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
     ),
+  after: zod
+    .object({
+      messageId: zod
+        .string()
+        .max(listConversationMessagesResponseAfterMessageIdMax)
+        .describe("The after the read gave."),
+      found: zod
+        .boolean()
+        .describe("Whether the conversation holds that message."),
+    })
+    .optional()
+    .describe(
+      "Present only when the read gave after with reportAfter. found true: the page holds only what was said after that message. found false: the conversation doesn't hold it, and the page is the newest page, which replaces what the client holds.",
+    ),
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address. For a caller whose OpenBot-Capabilities header names request-held, a message that only agrees, sent while a request waits on them in the conversation, is not posted and starts no run, and the answer names that request in heldFor.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessagePathOrganizationIdMin = 1;
@@ -5073,6 +5100,23 @@ export const SendConversationMessageResponse = zod.object({
     .boolean()
     .describe(
       "True when the message is waiting for its answer. False in a shared conversation when no Bot answers it: it named no Bot, and the conversation is not one person's alone with one Bot. The same message sent again is answered exactly as its first send was, id and queued alike.",
+    ),
+  heldFor: zod
+    .object({
+      requestId: zod
+        .string()
+        .describe(
+          "The request the message was held for, as listRequests and getRequest name it: the caller's newest in this conversation they didn't save for later, else their newest.",
+        ),
+      kind: zod
+        .string()
+        .describe(
+          "What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn't know as other, shows its subject, and offers to open its conversation.",
+        ),
+    })
+    .optional()
+    .describe(
+      'The message only agreed ("yes", "ok", "go ahead", alone or with "please" or "thanks") while a request waits on the caller in this conversation, so it was held: not posted, no run started, and no request answered or closed. Only the request\'s own controls answer it: the app brings its card forward and keeps the words in the box. queued is false and there is no id. Sent only to a request whose OpenBot-Capabilities header names request-held; any other is sent as before.',
     ),
 });
 
@@ -6068,6 +6112,136 @@ export const GetConversationRunResponse = zod.object({
         ),
     })
     .describe("One of a Bot's runs in a conversation, and how it ended."),
+});
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export const listConversationReplyModelsPathOrganizationIdMin = 1;
+
+export const listConversationReplyModelsPathConversationIdMin = 1;
+
+export const listConversationReplyModelsPathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const ListConversationReplyModelsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(listConversationReplyModelsPathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(listConversationReplyModelsPathConversationIdMin)
+    .regex(listConversationReplyModelsPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const listConversationReplyModelsQueryBotIdMin = 1;
+export const listConversationReplyModelsQueryBotIdMax = 200;
+
+export const listConversationReplyModelsQueryBotIdRegExp = new RegExp("\\S");
+export const listConversationReplyModelsQueryLimitDefault = 50;
+export const listConversationReplyModelsQueryLimitMin = 1;
+export const listConversationReplyModelsQueryLimitMax = 100;
+
+export const listConversationReplyModelsQueryCursorMin = 1;
+export const listConversationReplyModelsQueryCursorMax = 4096;
+
+export const listConversationReplyModelsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationReplyModelsQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(listConversationReplyModelsQueryBotIdMin)
+    .max(listConversationReplyModelsQueryBotIdMax)
+    .regex(listConversationReplyModelsQueryBotIdRegExp)
+    .optional()
+    .describe("In a shared conversation, the Bot whose thread to read."),
+  limit: zod
+    .int()
+    .min(listConversationReplyModelsQueryLimitMin)
+    .max(listConversationReplyModelsQueryLimitMax)
+    .default(listConversationReplyModelsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(listConversationReplyModelsQueryCursorMin)
+    .max(listConversationReplyModelsQueryCursorMax)
+    .regex(listConversationReplyModelsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listConversationReplyModelsResponseReplyModelsItemRunIdMin = 1;
+
+export const listConversationReplyModelsResponseReplyModelsItemModelMin = 1;
+
+export const listConversationReplyModelsResponseReplyModelsItemNameMin = 1;
+
+export const listConversationReplyModelsResponseNextCursorMax = 4096;
+
+export const listConversationReplyModelsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationReplyModelsResponse = zod.object({
+  replyModels: zod
+    .array(
+      zod
+        .object({
+          runId: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemRunIdMin)
+            .describe("The run's id, as its events carry it."),
+          askedMessageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The id of the person's message the run answered, as the thread keeps it. Null for a run nobody typed (a routine's, a task's).",
+            ),
+          lastMessageId: zod
+            .string()
+            .nullable()
+            .describe(
+              "The id of the last message the run wrote into the thread. Null while it is going, and for a run that wrote none.",
+            ),
+          model: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemModelMin)
+            .describe(
+              "The model, as provider/model, or as the Bot's own stream named it.",
+            ),
+          name: zod
+            .string()
+            .min(listConversationReplyModelsResponseReplyModelsItemNameMin)
+            .describe(
+              "The model's name as the caller's AI connection lists it (Claude Sonnet 4.5), or the model's own id where it lists none.",
+            ),
+          startedAt: zod.iso
+            .datetime({ offset: true })
+            .describe("When the run started."),
+        })
+        .describe(
+          "One of a Bot's runs in a conversation, and the model that wrote its reply.",
+        ),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(listConversationReplyModelsResponseNextCursorMax)
+    .regex(listConversationReplyModelsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
 });
 
 /**

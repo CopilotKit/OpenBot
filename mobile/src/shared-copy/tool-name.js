@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6686,7 +6686,7 @@ var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
 var FOLLOW_UP_TOOL = "follow_up";
 var STOP_TOOL = "stop";
-var WHICH_JOB_TOOL = "ask_which_job";
+var WHICH_JOB_TOOL = "openbot_ask_which_job";
 var DELEGATING_GUIDANCE = [
   "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
   "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
@@ -6696,6 +6696,50 @@ var DELEGATING_GUIDANCE = [
 ].join(`
 
 `);
+var TASK_REPORT_PREFIX = "task-report:";
+function readTaskReport(messageId) {
+  if (!messageId.startsWith(TASK_REPORT_PREFIX))
+    return null;
+  const [kind, taskId] = messageId.slice(TASK_REPORT_PREFIX.length).split(":");
+  if (kind !== "result" && kind !== "needs" && kind !== "failed" && kind !== "steer")
+    return null;
+  if (!taskId)
+    return null;
+  return { kind, taskId };
+}
+var REPORT_SHAPES = [
+  "stop-received",
+  "stop",
+  "partial"
+];
+function readReportShape(messageId) {
+  if (!readTaskReport(messageId))
+    return null;
+  const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
+  return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+var ACKNOWLEDGED_BY = [["stop-received", "stop"]];
+function supersededAcknowledgements(messageIds) {
+  const superseded = new Set;
+  const waiting = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report)
+      continue;
+    const shape = readReportShape(id);
+    for (const [ack, outcome] of ACKNOWLEDGED_BY) {
+      const key = `${outcome}:${report.taskId}`;
+      if (shape === ack) {
+        waiting.set(key, [...waiting.get(key) ?? [], id]);
+      } else if (shape === outcome) {
+        for (const said of waiting.get(key) ?? [])
+          superseded.add(said);
+        waiting.delete(key);
+      }
+    }
+  }
+  return superseded;
+}
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -7136,6 +7180,7 @@ var wholeNames = new Map;
 function wholeToolName(name) {
   return wholeNames.get(name) ?? name;
 }
+var toolTitles = new Map;
 function readToolName(given, running = false) {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -7163,7 +7208,7 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 var SETTINGS_GUIDE_TOOLS = {
   how_do_i: {
@@ -7506,6 +7551,13 @@ function settingsAsk(tool, args, target) {
         put_off_request: "save a request for Later",
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
+    case "stop_jobs": {
+      const named = args && typeof args === "object" ? args.tasks : undefined;
+      const count = Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      if (count === 1)
+        return "stop a job in this conversation";
+      return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     case "raise_held_back_item":
@@ -8180,6 +8232,10 @@ var OWN_TOOLS = {
     done: "Told a task more"
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks"
+  },
   [WHICH_JOB_TOOL]: {
     running: "Asking which task you mean",
     done: "Asked which task you mean"
@@ -11295,6 +11351,7 @@ export {
   scheduleZoneNamed,
   settingsAsk,
   shareWords,
+  supersededAcknowledgements,
   unbreakable,
   withoutOpenBotNotes,
   zoneName
