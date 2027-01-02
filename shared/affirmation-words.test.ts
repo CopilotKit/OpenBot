@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { heldAnnouncement, isBareAffirmation } from "./affirmation-words";
+import {
+  heldAnnouncement,
+  heldHint,
+  isBareAffirmation,
+} from "./affirmation-words";
 
 /*
  * The rule the server holds a send by while a request waits on the person: only a message that
@@ -62,4 +66,11 @@ test("what a held message announces names the request, and never reads as empty"
   expect(heldAnnouncement("x", "approval")).not.toBe(
     heldAnnouncement("x", "question"),
   );
+});
+
+test("what a held message shows by the box is a sentence for every kind, and an approval's differs", () => {
+  for (const kind of ["approval", "question", "run_limit", "something_new"])
+    expect(heldHint(kind)).toMatch(/^[A-Z].*\.$/);
+  expect(heldHint("approval")).not.toBe(heldHint("question"));
+  expect(heldHint("run_limit")).toBe(heldHint("question"));
 });
