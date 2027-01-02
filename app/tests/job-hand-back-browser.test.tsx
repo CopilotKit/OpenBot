@@ -355,6 +355,8 @@ async function expectHandBackOffered(page: Page, phone: boolean) {
   );
   await options(page).click();
   await handBackRow(page, phone).waitFor({ timeout: 20_000 });
+  // Styled as the app is, so the sheet sits above base-ui's layer that takes taps outside it.
+  await styleConversation(page);
 }
 
 describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
