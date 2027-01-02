@@ -793,7 +793,8 @@ function readDetails(
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
   // Nothing needed doing (already so): told as what is so, never drawn as a refusal.
-  const already = reason === undefined ? undefined : alreadySoOf(reason);
+  const already =
+    answer === undefined ? undefined : alreadySoOf(reason ?? answer);
   const refused = reason !== undefined && already === undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
@@ -822,6 +823,7 @@ function readDetails(
     pending: step.result === undefined,
     failed:
       reason === undefined &&
+      already === undefined &&
       (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query

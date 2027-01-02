@@ -266,7 +266,7 @@ export function settingsResult(result: string | undefined): {
   const answer = (flagged ?? text).replace(/^Error: /, "");
   const refused = refusalOf(answer);
   // Nothing needed doing: what was asked is already so. Nothing went wrong, so it is no refusal.
-  const already = refused === undefined ? undefined : alreadySoOf(refused);
+  const already = alreadySoOf(refused ?? answer);
   if (already !== undefined)
     return { state: "unchanged", output: null, reason: already };
   // In the person's words: the sentence a Bot is told when they said no is written for the model.
