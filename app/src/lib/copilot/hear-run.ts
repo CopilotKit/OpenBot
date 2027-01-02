@@ -6,8 +6,8 @@ const HEAR_RUN_MS = 120_000;
 
 /**
  * How a run ended by its own events, for a page whose join was cut at its deadline before they came.
- * Null when they never say: the join failed, ran past `waitMs`, was let go (`signal`), or brought only
- * another run's end.
+ * Null when they never say: the join failed or couldn't begin, ran past `waitMs`, was let go (`signal`),
+ * or brought only another run's end. It never rejects: the turn is then left as it was said.
  *
  * ON AN AGENT OF ITS OWN, never the conversation's: joined again, that one would show as working, be
  * ended by the next message, and could put an older copy of the messages over newer ones. Nothing this
@@ -19,19 +19,26 @@ const HEAR_RUN_MS = 120_000;
  */
 export async function hearRun(
   core: Pick<CopilotKitCore, "registerProxiedAgent">,
-  {
-    runtimeAgentId,
-    threadId,
-    runId,
-    signal,
-    waitMs = HEAR_RUN_MS,
-  }: {
-    runtimeAgentId: string;
-    threadId: string;
-    runId: string;
-    signal: AbortSignal;
-    waitMs?: number;
-  },
+  run: HeardRun,
+): Promise<TurnEnding | null> {
+  try {
+    return await listen(core, run);
+  } catch {
+    return null;
+  }
+}
+
+type HeardRun = {
+  runtimeAgentId: string;
+  threadId: string;
+  runId: string;
+  signal: AbortSignal;
+  waitMs?: number;
+};
+
+async function listen(
+  core: Pick<CopilotKitCore, "registerProxiedAgent">,
+  { runtimeAgentId, threadId, runId, signal, waitMs = HEAR_RUN_MS }: HeardRun,
 ): Promise<TurnEnding | null> {
   if (signal.aborted) return null;
   const { agent, unregister } = core.registerProxiedAgent({

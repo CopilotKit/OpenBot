@@ -127,8 +127,8 @@ type Scene = {
   replayHeld: PromiseWithResolvers<void> | null;
   /** The joins asked for while `replayHeld` was set, in order, and whether each is over or let go. */
   heldJoins: { over: boolean }[];
-  /** Whether every join is answered with a server error, so the page never hears the run's events. */
-  joinFails: boolean;
+  /** How many joins from now are answered with a server error, bringing none of the run's events. */
+  joinsFailing: number;
 };
 /**
  * A step of the Bot's own, as one connected over AG-UI does its work inside one with nothing on
@@ -144,12 +144,15 @@ type Opening = {
   going: boolean;
   stopped: PromiseWithResolvers<void>;
   history: PromiseWithResolvers<void>;
+  /** What the run says as it ends, where it isn't stopped. */
+  says: readonly unknown[];
 };
 const opened = (): Opening => ({
   runId: "run-going",
   going: true,
   stopped: Promise.withResolvers<void>(),
   history: Promise.withResolvers<void>(),
+  says: [],
 });
 const fresh = (over: Partial<Scene> = {}): Scene => ({
   runs: 0,
@@ -168,7 +171,7 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   first: [],
   replayHeld: null,
   heldJoins: [],
-  joinFails: false,
+  joinsFailing: 0,
   ...over,
 });
 
@@ -221,6 +224,7 @@ function joinGoing(opening: Opening): Response {
         await opening.stopped.promise;
         // Gone already where the page let go of the join as it stopped the run.
         try {
+          controller.enqueue(encoder.encode(opening.says.map(frame).join("")));
           controller.close();
         } catch {}
       },
@@ -429,7 +433,10 @@ async function answer(
   // Joining the thread replays every run's events, as the runtime's runners do: here as slowly
   // as the scene says, as a long thread's replay reaches a phone.
   if (path.endsWith("/connect")) {
-    if (scene.joinFails) return json({ error: "Bad gateway" }, 502);
+    if (scene.joinsFailing > 0) {
+      scene.joinsFailing -= 1;
+      return json({ error: "Bad gateway" }, 502);
+    }
     if (scene.opening?.going) return joinGoing(scene.opening);
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
     if (scene.replayHeld) {
@@ -1224,7 +1231,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         await expectSettled(ways).toEqual(wayOn);
         await shoot(page, `way-on-join-fails-1-live-${engine}`);
 
-        scene.joinFails = true;
+        scene.joinsFailing = Number.POSITIVE_INFINITY;
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await stopped.waitFor({ timeout: 20_000 });
         await composer(page);
@@ -1234,6 +1241,80 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         );
         await shoot(page, `way-on-join-fails-2-reloaded-${engine}`);
       } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
+
+  /*
+   * The join fails on a reload with a run still going, after one that had failed. The page asks the
+   * server how the last run ended, and that is no word on the one going: nothing is said to have
+   * failed, and the run is picked up by a join of its own, to its answer.
+   */
+  for (const engine of engines)
+    test(`a run still going when the join fails on a reload is never said to have failed, and is followed to its answer, in ${engine}`, async () => {
+      const { origin, scene, stop } = stage({
+        atOnce: true,
+        ending: LIMITED,
+        refusalKind: "rate_limit",
+      });
+      const page = await phone(engine);
+      const stopped = page.getByTestId("transcript-stopped");
+      const working = page.getByRole("button", { name: "Stop the Bot" });
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await stopped.waitFor({ timeout: 15_000 });
+
+        const opening = opened();
+        opening.history.resolve();
+        scene.opening = opening;
+        scene.joinsFailing = 1;
+        // Any notice drawn from here on, however briefly.
+        await page.addInitScript(() => {
+          const seen = window as unknown as { saidStopped: number };
+          seen.saidStopped = 0;
+          new MutationObserver(() => {
+            if (document.querySelector('[data-testid="transcript-stopped"]'))
+              seen.saidStopped += 1;
+          }).observe(document, { childList: true, subtree: true });
+        });
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await working.waitFor({ timeout: 20_000 });
+        expect(scene.joinsFailing).toBe(0);
+        await shoot(page, `join-fails-run-going-1-working-${engine}`);
+
+        const reply = "answer-going";
+        opening.says = [
+          { type: "TEXT_MESSAGE_START", messageId: reply, role: "assistant" },
+          { type: "TEXT_MESSAGE_CONTENT", messageId: reply, delta: ANSWERED },
+          { type: "TEXT_MESSAGE_END", messageId: reply },
+          {
+            type: "RUN_FINISHED",
+            threadId: "launch-thread",
+            runId: opening.runId,
+          },
+        ];
+        opening.going = false;
+        scene.last = { id: opening.runId, outcome: "succeeded" };
+        scene.stored = [
+          ...scene.stored,
+          { id: reply, role: "assistant", content: ANSWERED },
+        ];
+        opening.stopped.resolve();
+        await page.getByText(ANSWERED).waitFor({ timeout: 15_000 });
+        await composer(page);
+        await expectSettled(() => stopped.count()).toBe(0);
+        expect(
+          await page.evaluate(
+            () => (window as unknown as { saidStopped: number }).saidStopped,
+          ),
+        ).toBe(0);
+        // The one the person sent: picking a run up starts none.
+        expect(scene.runs).toBe(1);
+        await shoot(page, `join-fails-run-going-2-answered-${engine}`);
+      } finally {
+        scene.opening?.stopped.resolve();
         await page.close();
         await stop();
       }

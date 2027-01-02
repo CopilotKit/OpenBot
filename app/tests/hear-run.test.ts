@@ -211,6 +211,21 @@ const listen = (
     ...over,
   });
 
+test("a listener that can't begin has heard nothing, and throws nothing at the page", async () => {
+  const asked = {
+    runtimeAgentId: BOT,
+    threadId: THREAD,
+    runId: RUN,
+    signal: new AbortController().signal,
+  };
+  const refuses = {
+    registerProxiedAgent: () => {
+      throw new Error("No runtime.");
+    },
+  };
+  expect(await hearRun(refuses, asked)).toBeNull();
+});
+
 for (const mode of ["sse", "intelligence"] as const)
   describe(`a failed run listened for, over ${mode}`, () => {
     test("says what each run's own events say, a connected AG-UI Bot's the same", async () => {
