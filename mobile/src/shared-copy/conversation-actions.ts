@@ -175,16 +175,22 @@ export function deleteKindOf({
  * ourselves, by what is deleted. The design asks "Delete subthread?" (P:8324); a group is asked about as a group.
  *
  * FOUND ON STAGING (1.5, 351): deleting a group chat asked "Delete subthread?".
+ *
+ * `menu` is the row that opens the question, in a conversation's options on the web app and the phone, so the row
+ * names what the question does. FOUND (1.5, Jan 2027): the owner of a group or a shared conversation was offered
+ * "Delete subthread", which then asked "Delete group?".
  */
 export const DELETE_BY_KIND = {
   confirm: "Delete",
   group: {
+    menu: "Delete group",
     title: "Delete group?",
     unnamed: "This group",
     deleted: "Group deleted.",
     failed: "Couldn't delete this group.",
   },
   subthread: {
+    menu: "Delete subthread",
     title: "Delete subthread?",
     unnamed: "This subthread",
     deleted: "Subthread deleted.",

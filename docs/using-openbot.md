@@ -349,7 +349,7 @@ the list to continue from the first new row.
   owner in **People in this conversation** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot, **People in this group**, **Pin**, **Bot settings**,
-  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
   which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
   instead, which asks first, as Leave conversation does. It works the same on a phone.
 
@@ -3735,8 +3735,8 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   from there. It can't move while a Bot is still answering; it says so, and you try again when it's done.
 - **Schedule a routine**, which opens a new routine for the subthread's Bot that reports in this subthread; where one
   already does, **Edit routine** opens it.
-- **Archive**, below a line, and then **Delete subthread** if you started it, or **Leave group** if someone else did.
-  Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
+- **Archive**, below a line, and then **Delete subthread** if you started it (**Delete group** in a group or a shared
+  conversation), or **Leave group** if someone else did. Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
 Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread

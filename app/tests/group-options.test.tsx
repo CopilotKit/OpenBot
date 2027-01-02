@@ -3,9 +3,10 @@
  * screen's real route (the design's `conversationMenu` for a group, P:9559-9565).
  *
  * FOUND IN END-TO-END (1.5 candidate 348, WebKit and Chromium): a shared conversation's head had no
- * Conversation options at all, so a member had no Leave group there and its owner no Delete
- * subthread, and the list's "All subthread options" opened a group with nothing open. The design
- * gives whoever owns it Delete subthread, and everybody else Leave group and no Delete (H:12875).
+ * Conversation options at all, so a member had no Leave group there and its owner no Delete, and
+ * the list's "All subthread options" opened a group with nothing open. The design gives whoever
+ * owns it Delete, and everybody else Leave group and no Delete (H:12875); the Delete row names a
+ * group, as the question it opens does.
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -237,7 +238,7 @@ async function options(view: ReturnType<typeof opened>) {
   await waitFor(() =>
     expect(
       within(menu).queryByRole("menuitem", {
-        name: /^(Leave group|Delete subthread)$/,
+        name: /^(Leave group|Delete group)$/,
       }),
     ).not.toBeNull(),
   );
@@ -271,18 +272,20 @@ test("a member's Subthread options have Leave group and no Delete or Rename, and
   );
 }, 15_000);
 
-test("its owner's Subthread options have Rename and Delete subthread, and no Leave group", async () => {
+test("its owner's Subthread options have Rename and Delete group, and no Leave group", async () => {
   const view = opened();
   const menu = await options(view);
   expect(within(menu).getByRole("menuitem", { name: "Rename" })).not.toBeNull();
   expect(
     within(menu).queryByRole("menuitem", { name: "Leave group" }),
   ).toBeNull();
+  // FOUND (1.5, Jan 2027): the row said "Delete subthread" and opened "Delete group?".
+  expect(
+    within(menu).queryByRole("menuitem", { name: "Delete subthread" }),
+  ).toBeNull();
 
-  fireEvent.click(
-    within(menu).getByRole("menuitem", { name: "Delete subthread" }),
-  );
-  // The menu's row is the design's; the question names what it deletes (DELETE_BY_KIND).
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete group" }));
+  // The row and the question name what it deletes, from one wording (DELETE_BY_KIND).
   const dialog = await view.findByRole("dialog", { name: "Delete group?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
   // The one delete, which takes only its owner out while others are in it (deleteConversation).
