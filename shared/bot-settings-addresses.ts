@@ -97,6 +97,21 @@ export const BOT_SETTINGS_PAGES = {
   routines: { parent: "profile", today: "/routines" },
   adminRoutines: { parent: "routines", today: "/routines" },
   proactivity: { parent: "profile", today: "/proactivity" },
+  // Each of Proactivity's rows opens a page of its own, with Back to Proactivity, as today's do.
+  proactivityReportsTo: {
+    parent: "proactivity",
+    today: "/proactivity/reports-to",
+  },
+  proactivitySchedule: { parent: "proactivity", today: "/proactivity/schedule" },
+  proactivityAddFocus: {
+    parent: "proactivity",
+    today: "/proactivity/focuses/new",
+  },
+  proactivityAddEvent: {
+    parent: "proactivity",
+    today: "/proactivity/events/new",
+  },
+  proactivityLearned: { parent: "proactivity", today: "/proactivity/learned" },
 } as const satisfies Record<string, PageEntry>;
 
 export type BotSettingsPage = keyof typeof BOT_SETTINGS_PAGES;
@@ -211,11 +226,11 @@ export const TODAYS_BOT_PAGES = {
   "/routines": "routines",
   "/responsibilities": "routines",
   "/proactivity": "proactivity",
-  "/proactivity/learned": "proactivity",
-  "/proactivity/reports-to": "proactivity",
-  "/proactivity/schedule": "proactivity",
-  "/proactivity/focuses/new": "proactivity",
-  "/proactivity/events/new": "proactivity",
+  "/proactivity/learned": "proactivityLearned",
+  "/proactivity/reports-to": "proactivityReportsTo",
+  "/proactivity/schedule": "proactivitySchedule",
+  "/proactivity/focuses/new": "proactivityAddFocus",
+  "/proactivity/events/new": "proactivityAddEvent",
 } as const satisfies Record<string, BotSettingsPage>;
 
 /**

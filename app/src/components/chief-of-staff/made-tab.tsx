@@ -51,12 +51,16 @@ export function ChiefOfStaffMadeTab() {
       }
       title="Made"
     >
-      {() => <Made />}
+      {() => <MadeList />}
     </ChiefOfStaffFrame>
   );
 }
 
-function Made() {
+/**
+ * The list itself, newest first, with Show more: the Made tab's, and in the new design the Made page
+ * of Checks across Bots (checks-across-bots/made-page.tsx).
+ */
+export function MadeList() {
   const made = useInfiniteQuery(chiefOfStaffMadeQueryOptions());
   const names = useBotNames();
   const seeds = useBotSeeds();

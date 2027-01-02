@@ -585,15 +585,14 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
           System owned. {SYSTEM_OWNED_SAID}
         </p>
       ) : null}
-      {editable && !connected ? (
-        <ButtonRow
-          disabled={duplicate.pending}
-          icon={IconCopy}
-          onClick={() => duplicate.open(id)}
-          sub="Private copy without chats, keys or app access"
-          title="Duplicate Bot"
-        />
-      ) : null}
+      {/* Anyone who uses the Bot may copy it, a connected agent too, as today's Bot page offers. */}
+      <ButtonRow
+        disabled={duplicate.pending}
+        icon={IconCopy}
+        onClick={() => duplicate.open(id, { connected })}
+        sub="Private copy without chats, keys or app access"
+        title="Duplicate Bot"
+      />
       {duplicate.error ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(duplicate.error)}

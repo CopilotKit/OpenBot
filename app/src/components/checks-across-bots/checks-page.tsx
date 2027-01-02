@@ -7,6 +7,7 @@ import {
   IconBolt,
   IconBulb,
   IconClock,
+  IconFiles,
   IconInbox,
   IconLayoutGrid,
   IconPlug,
@@ -323,7 +324,7 @@ function WhatToCheckSection({
   );
 }
 
-/** Recent checks and what was held back, each opening Recent checks. */
+/** Recent checks and what was held back, each opening Recent checks; then what its Bots made. */
 function RecentSection({
   coordinator,
   off,
@@ -379,6 +380,15 @@ function RecentSection({
             />
           </>
         ) : null}
+        <Separator />
+        {/* Today's Made tab, kept (the design leaves it out), drawn as the design's rows. */}
+        <NavRow
+          description="Artifacts the Bots your checks cover made for you."
+          icon={IconFiles}
+          link={{ to: `${CHECKS_PATH}/made` }}
+          slot="made"
+          title="Made"
+        />
       </PageRows>
     </PageSection>
   );
