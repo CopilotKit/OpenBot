@@ -4979,6 +4979,62 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: startConversationRun
+      summary: Start a run for a new message in a conversation
+      description: 'Start the caller''s run for one new message in a conversation with one Bot, where getDeployment says `runAfterStored`. The run (`run`) is the one the chat runtime takes, carrying only the new message and naming the rest as stored (`openbotRunParts.history` `{ latest: true }`): OpenBot puts in front of it the stored messages the conversation''s screen would have sent, so the Bot is sent the run that screen would have sent. The pick in `model`, and `skipApprovals`, are saved for the conversation first, as replaceModelChoice and updateApprovalMode save them. The answer''s `run` is how the runtime answered the run; a run it refused started nothing, and the caller sends the message the way it did before. A retry with the same Idempotency-Key and body returns the first answer and starts no second run.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartConversationRunRequest'
+      responses:
+        '200':
+          description: How the run started, or why the runtime refused it.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStarted'
+              examples:
+                started:
+                  value:
+                    run:
+                      status: 200
+                      body:
+                        threadId: thread_8e2b
+                        runId: 0f8e7c2a-4b1d-4d6e-9a3f-2c5b8d7e1f90
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/take-over:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -46462,6 +46518,9 @@ components:
         firstRunInCreate:
           type: boolean
           description: 'Whether createConversation takes `run`: the conversation''s first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK''s chat template start a new chat''s answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.'
+        runAfterStored:
+          type: boolean
+          description: 'Whether startConversationRun is served, and the chat runtime takes a run whose history is named as stored (`openbotRunParts.history` `{ latest: true }`): the run carries only the new message, and the server puts in front of it the stored messages the conversation''s screen would have sent. So a message sent into a conversation not open on the page starts answering in the request the press sends, as ChatGPT and the OpenAI Conversations API send only the new turn of a stored conversation. Absent or false, open the conversation and send the run from there, as before.'
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
@@ -49909,6 +49968,29 @@ components:
           minLength: 1
           maxLength: 200
           description: What the subthread is called, until its Bot names it.
+    StartConversationRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - run
+      properties:
+        run:
+          type: object
+          additionalProperties: true
+          description: 'The run, as the chat runtime takes it, for the conversation''s thread: its `messages` only the new message, and its history named as stored (`context.openbotRunParts.history` is `{ latest: true }`), its `state` the state the conversation''s screen holds. A run the runtime can''t fill as that screen would have sent it (a generated interface or a step with no result in the history, or a state that isn''t the one the last run ended on) is refused 409 RUN_PARTS_NEEDED, and nothing runs.'
+        model:
+          $ref: '#/components/schemas/ModelChoiceInput'
+          description: 'The model and effort picked for this message, saved for the conversation as replaceModelChoice saves them, before the run starts. One the server refuses is not saved and starts no run: the answer then has no `run`.'
+        skipApprovals:
+          type:
+            - boolean
+            - 'null'
+          description: 'Skip approvals for the conversation, saved as updateApprovalMode saves it, before the run starts: true runs without asking, false asks, null follows the Bot. Left out, nothing changes.'
+    ConversationRunStarted:
+      type: object
+      properties:
+        run:
+          $ref: '#/components/schemas/FirstRunStart'
     TakeOverConversationRequest:
       type: object
       additionalProperties: false
@@ -91014,6 +91096,7 @@ components:
         runStateByReference: true
         runHistoryByReference: true
         firstRunInCreate: true
+        runAfterStored: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:

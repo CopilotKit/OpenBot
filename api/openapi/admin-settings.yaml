@@ -2628,6 +2628,19 @@ components:
             answer with the request that creates it). Absent or false, an
             OpenBot from before this refuses `run` (400): create the
             conversation, then post its first run to the chat runtime.
+        runAfterStored:
+          type: boolean
+          description: >-
+            Whether startConversationRun is served, and the chat runtime
+            takes a run whose history is named as stored
+            (`openbotRunParts.history` `{ latest: true }`): the run carries
+            only the new message, and the server puts in front of it the
+            stored messages the conversation's screen would have sent. So a
+            message sent into a conversation not open on the page starts
+            answering in the request the press sends, as ChatGPT and the
+            OpenAI Conversations API send only the new turn of a stored
+            conversation. Absent or false, open the conversation and send
+            the run from there, as before.
         managedWindowsComputers:
           type: boolean
           description: >-
@@ -4731,6 +4744,7 @@ components:
         runStateByReference: true
         runHistoryByReference: true
         firstRunInCreate: true
+        runAfterStored: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:

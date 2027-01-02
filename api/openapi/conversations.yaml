@@ -1125,6 +1125,74 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: startConversationRun
+      summary: Start a run for a new message in a conversation
+      description: >-
+        Start the caller's run for one new message in a conversation with one
+        Bot, where getDeployment says `runAfterStored`. The run (`run`) is the
+        one the chat runtime takes, carrying only the new message and naming
+        the rest as stored (`openbotRunParts.history` `{ latest: true }`):
+        OpenBot puts in front of it the stored messages the conversation's
+        screen would have sent, so the Bot is sent the run that screen would
+        have sent. The pick in `model`, and `skipApprovals`, are saved for the
+        conversation first, as replaceModelChoice and updateApprovalMode save
+        them. The answer's `run` is how the runtime answered the run; a run it
+        refused started nothing, and the caller sends the message the way it
+        did before. A retry with the same Idempotency-Key and body returns the
+        first answer and starts no second run.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartConversationRunRequest'
+      responses:
+        '200':
+          description: How the run started, or why the runtime refused it.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunStarted'
+              examples:
+                started:
+                  value:
+                    run:
+                      status: 200
+                      body:
+                        threadId: thread_8e2b
+                        runId: 0f8e7c2a-4b1d-4d6e-9a3f-2c5b8d7e1f90
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/take-over:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -5979,6 +6047,42 @@ components:
           description: The HTTP status the runtime answered the run with.
         body:
           description: The runtime's JSON answer, as it gave it.
+    StartConversationRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - run
+      properties:
+        run:
+          type: object
+          additionalProperties: true
+          description: >-
+            The run, as the chat runtime takes it, for the conversation's
+            thread: its `messages` only the new message, and its history
+            named as stored (`context.openbotRunParts.history` is
+            `{ latest: true }`), its `state` the state the conversation's
+            screen holds. A run the runtime can't fill as that screen would
+            have sent it (a generated interface or a step with no result in
+            the history, or a state that isn't the one the last run ended
+            on) is refused 409 RUN_PARTS_NEEDED, and nothing runs.
+        model:
+          $ref: './common.yaml#/components/schemas/ModelChoiceInput'
+          description: >-
+            The model and effort picked for this message, saved for the
+            conversation as replaceModelChoice saves them, before the run
+            starts. One the server refuses is not saved and starts no run:
+            the answer then has no `run`.
+        skipApprovals:
+          type: [boolean, 'null']
+          description: >-
+            Skip approvals for the conversation, saved as updateApprovalMode
+            saves it, before the run starts: true runs without asking, false
+            asks, null follows the Bot. Left out, nothing changes.
+    ConversationRunStarted:
+      type: object
+      properties:
+        run:
+          $ref: '#/components/schemas/FirstRunStart'
     UpdateConversationRequest:
       type: object
       additionalProperties: false

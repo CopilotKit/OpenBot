@@ -30,6 +30,7 @@ import type {
   ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
+  ConversationRunStarted,
   ConversationRunStatus,
   ConversationThread,
   ConversationThreadStatus,
@@ -55,6 +56,7 @@ import type {
   SentConversationMessage,
   SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
+  StartConversationRunRequest,
   TakeOverConversationRequest,
   Transcription,
   TranscriptionUpload,
@@ -180,6 +182,17 @@ export const getCreateSubthreadResponseMock = (): ConversationResponse => ({
     unread: false,
   },
 });
+
+export const getStartConversationRunResponseMock =
+  (): ConversationRunStarted => ({
+    run: {
+      status: 200,
+      body: {
+        threadId: "thread_8e2b",
+        runId: "0f8e7c2a-4b1d-4d6e-9a3f-2c5b8d7e1f90",
+      },
+    },
+  });
 
 export const getTakeOverConversationResponseMock =
   (): ConversationDriverChange => ({
@@ -951,6 +964,45 @@ export const getCreateSubthreadMockHandler = (
             : overrideResponse
           : getCreateSubthreadResponseMock(),
         { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getStartConversationRunMockHandler = (
+  overrideResponse?:
+    | ConversationRunStarted
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            StartConversationRunRequest
+          >
+        >[0],
+      ) => Promise<ConversationRunStarted> | ConversationRunStarted),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    StartConversationRunRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/runs",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          StartConversationRunRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStartConversationRunResponseMock(),
+        { status: 200 },
       );
     },
     options,
@@ -2396,6 +2448,7 @@ export const getConversationsMock = () => [
   getMarkConversationReadMockHandler(),
   getOpenMainConversationMockHandler(),
   getCreateSubthreadMockHandler(),
+  getStartConversationRunMockHandler(),
   getTakeOverConversationMockHandler(),
   getHandBackConversationMockHandler(),
   getRecordConversationActivityMockHandler(),

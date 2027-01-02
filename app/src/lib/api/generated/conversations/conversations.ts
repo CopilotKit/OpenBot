@@ -61,6 +61,7 @@ import type {
   ConversationResponse,
   ConversationRunNotFoundResponse,
   ConversationRunResponse,
+  ConversationRunStarted,
   ConversationRunStatus,
   ConversationThread,
   ConversationThreadNotSingleResponse,
@@ -142,6 +143,8 @@ import type {
   SharePrivateAnswerRequest,
   SharedConversationRefusedResponse,
   SignalConversationBusyHeaders,
+  StartConversationRunHeaders,
+  StartConversationRunRequest,
   StopConversationRunHeaders,
   StopConversationTurnHeaders,
   SubthreadConflictResponse,
@@ -2279,6 +2282,148 @@ export const useCreateSubthread = <
   TContext
 > => {
   return useMutation(getCreateSubthreadMutationOptions(options), queryClient);
+};
+export const getStartConversationRunUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/runs`;
+};
+
+/**
+ * Start the caller's run for one new message in a conversation with one Bot, where getDeployment says `runAfterStored`. The run (`run`) is the one the chat runtime takes, carrying only the new message and naming the rest as stored (`openbotRunParts.history` `{ latest: true }`): OpenBot puts in front of it the stored messages the conversation's screen would have sent, so the Bot is sent the run that screen would have sent. The pick in `model`, and `skipApprovals`, are saved for the conversation first, as replaceModelChoice and updateApprovalMode save them. The answer's `run` is how the runtime answered the run; a run it refused started nothing, and the caller sends the message the way it did before. A retry with the same Idempotency-Key and body returns the first answer and starts no second run.
+ * @summary Start a run for a new message in a conversation
+ */
+export const startConversationRun = async (
+  organizationId: string,
+  conversationId: string,
+  startConversationRunRequest: StartConversationRunRequest,
+  headers: StartConversationRunHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunStarted> => {
+  return apiRequest<ConversationRunStarted>(
+    getStartConversationRunUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(startConversationRunRequest),
+    },
+  );
+};
+
+export const getStartConversationRunMutationKey = () =>
+  ["startConversationRun"] as const;
+
+export const getStartConversationRunMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startConversationRun>>,
+    TError,
+    StartConversationRunMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startConversationRun>>,
+  TError,
+  StartConversationRunMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStartConversationRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startConversationRun>>,
+    StartConversationRunMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return startConversationRun(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartConversationRunMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startConversationRun>>
+>;
+export type StartConversationRunMutationBody = StartConversationRunRequest;
+export type StartConversationRunMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StartConversationRunMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: StartConversationRunRequest;
+  headers: StartConversationRunHeaders;
+};
+
+/**
+ * Start the caller's run for one new message in a conversation with one Bot, where getDeployment says `runAfterStored`. The run (`run`) is the one the chat runtime takes, carrying only the new message and naming the rest as stored (`openbotRunParts.history` `{ latest: true }`): OpenBot puts in front of it the stored messages the conversation's screen would have sent, so the Bot is sent the run that screen would have sent. The pick in `model`, and `skipApprovals`, are saved for the conversation first, as replaceModelChoice and updateApprovalMode save them. The answer's `run` is how the runtime answered the run; a run it refused started nothing, and the caller sends the message the way it did before. A retry with the same Idempotency-Key and body returns the first answer and starts no second run.
+ * @summary Start a run for a new message in a conversation
+ */
+export const useStartConversationRun = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof startConversationRun>>,
+      TError,
+      StartConversationRunMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof startConversationRun>>,
+  TError,
+  StartConversationRunMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getStartConversationRunMutationOptions(options),
+    queryClient,
+  );
 };
 export const getTakeOverConversationUrl = (
   organizationId: string,

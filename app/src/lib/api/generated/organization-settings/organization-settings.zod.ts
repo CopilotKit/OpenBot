@@ -387,6 +387,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.",
       ),
+    runAfterStored: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether startConversationRun is served, and the chat runtime takes a run whose history is named as stored (`openbotRunParts.history` `{ latest: true }`): the run carries only the new message, and the server puts in front of it the stored messages the conversation's screen would have sent. So a message sent into a conversation not open on the page starts answering in the request the press sends, as ChatGPT and the OpenAI Conversations API send only the new turn of a stored conversation. Absent or false, open the conversation and send the run from there, as before.",
+      ),
     managedWindowsComputers: zod
       .boolean()
       .optional()

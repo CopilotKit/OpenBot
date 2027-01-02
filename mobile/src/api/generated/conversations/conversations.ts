@@ -27,6 +27,7 @@ import type {
   ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
+  ConversationRunStarted,
   ConversationRunStatus,
   ConversationThread,
   ConversationThreadStatus,
@@ -63,6 +64,7 @@ import type {
   SentConversationMessage,
   SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
+  StartConversationRunRequest,
   TakeOverConversationRequest,
   Transcription,
   TranscriptionUpload,
@@ -445,6 +447,36 @@ export const createSubthread = async (
     {
       ...options,
       ...jsonRequestOptions("POST", createSubthreadRequest, options?.headers),
+    },
+  );
+};
+
+export const getStartConversationRunUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/runs`;
+};
+
+/**
+ * Start the caller's run for one new message in a conversation with one Bot, where getDeployment says `runAfterStored`. The run (`run`) is the one the chat runtime takes, carrying only the new message and naming the rest as stored (`openbotRunParts.history` `{ latest: true }`): OpenBot puts in front of it the stored messages the conversation's screen would have sent, so the Bot is sent the run that screen would have sent. The pick in `model`, and `skipApprovals`, are saved for the conversation first, as replaceModelChoice and updateApprovalMode save them. The answer's `run` is how the runtime answered the run; a run it refused started nothing, and the caller sends the message the way it did before. A retry with the same Idempotency-Key and body returns the first answer and starts no second run.
+ * @summary Start a run for a new message in a conversation
+ */
+export const startConversationRun = async (
+  organizationId: string,
+  conversationId: string,
+  startConversationRunRequest: StartConversationRunRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunStarted> => {
+  return apiRequest<ConversationRunStarted>(
+    getStartConversationRunUrl(organizationId, conversationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "POST",
+        startConversationRunRequest,
+        options?.headers,
+      ),
     },
   );
 };

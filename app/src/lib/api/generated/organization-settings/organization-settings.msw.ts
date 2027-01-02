@@ -53,6 +53,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   runStateByReference: true,
   runHistoryByReference: true,
   firstRunInCreate: true,
+  runAfterStored: true,
   managedWindowsComputers: false,
   windowsComputerSelfService: false,
   attachmentLimits: {
