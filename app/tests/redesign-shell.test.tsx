@@ -35,7 +35,6 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "redesign-shell.fixture.tsx")],
     target: "browser",
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

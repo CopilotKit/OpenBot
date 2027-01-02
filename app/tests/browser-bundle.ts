@@ -1,6 +1,7 @@
 import { extname, resolve } from "node:path";
 import type { BrowserContext, Route } from "playwright-core";
 import { marksPlugin } from "./marks-plugin";
+import { NOT_INSTALLED } from "./not-installed";
 import { onEveryContext } from "./renderer-crash";
 
 /*
@@ -234,6 +235,8 @@ export async function browserBuild(
       : (config.naming ?? {});
   const built = await Bun.build({
     ...config,
+    // What the app imports on demand and OpenBot never installs, left out of every build (./not-installed.ts).
+    external: [...new Set([...NOT_INSTALLED, ...(config.external ?? [])])],
     splitting: true,
     publicPath,
     /*

@@ -16,6 +16,7 @@ import {
 } from "./artifact-pages-api";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -52,7 +53,7 @@ async function bundle(
     entrypoints: [join(import.meta.dir, entry)],
     target: "browser",
     format,
-    external: ["maplibre-gl"],
+    external: NOT_INSTALLED,
     plugins: [
       {
         name: "no-marks",

@@ -73,8 +73,6 @@ async function bundle(): Promise<string> {
     ],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The chat loads a map library only when a Bot draws a map. Nothing here does.
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "marks",

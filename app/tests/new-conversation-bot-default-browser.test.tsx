@@ -45,7 +45,6 @@ async function bundle(): Promise<string> {
       join(import.meta.dir, "new-conversation-bot-default.fixture.tsx"),
     ],
     target: "browser",
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

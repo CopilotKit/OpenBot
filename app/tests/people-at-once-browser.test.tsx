@@ -66,7 +66,6 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "people-at-once-browser.fixture.tsx")],
     target: "browser",
-    external: ["maplibre-gl"],
     // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
     plugins: [
       {

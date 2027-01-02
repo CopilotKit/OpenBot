@@ -7,6 +7,7 @@ import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { NOT_INSTALLED } from "./not-installed";
 import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
@@ -214,9 +215,7 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "stay-signed-in-browser.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The gate's module brings the app behind it, whose chat loads a map library only when a Bot
-    // draws a map. Nothing here does.
-    external: ["maplibre-gl"],
+    external: NOT_INSTALLED,
     plugins: [
       {
         name: "marks",

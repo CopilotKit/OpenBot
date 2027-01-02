@@ -10,6 +10,7 @@ import {
 } from "@/lib/trusted-types";
 import { expectSettled } from "../../tests/support/settled-read";
 import { appPolicyMeta } from "./app-policy";
+import { NOT_INSTALLED } from "./not-installed";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -118,7 +119,7 @@ async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    external: ["maplibre-gl"],
+    external: NOT_INSTALLED,
     plugins: [
       {
         name: "fixture-modules",

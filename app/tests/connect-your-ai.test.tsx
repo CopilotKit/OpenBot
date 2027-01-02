@@ -875,9 +875,6 @@ async function bundle(): Promise<string> {
       "process.env.NODE_ENV": JSON.stringify("production"),
       "import.meta.env": JSON.stringify({ DEV: true }),
     },
-    // The gate's module brings the app behind it, whose chat loads a map library only when a Bot
-    // draws a map. Nothing here does.
-    external: ["maplibre-gl"],
 
     plugins: [
       {

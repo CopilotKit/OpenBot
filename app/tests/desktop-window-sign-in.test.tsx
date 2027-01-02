@@ -298,7 +298,6 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "desktop-window-sign-in.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "marks",

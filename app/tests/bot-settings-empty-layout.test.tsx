@@ -37,7 +37,6 @@ async function bundle(fixture: string): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

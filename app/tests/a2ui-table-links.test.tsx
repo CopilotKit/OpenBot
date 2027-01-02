@@ -49,8 +49,6 @@ async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The catalog's Map loads it on demand; OpenBot omits Map and does not ship it.
-    external: ["maplibre-gl"],
     plugins: [marksPlugin],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");

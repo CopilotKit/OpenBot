@@ -217,8 +217,6 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "licence.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The chat loads a map library only when a Bot draws a map. Nothing here does.
-    external: ["maplibre-gl"],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
   const entry = built.outputs.find((output) => output.kind === "entry-point");

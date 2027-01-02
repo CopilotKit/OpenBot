@@ -115,7 +115,6 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "shared-chart-browser.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

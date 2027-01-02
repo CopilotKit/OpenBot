@@ -74,7 +74,6 @@ async function bundle(): Promise<string> {
       join(import.meta.dir, "shared-people-panel-layout.fixture.tsx"),
     ],
     target: "browser",
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

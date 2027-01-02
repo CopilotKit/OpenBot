@@ -632,8 +632,6 @@ export async function startConversationServer({
 async function bundle(fixture: string): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
-    // Imported by the SDK only when a map is drawn, and OpenBot ships none (lib/copilot/a2ui.ts).
-    external: ["maplibre-gl"],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [

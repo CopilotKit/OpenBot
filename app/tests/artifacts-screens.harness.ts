@@ -49,8 +49,6 @@ export async function bundle(entry: string): Promise<string> {
     entrypoints: [join(import.meta.dir, entry)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // An optional map renderer a library loads only when asked to draw a map; not installed.
-    external: ["maplibre-gl"],
     plugins: [marksPlugin],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");

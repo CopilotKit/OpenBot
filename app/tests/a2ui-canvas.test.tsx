@@ -43,8 +43,6 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "a2ui-canvas.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The catalog's Map loads it on demand; OpenBot omits Map and does not ship it.
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "no-marks",

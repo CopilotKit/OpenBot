@@ -41,7 +41,6 @@ async function bundle(): Promise<string> {
       join(import.meta.dir, "memory-prompt-import-layout.fixture.tsx"),
     ],
     target: "browser",
-    external: ["maplibre-gl"],
     // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
     plugins: [
       {

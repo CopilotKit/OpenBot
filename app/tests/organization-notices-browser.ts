@@ -500,9 +500,6 @@ async function bundle(fixture: string): Promise<string> {
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The signed-in gate's module brings the app behind it, whose chat loads a map library only
-    // when a Bot draws a map. Nothing here does.
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "marks",

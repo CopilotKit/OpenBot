@@ -53,8 +53,6 @@ async function bundle(): Promise<string> {
   const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-current-row.fixture.tsx")],
     target: "browser",
-    // An optional map renderer a library loads only when asked to draw a map; not installed.
-    external: ["maplibre-gl"],
     // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
     plugins: [
       {

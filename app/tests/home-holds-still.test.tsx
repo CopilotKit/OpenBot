@@ -87,8 +87,6 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "home-holds-still.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    // The chat loads a map library only when a Bot draws a map. Nothing here does.
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "marks",

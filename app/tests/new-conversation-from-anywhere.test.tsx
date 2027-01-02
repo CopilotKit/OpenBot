@@ -40,8 +40,6 @@ async function bundle(): Promise<string> {
       join(import.meta.dir, "new-conversation-from-anywhere.fixture.tsx"),
     ],
     target: "browser",
-    // An optional map renderer a library loads only when asked to draw a map; not installed.
-    external: ["maplibre-gl"],
     // `@/lib/marks` is Vite's `import.meta.glob`, so no brand marks, as in the other browser tests.
     plugins: [
       {

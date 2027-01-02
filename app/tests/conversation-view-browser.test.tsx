@@ -169,7 +169,6 @@ async function bundle(): Promise<string> {
     ],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
-    external: ["maplibre-gl"],
     plugins: [
       {
         name: "marks",
