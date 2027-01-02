@@ -202,6 +202,23 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
                 rows.map((row) => row.getAttribute("data-state")),
               ),
           ).toEqual(["failed", "stopped"]);
+          /*
+           * FOUND ON STAGING (1.5, build 358): a succeeded job's link, gone, left its transcript
+           * item drawn empty, so the chat showed a blank gap (two of the transcript's 24px gaps)
+           * between the rows around it. An item that draws nothing takes no room.
+           */
+          expect(
+            await page
+              .locator("[data-slot=message-scroller-item]")
+              .evaluateAll(
+                (items) =>
+                  items.filter(
+                    (item) =>
+                      getComputedStyle(item).display !== "none" &&
+                      item.getBoundingClientRect().height === 0,
+                  ).length,
+              ),
+          ).toBe(0);
 
           // The result: its words in the bubble, its tools hidden until wanted.
           const result = report(page, DONE.id);

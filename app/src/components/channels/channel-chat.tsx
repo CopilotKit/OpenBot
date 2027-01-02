@@ -212,7 +212,6 @@ import {
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
-import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
   heardRuns,
@@ -352,6 +351,7 @@ import {
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
+import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,

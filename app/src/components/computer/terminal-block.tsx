@@ -1,11 +1,4 @@
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
-import {
-  IconArrowUpRight,
-  IconCheck,
-  IconChevronDown,
-  IconChevronUp,
-  IconTerminal2,
-} from "@/components/icons";
 import { type ReactNode, useState } from "react";
 import {
   cutOffStatus,
@@ -13,6 +6,13 @@ import {
 } from "@/components/channels/cut-off-word";
 import { ToolLine } from "@/components/channels/tool-line";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import {
+  IconArrowUpRight,
+  IconCheck,
+  IconChevronDown,
+  IconChevronUp,
+  IconTerminal2,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { outputOf, readOutcome } from "@/lib/computers/activity";
 import type { ToolOutcome } from "@/lib/computers/call";

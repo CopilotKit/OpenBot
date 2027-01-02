@@ -298,6 +298,8 @@ async function open(
   engine: string,
   window: { width: number; height: number },
   theme: "light" | "dark",
+  /** `driven` by its Bot, or `taken` over by the person (main-chat-dock.fixture.tsx). */
+  place: "driven" | "taken" = "driven",
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -311,7 +313,7 @@ async function open(
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(
-    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=driven`,
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=${place}`,
   );
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
@@ -470,6 +472,126 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             ended: 0,
             cutOff: 0,
             running: true,
+          });
+        });
+
+    /*
+     * FOUND ON STAGING (1.5, build 358): taking a job over was drawn as its Stop. While the person
+     * held it, its cut command read "Stopped"; handed back and finished, it read "interrupted", though
+     * nobody stopped it and nothing was lost. Held is neither: no end, no Stop, nothing interrupted,
+     * live and after a reload, whether it ran a command or waited on the person.
+     */
+    for (const [what, thread] of [
+      ["while it ran a command", HOME_FOLDER],
+      ["while it waited on the person", ASKED],
+    ] as const)
+      for (const [size, window] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`taken over ${what}: held, never stopped or ended; handed back and done, never interrupted, on a ${size}, in ${engine}`, async () => {
+          const held = thread === HOME_FOLDER ? ["ls"] : [];
+          jobsNow = [
+            job({ status: "working", jobState: "held", heldSteps: held }),
+          ];
+          threadNow = thread;
+          const page = await open(engine, window, "light", "taken");
+          await page
+            .locator('[data-slot="message"]')
+            .first()
+            .waitFor({ timeout: 10_000 });
+          const reads = async () => {
+            // Its steps, folded under what its turn worked through, opened.
+            const line = page
+              .locator('[data-slot="worked-for"] summary')
+              .first();
+            if (
+              (await line.count()) &&
+              !(await page
+                .locator('[data-slot="worked-for"] details[open]')
+                .count())
+            )
+              await line.click();
+            return {
+              ended: await ended(page).count(),
+              stopReceipt: await page
+                .locator('[data-slot="stop-receipt"]')
+                .count(),
+              stopped: await page.locator('[data-cut-off="stopped"]').count(),
+              interrupted: await page
+                .locator('[data-cut-off="interrupted"]')
+                .count(),
+              held: (await page.locator('[data-cut-off="held"]').count()) > 0,
+            };
+          };
+          const whileHeld = {
+            ended: 0,
+            stopReceipt: 0,
+            stopped: 0,
+            interrupted: 0,
+            held: held.length > 0,
+          };
+          await reads();
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `held-${what.replace(/\W+/g, "-")}-${size}-${engine}`,
+          );
+          await expectSettled(reads).toEqual(whileHeld);
+          await page.reload();
+          await page
+            .locator('[data-slot="message"]')
+            .first()
+            .waitFor({ timeout: 10_000 });
+          await expectSettled(reads).toEqual(whileHeld);
+
+          // Handed back, the job carried on and finished: it says done, and its cut step never
+          // reads interrupted or stopped, live and after a reload.
+          jobsNow = [
+            job({
+              status: "ready_for_review",
+              jobState: "succeeded",
+              heldSteps: held,
+              ending: null,
+            }),
+          ];
+          threadNow = [
+            ...thread,
+            {
+              id: "done",
+              role: "assistant",
+              content: "Your home folder has 12 items.",
+            },
+          ];
+          await page.goto(
+            `${server.origin}/channel/${CONVERSATION}?theme=light&place=driven`,
+          );
+          await page.evaluate(() =>
+            document.documentElement.setAttribute("data-redesign", ""),
+          );
+          await ended(page).waitFor({ timeout: 10_000 });
+          const done = async () => ({
+            ...(await reads()),
+            end: await ended(page).first().getAttribute("data-job-ended"),
+          });
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `held-then-done-${what.replace(/\W+/g, "-")}-${size}-${engine}`,
+          );
+          await expectSettled(done).toEqual({
+            ...whileHeld,
+            ended: 1,
+            end: "done",
+          });
+          await page.reload();
+          await ended(page).waitFor({ timeout: 10_000 });
+          await expectSettled(done).toEqual({
+            ...whileHeld,
+            ended: 1,
+            end: "done",
           });
         });
 
