@@ -4,10 +4,7 @@ import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import {
-  UNREADABLE_REPLY,
-  withoutSendAgain,
-} from "@/lib/copilot/stopped-turn";
+import { UNREADABLE_REPLY, withoutSendAgain } from "@/lib/copilot/stopped-turn";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
