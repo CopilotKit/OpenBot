@@ -339,12 +339,11 @@ export function approvalChange(
       : undefined;
   if (!value || typeof value !== "object") return null;
   const sent = value as Record<string, unknown>;
-  if (typeof sent.summary !== "string") return null;
-  const change = {
+  const said = sent.summary;
+  if (typeof said !== "string") return null;
+  const change: Record<string, unknown> & { summary: string } = {
     ...sent,
-    summary: titled
-      ? withoutTitle(approvalPhrase(titled), sent.summary)
-      : sent.summary,
+    summary: titled ? withoutTitle(approvalPhrase(titled), said) : said,
   };
   const given = Array.isArray(change.changes)
     ? change.changes.flatMap((row): ChangeRow[] => {

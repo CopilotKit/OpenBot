@@ -12,13 +12,13 @@ import {
 } from "@/components/approvals/approval-pictures";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
+import { hasSettingsApprovalBody } from "@/components/settings-tools/carded-names";
 import { ProposedChange } from "@/components/settings-tools/change-tense";
+import { LazyOwnApprovalBody } from "@/components/settings-tools/lazy-cards";
 import {
   approvalChangeOf,
   SettingsChangeRows,
 } from "@/components/settings-tools/settings-change-card";
-import { hasSettingsApprovalBody } from "@/components/settings-tools/carded-names";
-import { LazyOwnApprovalBody } from "@/components/settings-tools/lazy-cards";
 import type { ApprovalRequest } from "@/lib/approvals";
 
 /** An approval's action, as much as its body reads: the classic inbox's and the requests API's alike. */

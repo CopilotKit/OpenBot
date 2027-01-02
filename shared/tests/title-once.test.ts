@@ -56,9 +56,9 @@ test("the stop-all title counts the jobs the server says it stops, not every id 
       "Stop 4 jobs in this conversation. What each finished stays done",
     ),
   ).toBe("What each finished stays done");
-  expect(
-    approvalTitle({ ...action, target: { change: { count: 1 } } }),
-  ).toBe("Stop a job in this conversation");
+  expect(approvalTitle({ ...action, target: { change: { count: 1 } } })).toBe(
+    "Stop a job in this conversation",
+  );
   // A request made before the server gave the count is counted by the ids it names.
   expect(approvalTitle({ ...stopAll, target: { change: {} } })).toBe(
     "Stop 2 jobs in this conversation",

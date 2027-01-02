@@ -974,7 +974,11 @@ test("an approval's summary never says its title again, for every kind", () => {
         summary:
           "Stop 2 jobs in this conversation. What each finished stays done",
         changes: [
-          { label: "Review the signup flow", before: "Working", after: "Stopped" },
+          {
+            label: "Review the signup flow",
+            before: "Working",
+            after: "Stopped",
+          },
         ],
       },
     },
@@ -1002,9 +1006,9 @@ test("an approval's summary never says its title again, for every kind", () => {
   for (const [action, added] of adds) {
     const title = approvalTitle(action, "Launch Lead");
     expect(title).toContain(approvalAsk(action));
-    expect(
-      approvalChange(action.target, action.toolRef, action)?.summary,
-    ).toBe(added);
+    expect(approvalChange(action.target, action.toolRef, action)?.summary).toBe(
+      added,
+    );
     // With nothing saying why, the chat card's caption is the summary: never the title again.
     expect(approvalCard(action).caption).toBe(added);
   }
