@@ -3,8 +3,6 @@ import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useAppLogos } from "../app-logos";
 import { plainMarkdown } from "../plain-markdown";
-import { listWords } from "../shared-copy/inbox-words";
-import { useRedesign } from "../use-redesign";
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -14,6 +12,7 @@ import {
   IconFileText,
   IconFolder,
   IconHandStop,
+  IconPlayerStop,
   IconPlug,
   IconSearch,
   IconSubtask,
@@ -28,6 +27,8 @@ import {
   stepIssues,
   summarise,
 } from "../run-steps";
+import { listWords } from "../shared-copy/inbox-words";
+import { useRedesign } from "../use-redesign";
 import { AppLogo } from "./app-logo";
 import { BotMarkdown } from "./bot-markdown";
 import { cn } from "./cn";
@@ -293,6 +294,31 @@ export function RunGuardNotice({
           </Button>
         ) : null}
       </View>
+    </View>
+  );
+}
+
+/**
+ * Under a turn that was stopped before the Bot finished (the person's Stop, or on the server): the web app's "How the
+ * turn ended" row for a stop, the same outlined row as OpenBot's note above, with a stop in muted ink. Said as a
+ * status, never as an alert or in red: nothing failed, and what the Bot saved is above it. No Continue: the person
+ * carries on by typing, and their next message puts it away.
+ */
+export function TurnStoppedNotice({ text }: { text: string }) {
+  return (
+    <View
+      accessibilityLabel="How the turn ended"
+      className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3"
+    >
+      <View className="pt-0.5">
+        <Icon icon={IconPlayerStop} size={16} color="accent-muted" />
+      </View>
+      <Text
+        accessibilityLiveRegion="polite"
+        className="flex-1 text-sm leading-5"
+      >
+        {text}
+      </Text>
     </View>
   );
 }

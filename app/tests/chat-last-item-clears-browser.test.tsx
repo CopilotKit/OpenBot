@@ -41,6 +41,10 @@ setDefaultTimeout(120_000);
  *   card shows through the see-through box (seen in real use: the approval dock's surface, drawn
  *   under a notice, showed through the box as a band across its top, its edge behind the words).
  *
+ * And an answer streaming in after the person sends, under the app's banner strip with the offer to
+ * turn on notifications in it, in light, dark, reduced transparency and forced colours: at every
+ * piece, as it fills the room made for it and as the view then follows it, its end clears the box.
+ *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/chat-last-item-clears-browser.test.tsx
  *
  * With OPENBOT_APP_SHOTS=<dir>: each state as it is checked.
@@ -65,6 +69,12 @@ const LONG = Array.from(
   (_, step) =>
     `Step ${step + 1}. Book the rooms near the venue, confirm the speakers, and send the agenda to everyone who said yes before Friday.`,
 ).join("\n\n");
+
+/** A Bot's answer streaming in: its first words, then a short piece at a time, under a line each. */
+const FIRST_WORDS = "Here is the plan, day by day.";
+const piece = (day: number) => ` Day ${day}: rooms and speakers.`;
+/** Enough pieces to run well past the tallest window's view, at the widest column. */
+const PIECES = 160;
 
 const HANDED = {
   taskId: "task-doors",
@@ -261,7 +271,10 @@ async function also(incoming: Request): Promise<Response | undefined> {
     });
   }
   if (/\/threads\/[^/]+\/messages$/.test(path))
-    return json({ messages: [...BEFORE, ...KINDS[kind].history] });
+    return json({
+      // Then what was said here since, as far as the answer under way has come.
+      messages: [...BEFORE, ...KINDS[kind].history, ...server.scene().stored],
+    });
   if (path === `/api/v2/organizations/default/tasks/${HANDED.taskId}`)
     return json({
       task: {
@@ -284,7 +297,7 @@ const browsers: [string, Browser][] = [];
 beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
-    answer: LONG,
+    answer: FIRST_WORDS,
     also,
     // The conversation with the Bot's hand-off renderer mounted, as the app mounts it.
     fixture: "chat-look.fixture.tsx",
@@ -303,17 +316,22 @@ afterAll(async () => {
 
 beforeEach(() => {
   server?.reset();
+  server?.holdsRuns(false);
   kind = "reply";
   over = "nothing";
 });
 
 type Window = (typeof WINDOWS)[number];
 
-/** The conversation opened in the new design, its last item drawn and what stands over the box. */
+/**
+ * The conversation opened in the new design, its last item drawn and what stands over the box.
+ * With `banner`, under the app's banner strip, the offer to turn on notifications left showing there.
+ */
 async function opened(
   engine: string,
   theme: "light" | "dark",
   window: Window,
+  { banner = false }: { banner?: boolean } = {},
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -327,7 +345,9 @@ async function opened(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  await page.goto(
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}${banner ? "&banner" : ""}`,
+  );
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -339,9 +359,16 @@ async function opened(
     await page
       .getByRole("region", { name: "Allowed in this conversation" })
       .waitFor({ timeout: 20_000 });
+  if (banner)
+    // The offer, over the page in the banner strip, taking its height off the conversation's.
+    await page
+      .locator("[data-slot=banner-strip]")
+      .getByRole("button", { name: "Enable notifications" })
+      .waitFor({ timeout: 20_000 });
   // The notifications offer, drawn in the box once the person has written: answered, so the box's
   // own face can be looked at.
-  await page.getByRole("button", { name: "Dismiss notifications" }).click();
+  else
+    await page.getByRole("button", { name: "Dismiss notifications" }).click();
   await styleConversation(page);
   await page.locator("[data-slot=conversation][data-underlap]").waitFor();
   await still(page);
@@ -491,6 +518,125 @@ async function grow(page: Page) {
       .evaluate((one) => one.getBoundingClientRect().height),
   ).toBeGreaterThan(before + 40);
 }
+
+/**
+ * How the answer streaming in meets the box: `clear` as `meeting` reads it, and `over` how much
+ * taller than the view the answer has grown.
+ */
+async function streamEnd(page: Page) {
+  const { clear } = await meeting(page);
+  const over = await page.evaluate((first) => {
+    const viewport = document.querySelector<HTMLElement>(
+      "[data-slot=message-scroller-viewport]",
+    );
+    const answer = [
+      ...document.querySelectorAll<HTMLElement>("[data-message-id]"),
+    ].find((row) => row.textContent?.includes(first));
+    if (!viewport || !answer) throw new Error("no answer");
+    return answer.getBoundingClientRect().height - viewport.clientHeight;
+  }, FIRST_WORDS);
+  return { clear, over };
+}
+
+/**
+ * The looks the answer is watched in: light and dark glass, and the opaque box of reduced
+ * transparency (OpenBot Desktop's attribute, which WebKit is told by, as Safari has no media query
+ * for it) and of forced colours.
+ */
+const LOOKS: {
+  name: string;
+  theme: "light" | "dark";
+  set: (page: Page) => Promise<void>;
+}[] = [
+  { name: "light", theme: "light", set: async () => {} },
+  { name: "dark", theme: "dark", set: async () => {} },
+  {
+    name: "reduced transparency",
+    theme: "light",
+    set: async (page) => {
+      await page.evaluate(() => {
+        document.documentElement.dataset.reduceTransparency = "";
+      });
+    },
+  },
+  {
+    name: "forced colours",
+    theme: "light",
+    set: async (page) => {
+      await page.emulateMedia({ forcedColors: "active" });
+    },
+  },
+];
+
+describe.skipIf(!asked)("an answer streaming in under a banner", () => {
+  /*
+   * THE ANSWER STREAMING IN WHILE THE PERSON WATCHES, with the offer to turn on notifications over
+   * the page (found on staging: in Safari at a computer, a long answer ended 7px under the box's top
+   * edge, its last line under the glass, and nothing offered the way down to it). The person sends;
+   * the scroller lifts their message to the top of the view and makes room below it for the answer,
+   * which streams in a short piece at a time, under a line each, until it is taller than the view.
+   * At every piece, and once it has finished, its last line is above the box: while it fills the
+   * room, and once the room is used up and the view follows it down.
+   */
+  for (const engine of engines)
+    for (const window of WINDOWS)
+      test(`ends above the message box at every piece, in every look, in ${engine}, ${window.name}`, async () => {
+        for (const look of LOOKS) {
+          server.reset();
+          server.holdsRuns(true);
+          const page = await opened(engine, look.theme, window, {
+            banner: true,
+          });
+          await look.set(page);
+          await still(page);
+          const name = `${engine}-${window.name}-${look.name.replaceAll(" ", "-")}`;
+          await box(page).click();
+          await page.keyboard.type("What is the plan for the week?");
+          // Pressed, not Enter: on a phone's touch screen Enter starts a new line.
+          await page.getByRole("button", { name: "Send message" }).click();
+          await page
+            .locator(`text=${FIRST_WORDS}`)
+            .waitFor({ timeout: 20_000 });
+          await styleConversation(page);
+          let shot = false;
+          let day = 0;
+          for (; day < PIECES; day++) {
+            server.streamOn(piece(day + 1));
+            await page
+              .locator(`text=Day ${day + 1}: rooms`)
+              .waitFor({ timeout: 20_000 });
+            await still(page);
+            const end = await streamEnd(page);
+            // A look as the answer reaches the box's edge, and one as it runs on past the view.
+            if (!shot && end.clear < 40) {
+              shot = true;
+              await shoot(page, shots, `stream-${name}-reaches-the-box`);
+            }
+            // Said with the reading, so a failure names the look and how far the answer had come.
+            await expectSettled(async () => ({
+              [`${look.name}, day ${day + 1}`]: Math.min(
+                0,
+                Math.round((await meeting(page)).clear),
+              ),
+            })).toEqual({ [`${look.name}, day ${day + 1}`]: 0 });
+            if (end.over > 120) break;
+          }
+          if (day === PIECES)
+            throw new Error("the answer never grew past the view");
+          await shoot(page, shots, `stream-${name}-past-the-view`);
+          server.finishRun();
+          await still(page);
+          await expectSettled(async () => ({
+            [`${look.name}, finished`]: Math.min(
+              0,
+              Math.round((await meeting(page)).clear),
+            ),
+          })).toEqual({ [`${look.name}, finished`]: 0 });
+          await page.close();
+        }
+        // Four looks, each an answer streamed a piece at a time and read after every piece.
+      }, 600_000);
+});
 
 describe.skipIf(!asked)("the last thing in a conversation", () => {
   for (const engine of engines)

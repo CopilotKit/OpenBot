@@ -81,11 +81,8 @@ export function useAnswering({
       await decideApproval(ORGANIZATION_ID, ME, id, { decision });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not save your decision.",
-      );
+      // An answer to a Bot's request, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }
@@ -124,11 +121,8 @@ export function useAnswering({
       });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not send your answer.",
-      );
+      // An answer to a Bot's question, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }

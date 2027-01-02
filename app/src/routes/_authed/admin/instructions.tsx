@@ -23,6 +23,7 @@ import {
   organizationInstructionsQueryOptions,
 } from "@/lib/organization-instructions/queries";
 import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -125,7 +126,14 @@ function OrganizationInstructionsPage() {
       }
       title={ORGANIZATION_INSTRUCTIONS_ENTRY.title}
     >
-      {stored.isPending ? null : stored.error ? (
+      {stored.isPending ? (
+        <NotReadYet
+          loading="Loading the organization's instructions"
+          read={stored}
+          rows={2}
+          said="Couldn't load the organization's instructions. Try again in a moment."
+        />
+      ) : stored.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(stored.error)}
         </p>

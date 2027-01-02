@@ -5,7 +5,7 @@ import {
   openSignedOutPage,
   signOutMutationOptions,
 } from "@/lib/auth/mutations";
-import { failureToastType } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 
 /** The one toast a sign-out that did not finish says itself in. */
 const SIGN_OUT_TOAST = "sign-out-unfinished";
@@ -34,7 +34,7 @@ export function useSignOut() {
           toast.add({
             // One at a time: a second refusal replaces the first rather than stacking under it.
             id: SIGN_OUT_TOAST,
-            title: error.message,
+            title: failureWords(error),
             // OpenBot holding off for now is news, not a failure (lib/load-failure.tsx).
             type: failureToastType(error),
             priority: "high",

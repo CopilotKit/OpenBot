@@ -38,7 +38,9 @@ import { failureSaid } from "@/lib/load-failure";
 import { BotMarkdown } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
+  changeProactiveSettingMutationOptions,
   type ItemConversation,
+  proactiveSettingsQueryOptions,
   replyToItemMutationOptions,
   resolveSuggestionMutationOptions,
   workConversation,
@@ -46,6 +48,7 @@ import {
 import {
   type BotTask,
   failureSentence,
+  jobHeld,
   stoppedByYou,
   TASK_DONE_LABEL,
   TASK_STOPPED,
@@ -59,7 +62,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * A FINDING, ON A PAGE OF ITS OWN IN INBOX: who found it and when, what it is, where it came from,
- * the replies its Bot suggests, a box to reply in, Work on it and Dismiss, and Useful / Not useful.
+ * the replies its Bot suggests, a box to reply in, Work on it, Dismiss and Stop checking (the check
+ * that found it), and Useful / Not useful.
  *
  * Opening it reads and starts nothing. Only the person's own press starts work: Work on it, a
  * suggestion or a reply, each checked first against the plan (`stopIfNeedsCard`), so a person who
@@ -132,6 +136,13 @@ export function FindingPage({ itemId }: { itemId: string }) {
   const offers = useQuery(inboxOffersQueryOptions()).data;
   const give = useItemFeedback();
   const sending = useRef(false);
+  // The proactive check that found it, from the person's list of them, for Stop checking.
+  const checks = useQuery({
+    ...proactiveSettingsQueryOptions(),
+    enabled: Boolean(item?.checkInId),
+  });
+  const checkIn = checks.data?.find((one) => one.id === item?.checkInId);
+  const stop = useMutation(changeProactiveSettingMutationOptions(queryClient));
 
   if (read.error)
     return (
@@ -304,6 +315,29 @@ export function FindingPage({ itemId }: { itemId: string }) {
               >
                 Dismiss
               </button>
+              {/*
+               * Stop checking turns off the proactive check that found it, for a find the person
+               * wants no more of at all, as today's row offers it in its menu. The design's finding
+               * has no menu, so it sits beside Dismiss, its sibling.
+               */}
+              {checkIn?.enabled ? (
+                <button
+                  className="inbox-act"
+                  data-finding-act="stop-checking"
+                  disabled={busy || stop.isPending}
+                  onClick={() =>
+                    stop.mutate({
+                      setting: checkIn,
+                      change: { kind: "toggle" },
+                    })
+                  }
+                  type="button"
+                >
+                  {checkIn.subject
+                    ? `Stop checking ${checkIn.subject}`
+                    : "Stop this proactive check"}
+                </button>
+              ) : null}
             </div>
             {/* biome-ignore lint/a11y/useSemanticElements: a named pair of answer buttons, not a form's fieldset. */}
             <div
@@ -332,9 +366,11 @@ export function FindingPage({ itemId }: { itemId: string }) {
             restoring={restore.isPending}
           />
         )}
-        {(work.error ?? reply.error ?? restore.error) ? (
+        {(work.error ?? reply.error ?? restore.error ?? stop.error) ? (
           <p className="inbox-note" role="alert">
-            {failureSaid(work.error ?? reply.error ?? restore.error)}
+            {failureSaid(
+              work.error ?? reply.error ?? restore.error ?? stop.error,
+            )}
           </p>
         ) : null}
       </article>
@@ -366,7 +402,11 @@ function FindingWork({
       ? null
       : STARTED_WORDS;
   return (
-    <div className="inbox-finding-work" data-finding-work={task?.status ?? ""}>
+    <div
+      className="inbox-finding-work"
+      data-finding-work={task?.status ?? ""}
+      data-job-held={task && jobHeld(task) ? "" : undefined}
+    >
       {task ? <FindingFailure task={task} /> : null}
       {said ? (
         <p className="inbox-note" role="status">
@@ -390,6 +430,8 @@ function FindingWork({
 /** What a started finding says of its task, or null where its alert says it all (`FindingFailure`). */
 function workSaid(task: BotTask, botName: string): string | null {
   if (stoppedByYou(task)) return TASK_STOPPED;
+  // Taken over by the person: theirs, never the Bot at work (`jobHeld`), though its status says working.
+  if (jobHeld(task)) return `You took this over from ${botName}.`;
   switch (task.status) {
     case "failed":
       return null;

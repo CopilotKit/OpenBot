@@ -24,6 +24,7 @@ import {
 } from "../api/generated/personal-order/personal-order";
 import { KINDS } from "../queries";
 import { queryClient, readAgain } from "../query-client";
+import { pressSaid } from "../unsent";
 import { BOT_ORDER_KEY } from "./queries";
 import {
   applyGroupMove,
@@ -43,7 +44,7 @@ export function announce(message: string) {
 
 /** The server's words for a refusal, or ours when it gave none. */
 function said(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  return pressSaid(error, fallback);
 }
 
 /** What the group sheet is told when the server refuses a group: inline under the name, or in general. */

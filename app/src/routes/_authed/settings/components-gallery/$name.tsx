@@ -25,6 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { componentListQueryOptions } from "@/lib/components/queries";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /** The same way back from every state this route can be in. */
 const BACK = {
@@ -63,7 +64,18 @@ function RouteComponent() {
   const { name } = Route.useParams();
   const components = useQuery(componentListQueryOptions());
 
-  if (components.isPending) return null;
+  if (components.isPending)
+    return (
+      <PageShell backButton={BACK} title="Components gallery">
+        <NotReadYet
+          className="mt-8"
+          loading="Loading components"
+          read={components}
+          rows={3}
+          said="Couldn't load components. Try again in a moment."
+        />
+      </PageShell>
+    );
 
   if (components.error) {
     return (

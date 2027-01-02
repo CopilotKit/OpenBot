@@ -28,6 +28,7 @@ import {
   WAITS_FOR_HAND_BACK,
 } from "@/lib/computers/browser-wait";
 import { waitingReason } from "@/lib/computers/control";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { isWaitingForPerson } from "@/lib/copilot/approval-context";
 import { useConversation } from "@/lib/copilot/conversation";
@@ -178,7 +179,7 @@ export function BrowserWaitCard({
   /** What the step or the Bot said it needs, for before the computer's own words have been read. */
   reason: string | undefined;
 }) {
-  const { control, busy, change, someoneElse, problem } =
+  const { control, busy, changing, change, someoneElse, problem } =
     useComputerControl(botId);
   const botName = useBotNames();
   const redesign = useRedesign();
@@ -216,8 +217,13 @@ export function BrowserWaitCard({
         </div>
         {/* The title's line height, centred, so the badge sits level with the title, as on an approval. */}
         <span className="flex h-5 shrink-0 items-center">
+          {/* While a press of the wheel is going, what is under way, as its button says. */}
           <Badge tone={holding ? "neutral" : "caution"}>
-            {holding ? "You have control" : "Waiting on you"}
+            {changing
+              ? WHEEL_CHANGING_WORDS[changing]
+              : holding
+                ? "You have control"
+                : "Waiting on you"}
           </Badge>
         </span>
       </header>

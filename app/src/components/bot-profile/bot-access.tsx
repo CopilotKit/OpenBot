@@ -58,6 +58,7 @@ import {
   type TeamSummary,
   teamPickerPagesQueryOptions,
 } from "@/lib/teams/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The two roles a person or team is given, as a person reads them. */
@@ -113,7 +114,15 @@ export function SharedWithSection({
       }
       title="Shared with"
     >
-      {access.isPending ? null : access.error ? (
+      {access.isPending ? (
+        <NotReadYet
+          className="mt-2"
+          loading="Loading who this Bot is shared with"
+          read={access}
+          rows={2}
+          said="Couldn't load who this Bot is shared with. Try again in a moment."
+        />
+      ) : access.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
           {failureSaid(access.error)}
         </p>
@@ -611,7 +620,15 @@ function AccessCheck({
   person: { id: string; name: string };
 }) {
   const check = useQuery(checkBotAccessQueryOptions(botId, person.id));
-  if (check.isPending) return null;
+  if (check.isPending)
+    return (
+      <NotReadYet
+        loading="Checking their access"
+        read={check}
+        rows={2}
+        said="Couldn't check their access. Try again in a moment."
+      />
+    );
   if (check.error)
     return (
       <p className="text-destructive text-sm" role="alert">

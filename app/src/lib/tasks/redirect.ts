@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { idempotencyKey } from "@/lib/api/request";
 import { useTaskRedirect } from "@/lib/deployment/queries";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import type { RedirectTarget } from "@/lib/requests/drawn-once";
 import { queryClient } from "@/query-client";
 import { redirectTaskMutationOptions } from "./mutations";
@@ -58,7 +58,7 @@ export function useRedirectScope(): RedirectScope {
           error instanceof Error ? error : new Error(String(error));
         toast.add({
           type: failureToastType(failed),
-          description: loadFailureText(failed, failed.message),
+          description: failureWords(failed),
         });
         // The words come back to the box (composer.tsx), for the person to send again.
         throw failed;
