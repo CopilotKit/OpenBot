@@ -382,5 +382,17 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
                     };
               for (const frame of frames)
                 expect(seen(frame)).toEqual(seen(first));
+
+              // The first press opens the sheet and starts the deferred list read.
+              if (width === 390 && path === "/") {
+                await page.keyboard.press("Control+b");
+                await page
+                  .locator('[data-slot="sidebar"][data-mobile="true"]')
+                  .waitFor();
+                await waitUntil(
+                  () => trail.conversations,
+                  "the open sheet to ask for conversations",
+                );
+              }
             }, 60_000);
 });
