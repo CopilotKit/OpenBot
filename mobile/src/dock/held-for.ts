@@ -7,26 +7,12 @@
  * (src/release.ts). The conversation screen keeps the words in the box and tells the dock, which brings that request
  * forward, selected and open, and says to a screen reader that it still waits, every time, the same words or not.
  * Only the card's own control answers or grants.
+ *
+ * The answer to a send is read by the web app's rule (../shared-copy/held-for.ts, written from shared/).
  */
+import type { HeldFor } from "../shared-copy/held-for";
 
-/** The request a message was held for, as sendConversationMessage's answer names it. */
-export type HeldFor = { requestId: string; kind: string };
-
-/** The request the server's answer to a send says the message was held for, or null when it went. */
-export function heldForSent(
-  answer:
-    | { heldFor?: { requestId?: unknown; kind?: unknown } | null }
-    | null
-    | undefined,
-): HeldFor | null {
-  const held = answer?.heldFor;
-  if (!held || typeof held.requestId !== "string" || !held.requestId)
-    return null;
-  return {
-    requestId: held.requestId,
-    kind: typeof held.kind === "string" ? held.kind : "question",
-  };
-}
+export { type HeldFor, heldForSent } from "../shared-copy/held-for";
 
 type Listener = (held: HeldFor) => void;
 const listeners = new Map<string, Set<Listener>>();

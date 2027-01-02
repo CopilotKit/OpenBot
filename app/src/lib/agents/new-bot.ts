@@ -1,7 +1,11 @@
 import type { BotTemplate } from "@openbot/shared/bot-templates";
 import { BOT_TEXT_MOST } from "@openbot/shared/bot-text";
 import { WEB_HARNESSES } from "@openbot/shared/harnesses";
-import { BUILT_IN_SUBTITLE, nameTaken } from "@openbot/shared/new-bot";
+import {
+  APP_CHOICE_TRIES,
+  BUILT_IN_SUBTITLE,
+  nameTaken,
+} from "@openbot/shared/new-bot";
 import { CreateBotRequestHarness } from "@/lib/api/generated/model";
 import { idempotencyKey } from "@/lib/api/request";
 import { sendRetrying } from "@/lib/api/retrying";
@@ -132,12 +136,8 @@ export function starterFor(template: BotTemplate | undefined): string {
   return template?.examples[0] ?? "What can you help me with?";
 }
 
-/**
- * Tries for each app given once the Bot exists, with backoff between (`sendRetrying`): enough for a
- * dropped request or a busy moment to pass, few enough that the hand-over, which waits for them, is
- * never held for long.
- */
-export const APP_CHOICE_TRIES = 3;
+/** Tries for each app given once the Bot exists, with backoff between (`sendRetrying`): shared/new-bot.ts. */
+export { APP_CHOICE_TRIES };
 
 /**
  * The apps the person turned on, given to a new Bot once it exists.

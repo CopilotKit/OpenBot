@@ -39,6 +39,7 @@ import {
   rememberDesign,
   rememberedDesign,
 } from "@/lib/deployment/remembered-design";
+import { checkSignal } from "@/lib/desktop/reachability";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -1597,9 +1598,11 @@ export function deploymentCapabilitiesQueryOptions() {
  */
 export async function askWhetherOpenBotAnswers(): Promise<void> {
   // Where the deployment is answered for this person, so the question is never refused as "not found".
-  await readDeployment({ fallback: "Couldn't reach OpenBot." }).catch(
-    () => undefined,
-  );
+  // Sent as the check, so it is never kept for the troubleshooting logs (`checkSignal`).
+  await readDeployment({
+    fallback: "Couldn't reach OpenBot.",
+    signal: checkSignal(),
+  }).catch(() => undefined);
 }
 
 /**

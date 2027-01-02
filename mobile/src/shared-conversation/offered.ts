@@ -11,9 +11,8 @@ import type { Deployment } from "../api/generated/model";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
 import { useLoad } from "../use-load";
-
-/** The server refuses a shared conversation's operation to a person it isn't offered to. */
-export const SHARED_CONVERSATIONS_OFF = "SHARED_CONVERSATIONS_OFF";
+// What a refusal says to read again: the web app's rule, held to it in ./words.ts.
+import { sharedRefusalRereads } from "./words";
 
 /** Whether this answer offers the person shared conversations. */
 export function sharedOffered(deployment: Deployment | undefined): boolean {
@@ -40,6 +39,6 @@ export function useSharedOffered(signedIn = true): boolean {
 
 /** After a refusal as not offered, read the person's offer again so nothing offers it any more. */
 export function noteSharedRefusal(error: unknown): void {
-  if (error instanceof ApiError && error.code === SHARED_CONVERSATIONS_OFF)
+  if (error instanceof ApiError && sharedRefusalRereads(error.code).offer)
     readAgain(queries.deployment().queryKey);
 }

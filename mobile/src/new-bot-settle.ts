@@ -18,14 +18,12 @@ import {
 } from "./api/generated/bot-grants/bot-grants";
 import { listSkills, replaceSkill } from "./api/generated/skills/skills";
 import type { BotTemplateSkill } from "./shared-copy/bot-templates";
+import { APP_CHOICE_TRIES } from "./shared-copy/new-bot";
 import { fullJitter } from "./shared-copy/retry-wait";
 import {
   placeTemplateSkill,
   type TemplateSkillPlace,
 } from "./shared-copy/template-skills";
-
-/** Tries for each app given, as the web app's `APP_CHOICE_TRIES`. */
-export const APP_CHOICE_TRIES = 3;
 
 /** The ceiling of the first wait between tries: it doubles each time. */
 const FIRST_CEILING_MS = 1000;
