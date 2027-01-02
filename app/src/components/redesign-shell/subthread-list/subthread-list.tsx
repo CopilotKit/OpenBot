@@ -45,6 +45,7 @@ import {
   useOffsetIn,
   useScrollParent,
 } from "@/hooks/use-scroll-parent";
+import { keepsPlace } from "@/lib/list-place";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -881,6 +882,7 @@ export function ScopedList({
           id="phoneTopics"
           ref={list}
           {...SCROLL_ROOT}
+          {...keepsPlace("subthreads")}
         >
           {botTools ? (
             <PhoneBotTools

@@ -13,6 +13,7 @@ import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { InboxOrigin } from "@/components/planning/inbox-origin";
 import { useProactivityOff } from "@/components/suggestions/proactive-panel";
 import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
+import { keepsPlace } from "@/lib/list-place";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { openBotMaker } from "@/lib/bot-maker";
@@ -340,7 +341,7 @@ export function InboxPage({
         <CheckNow zone={inbox.list.data?.day?.timeZone} />
         <InboxOptions />
       </header>
-      <div className="inbox-body" {...SCROLL_ROOT}>
+      <div className="inbox-body" {...SCROLL_ROOT} {...keepsPlace("inbox")}>
         {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}
         <div aria-label="Inbox status" className="inbox-tabs" role="group">
           {INBOX_TABS.map((one) => (

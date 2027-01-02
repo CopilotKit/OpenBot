@@ -297,6 +297,7 @@ export function taskListPage(
     World,
     | "acrossBots"
     | "additionalTasks"
+    | "additionalNow"
     | "more"
     | "restored"
     | "reopened"
@@ -326,6 +327,7 @@ export function taskListPage(
           conversationId: `conv_draft_${n}`,
           title: `Review draft ${n + 1}`,
           detail: "Draft ready",
+          ...(world?.additionalNow ? { speed: "now" as const } : {}),
           looksDone: {
             botId: BOT.growth.id,
             note: "Draft ready.",
@@ -865,6 +867,8 @@ export type World = {
   acrossBots?: boolean;
   /** More than a page of review tasks, before the linked task. */
   additionalTasks?: number;
+  /** Those review tasks are Now, ahead of the finding: the finding sits far down the list. */
+  additionalNow?: boolean;
   /** Two full history pages in front of the oldest row. */
   longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
