@@ -81,14 +81,17 @@ export function listFeedsCards(queryClient: QueryClient): boolean {
 }
 
 /**
- * Whether nothing more comes of a job but what its own conversation's turns bring (`taskTurnEdge`):
- * it has ended, and the line it ended on is kept.
+ * Whether a job's next change comes only as a word that some task moved: it was stopped or couldn't
+ * finish, and the line it ended on isn't kept yet. The server keeps that line once the job's last run
+ * has wound down, after that run's own end (`taskTurnEdge`), and says only that some task moved.
  */
-function settled(task: BotTask | null): boolean {
+function lineToCome(task: BotTask | null): boolean {
+  const end = jobEnded(task);
   return (
-    task !== null &&
-    jobEnded(task) !== null &&
-    (Boolean(task.ending) || (task.endings?.length ?? 0) > 0)
+    end !== null &&
+    end !== "done" &&
+    !task?.ending &&
+    (task?.endings?.length ?? 0) === 0
   );
 }
 
@@ -97,12 +100,12 @@ function settled(task: BotTask | null): boolean {
  * asked for, or that run in it). The task list is read on the same word, and its answer lays every
  * card; only where no screen reads it is each card read, once.
  *
- * THE JOBS ON SCREEN ARE READ THEMSELVES, NOW, whatever the list does: a row, a subthread's bar, its
- * line and its strip, for each job that may still move (`settled`). The list is read to its last
- * page, after what a screen shows, and held back while this tab's writes settle, so laying the
- * screen's jobs from it kept a job's end from its open subthread for seconds, and longer on a long
- * list (`useConversationJobs`). SEEN ON 1.5 (staging). One read per job on screen, joined with one
- * under way, never one per part that draws it.
+ * A JOB ON SCREEN WHOSE LINE IS STILL TO COME IS READ ITSELF, NOW, whatever the list does
+ * (`lineToCome`): its row, and its subthread's line and strip. Every other move of a job on screen
+ * comes at its own turn's edges (`taskTurnEdge`). The list is read to its last page, after what a
+ * screen shows, and held back while this tab's writes settle (a Stop is one), so laying that line
+ * from it kept it from the job's open subthread for seconds, and longer on a long list
+ * (`useConversationJobs`). SEEN ON 1.5 (staging). One read per such job, joined with one under way.
  */
 export function tasksMayHaveMoved(
   queryClient: QueryClient,
@@ -112,7 +115,7 @@ export function tasksMayHaveMoved(
   for (const query of cards(queryClient)) {
     // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
     if (query.state.data === null) continue;
-    if (fed && (!query.isActive() || settled(taskOf(query)))) continue;
+    if (fed && !(query.isActive() && lineToCome(taskOf(query)))) continue;
     const task = taskOf(query);
     if (
       channelId !== undefined &&
