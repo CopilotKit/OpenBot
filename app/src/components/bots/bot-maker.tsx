@@ -95,7 +95,7 @@ import { announce } from "@/lib/announce";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { giveableAppsQueryOptions } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
-import { useCopiedInstructions } from "@/lib/bot-determined/copied-instructions";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { replaceBotInstructionsMutationOptions } from "@/lib/bot-determined/mutations";
 import { type MakerStart, rememberBorn, returnFocusTo } from "@/lib/bot-maker";
 import {
@@ -380,10 +380,10 @@ function MakerFlow({
   const [nameError, setNameError] = useState<string>();
   /*
    * A copy's Instructions are what its original is told, never its What it does in their place:
-   * filled in once they are known (`useCopiedInstructions`), and the text they were filled with kept
-   * to tell an edit from none.
+   * filled in once they are known (`useBotInstructionsText`), and the text they were filled with kept
+   * to tell an edit from none. They can be edited whatever the original keeps them in.
    */
-  const copied = useCopiedInstructions(copyFrom);
+  const copied = useBotInstructionsText(copyFrom);
   const copiedText = useRef<string | null>(null);
   const [instructions, setInstructions] = useState(() =>
     copyFrom ? "" : (startTemplate?.instructions ?? ""),
@@ -393,8 +393,6 @@ function MakerFlow({
     copiedText.current = copied.text;
     setInstructions(copied.text);
   }, [copyFrom, copied.known, copied.text]);
-  /** A copy whose instructions New Bot can't change yet: they come with it, read-only. */
-  const instructionsKept = copyFrom !== undefined && copied.home === "own";
   /** The seed the new Bot is drawn from until it has its own: only its finish shows. */
   const [seed] = useState(() => `new-bot:${ids}`);
   const [finish, setFinish] = useState<FinishName>(() =>
@@ -738,9 +736,10 @@ function MakerFlow({
     const copy = await duplicate.mutateAsync(source.id);
     /*
      * The server copies the original's instructions as they are. Only an edit is sent, where the copy
-     * keeps them: its INSTRUCTIONS.md, or What it does for a Bot that runs on it. Never What it does
-     * for a Bot whose instructions are kept apart from it, which would change its description and
-     * leave what it is told as it was.
+     * keeps them: its INSTRUCTIONS.md (below), its own instructions (`ownInstructions`, cleared when
+     * emptied, so it runs on What it does), or What it does for a Bot that runs on it. Never What it
+     * does for a Bot whose instructions are kept apart from it, which would change its description
+     * and leave what it is told as it was.
      */
     const told = instructions.trim();
     const edited = told !== (copiedText.current ?? "").trim();
@@ -752,6 +751,9 @@ function MakerFlow({
       copied.home === "description" &&
       copy.roleDescription !== roleDescription
         ? { roleDescription }
+        : {}),
+      ...(edited && copied.home === "own"
+        ? { ownInstructions: told || null }
         : {}),
       ...((copy.finish ?? null) !== finish ? { finish } : {}),
       ...(!personal && copy.visibility !== visibility ? { visibility } : {}),
@@ -952,26 +954,14 @@ function MakerFlow({
             )}
           </div>
           {template ? <TemplateNote template={template} /> : null}
-          {instructionsKept ? (
-            <small className="mk-hint" data-note="kept" id="mkKeptNote">
-              These instructions come with the copy.
-            </small>
-          ) : null}
           <textarea
-            aria-describedby={
-              template
-                ? "mkTemplateNote"
-                : instructionsKept
-                  ? "mkKeptNote"
-                  : undefined
-            }
+            aria-describedby={template ? "mkTemplateNote" : undefined}
             id="newGuide"
             maxLength={INSTRUCTIONS_MAX}
             onChange={(event) => setInstructions(event.target.value)}
             placeholder="What should this Bot do?"
-            readOnly={
-              instructionsKept || (copyFrom !== undefined && !copied.known)
-            }
+            // A copy's are filled in once they are known; until then there is nothing to edit.
+            readOnly={copyFrom !== undefined && !copied.known}
             rows={4}
             value={instructions}
           />

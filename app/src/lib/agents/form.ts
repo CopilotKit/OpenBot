@@ -53,7 +53,9 @@ export const agentFormSchema = z.object({
    */
   isolated: z.boolean().optional(),
   /**
-   * The starter Bot's instructions, which only its Setup page sends. Absent leaves them as they are.
+   * What the Bot is told, kept apart from What it does: its Setup's Instructions field. A change sends
+   * it as `ownInstructions` (`botChange`), for the starter Bot and every other Bot alike. Absent leaves
+   * them as they are.
    */
   instructions: botText("instructions").optional(),
 });
@@ -110,9 +112,10 @@ export function botChange(patch: Partial<AgentFormValues>): UpdateBotRequest {
       ? { auth: { header: "Authorization", value: patch.authValue.trim() } }
       : {}),
     ...(patch.isolated === undefined ? {} : { isolated: patch.isolated }),
+    // What it is told, apart from What it does: a change to one never touches the other.
     ...(patch.instructions === undefined
       ? {}
-      : { instructions: patch.instructions }),
+      : { ownInstructions: patch.instructions }),
   } as UpdateBotRequest;
 }
 
