@@ -54,7 +54,7 @@ export function useDockTakeOver(channel: AgentChannel): {
       /*
        * A refusal is the server's, said in its words, as the work item's menu says it: the subthread
        * is read again meanwhile (`rereadOnRefusal`) and the dock redraws for who drives it now. The
-       * dock's Take over is busy until this settles (request-dock.tsx, `DOCK_SPOT`).
+       * dock's Take over is busy until this settles (request-dock.tsx, `SEND_SPOT`).
        */
       return work.takeOver(request.conversationId).catch((error: Error) =>
         toast.add({

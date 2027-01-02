@@ -99,7 +99,7 @@ import {
 } from "@/lib/requests/queries";
 import { receiptWords } from "@/lib/requests/receipt";
 import { withdrawnSaid } from "@/lib/requests/which-job";
-import { DOCK_SPOT, useSwapPress } from "@/lib/swap-press";
+import { SEND_SPOT, useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
@@ -203,7 +203,7 @@ export type RequestDockOptions = {
   /**
    * Take the work over from the Bot (the main chat's `useTakeOver` for the request's conversation).
    * What it returns settles when the server has answered: until then Take over is busy, and a press
-   * of it is ignored (`DOCK_SPOT`).
+   * of it is ignored (`SEND_SPOT`).
    */
   onTakeOver?: (request: BotRequest) => unknown;
   /**
@@ -904,7 +904,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         raisedInRow === undefined,
     }).data ?? raisedInRow;
   /*
-   * TAKE OVER AND STOP, ONE PRESS EACH (lib/swap-press.ts, the dock's spot). Seen in real use: a
+   * TAKE OVER AND STOP, ONE PRESS EACH (lib/swap-press.ts, the send spot the driver bar's Take over
+   * and the Send it brings share, so one take over is in flight however it was pressed). Seen in real use: a
    * second press of the dock's Take over went to the server too, named the run read before the first,
    * and was refused as "The subthread changed hands". Take over is busy from its press until the
    * server answers, and ignores a press meanwhile. Once it lands, an approval stays asked with Stop
@@ -922,12 +923,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       (selected.job?.canStop || selected.job?.state === "stopping"),
   );
   const takeOverPress = useSwapPress(takeOverShown ? "take-over" : undefined, {
-    place: DOCK_SPOT,
+    place: SEND_SPOT,
   });
   const stopPress = useSwapPress(
     stopShown ? (takeOverShown ? "stop-after-take-over" : "stop") : undefined,
     {
-      place: DOCK_SPOT,
+      place: SEND_SPOT,
       pending: takeOverPress.busy,
       disabled: selected?.job?.state === "stopping",
     },

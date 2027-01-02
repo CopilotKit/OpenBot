@@ -13,7 +13,7 @@ import {
 import { useEffect, useMemo, useReducer, useRef } from "react";
 import { keptByThePage } from "@/lib/page-memory";
 
-export { DOCK_SPOT, PANEL_SPOT, SEND_SPOT } from "@openbot/shared/swap-press";
+export { PANEL_SPOT, SEND_SPOT } from "@openbot/shared/swap-press";
 
 // The last press in each place is the page's: a page just loaded has none (lib/page-memory.ts).
 keptByThePage(swapPressForgotten);

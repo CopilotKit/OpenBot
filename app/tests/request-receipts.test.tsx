@@ -33,7 +33,12 @@ import { authKeys } from "@/lib/auth/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inboxKeys, useInbox } from "@/lib/inbox/queries";
-import { applyEveryHint, applyHint } from "@/lib/live/apply-hints";
+import {
+  applyEveryHint,
+  applyHint,
+  parseDataChanged,
+} from "@/lib/live/apply-hints";
+import { takeOverMutationOptions } from "@/lib/main-chat/mutations";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -580,6 +585,88 @@ test("a request OpenBot closed leaves the dock saying why, with no outcome line"
     expect(shown.textContent).not.toContain("Outcome unknown");
     expect(shown.textContent).not.toContain("Dismissed");
   }
+});
+
+/*
+ * LIVE, NOT ON A RELOAD (staging, 2 Jan 2027: after Take over, the job's question stayed in the dock
+ * with its chips and Stop until a reload). The take over is this tab's own write, and what closes the
+ * question is the server's, heard as the frame the person's live stream sends once it has closed it
+ * (server-wiring.integration.test.ts in the backend proves the server sends it). Read through the
+ * socket's own parse (`parseDataChanged`), with the take over's answer landing beside it: the card
+ * leaves and the receipt says it closed when they took over, without a reload.
+ */
+test("a job's question the person took over leaves the dock live, on the live stream's word, saying they took over", async () => {
+  const asked = request({
+    id: "q-venue",
+    subject: "Lisbon or Porto?",
+    options: ["Lisbon", "Porto"],
+  });
+  open = [asked];
+  let run = 0;
+  server.use(
+    http.post(`${ORG}/conversations/:id/take-over`, ({ params }) => {
+      run += 1;
+      return HttpResponse.json({
+        conversationId: String(params.id),
+        driver: "person",
+        tookOver: true,
+        run,
+      });
+    }),
+  );
+  const view = drawAt(() => <Dock />);
+  const dock = await view.findByRole("region", { name: "Pending requests" });
+  await within(dock).findByRole("heading", { name: "Lisbon or Porto?" });
+
+  // The take over answers once the server has closed the question, as it does (channels/drivers.ts).
+  open = [];
+  closed = [
+    closedCopy(
+      asked,
+      {
+        closedAt: "2026-12-31T10:20:00.000Z",
+        answeredBy: null,
+        via: null,
+        version: null,
+        reason: "taken_over",
+        outcome: "unknown",
+        message: null,
+      },
+      "withdrawn",
+    ),
+  ];
+  await act(() =>
+    new MutationObserver(
+      queryClient,
+      takeOverMutationOptions(queryClient),
+    ).mutate({ conversationId: HERE, expectedRun: 0 }),
+  );
+  // The frame the live stream sends for it (channels/data-changed.ts `announceInboxChanged`).
+  const hint = parseDataChanged(
+    JSON.stringify({
+      changed: ["approvals", "needsYou", "activity", "requests"],
+      organizationId: currentOrganizationId(),
+    }),
+    currentOrganizationId(),
+  );
+  expect(hint).not.toBeNull();
+  act(() => {
+    if (hint) applyHint(queryClient, hint);
+  });
+
+  // The dock is drawn anew once nothing waits in it: read it again.
+  const now = () => view.getByRole("region", { name: "Pending requests" });
+  const shown = await waitFor(() => receiptIn(now(), "q-venue"));
+  expect({
+    asking: within(now()).queryByRole("heading", { name: "Lisbon or Porto?" }),
+    state: shown.getAttribute("data-state"),
+    name: shown.getAttribute("aria-label"),
+  }).toEqual({
+    asking: null,
+    state: "withdrawn",
+    name: "Closed when you took over",
+  });
+  expect(shown.textContent).not.toContain("Dismissed");
 });
 
 test("a request answered in this dock folds away without a receipt of its own", async () => {

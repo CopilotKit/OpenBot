@@ -67,7 +67,7 @@ import {
 } from "../icons";
 import { takeOver as takeOverSubthread } from "../main-chat/api";
 import { offersTakeOver } from "../main-chat/driver";
-import { DOCK_SPOT, useSwapPress } from "../swap-press";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { KINDS, openReadFailed, queries } from "../queries";
 import { readAgain } from "../query-client";
 import { heldAnnouncement } from "../shared-copy/affirmation-words";
@@ -406,7 +406,8 @@ export function RequestDockShown({
     enabled: raisedIn !== null,
   }).data?.conversation;
   /*
-   * TAKE OVER AND STOP, ONE TAP EACH (../swap-press.ts, the dock's spot), as the web app's dock holds them. A second
+   * TAKE OVER AND STOP, ONE TAP EACH (../swap-press.ts, the send spot the driver bar's Take over shares), as the web
+   * app's dock holds them. A second
    * tap of Take over went to the server too, named the run read before the first, and was refused as changed hands.
    * Take over is busy from its tap until the server answers; an approval stays asked after it, and its Stop slides into
    * Take over's spot, so it settles for the rest of that double tap.
@@ -421,11 +422,11 @@ export function RequestDockShown({
         stopping === selected.id),
   );
   const takeOverTap = useSwapPress(takeOverShown ? "take-over" : undefined, {
-    place: DOCK_SPOT,
+    place: SEND_SPOT,
   });
   const stopTap = useSwapPress(
     stopShown ? (takeOverShown ? "stop-after-take-over" : "stop") : undefined,
-    { place: DOCK_SPOT, pending: takeOverTap.busy },
+    { place: SEND_SPOT, pending: takeOverTap.busy },
   );
 
   const openReply = (request: BotRequest) => {

@@ -39,18 +39,15 @@
 /** How long what a press turned a control into ignores presses: GOV.UK's second, Firefox's default. */
 export const SWAP_SETTLE_MS = 1000;
 
-/** The message box's send spot: Send, Stop the Bot, and the driver bar's Take over and Stop that take its place. */
+/**
+ * The message box's send spot: Send, Stop the Bot, and the driver bar's Take over and Stop that take its place. The
+ * decision dock's Take over, and the Stop beside it, take turns here too: one take over in flight however it was
+ * pressed, and the Send it brings settles for the rest of that double press.
+ */
 export const SEND_SPOT = "send-spot";
 
 /** The Computer panel's control spot: Take control and Hand back, and any control drawn beside them there (Stop). */
 export const PANEL_SPOT = "panel-spot";
-
-/**
- * The decision dock's job controls: Take over, and the Stop beside it that slides into its spot once the take over
- * lands (an approval stays asked, so its card stays with Stop and no Take over). Seen in real use: a second press of
- * the dock's Take over went to the server too, and was refused as "changed hands".
- */
-export const DOCK_SPOT = "dock-spot";
 
 /** Where one control stands: what it does now, whether that is settling, and its last press. */
 export type SwapGate = {
