@@ -121,6 +121,7 @@ afterAll(async () => {
 /** A question a Bot asked with a card, as the server lists it: answered in its conversation. */
 function question(id: string, call: string): BotRequest {
   return {
+    id,
     version: 1,
     kind: "question",
     state: "open",

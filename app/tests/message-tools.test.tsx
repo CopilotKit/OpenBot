@@ -532,7 +532,7 @@ describe("day labels", () => {
       content: "pwd printed /workspace.",
     } as Message;
     const timed = (message: Message, hour: number) =>
-      ({ ...message, createdAt: at(31, hour) }) as Message;
+      ({ ...message, createdAt: at(31, hour) }) as unknown as Message;
 
     /** The thread open, then the job carried on: each step's messages as the transcript gets them. */
     async function labelsAfter(steps: Message[][]) {
