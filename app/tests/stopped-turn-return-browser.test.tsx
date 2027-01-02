@@ -144,6 +144,8 @@ type Opening = {
   going: boolean;
   stopped: PromiseWithResolvers<void>;
   history: PromiseWithResolvers<void>;
+  /** The thread so far, which a join brings before what the run says; null while it is held back. */
+  thread: readonly unknown[] | null;
   /** What the run says as it ends, where it isn't stopped. */
   says: readonly unknown[];
 };
@@ -152,6 +154,7 @@ const opened = (): Opening => ({
   going: true,
   stopped: Promise.withResolvers<void>(),
   history: Promise.withResolvers<void>(),
+  thread: null,
   says: [],
 });
 const fresh = (over: Partial<Scene> = {}): Scene => ({
@@ -221,6 +224,12 @@ function joinGoing(opening: Opening): Response {
             }),
           ),
         );
+        if (opening.thread)
+          controller.enqueue(
+            encoder.encode(
+              frame({ type: "MESSAGES_SNAPSHOT", messages: opening.thread }),
+            ),
+          );
         await opening.stopped.promise;
         // Gone already where the page let go of the join as it stopped the run.
         try {
@@ -1268,6 +1277,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
 
         const opening = opened();
         opening.history.resolve();
+        opening.thread = scene.stored;
         scene.opening = opening;
         scene.joinsFailing = 1;
         // Any notice drawn from here on, however briefly.
@@ -1304,6 +1314,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         opening.stopped.resolve();
         await page.getByText(ANSWERED).waitFor({ timeout: 15_000 });
         await composer(page);
+        await expectSettled(() => page.getByText(ASKED).count()).toBe(1);
         await expectSettled(() => stopped.count()).toBe(0);
         expect(
           await page.evaluate(
