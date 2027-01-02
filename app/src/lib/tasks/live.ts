@@ -1,3 +1,4 @@
+import { jobEnded } from "@openbot/shared/job-end";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { readAgain } from "@/lib/channels/row-lists";
 import { type BotTask, taskKeys } from "./queries";
@@ -80,18 +81,38 @@ export function listFeedsCards(queryClient: QueryClient): boolean {
 }
 
 /**
+ * Whether nothing more comes of a job but what its own conversation's turns bring (`taskTurnEdge`):
+ * it has ended, and the line it ended on is kept.
+ */
+function settled(task: BotTask | null): boolean {
+  return (
+    task !== null &&
+    jobEnded(task) !== null &&
+    (Boolean(task.ending) || (task.endings?.length ?? 0) > 0)
+  );
+}
+
+/**
  * Some task moved, and the word doesn't say which (`channelId` narrows it to the tasks a conversation
  * asked for, or that run in it). The task list is read on the same word, and its answer lays every
  * card; only where no screen reads it is each card read, once.
+ *
+ * THE JOBS ON SCREEN ARE READ THEMSELVES, NOW, whatever the list does: a row, a subthread's bar, its
+ * line and its strip, for each job that may still move (`settled`). The list is read to its last
+ * page, after what a screen shows, and held back while this tab's writes settle, so laying the
+ * screen's jobs from it kept a job's end from its open subthread for seconds, and longer on a long
+ * list (`useConversationJobs`). SEEN ON 1.5 (staging). One read per job on screen, joined with one
+ * under way, never one per part that draws it.
  */
 export function tasksMayHaveMoved(
   queryClient: QueryClient,
   channelId?: string,
 ): void {
-  if (listFeedsCards(queryClient)) return;
+  const fed = listFeedsCards(queryClient);
   for (const query of cards(queryClient)) {
     // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
     if (query.state.data === null) continue;
+    if (fed && (!query.isActive() || settled(taskOf(query)))) continue;
     const task = taskOf(query);
     if (
       channelId !== undefined &&

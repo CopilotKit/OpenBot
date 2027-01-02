@@ -152,7 +152,8 @@ import {
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { searchWith } from "@/lib/sidebar-layout/panel-address";
-import { taskListQueryOptions } from "@/lib/tasks/queries";
+import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
+import { subthreadJob } from "@/lib/tasks/queries";
 
 const chatSearchSchema = z.object({
   settings: z.boolean().optional(),
@@ -406,11 +407,11 @@ function RouteComponent() {
     arrival.channelId === channelId ? arrival.nameKnown : Boolean(named?.name);
   const headingEnters = !nameKnownOnArrival;
   const isWatching = watch === true;
-  // A task's own conversation: its details open beside it.
-  const { data: task } = useQuery({
-    ...taskListQueryOptions(),
-    select: (tasks) => tasks.find((one) => one.channelId === channelId),
-  });
+  // A task's own conversation: its details open beside it, as its own read holds it (`useConversationJobs`).
+  const ownJobs = useConversationJobs({ channelId }, true);
+  const task = ownJobs?.length
+    ? (subthreadJob(ownJobs).latest ?? undefined)
+    : undefined;
   const isShowingDetails = details === true && task !== undefined;
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];

@@ -6,7 +6,7 @@ import {
   type TranscriptHead,
   transcriptHead,
 } from "@openbot/shared/transcript-head";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type ReactNode,
   useCallback,
@@ -51,6 +51,7 @@ import {
   dividerRow,
   nextDivider,
 } from "@/lib/main-chat/unread-divider";
+import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
   endedAt,
@@ -67,7 +68,6 @@ import {
   type SeenOnArrival,
   stoppedByYou,
   subthreadJob,
-  taskListQueryOptions,
 } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
@@ -233,12 +233,15 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
    * person stopped, still read "{Bot} is driving" with Take over, because the bar read who drives
    * the subthread and never whether its job was still going.
    */
-  const jobs = useQuery({
-    ...taskListQueryOptions(),
-    enabled: place?.kind === "subthread",
-    select: (tasks) =>
-      subthreadJob(tasks.filter((task) => task.channelId === input.channel.id)),
-  }).data;
+  // Each of its jobs as its own read holds it, not as a row of the whole list (`useConversationJobs`).
+  const ownJobs = useConversationJobs(
+    { channelId: input.channel.id },
+    place?.kind === "subthread",
+  );
+  const jobs = useMemo(
+    () => (ownJobs ? subthreadJob(ownJobs) : undefined),
+    [ownJobs],
+  );
   const job = jobs?.live ?? null;
   const latestJob = jobs?.latest ?? null;
   /*
