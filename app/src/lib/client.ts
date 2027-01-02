@@ -238,8 +238,9 @@ function answeredByAPage(response: Response): boolean {
  * not come through here, and the server does not count them either.
  *
  * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
- * first (`lib/request-lanes.ts`): at 4, a Bot's chat opened cold had its messages wait behind about 35
- * reads of panels that were closed (staging build 345).
+ * first, and a conversation's messages ahead of the rest of what it shows (`lib/request-lanes.ts`): at
+ * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
+ * (staging build 345).
  */
 export const REQUESTS_AT_ONCE = 4;
 
@@ -441,8 +442,13 @@ async function attempt(
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
-      // What can wait goes after the page's own at the browser too (the Fetch Priority API).
-      ...(lane === "later" ? { priority: "low" as const } : {}),
+      // What can wait goes after the page's own at the browser too, and what the screen is there to
+      // show ahead of it (the Fetch Priority API).
+      ...(lane === "later"
+        ? { priority: "low" as const }
+        : lane === "now"
+          ? { priority: "high" as const }
+          : {}),
     };
     /*
      * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`),
