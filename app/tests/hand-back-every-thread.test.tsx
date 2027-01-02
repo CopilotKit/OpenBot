@@ -33,7 +33,7 @@ import { settleReactWork } from "./settle-react-work";
  *   live in the tab that took it over; after a reload, from the server's read; and in another tab,
  *   the moment the live event says who drives it now.
  *
- * FOUND ON STAGING (1.5, build 353): after Take over of a job's thread, a person found Hand back
+ * SEEN IN REAL USE: after Take over of a job's thread, a person found Hand back
  * nowhere: the + that held it still said only "Message options". And a tab that heard of the take over
  * from the live event read the person driving but never that they took it over, so it offered no
  * Hand back until a reload.
@@ -387,7 +387,7 @@ for (const [kind, id] of [
 }
 
 /*
- * FOUND ON STAGING (1.5, build 358): a job's thread named after its Bot gave the dialog "Hand back General
+ * SEEN IN REAL USE: a job's thread named after its Bot gave the dialog "Hand back General
  * Assistant to General Assistant?". The work is the job's own name, else the thread's, never the Bot's own name, so
  * no Bot is said twice, whether the job's Bot is the chat's Bot or another one.
  */

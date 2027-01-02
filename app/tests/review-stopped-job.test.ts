@@ -7,7 +7,7 @@ import {
 import type { BotTask } from "@/lib/tasks/queries";
 
 /*
- * FOR REVIEW NEVER HOLDS A JOB THE PERSON STOPPED. FOUND ON STAGING (1.5, build 347): "List the home
+ * FOR REVIEW NEVER HOLDS A JOB THE PERSON STOPPED. SEEN IN REAL USE: "List the home
  * folder", stopped while it waited on the person at its computer step, still sat under For review with
  * the error mark after its subthread had ended. A stopped job is over at the person's word, with
  * nothing to review or try again (the server's `stoppedByThePerson`), so what it asked before the stop

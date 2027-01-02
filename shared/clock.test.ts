@@ -83,7 +83,7 @@ describe("the clock's answer", () => {
   });
 
   test("a question by the day goes by the date the Bot was told, not by a call to the clock", () => {
-    // Candidate 3 called the clock twice a task for "as of today" and "behind schedule" (PX-53, PX-57):
+    // In real use the Bot called the clock twice a task for "as of today" and "behind schedule" (PX-53, PX-57):
     // the date on the person's message answers those, as ChatGPT's and Codex's date in context does.
     const [, byTheDay, byTheTime] = CURRENT_TIME_TOOL_DESCRIPTION.split(
       /(?<=\.) (?=The note|Call this)/,

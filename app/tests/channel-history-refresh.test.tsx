@@ -998,7 +998,7 @@ test("a task's result said while this tab's own turn is still ending stays on sc
  * own turn is still ending, and the first read once the turn is over doesn't hold it yet. The read
  * the turn's end makes must wait for the line it was held back for, as any read for a Bot's line
  * does, not read once and stop: that left the result, and the card of what the task made, off the
- * screen until the chat was opened again (FOUND IN THE END-TO-END RUN on staging, 1.5 candidate 258).
+ * screen until the chat was opened again (SEEN IN REAL USE).
  */
 test("a task's result said while this tab's own turn is ending comes in once the turn is over, though the store is a beat behind", async () => {
   const reply = {

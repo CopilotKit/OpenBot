@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { type ComponentProps, useContext, useState } from "react";
 import {
   BotMarkdown,
   markdownComponents,
@@ -7,6 +7,27 @@ import {
 } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { GalleryStreamingContext } from "./streaming";
+
+/**
+ * Bold as the reply draws it: a real `strong`, so a screen reader hears the emphasis the Bot meant.
+ * Streamdown's own is a `span` in its semibold weight, which looks bold and says nothing; this keeps
+ * that weight and its name.
+ */
+function Strong({
+  node: _node,
+  className,
+  ...props
+}: ComponentProps<"strong"> & { node?: unknown }) {
+  return (
+    <strong
+      {...props}
+      className={cn("font-semibold", className)}
+      data-streamdown="strong"
+    />
+  );
+}
+
+const cardComponents = { ...markdownComponents, strong: Strong };
 
 /**
  * Text a Bot wrote into a card, drawn the way its reply draws it.
@@ -45,7 +66,7 @@ export function GalleryMarkdown({
   return (
     <BotMarkdown
       className={cn("break-words", className)}
-      components={markdownComponents}
+      components={cardComponents}
       mode={mode}
       // Closing half-written markers only while the arguments still arrive (`BotMarkdown`).
       parseIncompleteMarkdown={streaming}

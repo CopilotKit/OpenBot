@@ -808,7 +808,7 @@ describe.skipIf(!asked)("the new design's subthread list", () => {
     }, 120_000);
 
     /*
-     * FOUND ON STAGING (build 293): a phone's All Bots drew For review and nothing under Subthreads,
+     * SEEN IN REAL USE: a phone's All Bots drew For review and nothing under Subthreads,
      * while a computer listed five. The rows took their scroller from the list's ref, which React
      * sets only after the rows' own first layout: a list opened with its rows already read bound to
      * nothing, measured a window 0px tall and never drew. Rows read after it opened hid it, as they

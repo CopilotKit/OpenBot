@@ -29,7 +29,7 @@ setDefaultTimeout(120_000);
  * while they drive. Hand back names the work and the Bot, goes to the server once on the run last
  * read, and the Bot drives again and carries on with that answer.
  *
- * FOUND ON STAGING (1.5, build 353): after Take over of a job waiting on its question, a person
+ * SEEN IN REAL USE: after Take over of a job waiting on its question, a person
  * looked for Hand back on the bar that had gone and in Conversation options, and found it nowhere:
  * the + that held it still said only "Message options".
  *

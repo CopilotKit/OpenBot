@@ -292,7 +292,7 @@ for (const redesign of [false, true])
   });
 
 /*
- * FOUND ON STAGING (1.5, build 347): once allowed, each job's line said what the card wrote down when
+ * SEEN IN REAL USE: once allowed, each job's line said what the card wrote down when
  * the stop was asked, not where the job stood. Each line reads its job's own record: still at work
  * until the stop lands on it, then Stopped, live, as the server's word that the job changed makes
  * the app read it again; and after a reload, the same.

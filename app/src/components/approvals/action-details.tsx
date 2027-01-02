@@ -123,7 +123,7 @@ export function DetailRows({
 
 /**
  * What a share's card says about the thing it changes, above the text: which message an edit
- * replaces, by its first line (`item`, from the server). FOUND IN CANDIDATE 3 ON STAGING (PX-36): a
+ * replaces, by its first line (`item`, from the server). SEEN IN REAL USE (PX-36): a
  * Slack edit's card showed its raw fields ("channel: … / ts: … / markdown text: …") and no word of
  * which message it changes.
  */

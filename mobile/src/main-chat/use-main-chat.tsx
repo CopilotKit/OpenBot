@@ -46,6 +46,7 @@ import {
 import { DriverBar } from "./driver-bar";
 import { handRowsUnder } from "./hand-row";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
+import { readSubthreadJob, type SubthreadJob } from "./job-end-rows";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
 import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
@@ -139,6 +140,8 @@ export type MainChat = {
   inPlace?: ReactNode;
   /** A Take over the server refused, in its words. */
   notice?: string;
+  /** In a subthread, its job: whether its Bot still drives, how it ended, and where each line it ended on sits. */
+  job?: SubthreadJob;
   /** The middle of the bar heading the screen. */
   title?: ReactNode;
   /** The start of the bar, in a subthread: Back to its Bot. */
@@ -254,6 +257,29 @@ export function useMainChat(input: MainChatInput): MainChat {
         shown.get(message.id),
       ),
     [tags, shown],
+  );
+
+  /*
+   * THE JOB THE BOT DOES IN THIS SUBTHREAD, by the web app's rule (../shared-copy/job-end.ts): the one under way, else
+   * the newest. Once it has ended its Bot no longer drives here, so there is no driver bar and the message box is the
+   * person's; the subthread says how it ended, with the line OpenBot said as it ended and the strip under it
+   * ("{Bot} · Stopped"), until the person writes there again. Each line it ended on stays in the history, at its
+   * moment. FOUND ON 1.5: the phone never read the job, so a job the person stopped kept "{Bot} is driving" with Take
+   * over, and its subthread ended on its last step with nothing saying how it ended.
+   */
+  const jobHere = place?.kind === "subthread";
+  const tasks = useLoad(queries.tasks(), jobHere && Boolean(session)).data;
+  const job = useMemo<SubthreadJob | undefined>(
+    () =>
+      jobHere
+        ? readSubthreadJob(
+            tasks ?? [],
+            input.channelId,
+            input.messages,
+            leadId ?? "",
+          )
+        : undefined,
+    [jobHere, tasks, input.channelId, input.messages, leadId],
   );
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
@@ -413,8 +439,11 @@ export function useMainChat(input: MainChatInput): MainChat {
         setTagged((held) => held.filter((id) => id !== botId)),
     },
     ...(scope ? { scopeLine: <ScopeLine scope={scope} bots={byId} /> } : {}),
-    ...(notice && composerLocked(chat) ? { notice } : {}),
-    ...(composerLocked(chat)
+    ...(job ? { job } : {}),
+    ...(notice && composerLocked(chat) && (job?.driving ?? true)
+      ? { notice }
+      : {}),
+    ...(composerLocked(chat) && (job?.driving ?? true)
       ? {
           inPlace: (
             <DriverBar

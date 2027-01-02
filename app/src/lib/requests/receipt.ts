@@ -150,6 +150,9 @@ export function receiptWords(
     headline = answeredWords(answer.decision as ApprovalChoice);
   else if (answer?.choice)
     headline = RUN_CHOICE_WORDS[answer.choice] ?? "Answered";
+  // A question's answer in words, as given: an option's label, or what the person wrote instead.
+  else if (typeof answer?.response === "string" && answer.response.trim())
+    headline = `Answered “${answer.response.trim()}”`;
   else if (request.state === "answered" || receipt.answeredBy || via !== "none")
     headline = "Answered";
   else headline = "Closed";

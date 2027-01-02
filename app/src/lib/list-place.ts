@@ -3,7 +3,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 /**
  * BACK TO A LIST COMES BACK TO WHERE YOU WERE IN IT, ON THE ROW YOU OPENED.
  *
- * FOUND ON STAGING (1.5, build 354): a finding opened from far down the Inbox, then Back, landed at
+ * SEEN IN REAL USE: a finding opened from far down the Inbox, then Back, landed at
  * the top of the Inbox, with nothing focused. A page the router draws afresh starts at its top, and a
  * list that scrolls in its own element (the Inbox, every configuration page) is not the window, so
  * the browser's own restoration never saw it.

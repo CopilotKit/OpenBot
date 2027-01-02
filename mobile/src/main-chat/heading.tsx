@@ -105,7 +105,7 @@ export function BackToBot({
 }
 
 /**
- * The more (...) button at the end of a main chat's or a subthread's bar: the system's own menu of the rows
+ * The more (...) button at the end of a conversation's bar (a main chat, a subthread, or any other): the system's own menu of the rows
  * ./chat-menu.ts allows, each with what it does.
  */
 export function ChatMenu({
@@ -114,11 +114,14 @@ export function ChatMenu({
   addPeople,
   files = false,
   group = false,
+  shared = false,
   subthread,
   onPress,
 }: {
   /** It opens as a group: People in this group, in Add people's place. */
   group?: boolean;
+  /** It opens as a shared conversation: no Participants. */
+  shared?: boolean;
   kind: ChatPlaceKind;
   botName: string;
   addPeople: boolean;
@@ -134,6 +137,7 @@ export function ChatMenu({
     addPeople,
     files,
     group,
+    shared,
     ...(subthread ? { subthread } : {}),
   });
   return (

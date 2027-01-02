@@ -12,7 +12,7 @@ import { type BotTask, taskKeys } from "./queries";
  * under way), each work event (twice), and every three seconds while it worked, once for each part
  * that drew it.
  *
- * FOUND ON STAGING (build 344, 1 Jan 2027): three short turns with the General Assistant read its
+ * SEEN IN REAL USE (1 Jan 2027): three short turns with the General Assistant read its
  * conversation's tasks 42 times from one tab.
  *
  * Now, as TkDodo's "Using WebSockets with React Query" (6 Jun 2021) and TanStack Query's guides on

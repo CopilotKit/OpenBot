@@ -29,8 +29,8 @@ setDefaultTimeout(120_000);
  *
  * The same for a built-in Bot's work and for a Bot connected over AG-UI: the dock reads who drives
  * from the subthread itself, by its id, never from a page of the main chat's subthreads. Here that
- * page is empty, as it is for work older than its first page or handed out since it was read: on
- * staging builds 261 and 262 that lost Take over from the dock. A newer question from a subthread
+ * page is empty, as it is for work older than its first page or handed out since it was read: in
+ * real use, this lost Take over from the dock. A newer question from a subthread
  * the person drives waits too: the Bot's work still leads, so Take over is on the first card.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/dock-take-over-browser.test.tsx
