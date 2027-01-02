@@ -10,6 +10,7 @@ import type {
 
 import type {
   AppError,
+  ConnectionLineEvent,
   DesktopInstallation,
   FirstTouchReport,
   NudgeEvent,
@@ -212,6 +213,33 @@ export const getRecordNudgeEventMockHandler = (
   );
 };
 
+export const getRecordConnectionLineEventMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ConnectionLineEvent>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, ConnectionLineEvent>(
+    "*/api/v2/organizations/:organizationId/connection-line-events",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ConnectionLineEvent>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
 export const getRecordOnboardingEventMockHandler = (
   overrideResponse?:
     | void
@@ -247,5 +275,6 @@ export const getProductEventsMock = () => [
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),
   getRecordNudgeEventMockHandler(),
+  getRecordConnectionLineEventMockHandler(),
   getRecordOnboardingEventMockHandler(),
 ];

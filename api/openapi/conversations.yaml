@@ -4372,6 +4372,63 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/connection-line-events:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Product events
+      operationId: recordConnectionLineEvent
+      summary: Record that the app's offline line showed, and for how long
+      description: >-
+        Tell OpenBot that the app showed its offline line (the page could not
+        reach OpenBot), what made it show, and how long it showed, so a line
+        that shows while OpenBot is in fact reachable can be seen and
+        counted. OpenBot sends it with the rest of its product telemetry, for
+        the caller, carrying only what made the line show and how long it
+        showed: never an address, a message or an id. Where this OpenBot has
+        product telemetry switched off, a valid report is accepted and
+        dropped.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionLineEvent'
+            examples:
+              checkFoundNoAnswer:
+                $ref: '#/components/examples/ConnectionLineCheck'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/people/me/desktop-installations:
     post:
       tags:
@@ -6193,6 +6250,32 @@ components:
             - desktop
             - mobile
           description: Where the caller saw or copied it.
+    ConnectionLineEvent:
+      type: object
+      description: >-
+        One showing of the app's offline line: what made it show and how long
+        it showed. Names nothing about the person, who is the caller, and
+        nothing about what they were doing.
+      additionalProperties: false
+      required:
+        - trigger
+        - durationMs
+      properties:
+        trigger:
+          type: string
+          enum:
+            - browser
+            - check
+          description: >-
+            browser when the browser said it was offline, check when OpenBot's
+            own check of whether it answers got no answer.
+        durationMs:
+          type: integer
+          minimum: 0
+          maximum: 2592000000
+          description: >-
+            How long the line showed, in milliseconds, up to 30 days. A client
+            sends a longer showing as 30 days.
     NudgeEvent:
       type: object
       description: >-
@@ -10141,6 +10224,9 @@ components:
     NudgeClicked:
       summary: "The caller opened OpenBot's repository from the star card, in OpenBot Desktop."
       value: {"nudge": "star-on-github", "action": "clicked", "place": "card", "surface": "desktop"}
+    ConnectionLineCheck:
+      summary: "The offline line showed for 42 seconds because OpenBot's own check got no answer."
+      value: {"trigger": "check", "durationMs": 42000}
     OnboardingAiViewed:
       summary: "The caller was shown the providers on Your AI, to connect their own AI."
       value: {"step": "ai", "action": "viewed", "connects": "personal"}

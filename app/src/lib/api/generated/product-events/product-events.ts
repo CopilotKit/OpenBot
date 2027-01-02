@@ -11,6 +11,7 @@ import type {
 
 import type {
   AppError,
+  ConnectionLineEvent,
   DesktopInstallation,
   FirstTouchOriginRefusedResponse,
   FirstTouchReport,
@@ -25,6 +26,7 @@ import type {
   ProductEvent,
   RecordAppErrorHeaders,
   RecordAppOpenHeaders,
+  RecordConnectionLineEventHeaders,
   RecordDesktopInstallationHeaders,
   RecordFirstTouchHeaders,
   RecordNudgeEventHeaders,
@@ -1081,6 +1083,145 @@ export const useRecordNudgeEvent = <
   TContext
 > => {
   return useMutation(getRecordNudgeEventMutationOptions(options), queryClient);
+};
+export const getRecordConnectionLineEventUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/connection-line-events`;
+};
+
+/**
+ * Tell OpenBot that the app showed its offline line (the page could not reach OpenBot), what made it show, and how long it showed, so a line that shows while OpenBot is in fact reachable can be seen and counted. OpenBot sends it with the rest of its product telemetry, for the caller, carrying only what made the line show and how long it showed: never an address, a message or an id. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
+ * @summary Record that the app's offline line showed, and for how long
+ */
+export const recordConnectionLineEvent = async (
+  organizationId: string,
+  connectionLineEvent: ConnectionLineEvent,
+  headers: RecordConnectionLineEventHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(getRecordConnectionLineEventUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
+    body: JSON.stringify(connectionLineEvent),
+  });
+};
+
+export const getRecordConnectionLineEventMutationKey = () =>
+  ["recordConnectionLineEvent"] as const;
+
+export const getRecordConnectionLineEventMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordConnectionLineEvent>>,
+    TError,
+    RecordConnectionLineEventMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordConnectionLineEvent>>,
+  TError,
+  RecordConnectionLineEventMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordConnectionLineEventMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordConnectionLineEvent>>,
+    RecordConnectionLineEventMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return recordConnectionLineEvent(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordConnectionLineEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordConnectionLineEvent>>
+>;
+export type RecordConnectionLineEventMutationBody = ConnectionLineEvent;
+export type RecordConnectionLineEventMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordConnectionLineEventMutationVariables = {
+  organizationId: string;
+  data: ConnectionLineEvent;
+  headers: RecordConnectionLineEventHeaders;
+};
+
+/**
+ * Tell OpenBot that the app showed its offline line (the page could not reach OpenBot), what made it show, and how long it showed, so a line that shows while OpenBot is in fact reachable can be seen and counted. OpenBot sends it with the rest of its product telemetry, for the caller, carrying only what made the line show and how long it showed: never an address, a message or an id. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
+ * @summary Record that the app's offline line showed, and for how long
+ */
+export const useRecordConnectionLineEvent = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordConnectionLineEvent>>,
+      TError,
+      RecordConnectionLineEventMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordConnectionLineEvent>>,
+  TError,
+  RecordConnectionLineEventMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordConnectionLineEventMutationOptions(options),
+    queryClient,
+  );
 };
 export const getRecordOnboardingEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/onboarding-events`;
