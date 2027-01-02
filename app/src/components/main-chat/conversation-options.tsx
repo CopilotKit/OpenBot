@@ -1,3 +1,4 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import {
   useInfiniteQuery,
   useMutation,
@@ -49,6 +50,7 @@ import {
   useOffersConversationFiles,
   useSharedConversations,
 } from "@/lib/deployment/queries";
+import { COORDINATOR_WORDS } from "@/lib/inbox/design-words";
 import { failureToastType, loadFailureText } from "@/lib/load-failure";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { queryClient as appQueryClient } from "@/query-client";
@@ -150,8 +152,12 @@ export function ConversationOptions({
   callSlot = null,
 }: {
   channel: AgentChannel;
-  /** The Bot the conversation is headed by: the main chat's own. */
-  bot: { id: string; name: string };
+  /**
+   * The Bot the conversation is headed by, the main chat's own, as `Listed.shown` names it. `checks`:
+   * the coordinator's Bot in the new design, whose settings are Checks across Bots and whose subthreads
+   * go back to the Inbox.
+   */
+  bot: { id: string; name: string; checks?: boolean };
   tools?: HeadTools;
   /** The head's call: no Move to… while one is on; Call here where the head has no room for it. */
   callSlot?: CallSlot | null;
@@ -285,7 +291,10 @@ export function ConversationOptions({
       key: "bot-settings",
       label: "Bot settings",
       icon: <ChatIcon.botSettings />,
-      run: () => openBotSettings(panel, { botId: bot.id, chatId: channel.id }),
+      run: () =>
+        bot.checks
+          ? void navigate({ to: COORDINATOR_WORDS.openPath })
+          : openBotSettings(panel, { botId: bot.id, chatId: channel.id }),
     },
     {
       key: "settings",
@@ -349,13 +358,15 @@ export function ConversationOptions({
     : [
         {
           key: "back",
-          label: `Back to ${bot.name}`,
+          label: bot.checks ? CHECKS_SAID.back : `Back to ${bot.name}`,
           icon: <ChatIcon.back />,
           run: () =>
-            void navigate({
-              to: "/channel/$channelId",
-              params: { channelId: place.lead },
-            }),
+            void (bot.checks
+              ? navigate({ to: CHECKS_SAID.backPath })
+              : navigate({
+                  to: "/channel/$channelId",
+                  params: { channelId: place.lead },
+                })),
         },
         ...people,
         ...toolRows,

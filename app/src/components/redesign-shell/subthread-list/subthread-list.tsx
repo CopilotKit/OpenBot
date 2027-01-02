@@ -57,6 +57,7 @@ import {
   SUBTHREAD_PAGE,
 } from "@/lib/channels/queries";
 import { isUnread, mentionCount } from "@/lib/channels/unread";
+import { useNamedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   useChangesConversationBots,
   useMainChats,
@@ -332,7 +333,8 @@ export function ScopedList({
   const openMain = useOpenMainChat();
   const newSubthread = useStartSubthread();
   const mainChats = useMainChats();
-  const bots = useQuery(agentListQueryOptions()).data;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const bots = useNamedBots(useQuery(agentListQueryOptions()).data);
   const bot =
     scope.kind === "bot"
       ? bots?.find((one) => one.id === scope.botId)

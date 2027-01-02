@@ -77,6 +77,43 @@ export function listedBots<T extends { id: string; hidden?: boolean | null }>(
 export const CHECKS_FROM = "Checks across Bots";
 
 /**
+ * What the new design says in place of the coordinator's Bot, wherever a screen would name a Bot: who
+ * a row or finding is from, who drives a conversation, where Back goes and what Hand back hands to.
+ * Its work is the Inbox's (docs/proactivity.md, "Where the Chief of Staff went"), so no screen names
+ * the Bot ("Chief of Staff") or draws its orb.
+ */
+export const CHECKS_SAID = {
+  /** Who it is from: an Inbox row, a finding's page, the name over its answer. */
+  from: CHECKS_FROM,
+  /** The driver line, in place of "{Bot} is driving": it runs the work, as Inbox-run work reads. */
+  driving: "Run by your checks across Bots",
+  /** Said once the person hands a conversation back to it. */
+  handedBack: "Your checks across Bots run this subthread again.",
+  /** Back from a conversation it runs: to the Inbox, where what it found is, never its hidden chat. */
+  back: "Back to Inbox",
+  backPath: "/inbox",
+  /** The message box's + menu, in a conversation the person took over from it. */
+  handBack: "Hand back to your checks across Bots",
+} as const;
+
+/**
+ * A Bot as a screen names it: its own name, or {@link CHECKS_FROM} and `checks` true for the
+ * coordinator's Bot in the new design. THE ONE RULE for every name a screen says for a Bot.
+ */
+export type ShownName = { name: string; checks: boolean };
+
+export function shownName(
+  botId: string,
+  name: string,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): ShownName {
+  return showsBot(botId, redesign, coordinator)
+    ? { name, checks: false }
+    : { name: CHECKS_FROM, checks: true };
+}
+
+/**
  * The name a row says it is from: the Bot's own, or {@link CHECKS_FROM} for the coordinator's Bot in
  * the new design. Such a row opens the finding, never the Bot.
  */
@@ -86,7 +123,7 @@ export function fromName(
   redesign: boolean,
   coordinator: ReadonlySet<string>,
 ): string {
-  return showsBot(botId, redesign, coordinator) ? name : CHECKS_FROM;
+  return shownName(botId, name, redesign, coordinator).name;
 }
 
 /** The coordinator's own conversation, as getChiefOfStaff names it, when its Bot is left out. */
