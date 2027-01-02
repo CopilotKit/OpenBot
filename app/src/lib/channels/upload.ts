@@ -8,9 +8,9 @@ import {
 import type { Attachment } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { sendRetrying } from "@/lib/api/retrying";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { ClientError } from "@/lib/client";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
-import { organizationSignal } from "@/lib/organizations/current";
 import { oneAtATime } from "./one-at-a-time";
 import { trackUpload } from "./upload-progress";
 
@@ -114,9 +114,9 @@ export async function uploadAttachment({
   uploadGroup,
   fallback,
 }: UploadInput): Promise<Attachment> {
-  // The limits read, every retry and any cleanup belong to the organization where the file was picked.
+  // The limits read, every retry and any cleanup belong to the person and organization that picked it.
   const organization = organizationId();
-  const visit = organizationSignal();
+  const visit = personalSignal();
   const multipart = file.size > PARTS_ABOVE_BYTES && (await partsOffered());
   visit.throwIfAborted();
   if (!multipart) {

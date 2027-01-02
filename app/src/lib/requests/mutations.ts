@@ -11,12 +11,12 @@ import {
 } from "@/lib/api/generated/requests/requests";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { approvalsKey } from "@/lib/approvals";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { uploadAttachment } from "@/lib/channels/upload";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
-import { organizationSignal } from "@/lib/organizations/current";
-import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import {
   forgetAnsweredHere,
   noteAnsweredHere,
@@ -28,15 +28,14 @@ import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 /**
  * Writes to a request: answer it, put it off until Later, bring it back. Each names the version the
  * person saw, and each goes once however often it is pressed: one Idempotency-Key per request and
- * version in that organization. Leaving aborts the visit, including the step between a file
+ * version for that person and organization. Leaving aborts the visit, including the step between a file
  * reaching the server and the answer going out. A second press, or a retry after a dropped
  * connection, is the same write.
  */
 
-const keys = new Map<string, string>();
-keptByThePage(() => keys.clear());
+const keys = personalMemory<string>("openbot:request-write:");
 const keyFor = (write: string, request: BotRequest) => {
-  const name = `${organizationId()}:${write}:${request.id}@${request.version}`;
+  const name = `${write}:${request.id}@${request.version}`;
   let key = keys.get(name);
   if (!key) {
     key = idempotencyKey();
@@ -153,7 +152,7 @@ function notAnswered(
 
 /** Answer a request, at the version the person saw. The answer is the server's to carry to the Bot. */
 export const answerRequestMutationOptions = (queryClient: QueryClient) => {
-  const visit = organizationSignal();
+  const visit = personalSignal();
   return mutationOptions({
     mutationFn: ({
       request,
@@ -180,7 +179,7 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) => {
  * never carries it.
  */
 export const giveFileMutationOptions = (queryClient: QueryClient) => {
-  const visit = organizationSignal();
+  const visit = personalSignal();
   return mutationOptions({
     mutationFn: async ({
       request,
@@ -226,7 +225,7 @@ export const giveFileMutationOptions = (queryClient: QueryClient) => {
 export const dismissQuestionRequestMutationOptions = (
   queryClient: QueryClient,
 ) => {
-  const visit = organizationSignal();
+  const visit = personalSignal();
   return mutationOptions({
     mutationFn: ({
       request,
@@ -257,7 +256,7 @@ export const dismissQuestionRequestMutationOptions = (
 
 /** Put a request off until Later, at the version the person saw. Nothing is decided. */
 export const deferRequestMutationOptions = (queryClient: QueryClient) => {
-  const visit = organizationSignal();
+  const visit = personalSignal();
   return mutationOptions({
     mutationFn: ({ request }: { request: BotRequest }) => {
       visit.throwIfAborted();
@@ -284,7 +283,7 @@ export const deferRequestMutationOptions = (queryClient: QueryClient) => {
 
 /** Bring a request back from Later, so it waits with the rest again. Nothing is decided. */
 export const bringBackRequestMutationOptions = (queryClient: QueryClient) => {
-  const visit = organizationSignal();
+  const visit = personalSignal();
   return mutationOptions({
     mutationFn: ({ request }: { request: BotRequest }) => {
       visit.throwIfAborted();

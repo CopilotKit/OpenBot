@@ -29,6 +29,7 @@ import type {
   BotRequestReceipt,
   TaskListEntry,
 } from "@/lib/api/generated/model";
+import { authKeys } from "@/lib/auth/queries";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inboxKeys, useInbox } from "@/lib/inbox/queries";
@@ -37,6 +38,7 @@ import {
   currentOrganizationId,
   setCurrentOrganization,
 } from "@/lib/organizations/current";
+import { answeredHere } from "@/lib/requests/answered-here";
 import {
   answerRequestMutationOptions,
   giveFileMutationOptions,
@@ -45,6 +47,7 @@ import { requestKeys } from "@/lib/requests/queries";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
+import { SIGNED_IN, signedInForEachTest } from "./signed-in";
 
 /**
  * A CLOSED REQUEST SAYS HOW IT CLOSED, WHEREVER IT SHOWED.
@@ -62,6 +65,7 @@ const ORG = "*/api/v2/organizations/:organizationId";
 const BOT = "ledger";
 const HERE = "conv-here";
 const ME = "sam";
+signedInForEachTest({ ...SIGNED_IN, id: ME });
 
 let open: BotRequest[] = [];
 let closed: BotRequest[] = [];
@@ -182,8 +186,99 @@ function closedCopy(
   };
 }
 
-for (const back of [false, true]) {
-  test(`leaving a file request during upload never answers in a later organization visit (back: ${back})`, async () => {
+test("an answer's receipt and retry key belong to the person who sent it", async () => {
+  const asking = request({ id: "shared", toolCallId: "call-1" });
+  const keys: (string | null)[] = [];
+  const pending = Promise.withResolvers<void>();
+  server.use(
+    http.post(`${ORG}/people/me/requests/:id/answer`, async ({ request }) => {
+      keys.push(request.headers.get("Idempotency-Key"));
+      await pending.promise;
+      return HttpResponse.json({ ...asking, state: "answered" });
+    }),
+  );
+  const answer = () =>
+    new MutationObserver(queryClient, answerRequestMutationOptions(queryClient))
+      .mutate({ request: asking, answer: { response: "Yes" } })
+      .catch(() => undefined);
+  const attempts: Promise<unknown>[] = [];
+  try {
+    attempts.push(answer(), answer());
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(answeredHere(asking)).toBe(true);
+
+    queryClient.setQueryData(authKeys.currentUser(), {
+      ...SIGNED_IN,
+      id: "ben",
+    });
+    const alreadyAnswered = answeredHere(asking);
+    attempts.push(answer());
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect({ alreadyAnswered, reusedKey: keys[2] === keys[0] }).toEqual({
+      alreadyAnswered: false,
+      reusedKey: false,
+    });
+    expect(keys[2]).toBeTruthy();
+    expect(answeredHere(asking)).toBe(true);
+    // The gate reads the same person again while their answer is going through.
+    queryClient.setQueryData(authKeys.currentUser(), {
+      ...SIGNED_IN,
+      id: "ben",
+      name: "Ben Ito",
+    });
+    pending.resolve();
+    expect(await attempts[2]).toMatchObject({
+      id: asking.id,
+      state: "answered",
+    });
+  } finally {
+    pending.resolve();
+    await Promise.all(attempts);
+  }
+});
+
+test("a late answer cannot replace a later person's read of the same request", async () => {
+  const asking = request({ id: "shared" });
+  const pending = Promise.withResolvers<void>();
+  server.use(
+    http.post(`${ORG}/people/me/requests/:id/answer`, async () => {
+      written.push(asking.id);
+      await pending.promise;
+      return HttpResponse.json({ ...asking, state: "answered" });
+    }),
+  );
+  const result = new MutationObserver(
+    queryClient,
+    answerRequestMutationOptions(queryClient),
+  )
+    .mutate({ request: asking, answer: { response: "Yes" } })
+    .catch(() => undefined);
+  try {
+    await waitFor(() => expect(written).toEqual([asking.id]));
+    queryClient.setQueryData(authKeys.currentUser(), {
+      ...SIGNED_IN,
+      id: "ben",
+    });
+    const fresh = { ...asking, version: 2, askedFor: "ben" };
+    queryClient.setQueryData(requestKeys.one(asking.id), fresh);
+    pending.resolve();
+    await result;
+    expect(queryClient.getQueryData(requestKeys.one(asking.id))).toEqual(fresh);
+  } finally {
+    pending.resolve();
+    await result;
+  }
+});
+
+for (const [move, back] of [
+  ["organization", false],
+  ["organization", true],
+  ["account", false],
+  ["account", true],
+] as const) {
+  test(`leaving a file request during upload never answers in a later ${move} visit (back: ${back})`, async () => {
     const before = currentOrganizationId();
     const upload = Promise.withResolvers<void>();
     const here = request({
@@ -235,8 +330,20 @@ for (const back of [false, true]) {
           () => "stopped",
         );
       await waitFor(() => expect(uploads).toEqual(["east"]));
-      setCurrentOrganization("west");
-      if (back) setCurrentOrganization("east");
+      if (move === "organization") {
+        setCurrentOrganization("west");
+        if (back) setCurrentOrganization("east");
+      } else {
+        queryClient.setQueryData(authKeys.currentUser(), {
+          ...SIGNED_IN,
+          id: "ben",
+        });
+        if (back)
+          queryClient.setQueryData(authKeys.currentUser(), {
+            ...SIGNED_IN,
+            id: ME,
+          });
+      }
       upload.resolve();
       const result = await given;
       expect(written).toEqual([]);

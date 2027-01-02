@@ -1,5 +1,5 @@
 import { onOrganizationChange } from "@/lib/organizations/current";
-import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 
 /*
  * WHAT THIS TAB ANSWERED ITSELF.
@@ -12,15 +12,15 @@ import { keptByThePage } from "@/lib/page-memory";
  * call or its interrupt.
  */
 
-const answered = new Set<string>();
+// A different person looking at this same request still needs to see who answered it.
+const answered = personalMemory<true>("openbot:answered-here:");
 onOrganizationChange(() => answered.clear());
-keptByThePage(() => answered.clear());
 
 /** Note an answer sent from this tab, by each name it is known by. */
 export function noteAnsweredHere(
   ...names: readonly (string | null | undefined)[]
 ): void {
-  for (const name of names) if (name) answered.add(name);
+  for (const name of names) if (name) answered.set(name, true);
 }
 
 /** Take the note back: the answer was refused, so whatever closed the request, it wasn't this tab. */
