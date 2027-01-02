@@ -3,8 +3,12 @@
  * `leave` and `removeMember`), said of a conversation, as OpenBot names a shared one. Kept apart from the screen so a
  * test holds them without a phone. It imports types only.
  */
-import type { ConversationMember } from "../api/generated/model";
-import { rowOffers } from "../shared-copy/people-actions";
+import type { Conversation, ConversationMember } from "../api/generated/model";
+import { shownTitle } from "../shared-copy/conversation-title";
+import {
+  leaveConversationOutcome,
+  rowOffers,
+} from "../shared-copy/people-actions";
 import {
   inConversation,
   NOT_SIGNED_IN,
@@ -45,10 +49,16 @@ export function selectedCount(count: number): string {
 /** What a confirmation asks, says and its button. Leaving and taking out always ask first. */
 export type Confirmation = { title: string; body: string; action: string };
 
-export function leaveConfirmation(conversation: string): Confirmation {
+/**
+ * Leave, as the web app's Leave dialog asks it: naming the conversation in quotes by its title
+ * ({@link conversationCalled}), else "this conversation", in the words both apps share (shared-copy/people-actions.ts).
+ */
+export function leaveConfirmation(
+  conversation: string | undefined,
+): Confirmation {
   return {
     title: "Leave this conversation?",
-    body: `You'll lose access to ${conversation}. Everyone else keeps the conversation.`,
+    body: leaveConversationOutcome(conversation),
     action: "Leave",
   };
 }
@@ -185,13 +195,18 @@ export function peopleInOrder<P extends PersonInIt>(
   }));
 }
 
-/** The conversation's name as a confirmation says it: its own, else who is in it. */
+/**
+ * The conversation as a confirmation names it, as the web app's Leave dialog does: its title, what every list calls it
+ * (shared-copy/conversation-title.ts `shownTitle`: its name, else the first words, else who else is in it), never the
+ * name OpenBot gave it from its Bots. Undefined while the conversation isn't read, so the words say "this
+ * conversation".
+ */
 export function conversationCalled(
-  name: string | undefined,
-  others: readonly string[],
-): string {
-  if (name?.trim()) return name.trim();
-  if (others.length === 0) return "this conversation";
-  if (others.length === 1) return others[0] as string;
-  return `${others.slice(0, -1).join(", ")} and ${others.at(-1)}`;
+  conversation:
+    | Pick<Conversation, "summary" | "opening" | "others">
+    | undefined,
+): string | undefined {
+  return conversation
+    ? shownTitle({ ...conversation, main: false }, "")
+    : undefined;
 }

@@ -339,7 +339,7 @@ test("the new design's Notifications: its first rows, then where each kind goes,
       "Progress: OpenBot only",
       "Decisions: Push",
       "Questions: Push · Slack",
-      "Something needs your input: Slack",
+      "Something needs you: Slack",
       "Connector requests: Email",
     ].sort(),
   );
@@ -347,18 +347,15 @@ test("the new design's Notifications: its first rows, then where each kind goes,
   const kinds = rowsShown()
     .map((row) => row.split(":")[0])
     .filter((title) =>
-      [
-        "Progress",
-        "Decisions",
-        "Questions",
-        "Something needs your input",
-      ].includes(title ?? ""),
+      ["Progress", "Decisions", "Questions", "Something needs you"].includes(
+        title ?? "",
+      ),
     );
   expect(kinds).toEqual([
     "Progress",
     "Decisions",
     "Questions",
-    "Something needs your input",
+    "Something needs you",
   ]);
   expect(switchNamed("Proactivity")?.value).toBe(true);
   expect(press("Morning brief")).toEqual(["/morning-brief"]);
@@ -380,7 +377,7 @@ test("a member isn't offered connector requests", async () => {
     appAccessRequest: "all",
   };
   await open(Notifications, () =>
-    rowsShown().some((row) => row.startsWith("Something needs your input")),
+    rowsShown().some((row) => row.startsWith("Something needs you")),
   );
   // Read once more after the role is in, so nothing arrives late.
   await waitUntil(

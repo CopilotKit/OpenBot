@@ -343,10 +343,7 @@ export function RedesignedPeople({
   const mine = bots.data ?? [];
   const iCreated = iStarted(people, me);
   const myOwn = new Set(mine.filter((bot) => bot.mine).map((bot) => bot.id));
-  const title = conversationCalled(
-    conversation.data?.conversation.name,
-    people.filter((person) => person.userId !== me).map(personName),
-  );
+  const title = conversationCalled(conversation.data?.conversation);
 
   const mark = (id: string, on: boolean) =>
     setBusy((now) => {

@@ -248,9 +248,12 @@ describe("the People sheet asks first, in the design's words", () => {
   test("Leave and Remove each confirm, saying what is lost and what stays", () => {
     expect(leaveConfirmation("Q4 planning")).toEqual({
       title: "Leave this conversation?",
-      body: "You'll lose access to Q4 planning. Everyone else keeps the conversation.",
+      body: "You'll lose access to “Q4 planning”. Everyone else keeps the conversation.",
       action: "Leave",
     });
+    expect(leaveConfirmation(undefined).body).toBe(
+      "You'll lose access to this conversation. Everyone else keeps the conversation.",
+    );
     expect(removePersonConfirmation("Grace Hopper")).toEqual({
       title: "Remove Grace Hopper?",
       body: "They'll lose access to this conversation. Previous messages will stay here.",
@@ -265,13 +268,27 @@ describe("the People sheet asks first, in the design's words", () => {
     expect(selectedCount(3)).toBe("3 selected");
   });
 
-  test("a conversation is named by its name, else by who else is in it", () => {
-    expect(conversationCalled("  Q4 planning ", ["Grace"])).toBe("Q4 planning");
-    expect(conversationCalled(undefined, [])).toBe("this conversation");
-    expect(conversationCalled("", ["Grace"])).toBe("Grace");
-    expect(conversationCalled(undefined, ["Grace", "Linus", "Ada"])).toBe(
-      "Grace, Linus and Ada",
+  test("a conversation is named by its title, else by who else is in it, never by its Bots", () => {
+    const others = (names: string[]) => ({ names, more: 0 });
+    expect(
+      conversationCalled({
+        summary: "  Q4 planning ",
+        others: others(["Grace"]),
+      }),
+    ).toBe("Q4 planning");
+    expect(conversationCalled(undefined)).toBeUndefined();
+    expect(conversationCalled({ summary: "", others: others(["Grace"]) })).toBe(
+      "Grace and you",
     );
+    expect(
+      conversationCalled({
+        summary: null,
+        others: others(["Grace", "Linus", "Ada"]),
+      }),
+    ).toBe("Grace, Linus, Ada, and you");
+    expect(
+      conversationCalled({ summary: null, opening: "Plan the offsite" }),
+    ).toBe("Plan the offsite");
   });
 
   test("the reader is You and first; a pending person says they haven't signed in; an unknown status reads as in it", () => {

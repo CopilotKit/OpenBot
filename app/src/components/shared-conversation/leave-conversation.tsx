@@ -1,3 +1,4 @@
+import { leaveConversationOutcome } from "@openbot/shared/people-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { subthreadTitle } from "@/lib/channels/label";
@@ -18,10 +19,8 @@ export const OWNER_CANNOT_LEAVE =
 export const STARTER_CANNOT_LEAVE =
   "You started this group, so you stay in it. You can take others out of it.";
 
-/** What leaving does, naming the conversation when it has a name. */
-export function leaveConversationOutcome(title: string | undefined): string {
-  return `You'll lose access to ${title ? `“${title}”` : "this conversation"}. Everyone else keeps the conversation.`;
-}
+/** What leaving does, naming the conversation when it has a name: the phone's words too. */
+export { leaveConversationOutcome };
 
 /**
  * LEAVE, from anywhere that offers it: the People panel's own row, a chat's options menu, a row's menu

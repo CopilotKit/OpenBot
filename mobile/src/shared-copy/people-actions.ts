@@ -31,6 +31,15 @@
  */
 export const PEOPLE_IN_GROUP = "People in this group";
 
+/**
+ * What leaving does, as Leave asks it in both apps: naming the conversation, in quotes, by its title (what every list
+ * calls it, shared/conversation-title.ts `shownTitle`, never its Bots), else "this conversation". The phone kept its
+ * own, which named the conversation without quotes, and by the name OpenBot gave it from its Bots.
+ */
+export function leaveConversationOutcome(title: string | undefined): string {
+  return `You'll lose access to ${title ? `“${title}”` : "this conversation"}. Everyone else keeps the conversation.`;
+}
+
 /** A person in a shared conversation, as both apps read them from the member list. */
 export type PersonInConversation = {
   id: string;

@@ -20,12 +20,23 @@ export type UpdateKind = Exclude<
   "appAccessRequest"
 >;
 
-/** Each kind of update, in the web app's words (Settings, Notifications), in the order today's screen lists them. */
+/**
+ * Each kind of update, in the web app's words and order (Settings, Notifications: `KIND_LABEL` in
+ * app/src/components/settings/update-routing.tsx, which both of its designs list in that order). The web's words stay
+ * written on its screen, where the screen guide a Bot reads finds them, so the phone keeps this copy, held to the web's
+ * word for word and in order by tests/update-routes-parity.test.ts. The phone's copy had put Decisions first and called
+ * the last kind "Something needs your input" where the web says "Something needs you".
+ */
 export const UPDATE_KINDS: {
   kind: UpdateKind;
   title: string;
   description: string;
 }[] = [
+  {
+    kind: "progress",
+    title: "Progress",
+    description: "Replies and results from work you weren't watching.",
+  },
   {
     kind: "decision",
     title: "Decisions",
@@ -37,24 +48,14 @@ export const UPDATE_KINDS: {
     description: "Things a Bot asked you and is waiting on.",
   },
   {
-    kind: "progress",
-    title: "Progress",
-    description: "Replies and results from work you weren't watching.",
-  },
-  {
     kind: "attention",
-    title: "Something needs your input",
+    title: "Something needs you",
     description: "What your Bots' proactivity found, every Bot in one message.",
   },
 ];
 
-/** The kinds in the new design's order under Where updates go, as the web app lists them there. */
-export const DESIGN_ORDER: UpdateKind[] = [
-  "progress",
-  "decision",
-  "question",
-  "attention",
-];
+/** The kinds in the new design's order under Where updates go: the web app's one order, in both designs. */
+export const DESIGN_ORDER: UpdateKind[] = UPDATE_KINDS.map((each) => each.kind);
 
 /** The address, among the kinds, of an admin's connector requests: the new design's last row of Where updates go. */
 export const CONNECTOR_REQUESTS = "connector-requests";

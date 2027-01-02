@@ -42,6 +42,25 @@ export type NamedPeople = {
 };
 
 /**
+ * Every person the lines can name, by id, from who left the conversation then who is in it now, given in that order: a
+ * later one wins, so one who left and came back is named as they are now. Each is their name, else their address, as
+ * the server gives them; one with neither is held as "", which the words here say as someone who left. The one rule
+ * for the web app's transcript (app/src/lib/groups.ts `namedPeople`) and the phone's (mobile/src/conversation-names.ts):
+ * the phone kept its own, which trimmed a name the web app doesn't and left out a person with neither.
+ */
+export function peopleNamed(
+  people: readonly {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+  }[],
+): Map<string, string> {
+  return new Map(
+    people.map((person) => [person.id, person.name || person.email || ""]),
+  );
+}
+
+/**
  * Who sent a person's line, heading it: "You", their name whether still in it or not, "Deleted user" for a line whose
  * sender deleted their account (it has no sender, or a pseudonym), and "Someone who left" only where the server names
  * them nowhere.
