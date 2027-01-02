@@ -7,6 +7,8 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+// The browser's IndexedDB, to the spec: where the files held for a draft are kept.
+import "fake-indexeddb/auto";
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,6 +17,8 @@ import type { ComposerDraft } from "@/components/channels/composer/draft";
 import {
   conversationDraftKey,
   putWordsInBox,
+  saveHeldFiles,
+  savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { Toaster } from "@/components/ui/toast";
@@ -633,6 +637,56 @@ test("a host that switches people without a page load forgets what the page kept
   // Ben's bug report carries nothing of Ann's.
   expect(recentFailures().map((failure) => failure.path)).not.toContain(
     annsRequest,
+  );
+});
+
+/** The keys of the files held for drafts, as this browser's IndexedDB keeps them. */
+function heldFileKeys(): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open("openbot-composer-drafts", 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore("held-files");
+    };
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const database = opening.result;
+      const reading = database
+        .transaction("held-files", "readonly")
+        .objectStore("held-files")
+        .getAllKeys();
+      reading.onsuccess = () => {
+        database.close();
+        resolve(reading.result.map(String));
+      };
+      reading.onerror = () => {
+        database.close();
+        reject(reading.error);
+      };
+    };
+  });
+}
+
+test("the files the last person held for a draft leave the device when the host switches people", async () => {
+  await runGate();
+  expect(signedInNow()).toBe("person-ann");
+  // Ann picked a file for a draft in a conversation of hers: kept on the device for a reload.
+  const annsHeld = savedDraftKey(
+    conversationDraftKey("anns-other-conversation"),
+  );
+  if (annsHeld === undefined) throw new Error("no key for Ann's draft");
+  saveHeldFiles(annsHeld, [
+    new File(["Ann's offer letter"], "offer.txt", { type: "text/plain" }),
+  ]);
+  await waitFor(async () => expect(await heldFileKeys()).toContain(annsHeld));
+
+  hostPerson = "ben";
+  session = null;
+  await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
+  expect(signedInNow()).toBe("person-ben");
+
+  await waitFor(async () =>
+    expect(await heldFileKeys()).not.toContain(annsHeld),
   );
 });
 
