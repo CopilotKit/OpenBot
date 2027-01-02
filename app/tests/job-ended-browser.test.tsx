@@ -433,7 +433,9 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             '[data-slot="worked-for"] details[open] > :not(summary) [data-running]',
           );
           const reads = async () => {
-            const line = page.locator('[data-slot="worked-for"] summary').first();
+            const line = page
+              .locator('[data-slot="worked-for"] summary')
+              .first();
             if (
               (await line.count()) &&
               !(await page
