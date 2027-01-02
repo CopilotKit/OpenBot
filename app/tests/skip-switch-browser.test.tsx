@@ -412,7 +412,7 @@ describe.skipIf(!asked)(
             SWITCH_REFUSED.files,
           );
           // A file still uploading might have no saved copy. Keep its box and menu mounted.
-          expect(await remove.isVisible()).toBe(true);
+          await expectSettled(() => remove.isVisible()).toBe(true);
           await styleConversation(page);
           await shoot(
             page,
@@ -450,7 +450,7 @@ describe.skipIf(!asked)(
         await still(page);
         // Even navigating to the switcher would unmount and hang up the live conversation.
         expect(page.url()).toBe(chatUrl);
-        expect(await end.isVisible()).toBe(true);
+        await expectSettled(() => end.isVisible()).toBe(true);
         await refusal(page).waitFor();
         await expectSettled(() => refusal(page).innerText()).toBe(
           SWITCH_REFUSED.call,
