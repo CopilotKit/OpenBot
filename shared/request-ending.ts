@@ -59,7 +59,7 @@ export type EndingWords = {
   headline: string;
   /** Who and where: "By you in Slack", "By a standing rule"; empty when nobody answered. */
   by: string;
-  /** What came of it: "Done", "Not done", "Outcome unknown". */
+  /** What came of it: "Done", "Not done", "Outcome unknown"; empty when nobody answered and nothing is known. */
   outcome: string;
   outcomeKind: EndingOutcome;
   via: EndingVia;
@@ -173,7 +173,12 @@ export function requestEnding(request: EndedRequest): EndingWords {
   return {
     headline,
     by,
-    outcome: OUTCOME_WORDS[outcomeKind],
+    /*
+     * Nothing to come of a request nobody answered: its headline is the whole of how it ended. Never
+     * "Outcome unknown" under "Closed when the conversation went on" (staging 345's dock).
+     */
+    outcome:
+      answered || outcomeKind !== "unknown" ? OUTCOME_WORDS[outcomeKind] : "",
     outcomeKind,
     via,
     answered,

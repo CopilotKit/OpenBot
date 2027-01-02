@@ -638,9 +638,9 @@
 }
 
 /*
- * How a request closed while a reply to it was being written: the receipt the server wrote, in the
- * muted ink of the design's decision receipt, beside the words that weren't sent. An earlier reply that
- * failed to send sits in a band of its own above whatever still waits.
+ * What closed somewhere else: the receipt the server wrote, in the muted ink of the design's decision
+ * receipt, above whatever still waits, with one X to put it away. Stacked, never side by side, so the
+ * phone's column reads it whole.
  */
 .request-dock .rd-receipts {
   display: flex;
@@ -683,6 +683,24 @@
 
 .request-dock .rd-reply .rd-receipt {
   margin-top: 8px;
+}
+
+.request-dock .rd-receipts-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--rd-hit);
+  height: var(--rd-hit);
+  margin: -6px -8px 0 0;
+  color: var(--rd-muted);
+}
+
+@media (hover: hover) {
+  .request-dock .rd-receipts-dismiss:hover {
+    color: var(--rd-ink);
+    background: var(--rd-hover);
+  }
 }
 
 @media (hover: hover) {

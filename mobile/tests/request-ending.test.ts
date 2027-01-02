@@ -71,10 +71,12 @@ test("a card's question that ended says the one state the server recorded, and n
   expect(endedRequestOf(closed, "call-later")).toMatchObject({
     headline: "Closed when the conversation went on",
     by: "",
+    outcome: "",
     answered: false,
   });
   expect(endedRequestOf(closed, "call-late")).toMatchObject({
     headline: "Ran out of time",
+    outcome: "",
     answered: false,
   });
   // Still waiting, or not among those read: nothing, and the card says what its conversation says.

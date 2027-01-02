@@ -450,12 +450,13 @@ async function resizeLoops(page: Page, seen: readonly string[]) {
 }
 
 /** A request the server closed without this tab, with the receipt the server writes on it. */
-function withdraw(found: Request | undefined, reason: string) {
+/** Closed by the server, unanswered, `minute` minutes after 11:00 on 31 Dec. */
+function withdraw(found: Request | undefined, reason: string, minute = 0) {
   if (!found) throw new Error("no such request");
   found.state = "withdrawn";
   found.canAnswer = false;
   found.receipt = {
-    closedAt: new Date(Date.UTC(2026, 11, 31, 11)).toISOString(),
+    closedAt: new Date(Date.UTC(2026, 11, 31, 11, minute)).toISOString(),
     answeredBy: null,
     via: null,
     version: null,
@@ -920,7 +921,9 @@ describe.skipIf(!asked)("the dock's control", () => {
         await page.keyboard.press("Enter");
         await expectSettled(() => server.scene().runs.length).toBe(1);
         await page.getByText("On it.").first().waitFor({ timeout: 20_000 });
-        // The two questions close as it goes on: they leave the dock, receipts and all.
+        // The two questions close as it goes on (the city first, the day five minutes on): they leave
+        // the requests, and while the approval still waits they show over it as receipts, the newest
+        // close first, said the one way their cards and Inbox say it, with no "Outcome unknown".
         withdraw(
           api.requests.find((one) => one.id === "city"),
           "moved_on",
@@ -928,6 +931,7 @@ describe.skipIf(!asked)("the dock's control", () => {
         withdraw(
           api.requests.find((one) => one.id === "day"),
           "moved_on",
+          5,
         );
         await readAgain(page);
         await expectSettled(() => dock(page).getAttribute("data-count")).toBe(
@@ -936,14 +940,27 @@ describe.skipIf(!asked)("the dock's control", () => {
         await expectSettled(() => heading(page).textContent()).toBe(
           "Share the report with Marketing",
         );
+        const receipts = () =>
+          dock(page)
+            .locator("[data-slot='request-receipt']")
+            .evaluateAll((all) =>
+              all.map((one) => [
+                one.getAttribute("data-request-id"),
+                one.getAttribute("aria-label"),
+              ]),
+            );
+        await expectSettled(receipts).toEqual([
+          ["day", "Closed when the conversation went on"],
+          ["city", "Closed when the conversation went on"],
+        ]);
         await shoot(page, shots, `dockclean-ended-${engine}-${theme}-${size}`);
-        await expectSettled(() =>
-          dock(page).locator("[data-slot='request-receipt']").count(),
-        ).toBe(0);
 
-        // The last is denied: the dock closes, with nothing left behind.
+        // The last is denied: the dock closes, receipts and all, with nothing left behind.
         await dock(page).getByRole("button", { name: "Deny" }).click();
         await expectSettled(() => dock(page).count()).toBe(0);
+        await expectSettled(() =>
+          page.locator("[data-slot='request-receipts']").count(),
+        ).toBe(0);
         await shoot(page, shots, `dockclean-closed-${engine}-${theme}-${size}`);
         expect(api.answers.map((one) => one.id)).toEqual(["share"]);
 

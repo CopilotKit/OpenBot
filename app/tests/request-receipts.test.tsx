@@ -7,6 +7,10 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  type EndedRequest,
+  requestEnding,
+} from "@openbot/shared/request-ending";
 import { MutationObserver, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -557,14 +561,35 @@ test("every way a request ends takes it out of the dock, and the dock closes whe
   );
   act(() => applyHint(queryClient, { changed: ["requests"] }));
 
-  // Only what still waits is in the dock: one request, and no receipt of any that ended.
+  // Only what still waits is a request in the dock: one. Over it, while it waits, the ones that just
+  // ended show as receipts: the newest closes first, at most three, each said the one way its card
+  // and Inbox say it (shared/request-ending.ts), never "Outcome unknown" for one nobody answered.
   await waitFor(() => expect(dock.getAttribute("data-count")).toBe("1"));
   await within(dock).findByRole("heading", { name: "Which quarter?" });
-  await act(() => settleReactWork());
-  expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
-  expect(dock.querySelector("[data-slot='request-receipts']")).toBeNull();
+  const newest = closed.slice(-3).reverse();
+  await waitFor(() =>
+    expect(
+      [
+        ...dock.querySelectorAll<HTMLElement>("[data-slot='request-receipt']"),
+      ].map((one) => [one.dataset.requestId, one.getAttribute("aria-label")]),
+    ).toEqual(
+      newest.map((one) => {
+        const words = requestEnding(one as EndedRequest);
+        return [
+          one.id,
+          [words.headline, words.outcome].filter(Boolean).join(". "),
+        ];
+      }),
+    ),
+  );
+  expect(newest.map((one) => one.id)).toEqual([
+    "q-no-access",
+    "q-put-down",
+    "q-withdrawn",
+  ]);
+  expect(dock.textContent).not.toContain("Outcome unknown");
 
-  // The last one ends (the conversation went on without it): the dock closes.
+  // The last one ends (the conversation went on without it): the dock closes, receipts and all.
   open = [];
   closed = [
     closedCopy(
@@ -588,6 +613,9 @@ test("every way a request ends takes it out of the dock, and the dock closes whe
   );
   await act(() => settleReactWork());
   expect(view.queryByRole("region", { name: "Pending requests" })).toBeNull();
+  expect(view.container.querySelector("[data-slot='request-receipts']")).toBe(
+    null,
+  );
 });
 
 test("a request answered in this dock folds away without a receipt of its own", async () => {

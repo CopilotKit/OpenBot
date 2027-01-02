@@ -57,7 +57,11 @@ import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import { organizationSignal } from "@/lib/organizations/current";
-import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
+import {
+  answeredHere,
+  noteAnsweredHere,
+  requestNames,
+} from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
 import {
   newestCounted,
@@ -84,10 +88,14 @@ import {
   requestQueryOptions,
   useRequestsServed,
 } from "@/lib/requests/queries";
+import { receiptWords } from "@/lib/requests/receipt";
 import { withdrawnSaid } from "@/lib/requests/which-job";
 import { queryClient } from "@/query-client";
 import { RequestCard, RequestMark } from "./request-card";
 import { RequestReceipt } from "./request-receipt";
+
+/** The most receipts the dock holds at once: the newest, so a stop that closes many can't fill it. */
+const RECEIPTS_SHOWN = 3;
 
 /** Keep a failed earlier reply available to copy, apart from whatever is being written now. */
 type EarlierReply = {
@@ -375,14 +383,72 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const earlier = earlierReplies.find(
     (one) => one.list === listKey && !one.visit.aborted,
   );
-  // Another list (another conversation or Bot): an earlier reply belongs to the one it was written in.
-  const shownList = useRef<string | null>(null);
+  /*
+   * RECENTLY CLOSED, WHILE SOMETHING STILL WAITS. A request that left the list without this tab
+   * answering it (answered on a phone, in Slack, by a rule; out of time; closed when the conversation
+   * went on; its work stopped) shows as a receipt above what still waits, the newest close first, at
+   * most RECEIPTS_SHOWN, worded by the one state words (shared/request-ending.ts) its card and Inbox
+   * use. It is never a request: it takes no place in the order, the count or the paging, and it never
+   * holds the dock open; with nothing left waiting, the dock closes (below).
+   * Compared list to list of the same conversation only, so opening another one closes nothing.
+   */
+  const [closedIds, setClosedIds] = useState<string[]>([]);
+  const before = useRef<{
+    key: string;
+    byId: ReadonlyMap<string, BotRequest>;
+  } | null>(null);
   useEffect(() => {
     if (!on || !open.data) return;
-    const previous = shownList.current;
-    shownList.current = listKey;
-    if (previous !== null && previous !== listKey) setEarlierReplies([]);
-  }, [on, open.data, listKey]);
+    const previous = before.current;
+    before.current = { key: listKey, byId };
+    if (previous?.key !== listKey) {
+      // Another list (another conversation or Bot): what closed, and an earlier reply, were the old one's.
+      if (previous) {
+        setClosedIds([]);
+        setEarlierReplies([]);
+      }
+      return;
+    }
+    const gone = [...previous.byId.values()].flatMap((request) =>
+      byId.has(request.id) || answeredHere(request) ? [] : [request.id],
+    );
+    if (gone.length > 0)
+      setClosedIds((shown) =>
+        [...gone, ...shown.filter((id) => !gone.includes(id))].slice(
+          0,
+          RECEIPTS_SHOWN,
+        ),
+      );
+  }, [on, open.data, byId, listKey]);
+  const closedReads = useQueries({
+    queries: closedIds.map((id) => ({
+      ...requestQueryOptions(id),
+      enabled: on,
+    })),
+  });
+  // Only what the server says is closed, with its receipt: one read again since is dropped.
+  // Several can close between reads. The last one answered goes first, regardless of ask order
+  // or a later correction to an older outcome.
+  const closed = closedReads
+    .flatMap((read) =>
+      read.data && read.data.state !== "open" && read.data.receipt
+        ? [read.data]
+        : [],
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.receipt?.closedAt ?? "") -
+        Date.parse(a.receipt?.closedAt ?? ""),
+    );
+  const newestClosed = closed[0];
+  const newestWords = newestClosed?.receipt
+    ? receiptWords(newestClosed, newestClosed.receipt)
+    : undefined;
+  // Said once, by what it was about and how it closed: "Which city…: Closed when the conversation went on."
+  const newestClosedSaid =
+    newestClosed && newestWords
+      ? `${[`${newestClosed.subject}: ${newestWords.headline}`, newestWords.outcome].filter(Boolean).join(". ")}.`
+      : "";
   const [news, setNews] = useState("");
   /*
    * Said again even when it is the same words: the region is emptied first and filled on the next
@@ -577,6 +643,17 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       `${countWords(count)} pending.${selected ? ` ${selected.subject}` : ""}`,
     );
   }, [state.order.length, state.selectedId, byId]);
+
+  // With nothing left waiting the dock closed: what closed before goes with it, so a request that comes
+  // later opens a dock of its own, not one with old receipts over it.
+  useEffect(() => {
+    if (state.order.length === 0 && !reading) setClosedIds([]);
+  }, [state.order.length, reading]);
+
+  // A request closed somewhere else is said once too, by what it was about and how it closed.
+  useEffect(() => {
+    if (newestClosedSaid) setNews(newestClosedSaid);
+  }, [newestClosedSaid]);
 
   // Brought forward by Review: in view, and lit again from the start (the attribute is the page's).
   useEffect(() => {
@@ -1007,6 +1084,15 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           ? orphan.request
           : undefined
       : undefined;
+  /*
+   * The receipts the dock shows on their own, only while something still waits: the one a reply band
+   * shows is said there instead, and with nothing left to answer the dock closes (the design: "With
+   * none, it closes"), how each ended staying on its card and on Inbox.
+   */
+  const receipts =
+    state.order.length > 0
+      ? closed.filter((request) => request.id !== orphan?.request.id)
+      : [];
 
   if (
     !on ||
@@ -1455,6 +1541,35 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                 </button>
               </div>
             </div>
+          </div>
+        ) : null}
+        {!writing && receipts.length > 0 ? (
+          // What closed somewhere else while it waited here: how it closed, newest first, until put away.
+          <div className="rd-receipts" data-slot="request-receipts">
+            <div className="rd-receipts-list">
+              {receipts.map((request) => (
+                <RequestReceipt
+                  className="rd-receipt"
+                  key={request.id}
+                  request={request}
+                  subject={request.subject}
+                />
+              ))}
+            </div>
+            <button
+              aria-label={
+                receipts.length === 1 ? "Dismiss receipt" : "Dismiss receipts"
+              }
+              className="rd-receipts-dismiss"
+              onClick={() => {
+                setClosedIds([]);
+                focusNext.current = true;
+              }}
+              title="Dismiss"
+              type="button"
+            >
+              <IconX aria-hidden />
+            </button>
           </div>
         ) : null}
         <div

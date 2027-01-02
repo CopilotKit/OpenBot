@@ -401,9 +401,10 @@ test("a question that ended reads the same on its card and on Inbox, however it 
     // One state, said one way: the card's badge is what Inbox's receipt says it ended as.
     const said = badgeOf(card);
     expect(said.length).toBeGreaterThan(0);
-    expect(receipt.getAttribute("aria-label")?.startsWith(`${said}. `)).toBe(
-      true,
-    );
+    const label = receipt.getAttribute("aria-label") ?? "";
+    expect(label === said || label.startsWith(`${said}. `)).toBe(true);
+    // Nobody answered it: nothing is said to have come of it (never "Outcome unknown").
+    if (state === "withdrawn") expect(label).toBe(said);
     expect(receipt.getAttribute("data-state")).toBe(state);
   }
   // Neither card contradicts the server: the answered one is not "not answered".

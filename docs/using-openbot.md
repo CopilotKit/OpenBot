@@ -3471,12 +3471,14 @@ Assistant". Its row in **Inbox** names them the same way. Where you connected mo
 request says which one it acts as, as in "Send email from dana@work.example on Gmail". A request that waits on someone
 else in a shared conversation shows you only who it waits on, with nothing to press.
 
-**When a request ends**, however it ends, it leaves the dock: answered or decided here or anywhere else, out of
-time, closed when the conversation went on without it, its job ended, its Bot removed, or withdrawn. The dock only
-ever holds what still waits on you, and closes when nothing does. How it ended stays in **Inbox**, in a short line
+**When a request ends**, however it ends, it leaves the dock's requests: answered or decided here or anywhere else,
+out of time, closed when the conversation went on without it, its job ended, its Bot removed, or withdrawn. While
+something else still waits, the ones that just ended somewhere else show over it as short receipts, the newest first
+(up to three, with an X to put them away). The dock closes when nothing waits, receipts and all. How it ended stays in **Inbox**, in a short line
 under its row: what was decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was
 stopped), who answered and where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what
-came of it: **Done**, **Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Opened, the row
+came of it: **Done**, **Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown** (one that
+nobody answered has no such line: how it closed is the whole of it). Opened, the row
 says so and offers no answer. Its place in the conversation reads the same as its Inbox row, on the web and on the
 phone: "Answered", "Ran out of time", "Closed when the conversation went on", and who answered and where, so a question you answered never
 reads as unanswered in one place and answered in another. An approval's card in a subthread shows it under its answer. When the work was stopped
