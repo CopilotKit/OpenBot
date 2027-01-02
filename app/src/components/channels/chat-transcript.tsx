@@ -21,8 +21,10 @@ import {
   readBrief,
   readReportShape,
   readTaskReport,
+  supersededAcknowledgements,
 } from "@openbot/shared/orchestration";
 import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
+import { type ReplyAnchors, replyAnchors } from "@openbot/shared/reply-model";
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -62,6 +64,12 @@ import {
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import {
+  CutOffWordContext,
+  cutOffSentence,
+  JobStoppedByYou,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
 import {
   BrowserWaitContext,
   BrowserWaitFor,
@@ -237,7 +245,6 @@ import {
 } from "@/lib/plugins/research-results";
 import {
   asText,
-  CUT_OFF_SENTENCE,
   cutOffStep,
   desktopStepEnding,
   forDisplay,
@@ -284,7 +291,7 @@ import {
   type VisibleChatItem,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
-import { ChatReportAction } from "./chat-report-action";
+import { ChatReportAction, type ReplyModelAsk } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { type Unconfirmed, useUnconfirmedIn } from "./composer/unconfirmed";
 import { transcriptColumn } from "./conversation-columns";
@@ -2097,6 +2104,32 @@ const ON_HOVER =
  * A finished reply's actions (Copy), under the last row of its turn. Drawn by the reply's last words,
  * or, when its turn ends on a line of steps after them, under that line (`actionsAfterSteps`).
  */
+/**
+ * THE CONVERSATION WHOSE REPLIES SAY THEIR MODEL (`ReplyModelLine`, in a reply's menu), and what each
+ * reply is in its thread's messages (`replyAnchors`), read when a reply's menu opens. Provided by
+ * `ChatTranscript` where the transcript is a conversation's; stable while the conversation is the
+ * same, so the memoised rows are not drawn again as the messages change.
+ */
+const ReplyModels = createContext<{
+  conversationId: string;
+  anchors: (replyId: string) => ReplyAnchors;
+} | null>(null);
+
+function useReplyModelAsk(replyId: string): ReplyModelAsk | undefined {
+  const models = useContext(ReplyModels);
+  return useMemo(
+    () =>
+      models
+        ? {
+            conversationId: models.conversationId,
+            replyId,
+            anchors: () => models.anchors(replyId),
+          }
+        : undefined,
+    [models, replyId],
+  );
+}
+
 function ReplyActions({
   copy,
   messageId,
@@ -2126,6 +2159,7 @@ function ReplyActions({
    * beside its bubble, or under the cards or steps its turn ended on.
    */
   const job = readTaskReport(messageId);
+  const model = useReplyModelAsk(messageId);
   if (redesign)
     return (
       <ReplyToolsRow
@@ -2136,6 +2170,7 @@ function ReplyActions({
           ) : undefined
         }
         messageId={messageId}
+        model={model}
         settled={settled}
         threadId={threadId}
       >
@@ -3485,55 +3520,67 @@ export const ToolRow = memo(function ToolRow({
     args: step.toolCall.function.arguments,
     result: step.result,
   }));
+  /*
+   * A step cut off in the latest turn of a conversation whose job the person stopped was cut off by
+   * their Stop: it says "Stopped", the job's word. Any other cut-off nobody chose, "interrupted".
+   */
+  const stoppedByYou = useContext(JobStoppedByYou) && latest;
   return (
-    <TurnInFlightContext.Provider value={inFlight}>
-      <ToolRenderBoundary
-        fallback={<PlainToolLines steps={plain} />}
-        final={plain.every((step) => toolCallFinal(step.args, step.result))}
-        name={only ? toolCallName(only.toolCall.function.name) : ""}
-        resetKey={plain
-          .map(
-            (step) =>
-              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
-          )
-          .join("\u0002")}
-      >
-        <Arriving>
-          {only &&
-          !workAlone &&
-          !drawnAsSteps(steps, isDrawn, {
-            folds: Boolean(folds),
-            openAmongRows: Boolean(expanded && folds),
-          }) ? (
-            <ArgumentsArrivingContext.Provider value={active}>
-              <LineWaiting.Provider value={thinking}>
-                <ToolCallBody
-                  args={only.toolCall.function.arguments}
-                  latest={latest}
-                  name={only.toolCall.function.name}
-                  result={only.result}
-                  spokeAfter={spokeAfter}
-                  toolCallId={only.toolCall.id}
-                />
-              </LineWaiting.Provider>
-              {/* A computer step with a card of its own (a command) that the computer stopped for the person. */}
-              <BrowserWaitFor steps={steps} />
-            </ArgumentsArrivingContext.Provider>
-          ) : !expanded && steps.every(isSubtaskCall) ? (
-            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
-            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
-          ) : (
-            <ToolActivity
-              active={active}
-              expanded={expanded}
-              group={{ kind: "tools", id, steps }}
-              recovered={recovered}
-              {...(thinking ? { thinking } : {})}
-            />
-          )}
-        </Arriving>
-      </ToolRenderBoundary>
-    </TurnInFlightContext.Provider>
+    <CutOffWordContext.Provider
+      value={stoppedByYou ? "stopped" : "interrupted"}
+    >
+      <TurnInFlightContext.Provider value={inFlight}>
+        <ToolRenderBoundary
+          fallback={<PlainToolLines steps={plain} />}
+          final={plain.every((step) => toolCallFinal(step.args, step.result))}
+          name={only ? toolCallName(only.toolCall.function.name) : ""}
+          resetKey={plain
+            .map(
+              (step) =>
+                `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+            )
+            .join("\u0002")}
+        >
+          <Arriving>
+            {only &&
+            !workAlone &&
+            !drawnAsSteps(steps, isDrawn, {
+              folds: Boolean(folds),
+              openAmongRows: Boolean(expanded && folds),
+            }) ? (
+              <ArgumentsArrivingContext.Provider value={active}>
+                <LineWaiting.Provider value={thinking}>
+                  <ToolCallBody
+                    args={only.toolCall.function.arguments}
+                    latest={latest}
+                    name={only.toolCall.function.name}
+                    result={only.result}
+                    spokeAfter={spokeAfter}
+                    toolCallId={only.toolCall.id}
+                  />
+                </LineWaiting.Provider>
+                {/* A computer step with a card of its own (a command) that the computer stopped for the person. */}
+                <BrowserWaitFor steps={steps} />
+              </ArgumentsArrivingContext.Provider>
+            ) : !expanded && steps.every(isSubtaskCall) ? (
+              // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+              <SubtaskRows
+                active={active}
+                group={{ kind: "tools", id, steps }}
+              />
+            ) : (
+              <ToolActivity
+                active={active}
+                expanded={expanded}
+                group={{ kind: "tools", id, steps }}
+                recovered={recovered}
+                {...(thinking ? { thinking } : {})}
+              />
+            )}
+          </Arriving>
+        </ToolRenderBoundary>
+      </TurnInFlightContext.Provider>
+    </CutOffWordContext.Provider>
   );
 }, sameToolRow);
 
@@ -3598,6 +3645,8 @@ export function ServerToolLine({
   const running = result === undefined;
   // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
   const waiting = useContext(LineWaiting);
+  // Cut off by the person's Stop, or by nothing anyone chose (`CutOffWordContext`).
+  const cutOffWord = useCutOffWord();
   // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
   const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
@@ -3701,7 +3750,7 @@ export function ServerToolLine({
       ? undefined
       : interrupted
         ? // What the Bot was told is for the Bot. The person is told what happened.
-          CUT_OFF_SENTENCE
+          cutOffSentence(cutOffWord)
         : held
           ? HELD_FOR_CHECK_SENTENCE
           : unoffered
@@ -4206,7 +4255,11 @@ export function ChatTranscript({
   // Where the dock draws what a task waits for, its "needs you" line draws nothing (`drawn-once.ts`).
   const dockOwnsQuestions = useDockOwnsQuestions();
   const messages = withoutDockQuestions(
-    withoutHidden(allMessages, hiddenMessages),
+    withoutHidden(
+      withoutHidden(allMessages, hiddenMessages),
+      // A Stop is one message: its receipt gives way to its outcome (`supersededAcknowledgements`).
+      supersededAcknowledgements(allMessages.map((message) => message.id)),
+    ),
     dockOwnsQuestions,
   );
   const isDrawn = useDrawnTool();
@@ -4329,6 +4382,32 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * In a conversation, each reply's menu says which model wrote it (`ReplyModelLine`). What a reply
+   * is in the thread's messages is worked out from the messages drawn when its menu opens, not on
+   * every render, and the context stays the same object while the conversation does.
+   */
+  const thread = useRef({ messages: allMessages, replies });
+  thread.current = { messages: allMessages, replies };
+  const replyModels = useMemo(
+    () =>
+      conversationId
+        ? {
+            conversationId,
+            anchors: (replyId: string) =>
+              replyAnchors(
+                thread.current.messages.map((message) => ({
+                  id: message.id,
+                  person: message.role === "user",
+                  carried: answeredBy(message.id) !== null,
+                })),
+                new Set(thread.current.replies.keys()),
+                replyId,
+              ),
+          }
+        : null,
+    [conversationId],
+  );
   /*
    * When a reply whose actions are drawn away from it (under a line of steps, or a card) was written,
    * by the history store's time, so its time stays beside its Copy wherever that is drawn.
@@ -5406,7 +5485,7 @@ export function ChatTranscript({
     (item) =>
       item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
   );
-  return (
+  const transcript = (
     <ArrivalsLive hasConnector={hasConnector}>
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
@@ -5682,5 +5761,12 @@ export function ChatTranscript({
         </FolderNamesContext.Provider>
       </BrowserWaitContext.Provider>
     </ArrivalsLive>
+  );
+  return replyModels ? (
+    <ReplyModels.Provider value={replyModels}>
+      {transcript}
+    </ReplyModels.Provider>
+  ) : (
+    transcript
   );
 }

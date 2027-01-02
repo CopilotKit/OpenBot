@@ -28,6 +28,7 @@ import {
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
 import { loadFailureText } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+import { TraceCache, TraceRunPager } from "./trace-cache";
 import { UsageFailure, useModelName } from "./usage-parts";
 
 /**
@@ -49,10 +50,13 @@ export function BotRunTraceView({
   botId,
   runId,
   onBack,
+  onOpenRun,
 }: {
   botId: string;
   runId: string;
   onBack: () => void;
+  /** Open another run of the same conversation: the runs before and after this one. */
+  onOpenRun?: (runId: string) => void;
 }) {
   const trace = useQuery(botRunTraceQueryOptions(botId, runId));
   return (
@@ -76,7 +80,7 @@ export function BotRunTraceView({
           own="Couldn't load this run's trace. Try again in a moment."
         />
       ) : (
-        <TraceBody botId={botId} trace={trace.data} />
+        <TraceBody botId={botId} onOpenRun={onOpenRun} trace={trace.data} />
       )}
     </section>
   );
@@ -88,7 +92,15 @@ const FORMATS: readonly { format: BotTraceFormat; label: string }[] = [
   { format: "transcript", label: "Readable transcript" },
 ];
 
-function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
+function TraceBody({
+  botId,
+  trace,
+  onOpenRun,
+}: {
+  botId: string;
+  trace: BotRunTrace;
+  onOpenRun?: ((runId: string) => void) | undefined;
+}) {
   const viewerId = useViewerId();
   const total = Math.max(
     1,
@@ -124,6 +136,9 @@ function TraceBody({ botId, trace }: { botId: string; trace: BotRunTrace }) {
             This run's tool calls, skills and code runs couldn't be read, so the
             trace shows its model calls.
           </p>
+        ) : null}
+        {onOpenRun ? (
+          <TraceRunPager onOpen={onOpenRun} run={trace.conversationRun} />
         ) : null}
       </Card>
       <Card className="flex flex-col px-4 pt-2 pb-3" data-slot="trace-steps">
@@ -214,6 +229,11 @@ function TraceStep({ step, total }: { step: BotRunTraceStep; total: number }) {
           </span>
         </span>
       </button>
+      {step.kind === "model" && step.tokens ? (
+        <div className="pb-3 pl-5.5">
+          <TraceCache step={step} />
+        </div>
+      ) : null}
       {open ? (
         <div className="flex flex-wrap gap-3 pb-3 pl-5.5" id={panel}>
           <Payload label="Input" value={step.input} />

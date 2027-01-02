@@ -174,7 +174,7 @@ async function open(theme: Theme, width: number) {
   // The finished task's link has gone; its result carries Inspect work instead.
   await page
     .locator(
-      `a[data-slot=quiet-thread][aria-label="Inspect work: ${TITLES.done}"]`,
+      `a[data-slot=quiet-thread][aria-label="Subthread: Inspect work: ${TITLES.done}"]`,
     )
     .waitFor({ state: "attached", timeout: 15_000 });
   await page
@@ -296,7 +296,7 @@ describe.skipIf(!asked)("a Bot's hand-off in the new design", () => {
               ),
           ).toEqual([
             {
-              name: `Inspect work: ${TITLES.done}`,
+              name: `Subthread: Inspect work: ${TITLES.done}`,
               href: "/channel/c-done",
               inResult: true,
             },

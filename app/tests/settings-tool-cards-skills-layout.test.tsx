@@ -24,6 +24,7 @@ import {
   testId,
 } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -100,29 +101,29 @@ const SKILLS = [
 
 const ME = personLearning("me");
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "admin",
+      personal: false,
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   if (path === `${ORGANIZATION}/deployment`) return deploymentBody();
   if (path === `${ORGANIZATION}/people/me`)
     return {
       person: personBody({ ...DANA, role: "admin" as never }),
       openbotVersion: "v1.4.0",
-    };
-  if (path === "/api/v2/people/me/organizations")
-    return {
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "admin",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     };
   if (path === SKILLS_PATH)
     return { skills: SKILLS.map(skillBody), nextCursor: null };

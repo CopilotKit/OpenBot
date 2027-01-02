@@ -5,8 +5,11 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
+  isCancelledError,
+  type Query,
   QueryClient,
   QueryClientContext,
+  type QueryKey,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
@@ -515,7 +518,12 @@ function cameInThroughEntryAddress(): boolean {
     .some((pair) => pair.trim().startsWith(`${INSTALL_ENTERED_COOKIE}=`));
 }
 
-export async function readDeployment(options: {
+/**
+ * The API's `deployment`, asked of the server once. Only the shared read ({@link deploymentReadQueryOptions})
+ * and the connection check (`askWhetherOpenBotAnswers`) call it: every answer taken from the deployment
+ * reads it through {@link askDeployment}.
+ */
+async function readDeployment(options: {
   signal?: AbortSignal;
   fallback: string;
 }): Promise<Deployment> {
@@ -543,6 +551,137 @@ export async function readDeployment(options: {
   }
 }
 
+/**
+ * THE ONE READ OF THE DEPLOYMENT, SHARED BY EVERY ANSWER TAKEN FROM IT: the design, the capabilities,
+ * the attachment limits, what the server offers the person, the sign-in options and the rest. Each of
+ * those is its own query, with its own freshness, and each asks through this one
+ * ({@link askDeployment}), so callers asking at the same moment, and while it waits to try again, are
+ * one request, and it is retried on one schedule: the app's (query-client.ts), once, after an
+ * exponential wait drawn at random. Past that, the page that says OpenBot isn't answering asks again
+ * (components/layout/unavailable-page.tsx), and that too is one request.
+ *
+ * FOUND ON STAGING, 1 JAN 2027, with the read answering 503: about 21 requests in 10 seconds where the
+ * design's wait says 2 s, doubling. Each answer read the deployment itself and retried on its own, so
+ * every step of the wait asked the server once per answer on the page.
+ *
+ * Never fresh: an answer that is read again (a minute on, the tab looked at again, a refusal that says
+ * it changed) asks the server again, whatever freshness the client gives queries by default. Keyed by
+ * the organization it is asked in (`readDeployment`): signed out, `default`.
+ */
+export function deploymentReadQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.read(currentOrganizationId()),
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      readDeployment({
+        signal,
+        fallback: "Couldn't load what OpenBot can do.",
+      }),
+  });
+}
+
+/** A count that moves on at each invalidation and each read begun, to tell which came first. */
+let moment = 0;
+/** When each query was last invalidated, and when each read of the deployment began, as `moment`s. */
+const invalidatedAt = new WeakMap<Query, number>();
+const begunAt = new WeakMap<Query, number>();
+const noting = new WeakSet<QueryClient>();
+
+/** Keep, for `client`, when each query is invalidated and each read of the deployment begins. */
+function noteChanges(client: QueryClient): void {
+  if (noting.has(client)) return;
+  noting.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type === "invalidate")
+      invalidatedAt.set(event.query, ++moment);
+    else if (
+      event.action.type === "fetch" &&
+      event.query.queryKey[0] === deploymentKeys.all[0] &&
+      event.query.queryKey[1] === "read"
+    )
+      begunAt.set(event.query, ++moment);
+  });
+}
+
+/**
+ * AN ANSWER READ AGAIN BECAUSE IT CHANGED IS NEVER TAKEN FROM A READ BEGUN BEFORE THE CHANGE. An
+ * answer is invalidated when the server has just said it changed (a refusal for Bot Admin,
+ * query-client.ts and lib/bot-admin/refused.ts). Joined to the read already on its way, it took the
+ * old answer and kept it as fresh. Here it waits for that read to land, and the read after it is
+ * begun afresh, one read shared by every answer waiting the same way.
+ *
+ * FOUND IN REVIEW (1 Jan 2027). The one read stays shared at every other time, as page loads ask.
+ */
+async function readBegunSince(
+  client: QueryClient,
+  readKey: QueryKey,
+  asker: QueryKey | undefined,
+): Promise<void> {
+  if (asker === undefined) return;
+  const cache = client.getQueryCache();
+  const asking = cache.find({ queryKey: asker, exact: true });
+  const read = cache.find({ queryKey: readKey, exact: true });
+  const changed = asking ? invalidatedAt.get(asking) : undefined;
+  if (
+    !read ||
+    changed === undefined ||
+    read.state.fetchStatus !== "fetching" ||
+    (begunAt.get(read) ?? 0) > changed
+  )
+    return;
+  await new Promise<void>((landed) => {
+    const stop = cache.subscribe((event) => {
+      if (event.query !== read || read.state.fetchStatus === "fetching") return;
+      stop();
+      landed();
+    });
+  });
+}
+
+/**
+ * The deployment, for one answer's query: the shared read ({@link deploymentReadQueryOptions}),
+ * joined while it is on its way or waiting to try again, else asked afresh. A failure the server put
+ * no sentence to is said in the asker's words (`fallback`), as when each asked on its own.
+ *
+ * The asker's own query sets `retry: false`: the shared read has already tried again, and an answer
+ * retrying on its own would ask the server once more for each answer on the page.
+ */
+export async function askDeployment(
+  client: QueryClient,
+  fallback: string,
+  /** The asking query's own key, from its `queryFn`'s context: read afresh once it was invalidated. */
+  asker?: QueryKey,
+): Promise<Deployment> {
+  noteChanges(client);
+  const options = deploymentReadQueryOptions();
+  try {
+    await readBegunSince(client, options.queryKey, asker);
+    try {
+      return await client.fetchQuery(options);
+    } catch (error) {
+      // The shared read was called off (`cancelQueries`) before it answered: it is asked afresh.
+      if (!isCancelledError(error)) throw error;
+      return await client.fetchQuery(options);
+    }
+  } catch (error) {
+    if (
+      error instanceof ClientError &&
+      error.said === undefined &&
+      error.message !== fallback
+    )
+      throw new ClientError(
+        fallback,
+        error.status,
+        error.code,
+        error.body,
+        error.retryAfterMs,
+        error.authenticate,
+      );
+    throw error;
+  }
+}
+
 /** An app as `compatibility` reads it: its kind, its release, and the API versions it speaks. */
 export type CompatibleApp = {
   kind: ClientKind;
@@ -555,6 +694,9 @@ export const THIS_APP: CompatibleApp = { kind: "web", version: RELEASE };
 
 export const deploymentKeys = {
   all: ["deployment"] as const,
+  /** The one read of the server's `deployment` every answer below is taken from. */
+  read: (organizationId: string | undefined) =>
+    ["deployment", "read", organizationId ?? null] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   sharedConversations: (organizationId: string | undefined) =>
@@ -599,12 +741,15 @@ export function deploymentCompatibilityQueryOptions(
     queryKey: deploymentKeys.compatibility(app),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<Compatibility> =>
+    // The shared read retries, once for every answer (`askDeployment`).
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<Compatibility> =>
       compatibility(
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load which apps OpenBot serves.",
-        }),
+        await askDeployment(
+          client,
+          "Couldn't load which apps OpenBot serves.",
+          queryKey,
+        ),
         app,
       ),
   });
@@ -658,11 +803,16 @@ export function sharedConversationsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<SharedConversationsOffer> => {
-      const deployment = await readDeployment({
-        signal,
-        fallback: "Couldn't load what OpenBot offers you.",
-      });
+    retry: false,
+    queryFn: async ({
+      client,
+      queryKey,
+    }): Promise<SharedConversationsOffer> => {
+      const deployment = await askDeployment(
+        client,
+        "Couldn't load what OpenBot offers you.",
+        queryKey,
+      );
       const offered = deployment.sharedConversations === true;
       return {
         offered,
@@ -725,12 +875,14 @@ export function botAdminQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).botAdmin === true,
   });
 }
@@ -760,13 +912,15 @@ export function redesignQueryOptions() {
       organization === undefined ? undefined : rememberedDesign(organization),
     // Kept from an earlier visit: read again from the server as soon as anything asks.
     initialDataUpdatedAt: 0,
-    queryFn: async ({ signal }): Promise<boolean> => {
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> => {
       const offered =
         (
-          await readDeployment({
-            signal,
-            fallback: "Couldn't load what OpenBot offers you.",
-          })
+          await askDeployment(
+            client,
+            "Couldn't load what OpenBot offers you.",
+            queryKey,
+          )
         ).redesign === true;
       if (organization !== undefined) rememberDesign(organization, offered);
       designAnswered();
@@ -896,12 +1050,14 @@ export function sharedConversationAttachmentsQueryOptions() {
     queryKey: deploymentKeys.sharedConversationAttachments(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).sharedConversationAttachments === true,
   });
 }
@@ -923,12 +1079,14 @@ export function personalOrderQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).personalOrder === true,
   });
 }
@@ -950,12 +1108,14 @@ export function subthreadListQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<boolean> =>
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<boolean> =>
       (
-        await readDeployment({
-          signal,
-          fallback: "Couldn't load what OpenBot offers you.",
-        })
+        await askDeployment(
+          client,
+          "Couldn't load what OpenBot offers you.",
+          queryKey,
+        )
       ).subthreadList === true,
   });
 }
@@ -982,11 +1142,13 @@ export function attachmentLimitsQueryOptions() {
     queryKey: deploymentKeys.attachmentLimits(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<AttachmentReading> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load how large a file may be.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<AttachmentReading> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load how large a file may be.",
+        queryKey,
+      );
       return {
         limits: attachmentLimitsFrom(body.attachmentLimits),
         readsWhole: body.attachmentsReadWhole === true,
@@ -1010,11 +1172,13 @@ export function desktopSignInsQueryOptions() {
     queryKey: deploymentKeys.desktopSignIns(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<readonly string[]> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load which sign-ins OpenBot serves.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<readonly string[]> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load which sign-ins OpenBot serves.",
+        queryKey,
+      );
       return body.desktopSignIns ?? [];
     },
   });
@@ -1129,11 +1293,13 @@ export function deploymentCapabilitiesQueryOptions() {
     staleTime: Number.POSITIVE_INFINITY,
     // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
     gcTime: KEPT_WHILE_OPEN,
-    queryFn: async ({ signal }): Promise<DeploymentCapabilities> => {
-      const body = await readDeployment({
-        signal,
-        fallback: "Couldn't load what OpenBot can do.",
-      });
+    retry: false,
+    queryFn: async ({ client, queryKey }): Promise<DeploymentCapabilities> => {
+      const body = await askDeployment(
+        client,
+        "Couldn't load what OpenBot can do.",
+        queryKey,
+      );
       const dataChanged = Array.isArray(body.dataChanged)
         ? body.dataChanged.filter(
             (kind): kind is string => typeof kind === "string",

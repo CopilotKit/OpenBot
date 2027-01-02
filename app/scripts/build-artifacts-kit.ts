@@ -303,10 +303,12 @@ const syncExternalStoreAsEsm: Plugin = {
 };
 
 /**
- * Each of the app's icons is one `defineIcon(...)` call, which makes a component and nothing else.
- * Marked `@__PURE__` in what @openbot/ui ships, a page's bundler leaves out every icon the page
- * doesn't draw, so a page that draws one icon carries that one glyph and not the whole set (a
- * primitive's own icon, Dialog's close, included).
+ * Each of the app's icons is one `defineIcon(...)` or `drawIcon(...)` call, which makes a component
+ * and nothing else. Marked `@__PURE__` in what @openbot/ui ships, a page's bundler leaves out every
+ * icon the page doesn't draw, so a page that draws one icon carries that one glyph and not the whole
+ * set (a primitive's own icon, Dialog's close, included). Every call is marked, wherever it stands:
+ * an export of its own, or a member of a group such as `ListIcon` (an unmarked call in a group kept
+ * every icon of it in every page that drew any icon).
  */
 const iconsArePure: Plugin = {
   name: "icons-are-pure",
@@ -314,8 +316,8 @@ const iconsArePure: Plugin = {
     pluginBuild.onLoad({ filter: /components\/icons\/index\.tsx$/ }, (args) => {
       const source = readFileSync(args.path, "utf8");
       const marked = source.replace(
-        /=(\s*)defineIcon\(/g,
-        "=$1/* @__PURE__ */ defineIcon(",
+        /(?<![\w$.]|function\s+)(defineIcon|drawIcon)\(/g,
+        "/* @__PURE__ */ $1(",
       );
       if (marked === source) fail(`${args.path} defines no icon`);
       return { contents: marked, loader: "tsx" };

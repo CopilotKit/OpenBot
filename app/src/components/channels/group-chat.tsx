@@ -138,6 +138,7 @@ import {
 import { newId } from "@/lib/new-id";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
 import { waitingSaid } from "@/lib/requests/drawn-once";
+import { HeldForRequestError } from "@/lib/requests/held-for";
 import { requestKeys } from "@/lib/requests/queries";
 import { sentFilesOf } from "@/lib/shared-conversations/sent-files";
 import { labelledLines } from "@/lib/shared-conversations/speakers";
@@ -288,6 +289,8 @@ function GroupChatHere({
       await first?.();
       await send.mutateAsync(input);
     } catch (error) {
+      // Held for a request, not failed: nothing to settle or say (lib/requests/held-for.ts).
+      if (error instanceof HeldForRequestError) throw error;
       const said = await settleUnsent(
         error,
         () => holdsMessage(channelId, input.id),
@@ -1406,18 +1409,28 @@ function GroupChatHere({
                 const addFirst = redesign
                   ? taggedBots(draft).filter((id) => !inItIds.includes(id))
                   : [];
-                await sendMessage(
-                  {
-                    ...sendInputOf(shared, id, draft),
-                    ...(files.length ? { files } : {}),
-                  },
-                  addFirst.length
-                    ? async () => {
-                        for (const botId of addFirst)
-                          await addBot.mutateAsync(botId);
-                      }
-                    : undefined,
-                );
+                try {
+                  await sendMessage(
+                    {
+                      ...sendInputOf(shared, id, draft),
+                      ...(files.length ? { files } : {}),
+                    },
+                    addFirst.length
+                      ? async () => {
+                          for (const botId of addFirst)
+                            await addBot.mutateAsync(botId);
+                        }
+                      : undefined,
+                  );
+                } catch (error) {
+                  /*
+                   * Held for a request (lib/requests/held-for.ts): the words go back in the box
+                   * (composer.tsx) and the request comes forward, said again to a screen reader.
+                   */
+                  if (error instanceof HeldForRequestError)
+                    requestDock.messageSent(error.held.requestId);
+                  throw error;
+                }
               }}
             />
           )}

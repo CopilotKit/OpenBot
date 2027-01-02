@@ -30,7 +30,6 @@ import {
   savedDraftKey,
 } from "@/components/channels/composer/saved-draft";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
-import { DeleteForEveryoneDialog } from "@/components/channels/delete-for-everyone-dialog";
 import { MoveConversationDialog } from "@/components/channels/move-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
 import { askForOptions } from "@/components/main-chat/conversation-options-request";
@@ -910,28 +909,8 @@ export function ScopedList({
           open
         />
       ) : null}
-      {deleting?.channel.shared === true ? (
-        <DeleteForEveryoneDialog
-          channelId={deleting.id}
-          onDeleted={deleted}
-          leave={
-            deleting.id === openId
-              ? () =>
-                  scope.kind === "bot"
-                    ? openMain.open(scope.botId)
-                    : navigate({ to: "/" })
-              : undefined
-          }
-          onOpenChange={(next) => {
-            if (next) return;
-            const gone = deleting;
-            setDeleting(null);
-            if (lastPressWasKey()) focusAfter(gone.id, neighbour(gone));
-          }}
-          open
-          title={deleting.title}
-        />
-      ) : deleting && mayDeleteConversation(deleting.channel) ? (
+      {/* One Delete for every conversation: in a shared one it takes only this person out. */}
+      {deleting && mayDeleteConversation(deleting.channel) ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           onDeleted={deleted}

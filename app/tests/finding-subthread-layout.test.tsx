@@ -96,7 +96,12 @@ async function open(
   engine: string,
   theme: (typeof THEMES)[number],
   window: { width: number; height: number },
-  scene: "answered" | "failed" | "refused" | "helper" = "answered",
+  scene:
+    | "answered"
+    | "failed"
+    | "refused"
+    | "helper"
+    | "itemfailed" = "answered",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -137,7 +142,7 @@ async function open(
     .waitFor();
   if (scene !== "answered")
     await page.getByRole("button", { name: "Try again" }).waitFor();
-  if (scene !== "failed")
+  if (scene !== "failed" && scene !== "itemfailed")
     await page.getByText("Nothing else in the document").waitFor();
   await style(page);
   await page.evaluate(() => document.fonts.ready);
@@ -381,7 +386,11 @@ describe.skipIf(!asked)(
                 const answer = document.querySelector(
                   '[data-message-id="answer"]',
                 );
-                const box2 = document.querySelector("textarea");
+                // The message box: the textarea drawn, never a hidden one used to size it.
+                const box2 =
+                  [...document.querySelectorAll("textarea")]
+                    .filter((one) => one.getBoundingClientRect().height > 0)
+                    .pop() ?? null;
                 return {
                   count: alerts.length,
                   said: failed?.textContent ?? "",
@@ -400,6 +409,64 @@ describe.skipIf(!asked)(
               expect(drawn.afterAnswer).toBe(true);
               expect(drawn.overBox).toBe(true);
               expect(drawn.inside).toBe(true);
+            } finally {
+              await page.close();
+            }
+          }, 90_000);
+  },
+);
+
+/*
+ * FOUND ON STAGING (1.5, E2E 302): with task threads off the item became no task, its turn failed,
+ * and the subthread offered only New conversation while the finding said "This is done." The server
+ * puts the item back on the lists with why (`workFailure`), and the subthread reads it from there:
+ * Couldn't finish, why, and Try again over the box, once, in the composer's column.
+ */
+describe.skipIf(!asked)(
+  "a finding's subthread whose item's own turn couldn't finish",
+  () => {
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of WINDOWS)
+          test(`says it couldn't finish, why, and Try again over the box, in ${engine}, ${theme}, ${window.width}px`, async () => {
+            const page = await open(engine, theme, window, "itemfailed");
+            try {
+              await shoot(
+                page,
+                `finding-subthread-itemfailed-${engine}-${theme}-${window.width}`,
+              );
+              const drawn = await page.evaluate(() => {
+                const box = (element: Element | null) =>
+                  element?.getBoundingClientRect() ?? new DOMRect();
+                const alerts = document.querySelectorAll(
+                  '[data-slot="finding-turn-failed"]',
+                );
+                const failed = alerts[0] ?? null;
+                const box2 =
+                  [...document.querySelectorAll("textarea")]
+                    .filter((one) => one.getBoundingClientRect().height > 0)
+                    .pop() ?? null;
+                return {
+                  count: alerts.length,
+                  said: failed?.textContent ?? "",
+                  overBox: box(failed).bottom <= box(box2).top,
+                  inside:
+                    box(failed).left >= 0 && box(failed).right <= innerWidth,
+                };
+              });
+              expect(drawn.count).toBe(1);
+              expect(drawn.said).toContain("Couldn't finish");
+              expect(drawn.said).toContain(
+                "Your AI provider refused the request: prompt is too long.",
+              );
+              expect(drawn.said).toContain("Try again");
+              expect(drawn.overBox).toBe(true);
+              expect(drawn.inside).toBe(true);
+              expect(
+                await page
+                  .getByRole("link", { name: "New conversation" })
+                  .count(),
+              ).toBe(0);
             } finally {
               await page.close();
             }

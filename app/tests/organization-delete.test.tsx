@@ -29,7 +29,6 @@ import type { Organization } from "@/lib/api/generated/model";
 import {
   DeleteOrganizationHeader,
   ListOrganizationMembersResponse,
-  ListOrganizationsResponse,
 } from "@/lib/api/generated/organizations/organizations.zod";
 import { signedInUser } from "@/lib/auth/queries";
 import {
@@ -37,6 +36,7 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -121,6 +121,14 @@ let server: {
 let requests: string[] = [];
 let deletes: { path: string; key: string | null }[] = [];
 const DEPLOYMENT = "/api/v2/organizations/default/deployment";
+/**
+ * Dana's organizations, as the server lists them (organizations-served.ts). One she deletes stays the
+ * fake's: what it answers after is the test's.
+ */
+const MINE = new OrganizationsServed(() => server.organizations, {
+  canCreate: true,
+  active: () => server.active,
+});
 
 function problem({
   status,
@@ -161,6 +169,7 @@ async function answer(
   const path = url.pathname;
   requests.push(`${method} ${path}`);
   const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
+  const listed = MINE.answer(url, { method });
 
   if (path === DEPLOYMENT)
     return Response.json({
@@ -169,15 +178,7 @@ async function answer(
       localEvaluation: false,
       edition: "team",
     });
-  if (path === "/api/v2/people/me/organizations" && method === "GET")
-    return checked(ListOrganizationsResponse, {
-      organizations: server.organizations.map((one) => ({
-        ...one,
-        active: one.id === server.active,
-      })),
-      canCreate: true,
-      nextCursor: null,
-    });
+  if (listed) return Response.json(listed);
   if (path === "/api/auth/organization/set-active" && method === "POST") {
     const wanted = (body as { organizationId: string }).organizationId;
     if (!server.organizations.some((one) => one.id === wanted))
