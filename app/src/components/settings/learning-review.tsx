@@ -1,4 +1,3 @@
-import { WorkRow } from "@/components/licence/work-button";
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import {
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
+import { WorkRow } from "@/components/licence/work-button";
 import {
   Item,
   ItemActions,
@@ -273,7 +273,7 @@ export function LearningReview({
         await learnNow.mutateAsync(container);
         started = true;
       } catch (failure) {
-        error = failureOf(failure, String(failure));
+        error = failureOf(failure, "Couldn't start Learning. Try again.");
       }
     }
     setStarting((all) => ({

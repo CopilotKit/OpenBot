@@ -134,11 +134,13 @@ function bypasses(text: string): number[] {
  * - a toast whose title or description is an error's `.message` (`failureWords(error)` says it by the
  *   rule);
  * - `loadFailure(x, x.message)` or `loadFailureText(x, x.message)`: the error's text in the place of
- *   the screen's own sentence.
+ *   the screen's own sentence;
+ * - `failureOf(thrown, String(thrown))`: the error's own text ("ClientError: ...") as the press's
+ *   sentence.
  */
 const TOLD_IN_ITS_OWN_TEXT = /\b(?:title|description):\s*[\w$.?]+\.message\b/;
 const OWN_FROM_ITS_TEXT =
-  /\bloadFailure(?:Text)?\(\s*([\w$.?]+)\s*,\s*\1\??\.message\s*,?\s*\)/g;
+  /\bloadFailure(?:Text)?\(\s*([\w$.?]+)\s*,\s*\1\??\.message\s*,?\s*\)|\bfailure(?:Of|Instead)\(\s*([\w$]+)\s*,\s*String\(\s*\2\s*\)/g;
 
 describe("an error's own words", () => {
   test("are drawn through failureSaid on every page, and kept whole until then", () => {
@@ -174,6 +176,8 @@ describe("an error's own words", () => {
       "          toast.add({\n            title: error.message,\n            type: failureToastType(error),\n          }),",
       '  toast.add({\n    title: "Couldn\'t move it",\n    description: loadFailureText(error, error.message),\n  });',
       "  {loadFailure(save.error, save.error.message)}",
+      // The error's own text as the press's sentence: "ClientError: ..." for a 500.
+      "      setProblem(failureOf(thrown, String(thrown)));",
     ])
       expect({ text, found: bypasses(text).length > 0 }).toEqual({
         text,

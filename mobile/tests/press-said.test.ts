@@ -82,7 +82,7 @@ test("the scan finds the shapes it is meant to, and lets the rule through", () =
 
 test("a press OpenBot failed says the press's own words; a refusal says the server's sentence", () => {
   const own = "Couldn't connect. Try again.";
-  for (const status of [500, 502, 504, 401])
+  for (const status of [500, 504, 401])
     expect(
       pressSentence(
         { reached: true, status, said: "insert failed: pool exhausted" },
@@ -100,6 +100,18 @@ test("a press OpenBot failed says the press's own words; a refusal says the serv
       own,
     ),
   ).toBe("Gmail is ready to use.");
+  // An outside service's refusal OpenBot passes on: its sentence, the person's to act on.
+  expect(
+    pressSentence(
+      {
+        reached: true,
+        status: 502,
+        said: "Composio would not take this deployment's key.",
+      },
+      "phone",
+      own,
+    ),
+  ).toBe("Composio would not take this deployment's key.");
   expect(pressSentence({ reached: false }, "phone", own)).toBe(
     UNREACHED_NOT_DONE,
   );

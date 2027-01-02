@@ -110,14 +110,25 @@ export function unsentSentence(
  *
  * - nothing answered: {@link UNREACHED_NOT_DONE}, or in OpenBot Desktop
  *   {@link UNREACHED_NOT_DONE_DESKTOP};
- * - OpenBot refused with a sentence of its own for the person (4xx, or 503): that sentence;
- * - OpenBot failed itself (a server error, 500, or a gateway's, 502 and 504) or said nothing: the
- *   press's own sentence where it has one ("Couldn't save the Bot. Try again."), else
+ * - OpenBot refused with a sentence of its own for the person (4xx, or 503), or passed on an outside
+ *   service's refusal of the press in its own sentence (502: "Composio would not take this
+ *   deployment's key."): that sentence;
+ * - OpenBot failed itself (a server error, 500; a timeout, 504; a sign-in's refusal, 401) or said
+ *   nothing: the press's own sentence where it has one ("Couldn't save the Bot. Try again."), else
  *   {@link NOT_DONE}. Never the server's text for its own failure, which names its internals.
+ *
+ * Only 502 differs from a send ({@link saysServerSentence}): a press reaches outside services (a
+ * connector's vendor, a directory) that a send never does, and their refusal is the person's to act
+ * on. A proxy's own 502 carries no sentence of OpenBot's, so it says the press's own words.
  *
  * As Claude, ChatGPT and Gemini do: a failure of theirs says "Something went wrong" with a way to try
  * again, and a lost connection names the connection, never a server's own error text.
  */
+
+/** Whether a press's failure with this status carries the server's sentence for the person. */
+export function pressSaysServerSentence(status: number | undefined): boolean {
+  return saysServerSentence(status) || status === 502;
+}
 
 /** Said when OpenBot failed a press and the press has no sentence of its own. */
 export const NOT_DONE = "Something went wrong. Try again in a moment.";
@@ -148,7 +159,7 @@ export function pressSentence(
 ): string {
   if (!failure.reached) return unreachedNotDone(surface);
   const said = failure.said?.trim();
-  return said && saysServerSentence(failure.status)
+  return said && pressSaysServerSentence(failure.status)
     ? said
     : own?.trim() || NOT_DONE;
 }

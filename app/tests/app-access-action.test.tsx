@@ -1166,7 +1166,7 @@ test("an admin's press that cannot be carried out says what is missing", async (
  * the card drew the error's own words. A 4xx keeps the server's sentence (above); a server error or
  * a gateway's says the press's own sentence, as every press in the app does (`pressWords`).
  */
-test.each([500, 502, 504])(
+test.each([500, 504])(
   "an admin's press the server fails %i says the press's own sentence, never the server's text",
   async (status) => {
     const { view } = mounted(
@@ -1185,6 +1185,23 @@ test.each([500, 502, 504])(
     );
   },
 );
+
+test("an outside service's refusal OpenBot passes on (502) is said in OpenBot's sentence", async () => {
+  const { view } = mounted(
+    appAccess({ state: "not_granted", requestKind: "grant" }),
+    {
+      status: 502,
+      body: { error: "Composio would not take this deployment's key." },
+    },
+    { admin: true },
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Give Gmail to Expenses" }),
+  );
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Composio would not take this deployment's key.",
+  );
+});
 
 test("a member's request the server fails says it wasn't sent, never the server's text", async () => {
   const { view } = mounted(

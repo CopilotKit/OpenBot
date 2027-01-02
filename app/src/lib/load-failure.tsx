@@ -29,8 +29,8 @@
  */
 import {
   NOT_DONE,
+  pressSaysServerSentence,
   pressSentence,
-  saysServerSentence,
 } from "@openbot/shared/unsent-words";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -45,8 +45,9 @@ export { NOT_DONE };
 /**
  * THE WORDS A FAILED PRESS SAYS, by the rule every send and every press shares
  * (`pressSentence`, shared/unsent-words.ts): the server's own sentence for a refusal it wrote one
- * for (4xx, or 503); the press's `own` sentence, else "Something went wrong.", for OpenBot failing
- * itself (a 401, a 500, a gateway's 502 or 504), whatever text came with it; the connection, for a
+ * for (4xx, 503, or an outside service's refusal passed on as 502); the press's `own` sentence, else
+ * "Something went wrong.", for OpenBot failing itself (a 401, a 500, a 504), whatever text came with
+ * it; the connection, for a
  * press nothing answered, worded for OpenBot Desktop there. A failure that never was OpenBot's answer
  * (the app's own, such as a file it couldn't read) keeps its own words.
  *
@@ -65,11 +66,10 @@ export function pressWords(error: unknown, own?: string): string {
         ...(error.said ? { said: error.said } : {}),
       },
       pageSurface(),
-      // A refusal the server wrote nothing for: the request's own fallback words are the app's.
+      // The screen's sentence, else the request's own (its `fallback`), which are the app's words.
       own ??
-        (error.said === undefined && saysServerSentence(error.status)
-          ? error.message
-          : undefined),
+        error.fallback ??
+        (error.said === undefined ? error.message : undefined),
     );
   if (error instanceof Error && error.message) return error.message;
   if (
@@ -341,7 +341,12 @@ export type Failure = { readonly message: string };
  * text is never said: `otherwise` is the press's own sentence for that.
  */
 export function failureOf(thrown: unknown, otherwise: string): Failure {
-  if (thrown instanceof ClientError && !saysServerSentence(thrown.status))
+  // A server error only: a 401 is kept whole for what tells a sign-in's refusal by its status.
+  if (
+    thrown instanceof ClientError &&
+    thrown.status >= 500 &&
+    !pressSaysServerSentence(thrown.status)
+  )
     return { message: pressWords(thrown, otherwise) };
   return thrown instanceof Error && thrown.message
     ? thrown

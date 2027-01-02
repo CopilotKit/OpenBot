@@ -627,6 +627,11 @@ export class ClientError extends Error {
    * its `error` there, such as `insufficient_scope` (RFC 6750).
    */
   readonly authenticate: string | undefined;
+  /**
+   * The request's own sentence for its failure, when the caller gave one (`fallback`): what a screen
+   * says when OpenBot failed itself, whatever text the server sent with it (lib/load-failure.tsx).
+   */
+  readonly fallback: string | undefined;
   constructor(
     message: string,
     status: number,
@@ -634,6 +639,7 @@ export class ClientError extends Error {
     body?: Record<string, unknown>,
     retryAfterMs?: number,
     authenticate?: string,
+    fallback?: string,
   ) {
     super(message);
     this.name = "ClientError";
@@ -648,6 +654,7 @@ export class ClientError extends Error {
           : undefined;
     this.retryAfterMs = retryAfterMs;
     this.authenticate = authenticate;
+    this.fallback = fallback;
   }
 }
 
@@ -702,6 +709,7 @@ async function refusal(
       : undefined,
     retryAfterOf(response),
     response.headers.get("WWW-Authenticate") ?? undefined,
+    fallback,
   );
   /*
    * A run refused for want of a plan, from whichever screen asked for it: the one dialog that says

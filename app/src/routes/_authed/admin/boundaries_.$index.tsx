@@ -40,9 +40,9 @@ import {
   forbidRules,
   needsRewrite,
   ruleAt,
+  ruleChangeOf,
   ruleIs,
   ruleLabel,
-  ruleChangeOf,
   ruleOnItsOwn,
   ruleText,
   withoutRule,
@@ -363,7 +363,7 @@ function RuleEditor({
         });
       else takeWritten({ ...translation, text: rule.english });
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(failureOf(thrown, "Couldn't do that. Try again."));
     } finally {
       setRewriting(false);
     }
