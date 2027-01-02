@@ -48,9 +48,9 @@ export function inboxOffersQueryOptions() {
     enabled: organization !== undefined,
     // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
     retry: false,
-    queryFn: async ({ client }): Promise<InboxOffers> => {
+    queryFn: async (context): Promise<InboxOffers> => {
       const deployment = await askDeployment(
-        client,
+        context,
         "Couldn't load what OpenBot offers you.",
       );
       const inbox = deployment.inbox === true;

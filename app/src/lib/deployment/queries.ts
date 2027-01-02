@@ -7,6 +7,8 @@ import {
 import {
   QueryClient,
   QueryClientContext,
+  type QueryFunctionContext,
+  QueryObserver,
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
@@ -586,11 +588,21 @@ export function deploymentReadQueryOptions() {
  * retrying on its own would ask the server once more for each answer on the page.
  */
 export async function askDeployment(
-  client: QueryClient,
+  { client, signal }: QueryFunctionContext,
   fallback: string,
 ): Promise<Deployment> {
+  signal.throwIfAborted();
+  const read = deploymentReadQueryOptions();
+  // One observer per answer, so leaving a screen releases just its share.
+  // TanStack aborts the transport when the last observer leaves. Only
+  // fetchQuery starts the read, so all answers share one retry schedule.
+  const observer = new QueryObserver(client, { ...read, enabled: false });
+  const leave = observer.subscribe(() => {});
+  signal.addEventListener("abort", leave, { once: true });
   try {
-    return await client.fetchQuery(deploymentReadQueryOptions());
+    const deployment = await client.fetchQuery(read);
+    signal.throwIfAborted();
+    return deployment;
   } catch (error) {
     if (
       error instanceof ClientError &&
@@ -606,6 +618,9 @@ export async function askDeployment(
         error.authenticate,
       );
     throw error;
+  } finally {
+    signal.removeEventListener("abort", leave);
+    if (!signal.aborted) leave();
   }
 }
 
@@ -670,9 +685,12 @@ export function deploymentCompatibilityQueryOptions(
     refetchOnWindowFocus: true,
     // The shared read retries, once for every answer (`askDeployment`).
     retry: false,
-    queryFn: async ({ client }): Promise<Compatibility> =>
+    queryFn: async (context): Promise<Compatibility> =>
       compatibility(
-        await askDeployment(client, "Couldn't load which apps OpenBot serves."),
+        await askDeployment(
+          context,
+          "Couldn't load which apps OpenBot serves.",
+        ),
         app,
       ),
   });
@@ -727,9 +745,9 @@ export function sharedConversationsQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async ({ client }): Promise<SharedConversationsOffer> => {
+    queryFn: async (context): Promise<SharedConversationsOffer> => {
       const deployment = await askDeployment(
-        client,
+        context,
         "Couldn't load what OpenBot offers you.",
       );
       const offered = deployment.sharedConversations === true;
@@ -795,8 +813,8 @@ export function botAdminQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> =>
-      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .botAdmin === true,
   });
 }
@@ -827,9 +845,9 @@ export function redesignQueryOptions() {
     // Kept from an earlier visit: read again from the server as soon as anything asks.
     initialDataUpdatedAt: 0,
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> => {
+    queryFn: async (context): Promise<boolean> => {
       const offered =
-        (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+        (await askDeployment(context, "Couldn't load what OpenBot offers you."))
           .redesign === true;
       if (organization !== undefined) rememberDesign(organization, offered);
       designAnswered();
@@ -960,8 +978,8 @@ export function sharedConversationAttachmentsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> =>
-      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .sharedConversationAttachments === true,
   });
 }
@@ -984,8 +1002,8 @@ export function personalOrderQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> =>
-      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .personalOrder === true,
   });
 }
@@ -1008,8 +1026,8 @@ export function subthreadListQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async ({ client }): Promise<boolean> =>
-      (await askDeployment(client, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .subthreadList === true,
   });
 }
@@ -1037,9 +1055,9 @@ export function attachmentLimitsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async ({ client }): Promise<AttachmentReading> => {
+    queryFn: async (context): Promise<AttachmentReading> => {
       const body = await askDeployment(
-        client,
+        context,
         "Couldn't load how large a file may be.",
       );
       return {
@@ -1066,9 +1084,9 @@ export function desktopSignInsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async ({ client }): Promise<readonly string[]> => {
+    queryFn: async (context): Promise<readonly string[]> => {
       const body = await askDeployment(
-        client,
+        context,
         "Couldn't load which sign-ins OpenBot serves.",
       );
       return body.desktopSignIns ?? [];
@@ -1186,9 +1204,9 @@ export function deploymentCapabilitiesQueryOptions() {
     // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
     gcTime: KEPT_WHILE_OPEN,
     retry: false,
-    queryFn: async ({ client }): Promise<DeploymentCapabilities> => {
+    queryFn: async (context): Promise<DeploymentCapabilities> => {
       const body = await askDeployment(
-        client,
+        context,
         "Couldn't load what OpenBot can do.",
       );
       const dataChanged = Array.isArray(body.dataChanged)
