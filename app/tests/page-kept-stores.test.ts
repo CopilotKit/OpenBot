@@ -30,7 +30,7 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
   "app/src/components/channels/composer/outgoing.ts":
     "whether a box is sending and how many files are uploading: no words",
   "app/src/components/channels/composer/queue-store.ts":
-    "its queues are in personalMemory; this forgets their tab copies and tells the screens drawing them",
+    "its queues, and what the Bot read of them, are in personalMemory; this forgets their tab copies and tells the screens drawing them",
   "app/src/components/channels/composer/saved-draft.ts":
     "held files by the person's stored draft key (savedDraftKey), already theirs",
   "app/src/components/channels/composer/send-on-open.ts":
