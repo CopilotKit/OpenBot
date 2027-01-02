@@ -149,6 +149,7 @@ import {
   liveAnswers,
   liveStep,
   liveStepCall,
+  REPLY_STOPPED,
   reduce,
   sentAgain,
   settle,
@@ -2448,7 +2449,7 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent
             icon={IconAlertCircle}
             tone="danger"
-            text="This reply stopped before it finished."
+            text={REPLY_STOPPED}
           />
           <ConnectAi reasons={[message.text, message.reason]} />
           <FailedReplyDetails message={message} />
