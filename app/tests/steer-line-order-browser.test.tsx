@@ -4,6 +4,7 @@ import {
   taskReportMessageId,
 } from "@openbot/shared/orchestration";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -248,7 +249,7 @@ describe.skipIf(!asked)("what the person told a job", () => {
       // After the take over, the person told the job to carry on: the line comes after the notice.
       await open(page);
       await steerLines(page).filter({ hasText: FIRST }).waitFor();
-      expect(await steerLines(page).count()).toBe(1);
+      await expectSettled(() => steerLines(page).count()).toBe(1);
       expect(await drawnOrder(page, [TITLE, NOTICE, FIRST])).toEqual([
         TITLE,
         NOTICE,
@@ -261,14 +262,16 @@ describe.skipIf(!asked)("what the person told a job", () => {
       await page.reload();
       await open(page);
       await steerLines(page).filter({ hasText: LATER }).waitFor();
-      expect(await steerLines(page).count()).toBe(1);
+      await expectSettled(() => steerLines(page).count()).toBe(1);
       expect(await drawnOrder(page, [TITLE, NOTICE, RESULT, LATER])).toEqual([
         TITLE,
         NOTICE,
         RESULT,
         LATER,
       ]);
-      expect(await page.getByText(FIRST, { exact: true }).count()).toBe(0);
+      await expectSettled(() =>
+        page.getByText(FIRST, { exact: true }).count(),
+      ).toBe(0);
       await shoot(page, shots, `steer-line-order-${engine}-moved`);
     });
 });
