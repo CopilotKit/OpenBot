@@ -310,6 +310,9 @@ beforeEach(() => {
   api.held = 0;
 });
 
+/** What each opened page reported, for a test to check on the spot. */
+const loopsOf = new WeakMap<Page, string[]>();
+
 async function opened(
   engine: string,
   window = LAPTOP,
@@ -322,7 +325,19 @@ async function opened(
     colorScheme: theme,
     reducedMotion: "reduce",
   });
-  atTestEnd(() => page.close());
+  /*
+   * A ResizeObserver loop anywhere in a test fails it (found on staging, build 345): the dock, the
+   * message box and the transcript under it resize one another, and a callback that changes a size it
+   * watches in the same frame is a loop the person sees as a jump.
+   */
+  const seen = await errorsOf(page);
+  loopsOf.set(page, seen);
+  atTestEnd(async () => {
+    const loops = await resizeLoops(page, seen).catch(() => []);
+    await page.close();
+    if (loops.length > 0)
+      throw new Error(`The page reported a ResizeObserver loop: ${loops[0]}`);
+  });
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
   await page.evaluate(() =>
@@ -371,6 +386,79 @@ const go = (page: Page, to: string, search?: Record<string, string>) =>
       }),
     [to, search ?? null] as const,
   );
+
+/**
+ * Every page error and console error the page raised, from the page's own `error` event as well as
+ * Playwright's: WebKit reports a ResizeObserver loop on the window's `error` event, which Chromium's
+ * `pageerror` doesn't carry.
+ */
+async function errorsOf(page: Page): Promise<string[]> {
+  const seen: string[] = [];
+  page.on("pageerror", (error) => seen.push(`pageerror: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") seen.push(`console: ${message.text()}`);
+  });
+  await page.addInitScript(() => {
+    const held = ((window as unknown as { pageErrors?: string[] }).pageErrors =
+      []);
+    /*
+     * Which observed elements the page's ResizeObservers were told of in the frame a loop was
+     * reported, by slot or class, so a failure names the loop rather than only that there was one.
+     */
+    let frame: string[] = [];
+    const name = (element: Element) =>
+      element.getAttribute("data-slot") ??
+      (element.className && typeof element.className === "string"
+        ? `.${element.className.split(" ")[0]}`
+        : element.tagName.toLowerCase());
+    const Native = window.ResizeObserver;
+    window.ResizeObserver = class extends Native {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          if (frame.length === 0)
+            requestAnimationFrame(() => {
+              frame = [];
+            });
+          frame.push(entries.map((entry) => name(entry.target)).join("+"));
+          callback(entries, observer);
+        });
+      }
+    };
+    window.addEventListener("error", (event) =>
+      held.push(
+        /ResizeObserver loop/.test(event.message)
+          ? `${event.message} [observed: ${frame.join(", ")}]`
+          : event.message,
+      ),
+    );
+  });
+  return seen;
+}
+
+/** The ResizeObserver loop the page reported, by any of the ways it reports one. */
+const RESIZE_LOOP = /ResizeObserver loop/;
+async function resizeLoops(page: Page, seen: readonly string[]) {
+  const inPage = await page.evaluate(
+    () => (window as unknown as { pageErrors?: string[] }).pageErrors ?? [],
+  );
+  return [...seen, ...inPage].filter((one) => RESIZE_LOOP.test(one));
+}
+
+/** A request the server closed without this tab, with the receipt the server writes on it. */
+function withdraw(found: Request | undefined, reason: string) {
+  if (!found) throw new Error("no such request");
+  found.state = "withdrawn";
+  found.canAnswer = false;
+  found.receipt = {
+    closedAt: new Date(Date.UTC(2026, 11, 31, 11)).toISOString(),
+    answeredBy: null,
+    via: null,
+    version: null,
+    reason,
+    outcome: "unknown",
+    message: null,
+  };
+}
 
 const readAgain = (page: Page) =>
   page.evaluate(() =>
@@ -612,5 +700,77 @@ describe.skipIf(!asked)("the dock's control", () => {
       await shoot(page, shots, `dock-after-inbox-${engine}`);
       expect(api.answers).toHaveLength(1);
     }, 120_000);
+
+    /*
+     * FOUND ON STAGING (build 345, 1 Jan 2027, WebKit): two questions closed when the conversation went
+     * on stayed in the dock as receipts after the last open request was denied, and the page reported
+     * "ResizeObserver loop completed with undelivered notifications" as the dock changed.
+     */
+    for (const [theme, size, window] of [
+      ["light", "laptop", LAPTOP],
+      ["light", "phone", PHONE],
+      ["dark", "laptop", LAPTOP],
+    ] as const)
+      test(`ended requests leave the dock, it closes after the last, and nothing loops while it opens, changes and closes, ${theme}, ${size}, in ${engine}`, async () => {
+        api.requests = [
+          approval("share", "Share the report with Marketing"),
+          request({ id: "city", subject: "Which city should the offsite be in?" }),
+          request({ id: "day", subject: "Which day should the offsite start?" }),
+        ];
+        const page = await opened(engine, window, theme);
+        const seen = loopsOf.get(page) ?? [];
+        // The app's own styles, before the dock moves: the glass and the transcript under it.
+        await styleConversation(page);
+
+        // Opens, on the newest.
+        await dock(page).waitFor({ timeout: 20_000 });
+        await expectSettled(() => dock(page).getAttribute("data-count")).toBe(
+          "3",
+        );
+        await expectSettled(() => heading(page).textContent()).toBe(
+          "Which day should the offsite start?",
+        );
+        await shoot(page, shots, `dockclean-open-${engine}-${theme}-${size}`);
+
+        // Changes: a reply opens and closes, and the next request comes.
+        await dock(page).getByRole("button", { name: "Write a reply" }).click();
+        await replying(page).waitFor();
+        await page.keyboard.press("Escape");
+        await expectSettled(() => replying(page).count()).toBe(0);
+        await dock(page).getByRole("button", { name: "Next request" }).click();
+        await expectSettled(() => heading(page).textContent()).not.toBe(
+          "Which day should the offsite start?",
+        );
+
+        // The two questions close when the conversation goes on: they leave the dock, receipts and all.
+        withdraw(
+          api.requests.find((one) => one.id === "city"),
+          "moved_on",
+        );
+        withdraw(
+          api.requests.find((one) => one.id === "day"),
+          "moved_on",
+        );
+        await readAgain(page);
+        await expectSettled(() => dock(page).getAttribute("data-count")).toBe(
+          "1",
+        );
+        await expectSettled(() => heading(page).textContent()).toBe(
+          "Share the report with Marketing",
+        );
+        await shoot(page, shots, `dockclean-ended-${engine}-${theme}-${size}`);
+        await expectSettled(() =>
+          dock(page).locator("[data-slot='request-receipt']").count(),
+        ).toBe(0);
+
+        // The last is denied: the dock closes, with nothing left behind.
+        await dock(page).getByRole("button", { name: "Deny" }).click();
+        await expectSettled(() => dock(page).count()).toBe(0);
+        await shoot(page, shots, `dockclean-closed-${engine}-${theme}-${size}`);
+        expect(api.answers.map((one) => one.id)).toEqual(["share"]);
+
+        // No ResizeObserver loop at any step.
+        expect(await resizeLoops(page, seen)).toEqual([]);
+      }, 120_000);
   }
 });

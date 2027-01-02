@@ -18,9 +18,10 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
- * How a request closed, drawn in a real browser where it showed: the decision dock above the message
- * box, and Inbox, in light and dark, at a laptop's width and a phone's. Each receipt says who
- * answered, where, when and what came of it, and nothing scrolls sideways or is cut off.
+ * How a request closed, drawn in a real browser: Inbox keeps it, in light and dark, at a laptop's width
+ * and a phone's, and each receipt says who answered, where, when and what came of it, with nothing
+ * scrolled sideways or cut off. The decision dock above the message box lets it go: it holds only what
+ * still waits, and closes when nothing does.
  *
  * From the app's own components (request-receipts-layout.fixture.tsx), with the fixture's server
  * answering as the API does.
@@ -138,7 +139,9 @@ describe.skipIf(!asked)("how a request closed, where it showed", () => {
       for (const size of [WIDE, PHONE]) {
         const name = `${engine}-${theme}-${size.width}`;
 
-        test(`the dock keeps what closed elsewhere, in ${name}`, async () => {
+        // What closed elsewhere leaves the dock (the design's dock holds only what still waits); how it
+        // closed is on Inbox, below.
+        test(`the dock lets go of what closed elsewhere, in ${name}`, async () => {
           const page = await open(engine, theme, size, "/channel/conv-ledger");
           try {
             const dock = page.getByRole("region", { name: "Pending requests" });
@@ -149,30 +152,22 @@ describe.skipIf(!asked)("how a request closed, where it showed", () => {
             await shoot(page, `dock-before-${name}`);
 
             await page.evaluate(() => window.closeElsewhere());
+            await expectSettled(() => dock.getAttribute("data-count")).toBe("1");
             await dock
-              .locator("[data-slot='request-receipts']")
+              .getByRole("heading", {
+                name: "Which quarter should the report cover?",
+              })
               .waitFor({ timeout: 15_000 });
-            await restyle(page);
-            await shoot(page, `dock-${name}`);
-            await expectSettled(() => receipts(page)).toEqual([
-              "q-drafts slack pending false",
-              "a-send app done true",
-            ]);
-            await expectSettled(() => drawnWrong(page)).toEqual([]);
-
-            // Put away, the dock is as it was for what still waits.
-            await dock
-              .getByRole("button", { name: "Dismiss receipts" })
-              .click();
             await expectSettled(() => receipts(page)).toEqual([]);
             await restyle(page);
-            await shoot(page, `dock-dismissed-${name}`);
+            await shoot(page, `dock-${name}`);
+            await expectSettled(() => drawnWrong(page)).toEqual([]);
           } finally {
             await page.close();
           }
         }, 90_000);
 
-        test(`the dock with nothing left to answer, in ${name}`, async () => {
+        test(`the dock closes with nothing left to answer, in ${name}`, async () => {
           const page = await open(engine, theme, size, "/channel/conv-ledger");
           try {
             const dock = page.getByRole("region", { name: "Pending requests" });
@@ -180,11 +175,8 @@ describe.skipIf(!asked)("how a request closed, where it showed", () => {
               .getByRole("heading", { name: "Send the March invoice to Acme" })
               .waitFor({ timeout: 15_000 });
             await page.evaluate(() => window.closeElsewhere(true));
-            await expectSettled(() => receipts(page)).toEqual([
-              "q-quarter teams done false",
-              "q-drafts slack pending false",
-              "a-send app done true",
-            ]);
+            await expectSettled(() => dock.count()).toBe(0);
+            await expectSettled(() => receipts(page)).toEqual([]);
             await restyle(page);
             await shoot(page, `dock-all-closed-${name}`);
             await expectSettled(() => drawnWrong(page)).toEqual([]);

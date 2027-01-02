@@ -32,7 +32,8 @@ import { queryClient } from "@/query-client";
  *
  * The dock starts with three requests open. `window.closeElsewhere()` closes two of them the way the
  * server does when they are answered elsewhere (one allowed on a phone, its outcome corrected later,
- * one answered in Slack), or, with `true`, all three, and says requests changed, as the socket does.
+ * one answered in Slack), or, with `true`, all three, and says requests changed, as the socket does:
+ * they leave the dock, which holds only what still waits.
  * Inbox lists rows whose requests closed: one allowed in Teams that didn't go through, one closed by a
  * standing rule, one still listed as waiting whose request closed when its work was stopped.
  */

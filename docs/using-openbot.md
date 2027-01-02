@@ -3423,14 +3423,15 @@ Assistant". Its row in **Inbox** names them the same way. Where you connected mo
 request says which one it acts as, as in "Send email from dana@work.example on Gmail". A request that waits on someone
 else in a shared conversation shows you only who it waits on, with nothing to press.
 
-**When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
-decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
-where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
-**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
-away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
-in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
-it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
-folds away on its own, without a line.
+**When a request ends**, however it ends, it leaves the dock: answered or decided here or anywhere else, out of
+time, closed when the conversation went on without it, its job ended, its Bot removed, or withdrawn. The dock only
+ever holds what still waits on you, and closes when nothing does. How it ended stays in **Inbox**, in a short line
+under its row: what was decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was
+stopped), who answered and where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what
+came of it: **Done**, **Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Opened, the row
+says so and offers no answer. An approval's card in a subthread shows it under its answer. When the work was stopped
+while an allowed action ran, and the app that ran it later said what happened, the line says the outcome was corrected
+and when. If you were writing a reply to it, the dock keeps your words with how it closed, to copy or discard.
 
 **Subthreads** lists your subthreads in three parts: **Pinned**, **For review** (where a Bot waits on you) and
 **Subthreads**, with **You're driving**, **Bots are driving** or **All subthreads** at its heading. That choice never

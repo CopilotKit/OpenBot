@@ -247,54 +247,122 @@ function receiptIn(scope: HTMLElement, requestId: string): HTMLElement {
   return found;
 }
 
-test("a request answered somewhere else leaves the dock with its receipt: who, where, when, what came of it", async () => {
-  const first = request({ id: "q-first", subject: "Include drafts?" });
-  const second = request({ id: "q-second", subject: "Which quarter?" });
-  open = [first, second];
+/**
+ * AN ENDED REQUEST LEAVES THE DOCK, HOWEVER IT ENDED (the design: "With none, it closes"; the
+ * prototype's dock holds only what still waits). Its receipt is kept where its history is: Inbox, and
+ * the card in its conversation.
+ *
+ * FOUND ON STAGING (build 345, 1 Jan 2027): two questions closed when the conversation went on stayed in
+ * the dock as "Closed when the conversation went on · Outcome unknown", and stayed after the last open
+ * request was decided, because the dock drew a receipt for every request that left its list without this
+ * tab answering it, until the person put it away.
+ */
+const ENDINGS: readonly {
+  id: string;
+  kind?: "approval";
+  state: BotRequest["state"];
+  receipt: Partial<BotRequestReceipt>;
+}[] = [
+  {
+    id: "q-answered",
+    state: "answered",
+    receipt: { answeredBy: ME, via: "slack", answer: { response: "Yes" } },
+  },
+  {
+    id: "a-approved",
+    kind: "approval",
+    state: "answered",
+    receipt: { answeredBy: ME, via: "app", answer: { decision: "allow_once" } },
+  },
+  {
+    id: "a-denied",
+    kind: "approval",
+    state: "answered",
+    receipt: { answeredBy: ME, via: "teams", answer: { decision: "deny" } },
+  },
+  { id: "q-moved-on", state: "withdrawn", receipt: { reason: "moved_on" } },
+  { id: "q-timed-out", state: "expired", receipt: {} },
+  { id: "q-job-ended", state: "withdrawn", receipt: { reason: "stopped" } },
+  { id: "q-bot-removed", state: "withdrawn", receipt: { reason: "deleted" } },
+  { id: "q-withdrawn", state: "withdrawn", receipt: { reason: "changed" } },
+  { id: "q-put-down", state: "withdrawn", receipt: { reason: "dismissed" } },
+  { id: "q-no-access", state: "withdrawn", receipt: { reason: "access_lost" } },
+];
+
+test("every way a request ends takes it out of the dock, and the dock closes when the last one ends", async () => {
+  const still = request({ id: "q-still", subject: "Which quarter?" });
+  const ending = ENDINGS.map((one) =>
+    request({
+      id: one.id,
+      subject: `Ends: ${one.id}`,
+      ...(one.kind
+        ? {
+            kind: one.kind,
+            options: [],
+            allowedDecisions: ["allow_once", "deny"],
+            source: { kind: one.kind, id: one.id },
+          }
+        : {}),
+    }),
+  );
+  open = [...ending, still];
   const view = drawAt(() => <Dock />);
   const dock = await view.findByRole("region", { name: "Pending requests" });
-  await within(dock).findByRole("heading", { name: "Include drafts?" });
+  await waitFor(() =>
+    expect(dock.getAttribute("data-count")).toBe(String(ENDINGS.length + 1)),
+  );
 
-  // Answered in Slack; the server says requests changed.
-  const receipt: BotRequestReceipt = {
-    closedAt: "2026-12-31T10:20:00.000Z",
-    answeredBy: ME,
-    via: "slack",
-    answer: { response: "Yes" },
-    version: 1,
-    reason: null,
-    outcome: "done",
-    message: null,
-    organizationId: "org",
-    botId: BOT,
-    taskId: null,
-    runId: null,
-  };
-  open = [second];
-  closed = [closedCopy(first, receipt)];
+  // Each ends somewhere other than this tab, as the server records it; the server says requests changed.
+  open = [still];
+  closed = ENDINGS.map((one, index) =>
+    closedCopy(
+      ending[index] as BotRequest,
+      {
+        closedAt: `2026-12-31T10:${String(10 + index).padStart(2, "0")}:00.000Z`,
+        answeredBy: null,
+        via: null,
+        version: one.state === "answered" ? 1 : null,
+        reason: null,
+        outcome: one.state === "answered" ? "done" : "unknown",
+        message: null,
+        ...one.receipt,
+      },
+      one.state,
+    ),
+  );
   act(() => applyHint(queryClient, { changed: ["requests"] }));
 
-  const shown = await waitFor(() => receiptIn(dock, "q-first"));
-  expect(shown.getAttribute("data-state")).toBe("answered");
-  expect(shown.getAttribute("data-via")).toBe("slack");
-  expect(shown.getAttribute("data-outcome")).toBe("done");
-  expect(shown.hasAttribute("data-corrected")).toBe(false);
-  expect(shown.querySelector("time")?.getAttribute("dateTime")).toBe(
-    receipt.closedAt,
-  );
-  // What still waits is still there to answer.
-  within(dock).getByRole("heading", { name: "Which quarter?" });
+  // Only what still waits is in the dock: one request, and no receipt of any that ended.
+  await waitFor(() => expect(dock.getAttribute("data-count")).toBe("1"));
+  await within(dock).findByRole("heading", { name: "Which quarter?" });
+  await act(() => settleReactWork());
+  expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
+  expect(dock.querySelector("[data-slot='request-receipts']")).toBeNull();
 
-  // Put away, it is gone; the other request stays.
-  const strip = shown.closest<HTMLElement>("[data-slot='request-receipts']");
-  if (!strip) throw new Error("no receipts strip");
-  await userEvent
-    .setup({ document })
-    .click(within(strip).getByRole("button", { name: "Dismiss receipt" }));
+  // The last one ends (the conversation went on without it): the dock closes.
+  open = [];
+  closed = [
+    closedCopy(
+      still,
+      {
+        closedAt: "2026-12-31T10:30:00.000Z",
+        answeredBy: null,
+        via: null,
+        version: null,
+        reason: "moved_on",
+        outcome: "unknown",
+        message: null,
+      },
+      "withdrawn",
+    ),
+    ...closed,
+  ];
+  act(() => applyHint(queryClient, { changed: ["requests"] }));
   await waitFor(() =>
-    expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull(),
+    expect(view.queryByRole("region", { name: "Pending requests" })).toBeNull(),
   );
-  within(dock).getByRole("heading", { name: "Which quarter?" });
+  await act(() => settleReactWork());
+  expect(view.queryByRole("region", { name: "Pending requests" })).toBeNull();
 });
 
 test("a request answered in this dock folds away without a receipt of its own", async () => {
@@ -315,7 +383,7 @@ test("a request answered in this dock folds away without a receipt of its own", 
   expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
 });
 
-test("an outcome the app corrected after the work was stopped says so, read again on reconnect", async () => {
+test("an outcome the app corrected after the work was stopped says so on Inbox, and it leaves the dock, read again on reconnect", async () => {
   const approval = request({
     id: "a-send",
     kind: "approval",
@@ -324,8 +392,39 @@ test("an outcome the app corrected after the work was stopped says so, read agai
     allowedDecisions: ["allow_once", "deny"],
     source: { kind: "approval", id: "a-send" },
   });
-  open = [approval, request({ id: "q-left" })];
-  const view = drawAt(() => <Dock />);
+  open = [approval, request({ id: "q-left", subject: "Which quarter?" })];
+  entries = [
+    {
+      id: "approval:a-send",
+      kind: "approval",
+      sourceId: "a-send",
+      state: "done",
+      speed: "today",
+      rank: 0,
+      title: "Row a-send",
+      detail: null,
+      ask: "approval",
+      bots: [],
+      taskId: null,
+      conversationId: null,
+      link: null,
+      sourceApp: null,
+      waitingOn: null,
+      looksDone: null,
+      returnedAt: null,
+      raisedAt: "2026-12-31T09:00:00.000Z",
+      updatedAt: "2026-12-31T10:09:00.000Z",
+      doneAt: "2026-12-31T10:09:00.000Z",
+      pausedRun: null,
+      feedback: null,
+    } as TaskListEntry,
+  ];
+  const view = drawAt(() => (
+    <>
+      <Dock />
+      <InboxRows />
+    </>
+  ));
   const dock = await view.findByRole("region", { name: "Pending requests" });
   await within(dock).findByRole("heading", {
     name: "Send the invoice to Acme",
@@ -345,11 +444,17 @@ test("an outcome the app corrected after the work was stopped says so, read agai
     actionId: "act-1",
     correctedAt: "2026-12-31T10:09:00.000Z",
   };
-  open = [request({ id: "q-left" })];
+  open = [request({ id: "q-left", subject: "Which quarter?" })];
   closed = [closedCopy(approval, receipt)];
   act(() => applyEveryHint(queryClient));
 
-  const shown = await waitFor(() => receiptIn(dock, "a-send"));
+  // Gone from the dock; what still waits is there to answer.
+  await within(dock).findByRole("heading", { name: "Which quarter?" });
+  await waitFor(() => expect(dock.getAttribute("data-count")).toBe("1"));
+  expect(dock.querySelector("[data-slot='request-receipt']")).toBeNull();
+  // Its receipt is on its Inbox row, with the correction.
+  const row = await view.findByRole("article", { name: "Row a-send" });
+  const shown = await waitFor(() => receiptIn(row, "a-send"));
   expect(shown.getAttribute("data-outcome")).toBe("done");
   expect(shown.getAttribute("data-via")).toBe("app");
   expect(shown.hasAttribute("data-corrected")).toBe(true);

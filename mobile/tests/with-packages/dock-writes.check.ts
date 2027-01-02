@@ -300,6 +300,69 @@ test("an answer sent again after a drop is the same write: the server applies it
   expect(writes[2]?.key).not.toBe(writes[0]?.key);
 });
 
+/*
+ * Every way a request ends takes it out of the dock, the same way, and the dock closes when the last one ends (the
+ * design: "With none, it closes"). Found on the web on staging (build 345, 1 Jan 2027), where ended requests stayed in
+ * the dock as receipts; the phone's dock holds only what its read of open requests holds, and this keeps it so.
+ */
+test("every way a request ends takes it out of the dock, and the dock closes after the last", async () => {
+  const { dockReducer, EMPTY_DOCK } = await import("../../src/dock/dock-order");
+  const endings: [string, string, Record<string, unknown>][] = [
+    ["q-answered", "answered", { via: "slack", outcome: "done" }],
+    ["a-approved", "answered", { via: "app", outcome: "done" }],
+    ["a-denied", "answered", { via: "teams", outcome: "nothing_done" }],
+    ["q-moved-on", "withdrawn", { reason: "moved_on", outcome: "unknown" }],
+    ["q-timed-out", "expired", { outcome: "unknown" }],
+    ["q-job-ended", "withdrawn", { reason: "stopped", outcome: "unknown" }],
+    ["q-bot-removed", "withdrawn", { reason: "deleted", outcome: "unknown" }],
+    ["q-withdrawn", "withdrawn", { reason: "changed", outcome: "unknown" }],
+  ];
+  held = new Map([
+    ["q-still", request("q-still")],
+    ...endings.map(([id]) => [id, request(id)] as const),
+  ]);
+  const { shown, close } = await dock();
+  // The dock as request-dock.tsx keeps it: ordered from what the read holds, every time it says so.
+  let state = EMPTY_DOCK;
+  const sync = () => {
+    state = dockReducer(state, {
+      type: "sync",
+      items: shown().map((one) => ({
+        id: one.id,
+        version: String(one.version),
+        at: 0,
+        later: one.later !== null,
+        here: true,
+        botDriven: false,
+      })),
+    });
+  };
+  sync();
+  expect(state.order).toHaveLength(endings.length + 1);
+
+  // Each ends somewhere else, as the server records it; the socket says requests changed.
+  for (const [id, ended, receipt] of endings) {
+    const one = held.get(id);
+    if (!one) throw new Error(id);
+    one.state = ended;
+    one.receipt = { closedAt: "2026-12-31T09:40:00Z", ...receipt };
+  }
+  await queryClient.invalidateQueries({ queryKey: ["requests", "open"] });
+  await until(() => shown().length === 1);
+  sync();
+  expect(state.order).toEqual(["q-still"]);
+
+  // The last one ends: nothing is left, so the dock draws nothing.
+  const last = held.get("q-still");
+  if (last) last.state = "withdrawn";
+  await queryClient.invalidateQueries({ queryKey: ["requests", "open"] });
+  await until(() => shown().length === 0);
+  sync();
+  expect(state.order).toEqual([]);
+  expect(state.selectedId).toBeNull();
+  close();
+});
+
 test("Later and Bring back decide nothing", async () => {
   const { shown, close } = await dock();
   const seen = shownRequest("req_post");
