@@ -120,6 +120,11 @@ beforeEach(() => {
     name: "Alice",
     role: "user",
   });
+  // No Chief of Staff yet, as read: the default schedule is then the real one, never a guess.
+  queryClient.setQueryData(chiefOfStaffKeys.state, {
+    chiefOfStaff: null,
+    off: null,
+  });
 });
 
 async function draw(node: ReactNode) {
