@@ -355,7 +355,7 @@ the list to continue from the first new row.
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
   **People in this group**, **Pin**, **Bot settings** (only for a Bot you can use), **Global
-  settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
   which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
   instead, which asks first, as Leave conversation does. It works the same on a phone.
 
@@ -2368,8 +2368,17 @@ Choose **Light**, **Dark** or **System** under **Appearance** in **General**. **
 your device. In the new design, the Bot rail and the subthread list have their own controls.
 See [Your Bots and their subthreads](#your-bots-and-their-subthreads-the-new-design).
 
-In the earlier design, **Skin** changes the layout and **Conversation list** chooses between
-**Compact** and **Detailed**. Your saved choices are kept.
+Under Appearance, still in General's Preferences:
+
+- **Skin** changes how OpenBot looks for you, on every device you sign in from: OpenBot's own look,
+  OpenDuet, OpenDots or OpenFuse. Every skin keeps everything OpenBot does.
+- **Conversation list** chooses **Compact** or **Detailed** for this browser. Compact lists each
+  subthread on one line. Detailed adds each subthread's Bot under its title wherever the list shows
+  every Bot's subthreads together, as Home does. On a phone, Home always shows both lines.
+- **Message list emphasis**, shown with Detailed, chooses which of the two lines stands out: the
+  **Conversation title** or the **Bot name**. It's kept on your account.
+
+You can also ask any Bot to change your skin or the emphasis for you.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
@@ -3769,8 +3778,8 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   from there. It can't move while a Bot is still answering; it says so, and you try again when it's done.
 - **Schedule a routine**, which opens a new routine for the subthread's Bot that reports in this subthread; where one
   already does, **Edit routine** opens it.
-- **Archive**, below a line, and then **Delete subthread** if you started it, or **Leave group** if someone else did.
-  Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
+- **Archive**, below a line, and then **Delete subthread** if you started it (**Delete group** in a group or a shared
+  conversation), or **Leave group** if someone else did. Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
 Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread

@@ -355,9 +355,12 @@ getDeployment, and each part that needs the server shows only where its own capa
 - **A Bot's colour is its finish.** A Bot is drawn by `BotOrb` with its saved finish; anything else coloured by the Bot
   (Send, a sent message, an unread dot) takes `finishPaint` from `mobile/src/bot-finish.ts`. These are the only colours
   a screen sets by style, with one exception:
-- **The new design's neutrals come from `useRedesignColors()`.** Its six colours (`mobile/src/redesign-colors.ts`,
-  picked from the generated `mobile/src/redesign-palette.ts`) may be set by style, only through that hook, which gives
-  nothing with the new design off.
+- **The new design's neutrals come from `useRedesignColors()`.** Its seven colours (`mobile/src/redesign-colors.ts`,
+  picked from the generated `mobile/src/redesign-palette.ts`), six neutrals and `alert`, the orange of Delete and Leave
+  in a menu drawn on a sheet, may be set by style, only through that hook, which gives nothing with the new design off.
+- **A menu drawn on a sheet is plain rows** (`OptionsList`, `mobile/src/subthreads/options-list.tsx`), as the design's
+  phone sheet draws it: each row its symbol and words on the sheet, one thin rule between groups, no card, no band, and
+  Delete or Leave last in `alert`. Where the system's menu can open, it is the system's menu.
 - **Swipes only show or dismiss**, in both designs. A swipe reveals an action that needs a tap, opens something to
   look at, or dismisses with Undo. It never starts work, answers, approves, sends, deletes or takes over.
 - **Nothing is dragged with a library.** Reordering is a grip (gesture handler and Reanimated), and every move is also
