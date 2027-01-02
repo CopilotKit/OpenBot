@@ -23,7 +23,7 @@ import {
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
-import { groupKeys } from "@/lib/groups";
+import { groupKeys, membersChanged } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
 import {
   applyHint,
@@ -231,6 +231,12 @@ export type ChannelActivityEvent = {
   deleted?: true;
   /** Present and true for a shared conversation (asyncapi.yaml, ConversationActivity.shared). */
   shared?: true;
+  /**
+   * Who is in the conversation changed, whoever changed it: its people and Bots are read again with
+   * the transcript (`membersChanged` in lib/groups.ts), running reply or not. Absent on any other
+   * event, and from a server older than this.
+   */
+  membersChanged?: true;
   /**
    * This member's pin, changed. Absent on an ordinary activity event.
    *
@@ -1320,6 +1326,12 @@ export function useChannelEvents() {
         }
 
         const activity = parsed;
+        /*
+         * Somebody, here or anywhere, changed who is in it: its members are read with it this time,
+         * though a reply is running and those reads skip them. Before the read below asks for it.
+         */
+        if (activity.membersChanged === true)
+          membersChanged(queryClient, activity.channelId);
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
           queryKey: groupKeys.detail(activity.channelId),

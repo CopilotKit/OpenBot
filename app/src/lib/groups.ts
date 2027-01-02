@@ -854,15 +854,19 @@ export function sendGroupMessageMutationOptions(
 }
 
 /**
- * The group's members changed here: its next read reads them again, not only what is new.
+ * The group's members changed: its next read reads them again, not only what is new.
  *
  * EVERY WRITE TO WHO IS IN IT CALLS THIS, a person's or a Bot's, added or taken out, and the owner
  * handed over. The reads made while a reply streams skip the members, so a write that only asked for
  * a read again left its list as it was until the reply ended: found on staging, a Bot added to a
  * fresh group while its first Bot was still thinking, and neither the People panel nor the head
  * count showed it until the page was opened again.
+ *
+ * AND SO DOES SOMEBODY ELSE'S: the conversation's events say when who is in it changed
+ * (`membersChanged`, use-channel-events.ts), whoever changed it, a person or a Bot's tool, so every
+ * other member's list and head count follow at once too.
  */
-function membersChanged(queryClient: QueryClient, channelId: string) {
+export function membersChanged(queryClient: QueryClient, channelId: string) {
   queryClient.setQueryData<GroupConversation>(
     groupKeys.detail(channelId),
     (now) => now && { ...now, membersReadAt: 0 },
