@@ -91,45 +91,42 @@ export function workAfter(before: RunWork, event: unknown): RunWork {
 }
 
 /**
- * What each kind of refusal (`metadata.refusalKind` on a RUN_ERROR) says about the model call:
- * - `refused`: the provider, or OpenBot before it, turned the call down, so it did nothing;
- * - `cut-off`: the way to the Bot or its model dropped or went quiet, so nobody can say what came
- *   after;
- * - `unclear`: it may have come part way through an answer.
- * OpenBot's server holds this list to every kind it knows, so a new kind is decided here.
+ * Whether each kind of refusal (`metadata.refusalKind` on a RUN_ERROR) says the model call itself was
+ * turned down, so it did nothing. False where the way to the Bot or its model dropped or went quiet,
+ * and where it may have come part way through an answer. OpenBot's server holds this list to every
+ * kind it knows, so a new kind is decided here; until then it counts as false.
  */
-export const REFUSAL_SAYS: Readonly<
-  Record<string, "refused" | "cut-off" | "unclear">
-> = {
-  key: "refused",
-  billing: "refused",
-  usage_credits: "refused",
-  usage_limit: "refused",
-  rate_limit: "refused",
-  model: "refused",
-  model_unavailable: "refused",
-  too_many_tools: "refused",
-  too_long: "refused",
-  message_too_long: "refused",
-  window_too_small: "refused",
-  too_large: "refused",
-  provider_down: "refused",
-  provider_refuses_runs: "refused",
-  provider_error: "refused",
-  malformed_request: "refused",
-  outdated_client: "refused",
-  declined: "refused",
-  other: "refused",
-  unreachable: "cut-off",
-  connection_dropped: "cut-off",
-  no_response: "cut-off",
-  model_silent: "cut-off",
-  no_end: "cut-off",
-  bot_unreachable: "cut-off",
-  context_thrashing: "unclear",
-  answer_too_large: "unclear",
-  run_pass_expired: "unclear",
-  unknown: "unclear",
+export const CALL_TURNED_DOWN: Readonly<Record<string, boolean>> = {
+  key: true,
+  billing: true,
+  usage_credits: true,
+  usage_limit: true,
+  rate_limit: true,
+  model: true,
+  model_unavailable: true,
+  too_many_tools: true,
+  too_long: true,
+  message_too_long: true,
+  window_too_small: true,
+  too_large: true,
+  provider_down: true,
+  provider_refuses_runs: true,
+  provider_error: true,
+  malformed_request: true,
+  declined: true,
+  other: true,
+  unreachable: false,
+  connection_dropped: false,
+  no_response: false,
+  model_silent: false,
+  no_end: false,
+  bot_unreachable: false,
+  context_thrashing: false,
+  answer_too_large: false,
+  run_pass_expired: false,
+  // The server files it under a reason that can't tell (`internal_error`).
+  outdated_client: false,
+  unknown: false,
 };
 
 /**
@@ -156,13 +153,13 @@ export function mayHaveStarted(
   work: RunWork,
   failure: { kind?: string; reason?: string },
 ): boolean {
-  const says =
-    failure.kind !== undefined && Object.hasOwn(REFUSAL_SAYS, failure.kind)
-      ? REFUSAL_SAYS[failure.kind]
-      : undefined;
-  if (says === "cut-off") return true;
-  if (failure.reason !== undefined && MAY_HAVE_GONE_ON.has(failure.reason))
-    return true;
+  const { kind, reason } = failure;
+  const turnedDown =
+    kind !== undefined &&
+    Object.hasOwn(CALL_TURNED_DOWN, kind) &&
+    CALL_TURNED_DOWN[kind] === true;
+  if (kind !== undefined && !turnedDown) return true;
+  if (reason !== undefined && MAY_HAVE_GONE_ON.has(reason)) return true;
   if (work === "nothing") return false;
-  return work !== "calling" || says !== "refused";
+  return work !== "calling" || !turnedDown;
 }

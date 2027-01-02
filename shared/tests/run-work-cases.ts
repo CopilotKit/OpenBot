@@ -240,7 +240,7 @@ const cantTell: readonly Omit<RunWorkCase, "mayHaveStarted">[] = [
   },
 ];
 
-/** Every kind of refusal, ending the first model call: whether the run may have started. */
+/** Every kind of refusal, with nothing but the first model call before it, or nothing at all. */
 const KINDS: Readonly<Record<string, boolean>> = {
   key: false,
   billing: false,
@@ -258,7 +258,6 @@ const KINDS: Readonly<Record<string, boolean>> = {
   provider_refuses_runs: false,
   provider_error: false,
   malformed_request: false,
-  outdated_client: false,
   declined: false,
   other: false,
   unreachable: true,
@@ -270,6 +269,7 @@ const KINDS: Readonly<Record<string, boolean>> = {
   context_thrashing: true,
   answer_too_large: true,
   run_pass_expired: true,
+  outdated_client: true,
   unknown: true,
 };
 
@@ -282,10 +282,18 @@ export const RUN_WORK_CASES: readonly RunWorkCase[] = [
     mayHaveStarted: true,
   })),
   ...cantTell.map((run) => ({ ...run, mayHaveStarted: true })),
-  ...Object.entries(KINDS).map(([refusalKind, mayHaveStarted]) => ({
-    name: `the first model call, ended by ${refusalKind}`,
-    events: FIRST_MODEL_CALL,
-    metadata: { refusalKind },
-    mayHaveStarted,
-  })),
+  ...Object.entries(KINDS).flatMap(([refusalKind, mayHaveStarted]) => [
+    {
+      name: `the first model call, ended by ${refusalKind}`,
+      events: FIRST_MODEL_CALL,
+      metadata: { refusalKind },
+      mayHaveStarted,
+    },
+    {
+      name: `no event of the run's, ended by ${refusalKind}`,
+      events: [],
+      metadata: { refusalKind },
+      mayHaveStarted,
+    },
+  ]),
 ];

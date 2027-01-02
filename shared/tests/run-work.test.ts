@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { LIVE_RUN_STATUS } from "../model-overload";
 import {
+  CALL_TURNED_DOWN,
   mayHaveStarted,
   NO_WORK,
   OPENBOT_RUN_NOTICES,
-  REFUSAL_SAYS,
   workAfter,
 } from "../run-work";
 import { RUN_WORK_CASES } from "./run-work-cases";
@@ -34,9 +34,9 @@ test("every kind of refusal the rule decides has its example", () => {
   const shown = new Set(
     RUN_WORK_CASES.map(({ metadata }) => metadata.refusalKind),
   );
-  expect(Object.keys(REFUSAL_SAYS).filter((kind) => !shown.has(kind))).toEqual(
-    [],
-  );
+  expect(
+    Object.keys(CALL_TURNED_DOWN).filter((kind) => !shown.has(kind)),
+  ).toEqual([]);
 });
 
 test("OpenBot's notices are the ones it sends about the way to the model", () => {
