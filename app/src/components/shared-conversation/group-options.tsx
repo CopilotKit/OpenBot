@@ -1,8 +1,9 @@
+import { DELETE_BY_KIND } from "@openbot/shared/conversation-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
 import { privacyChangeSaid } from "@/components/bot-admin/sharing/conversation-privacy";
+import { openBotSettings } from "@/components/bot-settings/open-bot-settings";
 import { FILES_AND_LINKS } from "@/components/channels/conversation-files";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { RenameConversationDialog } from "@/components/channels/rename-conversation-dialog";
@@ -33,8 +34,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { subthreadTitle } from "@/lib/channels/label";
 import { setConversationAudienceMutationOptions } from "@/lib/bot-sharing/mutations";
+import { subthreadTitle } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { groupQueryOptions } from "@/lib/groups";
@@ -229,7 +230,8 @@ export function GroupOptions({
     },
     owner === true && {
       key: "delete",
-      label: "Delete subthread",
+      // Named as the question it opens names it ("Delete group?"), from the one wording both apps read.
+      label: DELETE_BY_KIND.group.menu,
       icon: <ChatIcon.remove />,
       run: () => setDeleting(true),
       danger: true,

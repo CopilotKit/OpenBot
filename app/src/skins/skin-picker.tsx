@@ -21,6 +21,7 @@ import {
   saveSkinMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { SKINS } from "./registry";
 import { useSkinId } from "./store";
 import { SKIN_IDS } from "./types";
@@ -94,6 +95,12 @@ export function SkinPicker() {
           </Select>
         </ItemActions>
       </Item>
+      {/* Its menu waits for the account's preferences: while they can't be read, it says why. */}
+      <ValueUnknownLine
+        className="px-3 pb-3"
+        read={preferences}
+        said="Couldn't load the skin saved on your account. Try again in a moment."
+      />
       {save.isError ? (
         <p className="px-3 pb-3 text-sm text-destructive" role="alert">
           Couldn't save that skin to your account, so {SKINS[skin].name} is
