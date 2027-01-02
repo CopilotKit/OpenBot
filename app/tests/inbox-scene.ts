@@ -917,7 +917,7 @@ export type World = {
   /** The Now finding is from Checks across Bots, which has no visible Bot. */
   acrossBots?: boolean;
   /**
-   * The subthread Work on it made is the checks across Bots' own (staging E2E 354): its Bot is the
+   * The subthread Work on it made is the checks across Bots' own (seen in real use): its Bot is the
    * coordinator's, which the person's Bots list names as any Bot of theirs and no list draws.
    */
   checksWork?: boolean;
