@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
+import { PageShell } from "@/components/layout/page-shell";
 import {
   BrokerDirectory,
   type DirectoryPlace,
+  directoryHeading,
 } from "@/components/plugins/broker-directory";
 import { appSetupQueryOptions } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -11,6 +13,7 @@ import {
   useManagePaths,
 } from "@/lib/manage-paths";
 import { directoryRouteDecision } from "@/lib/plugins/provider-vocabulary";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /**
  * A broker's directory, searched rather than listed, behind its guard: it answers only on a
@@ -37,6 +40,7 @@ export function BrokerDirectoryPage({
   place?: DirectoryPlace;
 }) {
   const paths = useManagePaths();
+  const drawn = useRedesignDrawn();
   const setup = useQuery(appSetupQueryOptions());
   /*
    * `data` stays undefined PERMANENTLY on a failed read, not only while loading, so the gate below
@@ -44,13 +48,24 @@ export function BrokerDirectoryPage({
    * not drawn: it would fire a request against a provider nobody has confirmed.
    */
   if (setup.isError) {
-    return (
-      <p className="m-4 text-destructive text-sm" role="alert">
+    const alert = (
+      <p
+        className={
+          drawn ? "text-destructive text-sm" : "m-4 text-destructive text-sm"
+        }
+        role="alert"
+      >
         {loadFailure(
           setup.error,
           "Couldn't load the connector settings. Try again in a moment.",
         )}
       </p>
+    );
+    if (!drawn) return alert;
+    return (
+      <PageShell {...directoryHeading(place, provider, paths)}>
+        {alert}
+      </PageShell>
     );
   }
   const decision = directoryRouteDecision(provider, setup.data);

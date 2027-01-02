@@ -92,6 +92,29 @@ export const ListCheckInsResponse = zod.object({
             .describe(
               "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
             ),
+          pause: zod
+            .union([
+              zod
+                .object({
+                  botId: zod
+                    .string()
+                    .describe("The Bot whose check-ins are paused."),
+                  pausedAt: zod.iso
+                    .datetime({ offset: true })
+                    .describe("When they were paused."),
+                  why: zod
+                    .string()
+                    .describe("Why, in one sentence written for the person."),
+                })
+                .describe(
+                  "A Bot's check-ins, paused because nothing it raised got an answer.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.",
+            ),
           nextRunAt: zod.iso
             .datetime({ offset: true })
             .describe("When it runs next, if it is on."),
@@ -348,6 +371,29 @@ export const CreateCheckInResponse = zod.object({
         .describe(
           "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
         ),
+      pause: zod
+        .union([
+          zod
+            .object({
+              botId: zod
+                .string()
+                .describe("The Bot whose check-ins are paused."),
+              pausedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When they were paused."),
+              why: zod
+                .string()
+                .describe("Why, in one sentence written for the person."),
+            })
+            .describe(
+              "A Bot's check-ins, paused because nothing it raised got an answer.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.",
+        ),
       nextRunAt: zod.iso
         .datetime({ offset: true })
         .describe("When it runs next, if it is on."),
@@ -545,6 +591,29 @@ export const UpdateCheckInResponse = zod.object({
         .optional()
         .describe(
           "True while its Bot reports to the person's Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff's schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff's next run. False, or absent from a server that predates it, when it keeps its own schedule.",
+        ),
+      pause: zod
+        .union([
+          zod
+            .object({
+              botId: zod
+                .string()
+                .describe("The Bot whose check-ins are paused."),
+              pausedAt: zod.iso
+                .datetime({ offset: true })
+                .describe("When they were paused."),
+              why: zod
+                .string()
+                .describe("Why, in one sentence written for the person."),
+            })
+            .describe(
+              "A Bot's check-ins, paused because nothing it raised got an answer.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.",
         ),
       nextRunAt: zod.iso
         .datetime({ offset: true })

@@ -73,7 +73,10 @@ import {
   StillWorkingError,
 } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
-import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import {
+  conversationDraftKey,
+  keepWhileAddingBots,
+} from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { setUnconfirmedIn } from "@/components/channels/composer/unconfirmed";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -6035,6 +6038,7 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              mainChat={channel.main === true}
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
               finish={
@@ -6395,11 +6399,17 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // The id a message that adds Bots goes under, for Try again to send it under again.
                 let addsUnder: string | null = null;
+                // Capture the original box before the model picker or a waiting question can yield.
+                const adding =
+                  !redirectTo && !dockReply && mainChat.scope?.action === "add"
+                    ? keepWhileAddingBots(channel.id)
+                    : undefined;
                 try {
                   // Said already, by the model picker's own notice.
                   await runModel.beforeSend().catch((error: unknown) => {
                     throw markSaid(error);
                   });
+                  if (adding?.visit.aborted) return;
                   // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                   // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
                   // per-message mention is a change to that binding, not to the composer.
@@ -6427,7 +6437,9 @@ export function ChannelChat({
                     !requestDock.on && acceptsAnswer(draft)
                       ? await waitingQuestion()
                       : undefined;
+                  if (adding?.visit.aborted) return;
                   if (asked) {
+                    adding?.release();
                     await answerTo(draft.text, asked);
                     return;
                   }
@@ -6445,12 +6457,14 @@ export function ChannelChat({
                       members: channel.agentIds,
                       text: draft.text,
                       messageId: addsUnder,
+                      adding,
                     })
                   )
                     return;
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  if (adding?.visit.aborted) return;
                   /*
                    * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
                    * words go back in the box (composer.tsx), and the request comes forward in the
@@ -6460,6 +6474,9 @@ export function ChannelChat({
                     requestDock.messageSent(error.held.requestId);
                     throw error;
                   }
+                  // The dock explains a failed answer. Restore its words without offering
+                  // Try again on the conversation or on the next request.
+                  if (dockReply?.answersHere) throw error;
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.
@@ -6476,6 +6493,7 @@ export function ChannelChat({
                   if (addsUnder) noteSentUnder(error, addsUnder);
                   throw error;
                 } finally {
+                  adding?.release();
                   // Try again's id is for this one send, whichever way it went.
                   sendAgainAs.current = null;
                 }

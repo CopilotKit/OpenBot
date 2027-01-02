@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
+import type { ConversationSummary } from "@/lib/api/generated/model";
 import {
   atTestEnd,
   endWaitsAfterAll,
@@ -150,7 +151,7 @@ type Trail = {
   /** Whether the conversation list fails instead of answering with none. */
   conversationsFail?: boolean;
   /** The conversations the list answers with; none by default. */
-  conversationList?: Record<string, unknown>[];
+  conversationList?: ConversationSummary[];
   /** Whether the Bot holds skills, for the `/` menu; it holds none by default. */
   skills?: boolean;
 };
@@ -584,11 +585,20 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
       const chiefOfStaff = {
         id: "chief-of-staff",
         name: "Chief of Staff",
+        botIds: ["chief"],
+        threadId: "chief-thread",
+        active: true,
+        createdAt: "2026-12-10T09:00:00.000Z",
+        pinned: false,
+        lastReadAt: null,
+        lastMessage: null,
+        lastMessageBotId: null,
         summary: null,
         opening: null,
         lastMessageAt: null,
         lastTurnInitiator: null,
-        members: [],
+        task: false,
+        work: [],
         canRename: true,
       };
       const { page, frames } = await loaded(
@@ -615,7 +625,11 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
           {
             ...chiefOfStaff,
             id: "theirs",
+            botIds: [bot.id],
+            threadId: "launch-thread",
             name: "Plan the launch",
+            lastMessage: "Plan the launch",
+            lastTurnInitiator: "person",
             opening: "Plan the launch",
             lastMessageAt: "2026-12-10T10:00:00.000Z",
           },

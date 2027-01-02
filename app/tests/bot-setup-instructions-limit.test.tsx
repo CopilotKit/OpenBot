@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -12,6 +19,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -29,7 +37,11 @@ import {
 } from "@/lib/api/generated/bots/bots.zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
-import { botSetupRoutes } from "./bot-setup-route";
+import {
+  botSetupRoutes,
+  loadSetupDeployment,
+  setupDeployment,
+} from "./bot-setup-route";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
@@ -75,6 +87,8 @@ let stored: AgentProfile = BOT;
 let patches: UpdateBotRequest[] = [];
 
 const server = setupServer(
+  // A server requiring the full Bot must receive the latest title, even on a rename.
+  setupDeployment("full"),
   getGetBotMockHandler(() => ({ bot: stored })),
   getUpdateBotMockHandler(async ({ request }) => {
     const body = await request.json();
@@ -98,6 +112,7 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
 });
+beforeEach(loadSetupDeployment);
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -180,7 +195,7 @@ test(
     // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "What it does", most);
-    expect(patches).toHaveLength(1);
+    await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]?.roleDescription).toBe(most);
     expect(stored.roleDescription).toBe(most);
   },
@@ -201,7 +216,7 @@ test(
     // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "Instructions", most);
-    expect(patches).toHaveLength(1);
+    await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]?.instructions).toBe(most);
   },
   TYPING,
@@ -233,9 +248,7 @@ test(
     await act(async () => {
       fireEvent.click(save);
     });
-    await settleReactWork();
-
-    expect(patches).toHaveLength(1);
+    await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
     expect(await view.findByText("Saved.")).toBeTruthy();
   },
@@ -266,9 +279,7 @@ test(
         }),
       );
     });
-    await settleReactWork();
-
-    expect(patches).toHaveLength(1);
+    await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({
       name: "Sales Desk",
       title: "Accounts payable",

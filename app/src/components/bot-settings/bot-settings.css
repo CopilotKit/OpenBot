@@ -5,7 +5,7 @@
  * 13.5px; 15px on a phone), and a rule between the groups.
  */
 
-/* The title is 16px here (18px on a phone), and the head keeps 8px at its end for Pin and Close. */
+/* The title is 16px here (18px on a phone), and the head keeps 8px at its end for Close. */
 :root[data-redesign] .side-panel:has(.bot-settings) .side-panel-title {
   font-size: 16px;
   letter-spacing: -0.025em;
@@ -20,29 +20,6 @@
   .side-panel[data-phone]:has(.bot-settings)
   .side-panel-title {
   font-size: 18px;
-}
-
-/* Pin Bot, beside Close: 44px to touch, the ink and a hover fill while pinned. */
-:root[data-redesign] .side-panel-head .bot-settings-pin {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: var(--radius-md);
-  color: var(--muted-foreground);
-}
-:root[data-redesign] .side-panel-head .bot-settings-pin > svg {
-  width: 18px;
-  height: 18px;
-}
-:root[data-redesign] .side-panel-head .bot-settings-pin[aria-pressed="true"] {
-  color: var(--foreground);
-  background: var(--accent);
-}
-:root[data-redesign] .side-panel-head .bot-settings-pin:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
 }
 
 :root[data-redesign] .bot-settings {

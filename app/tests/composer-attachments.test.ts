@@ -10,6 +10,7 @@ import {
   uploadHeldFiles,
   uploadToChannel,
 } from "@/components/channels/composer/attachments";
+import { authKeys } from "@/lib/auth/queries";
 import {
   DEFAULT_ATTACHMENT_LIMITS,
   MAX_IMAGE_BYTES,
@@ -17,8 +18,10 @@ import {
 import { PARTS_ABOVE_BYTES } from "@/lib/channels/upload";
 import { ClientError } from "@/lib/client";
 import { attachmentLimitsQueryOptions } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { problemBody } from "./conversations-api";
+import { SIGNED_IN } from "./signed-in";
 
 /**
  * `uploadToChannel` is the SDK's `onUpload`, called with a raw `File`; `attachmentsConfigFor`
@@ -519,6 +522,67 @@ describe("which failures are the file's own refusal", () => {
         throw new Error(`unexpected request ${init.method} ${path}`);
       }) as unknown as typeof fetch;
 
+    for (const move of ["organization", "account"] as const)
+      test(`a change of ${move} after the upload starts sends no further parts or finish in the new ${move}`, async () => {
+        queryClient.setQueryData(authKeys.currentUser(), SIGNED_IN);
+        const calls: string[] = [];
+        const parts: string[] = [];
+        const xhr = globalThis.XMLHttpRequest.prototype;
+        xhr.open = (_method: string, url: string | URL) =>
+          parts.push(String(url));
+        global.fetch = (async (url: string, init: RequestInit) => {
+          calls.push(`${init.method} ${url}`);
+          if (url.endsWith("/attachment-uploads")) {
+            if (move === "organization") setCurrentOrganization("west");
+            else
+              queryClient.setQueryData(authKeys.currentUser(), {
+                ...SIGNED_IN,
+                id: "person-ben",
+              });
+            return jsonResponse(
+              {
+                id: "upl_1",
+                partCount: 2,
+                partBytes: PARTS_ABOVE_BYTES,
+                expiresAt: new Date(Date.now() + 86400000).toISOString(),
+              },
+              201,
+            );
+          }
+          if (init.method === "DELETE")
+            return new Response(null, { status: 204 });
+          return jsonResponse(
+            {
+              id: "att_1",
+              name: "survey.pdf",
+              mimeType: "application/pdf",
+              sizeBytes: PARTS_ABOVE_BYTES + 1,
+            },
+            201,
+          );
+        }) as unknown as typeof fetch;
+        try {
+          const outcome = await uploadHeldFiles("chan_1", [
+            heldLarge("survey.pdf"),
+          ]).then(
+            () => "sent",
+            () => "stopped",
+          );
+          expect(
+            [...calls, ...parts].filter((url) =>
+              url.includes("/organizations/west/"),
+            ),
+          ).toEqual([]);
+          expect(parts).toEqual([]);
+          expect(calls).toHaveLength(1);
+          expect(calls[0]).toContain(
+            "/organizations/default/conversations/chan_1/attachment-uploads",
+          );
+          expect(outcome).toBe("stopped");
+        } finally {
+          setCurrentOrganization("default");
+        }
+      });
     for (const at of ["start", "complete"] as const)
       test(`its refusal for size when it is ${at === "start" ? "started" : "put together"} (422 ATTACHMENT_TOO_LARGE) takes it off the draft`, async () => {
         const said =

@@ -164,6 +164,9 @@ async function teamChatServer(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [LEAD], nextCursor: null });
   if (path === `${ORGANIZATION}/bots/${BOT_ID}`) return json({ bot: LEAD });
+  // The dock checks who drives this request by conversation ID, even if it is off the first page.
+  if (path === `${ORGANIZATION}/conversations/${SUBTHREAD}`)
+    return json({ conversation: DRIVEN });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: WAITING,

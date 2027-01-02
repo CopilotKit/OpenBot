@@ -153,6 +153,7 @@ async function open(
   theme: "light" | "dark",
   width: number,
   conversation: string,
+  previousSettingsLink = false,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -165,7 +166,10 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}/channel/${conversation}?theme=${theme}`);
+  const address = new URL(`/channel/${conversation}`, server.origin);
+  address.searchParams.set("theme", theme);
+  if (previousSettingsLink) address.searchParams.set("settings", "true");
+  await page.goto(address.href);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
@@ -227,6 +231,39 @@ const SUBTHREAD_TITLE = "#pageHeading > span";
 /** The Bot's name in a subthread's Back to {Bot}: the box that holds it. */
 const BACK_NAME = 'a[aria-label^="Back to"] span:has(> bdi)';
 
+/** Use the font shipped by the app. The fixture serves Inter at /files/, while the injected
+ * stylesheet's relative ./files/ links resolve under /channel/. */
+async function styleWithInter(page: Page) {
+  await page.route("**/channel/files/*.woff2", (route) =>
+    route.continue({
+      url: route.request().url().replace("/channel/files/", "/files/"),
+    }),
+  );
+  await styleConversation(page);
+  expect(
+    await page.evaluate(() =>
+      [...document.fonts].some(
+        (face) =>
+          face.family.includes("Inter Variable") && face.status === "loaded",
+      ),
+    ),
+  ).toBe(true);
+}
+
+async function checkBotSettings(page: Page) {
+  await page
+    .locator("#side-panel .bot-settings-intro")
+    .getByText(NORMAL, { exact: true })
+    .waitFor();
+  const search = new URL(page.url()).searchParams;
+  expect(search.get("panel")).toBe("bot-settings");
+  expect(search.get("panelBot")).toBe(BOT_ID);
+  expect(search.has("settings")).toBe(false);
+  await expectSettled(() =>
+    page.getByRole("button", { name: /^(Unpin|Pin) conversation$/ }).count(),
+  ).toBe(0);
+}
+
 describe.skipIf(!asked)("a chat's head on a phone", () => {
   for (const engine of engines)
     for (const width of [375, 390])
@@ -253,11 +290,20 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
             .getByRole("button", { name: "Conversation options" })
             .click();
           const menu = main.getByRole("menu", { name: "Chat options" });
-          for (const row of ["This conversation's Bot", "Start a group"])
+          for (const row of ["Bot settings", "Start a group"])
             await menu
               .getByRole("menuitem", { name: row })
               .waitFor({ timeout: 20_000 });
           await shoot(main, shots, `main-options-${width}-${theme}-${engine}`);
+          await expectSettled(() =>
+            menu
+              .getByRole("menuitem", { name: "This conversation's Bot" })
+              .count(),
+          ).toBe(0);
+          await menu
+            .getByRole("menuitem", { name: "Bot settings", exact: true })
+            .click();
+          await checkBotSettings(main);
           await main.close();
 
           // A subthread: its title, on up to two lines, in full.
@@ -281,6 +327,38 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
           await sub.close();
         }
       });
+
+  // 380px is the narrowest head with Call alongside the name, and the first at 16px.
+  for (const engine of engines)
+    test(`a two-line Bot name fits beside Call in the app's font at 380px in ${engine}`, async () => {
+      botName = "Engineering Coordinator";
+      const page = await open(engine, "light", 380, CONVERSATION);
+      await page
+        .getByRole("heading", { name: `Chat with ${botName}` })
+        .waitFor();
+      await styleWithInter(page);
+      await page.getByRole("button", { name: "Call", exact: true }).waitFor();
+      await expectSettled(() => headingAsSeen(page, BOT_NAME)).toEqual({
+        text: botName,
+        cut: false,
+        width: expect.any(Number),
+        offScreen: false,
+        overlaps: false,
+        sideways: false,
+        atEdge: true,
+      });
+      await shoot(page, shots, `main-two-lines-380-light-${engine}`);
+      // Chromium can clip the top without adding it to scrollHeight. Check both edges of each line.
+      const lines = await page.locator(BOT_NAME).evaluate((name) => {
+        const box = name.getBoundingClientRect();
+        return [...(name.querySelector("bdi")?.getClientRects() ?? [])].map(
+          (line) => line.top >= box.top && line.bottom <= box.bottom,
+        );
+      });
+      expect(lines).toEqual([true, true]);
+      await page.close();
+      botName = NORMAL;
+    });
 
   for (const engine of engines)
     test(`a truly long name is cut at the end of its room, nothing pushed off, in ${engine}`, async () => {
@@ -307,7 +385,62 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
       botName = NORMAL;
     });
 
-  // At a computer the head is unchanged: the name in full, clear of every control.
+  for (const engine of engines) {
+    test(`the sidebar toggle stays flat while expanded, in ${engine}`, async () => {
+      const page = await open(engine, "dark", 1280, CONVERSATION);
+      await styleConversation(page);
+      const button = page.locator("#shell-rails-toggle");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(
+        await button.evaluate((el) => getComputedStyle(el).backgroundColor),
+      ).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+      await button.press("Enter");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      await button.press("Enter");
+      await expectSettled(() => button.getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+    });
+
+    test(`the chat gear and old links open the current Bot's settings, in ${engine}`, async () => {
+      botName = NORMAL;
+      for (const id of [CONVERSATION, SUBTHREAD]) {
+        const page = await open(engine, "light", 1280, id);
+        await page
+          .getByRole("heading", {
+            name: id === CONVERSATION ? `Chat with ${NORMAL}` : TITLE,
+          })
+          .waitFor();
+        // Let the composer take its initial focus before sending keys to the header.
+        await styleConversation(page);
+        const gear = page
+          .locator('[data-slot="conversation-header"]')
+          .getByRole("button", { name: "Bot settings", exact: true });
+        await expectSettled(() => gear.count()).toBe(1);
+        await gear.press("Enter");
+        await checkBotSettings(page);
+        await expectSettled(() => gear.getAttribute("aria-expanded")).toBe(
+          "true",
+        );
+        await page.keyboard.press("Escape");
+        await expectSettled(() => gear.getAttribute("aria-expanded")).toBe(
+          "false",
+        );
+        await expectSettled(() =>
+          gear.evaluate((el) => document.activeElement === el),
+        ).toBe(true);
+        await page.close();
+      }
+      const old = await open(engine, "dark", 1280, CONVERSATION, true);
+      await checkBotSettings(old);
+    });
+  }
+
+  // At a computer the name stays in full, clear of every control.
   for (const engine of engines)
     test(`at a computer the head starts at its inset, the Bot's name in full, in ${engine}`, async () => {
       botName = NORMAL;
@@ -351,36 +484,47 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
    * A subthread's Back to {Bot} at a computer (the design's `#backMain`, up to 38% of the heading).
    * It keeps the room it is allowed, and the title beside it gives way first: at 1366px, beside the
    * subthread list, "General Assistant" shows in full where the two used to shrink together and cut
-   * it. At 1280px the design's 38% is a little less than the name, and the way back takes all of it.
+   * it. At 1280px the design's 38% is a little less than the name in Inter. A narrower system font
+   * can still fit. In either case the link takes its natural width up to that limit.
    * A name too long for its room is cut at the end, its whole name still the link's title and its
    * name for a screen reader.
    */
   const wayBack = (page: Page) =>
-    page.evaluate(() => {
-      const back = document.querySelector('a[aria-label^="Back to"]');
+    page.locator(BACK_NAME).evaluate((label) => {
+      const back = label.parentElement;
       const heading = back?.parentElement;
       if (!back || !heading) return null;
-      return (
-        back.getBoundingClientRect().width /
-        heading.getBoundingClientRect().width
-      );
+      const width = back.getBoundingClientRect().width;
+      const total = heading.getBoundingClientRect().width;
+      const room = total * 0.38 - (width - label.getBoundingClientRect().width);
+      return {
+        share: width / total,
+        needsCut: label.scrollWidth > Math.round(room),
+        // The name must get all the width it needs up to the cap. DOM widths round to pixels.
+        usesRoom:
+          Math.abs(label.clientWidth - Math.min(label.scrollWidth, room)) <= 1,
+      };
     });
   for (const engine of engines)
     test(`at a computer a subthread's way back keeps its room and names its Bot, in ${engine}`, async () => {
-      for (const [width, name, cut] of [
+      for (const [width, name, expectedCut] of [
         [1366, NORMAL, false],
         [1440, NORMAL, false],
         [1280, NORMAL, true],
         [1280, LONG, true],
+        // Also check the same tight fit before the app's font loads.
+        [1280, NORMAL, null],
       ] as const) {
         botName = name;
         const page = await open(engine, "light", width, SUBTHREAD);
         const back = page.getByRole("link", { name: `Back to ${name}` });
         await back.waitFor({ timeout: 20_000 });
-        await styleConversation(page);
+        if (expectedCut === null) await styleConversation(page);
+        else await styleWithInter(page);
+        const cut = expectedCut ?? (await wayBack(page))?.needsCut;
         await expectSettled(async () => {
           const seen = await headingAsSeen(page, BACK_NAME);
-          const share = await wayBack(page);
+          const size = await wayBack(page);
           // Its whole name, where the link is cut, on a pointer's hover.
           const title = await back.getAttribute("title");
           return (
@@ -389,7 +533,8 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
               title,
               width: seen.width > 60,
               // Cut only once it has all the room it is allowed.
-              atItsRoom: cut ? share !== null && share > 0.375 : null,
+              atItsRoom: cut ? size !== null && size.share > 0.375 : null,
+              usesRoom: size?.usesRoom,
             }
           );
         }).toEqual({
@@ -402,11 +547,12 @@ describe.skipIf(!asked)("a chat's head on a phone", () => {
           sideways: false,
           atEdge: true,
           atItsRoom: cut ? true : null,
+          usesRoom: true,
         });
         await shoot(
           page,
           shots,
-          `computer-back-${width}-${name === LONG ? "long" : "normal"}-${engine}`,
+          `computer-back-${width}-${expectedCut === null ? "fallback" : name === LONG ? "long" : "normal"}-${engine}`,
         );
         await page.close();
       }

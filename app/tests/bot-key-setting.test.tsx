@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -26,7 +33,11 @@ import {
 } from "@/lib/api/generated/bots/bots.msw";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
-import { botSetupRoutes } from "./bot-setup-route";
+import {
+  botSetupRoutes,
+  loadSetupDeployment,
+  setupDeployment,
+} from "./bot-setup-route";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
@@ -79,6 +90,8 @@ let patches: UpdateBotRequest[] = [];
 let removals: string[] = [];
 
 const server = setupServer(
+  // A server that accepts partial changes should receive the key alone.
+  setupDeployment("partial"),
   getGetBotMockHandler(() => ({ bot: { ...stored, hasAuth: key !== null } })),
   getUpdateBotMockHandler(async ({ request }) => {
     const body = await request.json();
@@ -100,6 +113,7 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
 });
+beforeEach(loadSetupDeployment);
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -206,15 +220,17 @@ test("whoever manages a Bot adds its key on a screen of its own, and Setup says 
   expect(patches).toEqual([]);
 
   await typeAndSave(view, SECRET);
-
-  // One write, carrying the key as the Authorization header, and the address left as it is.
-  expect(patches).toHaveLength(1);
-  expect(patches[0]?.auth).toEqual({ header: "Authorization", value: SECRET });
-  expect(patches[0]?.endpoint).toBeUndefined();
-  // Back on Setup, which reads the server's answer.
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/bots/${BOT.id}/setup`),
   );
+
+  // One write, carrying the key as the Authorization header, and the address left as it is.
+  expect(patches).toHaveLength(1);
+  expect(patches[0]).toEqual({
+    auth: { header: "Authorization", value: SECRET },
+  });
+  expect(patches[0]?.endpoint).toBeUndefined();
+  // Back on Setup, which reads the server's answer.
   expect(await within(await keyRow(view)).findByText(SET)).toBeTruthy();
   keyNowhere(view, SECRET);
 });
@@ -228,13 +244,13 @@ test("a key that is set is replaced from an empty field, and removed from the sa
   // The key set now is never read back, so the field starts empty.
   expect((await keyForm(view)).field.value).toBe("");
   await typeAndSave(view, NEWER);
-  expect(patches.map((patch) => patch.auth)).toEqual([
-    { header: "Authorization", value: NEWER },
-  ]);
-  expect(key as string | null).toBe(NEWER);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/bots/${BOT.id}/setup`),
   );
+  expect(patches).toEqual([
+    { auth: { header: "Authorization", value: NEWER } },
+  ]);
+  expect(key as string | null).toBe(NEWER);
   keyNowhere(view, NEWER);
 
   // Remove says beside its button what it does, then asks before it goes.
@@ -261,13 +277,12 @@ test("a key that is set is replaced from an empty field, and removed from the sa
   await act(async () => {
     fireEvent.click(within(asked).getByRole("button", { name: "Remove" }));
   });
-  await settleReactWork();
-  expect(removals).toEqual(["research"]);
-  expect(view.queryByRole("dialog")).toBeNull();
-  // Back on Setup, read again: no key.
   await waitFor(() =>
     expect(router.state.location.pathname).toBe(`/bots/${BOT.id}/setup`),
   );
+  expect(removals).toEqual(["research"]);
+  expect(view.queryByRole("dialog")).toBeNull();
+  // Back on Setup, read again: no key.
   expect(await within(await keyRow(view)).findByText(NONE)).toBeTruthy();
 });
 
