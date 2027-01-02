@@ -18,9 +18,12 @@ export async function carryHomePicks(
     pick?: ConversationModelInput | null;
     skipApprovals?: boolean | null;
   },
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   if (picks.skipApprovals !== undefined && picks.skipApprovals !== null)
-    await setConversationSkip(main.threadId, picks.skipApprovals);
+    await setConversationSkip(main.threadId, picks.skipApprovals, signal);
+  signal?.throwIfAborted();
   if (picks.pick && (picks.pick.model !== null || picks.pick.effort !== null))
-    await saveConversationModel(main.id, picks.pick);
+    await saveConversationModel(main.id, picks.pick, signal);
 }

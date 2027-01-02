@@ -6,6 +6,7 @@ import {
   IconPlayerPlayCircle,
   IconPlus,
 } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { rowIcon, rowStatus } from "@/lib/planning/bot-tasks";
 import { askForPlanRow, type PlanTab } from "@/lib/planning/plan-tab";
 import {
@@ -144,7 +146,8 @@ export function WorkLane({
   chat,
   children,
 }: {
-  bot: PlanBot;
+  /** A phone or a Bot that hasn't loaded yet has no panels. */
+  bot: PlanBot | null;
   chat: string;
   children: ReactNode;
 }) {
@@ -152,7 +155,7 @@ export function WorkLane({
   return (
     <div className="work-lane">
       <div className="work-lane-chat">{children}</div>
-      {drawn ? <WorkPanels bot={bot} chat={chat} /> : null}
+      {bot && drawn ? <WorkPanels bot={bot} chat={chat} /> : null}
     </div>
   );
 }
@@ -197,25 +200,29 @@ function TileButton({
   onClick,
   icon,
   className,
+  starts = false,
 }: {
   label: string;
   onClick: () => void;
   icon: ReactNode;
   className?: string;
+  /** Run now starts work. Add just opens the editor. */
+  starts?: boolean;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
+          <WorkButton
             aria-label={label}
             className={className ?? "work-tile-button"}
             onClick={onClick}
             size="icon"
+            starts={starts}
             variant="ghost"
           >
             {icon}
-          </Button>
+          </WorkButton>
         }
       />
       <TooltipContent side="bottom">{label}</TooltipContent>
@@ -497,8 +504,10 @@ function RunNow({
           icon={<IconPlayerPlayCircle aria-hidden />}
           label={`Run ${title} now`}
           onClick={() => {
-            if (!run.isPending) run.mutate(record.id);
+            if (run.isPending || stopIfNeedsCard()) return;
+            run.mutate(record.id);
           }}
+          starts
         />
       ) : null}
       {run.error ? (

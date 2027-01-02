@@ -131,11 +131,18 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
     });
   });
+  const offline = page.waitForResponse(
+    (response) =>
+      response.status() === 502 &&
+      new URL(response.url()).pathname.startsWith("/api/"),
+  );
   await page.goto(`${ORIGIN}/channel/away-conversation`);
+  await offline;
   await page.getByText(PLACEHOLDER).waitFor({ timeout: 15_000 });
   await style(page);
-  // The frame settles after the first styling (the sidebar measures itself), so again for what it drew then.
-  await still(page);
+  // The sidebar still measures itself. Deployment reads keep retrying while the
+  // relay returns 502, so wait for the offline layout while those reads wait.
+  await still(page, { heldReads: true });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   return page;

@@ -70,6 +70,13 @@ afterEach(() => {
 
 /** Every write the pages sent, as `METHOD path`. */
 function serving(): string[] {
+  // These team connector pages depend on the deployment edition, including the Bot’s own switches.
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+  });
   const writes: string[] = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://openbot.invalid").pathname;
@@ -230,12 +237,6 @@ test("Bot access gives or takes back one of your Bots, and lists the Bots an adm
 
 test("the custom connector form reviews first, and sends nothing until Add connector", async () => {
   const writes = serving();
-  queryClient.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: false,
-    edition: "team",
-  });
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "u1",
     email: "avery@northstar.example",

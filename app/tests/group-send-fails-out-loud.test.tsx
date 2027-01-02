@@ -10,8 +10,17 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  conversationDraftKey,
+  readSavedDraft,
+  savedDraftKey,
+} from "@/components/channels/composer/saved-draft";
 import { GroupChat } from "@/components/channels/group-chat";
+import { authKeys } from "@/lib/auth/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import type { GroupMessage } from "@/lib/groups";
+import { deferred } from "@/lib/older-browsers";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -19,6 +28,7 @@ import { answerBotsList } from "./bots-api";
 import {
   answerGroupRead,
   conversationPath,
+  noContent,
   problem,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -63,9 +73,11 @@ let answers: Answer[] = [];
 let posts: Array<{ id: string; text: string }> = [];
 let messages: GroupMessage[] = [];
 let originalFetch: typeof fetch;
+let adding: (() => Promise<Response>) | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
     input: Parameters<typeof fetch>[0],
@@ -88,9 +100,16 @@ beforeAll(() => {
       visible: [
         { id: ERRANDS, name: "Errand Helper", avatarSeed: "personal" },
         { id: BUDGET, name: "Budget Buddy", avatarSeed: BUDGET },
+        { id: "writer", name: "Writer", avatarSeed: "writer" },
       ],
     });
     if (bots) return bots;
+    if (
+      adding &&
+      method === "POST" &&
+      url.pathname === conversationPath(CHANNEL, "/bots")
+    )
+      return adding();
     if (
       url.pathname === conversationPath(CHANNEL, "/messages") &&
       method === "POST"
@@ -149,7 +168,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  adding = undefined;
+  localStorage.clear();
   queryClient.clear();
+  setCurrentOrganization("default");
 });
 afterAll(async () => {
   await settleReactWork();
@@ -173,6 +195,63 @@ async function sendFromTheBox() {
 
 const notice = (view: ReturnType<typeof render>) =>
   view.findByRole("group", { name: "How the turn ended" });
+
+test("a group left while adding a tagged Bot restores just that person's unsent chip and words in the original organization", async () => {
+  const started = deferred<void>();
+  const release = deferred<void>();
+  adding = async () => {
+    started.resolve();
+    await release.promise;
+    return noContent();
+  };
+  const draw = () => {
+    queryClient.setQueryData(authKeys.currentUser(), {
+      id: "me",
+      role: "user",
+      email: "me@example.test",
+    });
+    queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <GroupChat channelId={CHANNEL} />
+      </QueryClientProvider>,
+    );
+  };
+  const view = draw();
+  const user = userEvent.setup({ document });
+  const box = await view.findByRole("textbox", { name: "Message the group" });
+  await user.click(box);
+  await user.keyboard("@Wri");
+  await user.click(await view.findByRole("option", { name: /Writer/ }));
+  await user.keyboard(WORDS);
+  const name = conversationDraftKey(CHANNEL);
+  const original = savedDraftKey(name);
+  if (!original) throw new Error("No signed-in person");
+  const typed = readSavedDraft(original);
+  expect(typed?.segments.some((segment) => segment.type === "chip")).toBe(true);
+  await user.click(view.getByLabelText("Send message"));
+  await started.promise;
+  await user.keyboard("And tomorrow?");
+  expect(box.textContent).toContain("And tomorrow?");
+  view.unmount();
+  setCurrentOrganization("elsewhere");
+  const other = savedDraftKey(name);
+  if (!other) throw new Error("No signed-in person");
+  expect(readSavedDraft(other)).toBeUndefined();
+  setCurrentOrganization("default");
+  release.resolve();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  await settleReactWork();
+  const reopened = await draw().findByRole("textbox", {
+    name: "Message the group",
+  });
+  expect({ posts, draft: reopened.textContent }).toEqual({
+    posts: [],
+    draft: expect.stringContaining(WORDS),
+  });
+  expect(reopened.textContent).toContain("And tomorrow?");
+  expect(readSavedDraft(original)?.segments[0]).toEqual(typed?.segments[0]);
+});
 
 test("a message to the group that wasn't sent says so in the notice, keeps the words, and Try again sends it once under its first id", async () => {
   answers = ["unavailable"];

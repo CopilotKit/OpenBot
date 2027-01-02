@@ -67,9 +67,7 @@ export function PersonMessage({
 }
 
 /**
- * The reader's own message in a shared conversation: the sent bubble, on the right, in the Bot's
- * message colour (`bot-message`), 24px corners and 11px by 17px inside (22px and 10px by 15px on a
- * phone), with any files they sent as rows inside it. No name: the side says who sent it.
+ * The reader's own message stays on the right with any files below it. The side says who sent it.
  */
 export function SentMessage({
   text,
@@ -86,10 +84,8 @@ export function SentMessage({
     <div className="flex justify-end" data-slot="sent-message">
       <div
         className={cn(
-          "max-w-[80%] rounded-bubble bg-bot-message text-bubble wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:text-16 phone:leading-[1.49]",
-          carries
-            ? "min-w-[min(264px,93%)] px-3 py-2.5"
-            : "px-[17px] py-[11px] phone:px-[15px] phone:py-[10px]",
+          "max-w-[80%] text-bubble wrap-anywhere phone:max-w-[92%] phone:text-16 phone:leading-[1.49]",
+          carries && "min-w-[min(264px,93%)]",
         )}
       >
         {text ? (

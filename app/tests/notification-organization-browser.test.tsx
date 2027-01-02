@@ -367,6 +367,9 @@ describe.skipIf(!asked)("a notification's address", () => {
           await expectSettled(() => routine(page).textContent()).toBe(
             "Morning briefing",
           );
+          expect(server.switched).toEqual([]);
+          expect(server.active).toBe(OWN.id);
+          expect(new URL(page.url()).pathname).toBe("/");
           expect(
             new URL(page.url()).searchParams.get("organization"),
           ).toBeNull();

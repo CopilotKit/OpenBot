@@ -229,6 +229,34 @@ describe.skipIf(!asked)("the new design's search menu", () => {
               });
             }
             const lookup = await holdsTheFrame(page, phone);
+            // The hint in an empty field must fit beside the search icon and both buttons.
+            const overflow = await page
+              .locator("[data-search-menu] input[role=combobox]")
+              .evaluate((element) => {
+                const input = element as HTMLInputElement;
+                const style = getComputedStyle(input);
+                const hint = document.createElement("span");
+                Object.assign(hint.style, {
+                  fontFamily: style.fontFamily,
+                  fontSize: style.fontSize,
+                  fontWeight: style.fontWeight,
+                  letterSpacing: style.letterSpacing,
+                  whiteSpace: "pre",
+                  position: "absolute",
+                  visibility: "hidden",
+                });
+                hint.textContent = input.placeholder;
+                document.body.append(hint);
+                const width = hint.getBoundingClientRect().width;
+                hint.remove();
+                return (
+                  width +
+                  parseFloat(style.paddingLeft) +
+                  parseFloat(style.paddingRight) -
+                  input.clientWidth
+                );
+              });
+            expect(overflow).toBeLessThanOrEqual(1);
             const rows = await heights(page, ".search-menu-row");
             const least = phone ? PHONE_ROW : ROW;
             for (const height of rows)
@@ -302,7 +330,7 @@ describe.skipIf(!asked)("the new design's search menu", () => {
     const search = async (words: string, title: RegExp) => {
       const page = await open(engines[0] ?? "chromium", "light", WIDE);
       await openSearch(page, "keys");
-      const box = page.locator("[data-search-menu] [role=combobox]");
+      const box = page.getByRole("combobox", { name: "Search OpenBot" });
       await box.fill(words);
       const row = page.getByRole("option", { name: title });
       await expectSettled(() => row.getAttribute("aria-selected")).toBe("true");
@@ -406,7 +434,7 @@ describe.skipIf(!asked)("words find every leader's conversations", () => {
         const page = await open(engine, "light", size);
         try {
           await openSearch(page, "keys");
-          const box = page.locator("[data-search-menu] [role=combobox]");
+          const box = page.getByRole("combobox", { name: "Search OpenBot" });
           /*
            * Found end to end (1.5), typed exactly as the sidebar titles them: work a Bot handed out
            * and a thread its routine began, both its to drive, said "No matches", with its chip or
@@ -428,14 +456,22 @@ describe.skipIf(!asked)("words find every leader's conversations", () => {
           const bot = page.getByRole("combobox", {
             name: "Conversations with a Bot",
           });
-          await bot.selectOption({ label: "Growth Analyst" });
+          const choose = async (name: string) => {
+            await bot.click();
+            await page
+              .locator('[data-slot="select-content"]')
+              .getByRole("option", { name, exact: true })
+              .click();
+            await expectSettled(() => bot.innerText()).toBe(name);
+          };
+          await choose("Growth Analyst");
           for (const title of botDriven) {
             await box.fill(title);
             await expectSettled(() => conversationTitles(page)).toContain(
               title,
             );
           }
-          await bot.selectOption({ label: "All Bots" });
+          await choose("All Bots");
 
           await box.fill("venues");
           // The thread its Bot leads, by its title, and one the person leads, by its last message.
@@ -572,4 +608,323 @@ describe.skipIf(!asked)("the search from a Bot's conversation", () => {
           await page.close();
         }
       }, 60_000);
+});
+
+// DOM focus stays on the combobox. Its active descendant must be a real, fully visible option.
+const activeChoice = (page: Page) =>
+  page.evaluate(() => {
+    const input = document.activeElement;
+    const id = input?.getAttribute("aria-activedescendant");
+    const choice = id ? document.getElementById(id) : null;
+    const list = choice?.closest("[role=listbox]");
+    if (!choice || !list || list.id !== input?.getAttribute("aria-controls"))
+      return null;
+    const row = choice.getBoundingClientRect();
+    const view = (
+      list.closest(".search-menu-matches") ?? list
+    ).getBoundingClientRect();
+    if (row.top < view.top - 1 || row.bottom > view.bottom + 1) return null;
+    return choice.querySelector("b")?.textContent ?? choice.textContent;
+  });
+
+describe.skipIf(!asked)("large searches", () => {
+  for (const engine of engines)
+    for (const size of [WIDE, PHONE]) {
+      const where = `${engine}, ${size.width}px`;
+      test(`the Bot filter reaches the end of the roster in ${where}`, async () => {
+        const page = await open(engine, "light", size, "/?large");
+        try {
+          await openSearch(page, "button");
+          await page
+            .getByRole("button", { name: "Filter conversations" })
+            .click();
+          const trigger = page.locator(".search-menu-bot button");
+          await trigger.press("Enter");
+          const roster = page.locator(
+            "[role=listbox]:not([aria-label=Results])",
+          );
+          const options = roster.getByRole("option");
+          await options.first().waitFor();
+          await still(page);
+          // at once: the visible window of the menu before moving the highlight.
+          expect(await options.count()).toBeLessThan(60);
+          await expectSettled(() =>
+            options.first().getAttribute("aria-setsize"),
+          ).toBe("261");
+          await page.keyboard.press("End");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast desk 256",
+          );
+          await page.keyboard.press("ArrowUp");
+          await expectSettled(() => activeChoice(page)).toContain(
+            "Forecast desk 255",
+          );
+          await page.keyboard.press("ArrowDown");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast desk 256",
+          );
+          await page.keyboard.press("Enter");
+          await expectSettled(() => trigger.innerText()).toBe(
+            "Forecast desk 256",
+          );
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "Forecast review 256",
+          ]);
+          // Use the focus the picker returns on close. Pressing the trigger by
+          // locator would force it open in the middle of its exit transition.
+          await expectSettled(() =>
+            trigger.evaluate((button) => document.activeElement === button),
+          ).toBe(true);
+          await page.keyboard.press("Enter");
+          const filter = page.getByRole("combobox", { name: "Search Bots" });
+          await filter.fill("desk 25");
+          await expectSettled(() => options.count()).toBe(7);
+          await filter.press("Escape");
+          await filter.press("Home");
+          await expectSettled(() => activeChoice(page)).toBe("All Bots");
+          await filter.press("Enter");
+          await expectSettled(() => trigger.innerText()).toBe("All Bots");
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      test(`more Bots above the highlight keep Enter on its conversation in ${where}`, async () => {
+        const page = await open(engine, "light", size, "/?large");
+        try {
+          await openSearch(page, "keys");
+          const input = page.getByRole("combobox", { name: "Search OpenBot" });
+          await input.fill("forecast");
+          const bots = page
+            .getByRole("group", { name: "Bots", exact: true })
+            .getByRole("option");
+          await expectSettled(() => bots.count()).toBe(8);
+          // at once: each visible Bot already has its name once, so its orb is decorative.
+          expect(await bots.first().getByRole("img").count()).toBe(0);
+          await expectSettled(() => conversationTitles(page)).toHaveLength(11);
+          await input.press("End");
+          await input.press("ArrowUp");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 010",
+          );
+          const more = page.getByRole("button", { name: "More Bots" });
+          if (size === PHONE) {
+            const target = await drawnBox(more);
+            expect(target?.height).toBeGreaterThanOrEqual(44);
+          }
+          await more.press("Enter");
+          await expectSettled(() => bots.count()).toBe(16);
+          await still(page);
+          const retained = await more.evaluate((button) => {
+            const viewport = button.closest(".search-menu-matches");
+            if (!viewport || document.activeElement !== button) return false;
+            const row = button.getBoundingClientRect();
+            const view = viewport.getBoundingClientRect();
+            return row.top >= view.top && row.bottom <= view.bottom;
+          });
+          expect(retained).toBe(true);
+          await input.focus();
+          await still(page);
+          const active = await activeChoice(page);
+          expect(active).toBe("Forecast review 010");
+          // More pages grow only the first group. Focus must follow the conversation below it.
+          await more.focus();
+          for (let count = 16; count < 256; count += 8) {
+            await page.keyboard.press("Enter");
+            await still(page);
+            if (count + 8 < 256) {
+              const focused = await more.evaluate(
+                (button) => document.activeElement === button,
+              );
+              expect(focused).toBe(true);
+            }
+          }
+          // The last page removes More Bots. The active conversation below the growing
+          // group must still be visible when focus returns to the search field.
+          await expectSettled(() => more.count()).toBe(0);
+          await still(page);
+          const afterLast = await activeChoice(page);
+          expect(afterLast).toBe("Forecast review 010");
+          await expectSettled(() =>
+            bots.first().getAttribute("aria-setsize"),
+          ).toBe("256");
+          // at once: all 256 Bots are available, but only one screenful should be mounted.
+          expect(await bots.count()).toBeLessThan(60);
+          await input.press("ArrowDown");
+          await input.press("ArrowUp");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 010",
+          );
+          await input.press("Enter");
+          await page.waitForURL(`${ORIGIN}/channel/review-010`);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+      test(`450 conversations stay reachable through Show more and Back in ${where}`, async () => {
+        const page = await open(engine, "light", size, "/?large");
+        try {
+          await openSearch(page, "keys");
+          const input = page.getByRole("combobox", { name: "Search OpenBot" });
+          await input.fill("forecast");
+          const list = page.getByRole("listbox", { name: "Results" });
+          const group = list.getByRole("group", { name: "Conversations" });
+          const options = group.getByRole("option");
+          await expectSettled(() => options.count()).toBe(11);
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast desk 001",
+          );
+          const more = group.getByRole("option", {
+            name: "Show more conversations",
+            selected: true,
+          });
+          // Show more gives its place to the first new result, even across server pages.
+          for (let count = 10; count < 450; count += 15) {
+            await input.press("End");
+            await more.waitFor();
+            await input.press("Enter");
+            // Some of these rows were already cached. Wait for the rest of this page too.
+            await still(page);
+            await expectSettled(() => activeChoice(page)).toBe(
+              `Forecast review ${String(count + 1).padStart(3, "0")}`,
+            );
+          }
+          await input.press("End");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 450",
+          );
+          await still(page);
+          // at once: the mounted part of the full 450 conversations.
+          expect(await options.count()).toBeLessThan(60);
+          await expectSettled(() =>
+            options.last().getAttribute("aria-posinset"),
+          ).toBe("450");
+          await expectSettled(() =>
+            options.last().getAttribute("aria-setsize"),
+          ).toBe("450");
+          // A width change alters the text metrics of every row, including the unmounted ones.
+          await page.setViewportSize(
+            size === WIDE ? { width: 320, height: 660 } : WIDE,
+          );
+          await still(page);
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 450",
+          );
+          await page.setViewportSize(size);
+          await still(page);
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 450",
+          );
+          await page.locator(".search-menu-matches").evaluate((view) => {
+            view.scrollTop = view.scrollHeight / 2;
+          });
+          await group
+            .getByRole("option", { name: /Forecast review 22[0-9]/ })
+            .first()
+            .waitFor();
+          await expectSettled(() => highlighted(page)).toContain(
+            "Forecast review 450",
+          );
+          await input.press("ArrowUp");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 449",
+          );
+          await input.press("Home");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast desk 001",
+          );
+          await input.press("ArrowUp");
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 450",
+          );
+          await input.press("Enter");
+          await page.waitForURL(`${ORIGIN}/channel/review-450`);
+          await page.goBack();
+          await expectSettled(() => activeChoice(page)).toBe(
+            "Forecast review 450",
+          );
+          await input.fill("accounts");
+          await expectSettled(() => conversationTitles(page)).toEqual([
+            "At-risk accounts",
+            "West Coast accounts",
+          ]);
+          await expectSettled(() => activeChoice(page)).toBe(
+            "At-risk accounts",
+          );
+        } finally {
+          await page.close();
+        }
+      }, 150_000);
+    }
+});
+describe.skipIf(!asked)("search continuation pages", () => {
+  for (const engine of engines) {
+    const reads = (page: Page) =>
+      page.evaluate(
+        () => (window as typeof window & { searchReads: string[] }).searchReads,
+      );
+    test(`typing another word never pages the old search in ${engine}`, async () => {
+      const page = await open(engine, "light", WIDE, "/?large");
+      try {
+        await openSearch(page, "keys");
+        const input = page.getByRole("combobox", { name: "Search OpenBot" });
+        await input.fill("forecast review");
+        await expectSettled(() => conversationTitles(page)).toHaveLength(11);
+        await input.fill("accounts");
+        await expectSettled(() => conversationTitles(page)).toHaveLength(2);
+        await still(page);
+        const requests = await reads(page);
+        expect(requests).toEqual([":0", "forecast review:0", "accounts:0"]);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+    test(`a failed continuation waits for Retry and a repeated cursor stops in ${engine}`, async () => {
+      const page = await open(engine, "light", WIDE, "/?large&fault");
+      try {
+        await openSearch(page, "keys");
+        const input = page.getByRole("combobox", { name: "Search OpenBot" });
+        await input.fill("forecast review");
+        await expectSettled(() => conversationTitles(page)).toHaveLength(11);
+        const show = async () => {
+          await input.press("End");
+          await input.press("Enter");
+        };
+        await show();
+        await expectSettled(() => conversationTitles(page)).toHaveLength(26);
+        await show();
+        await expectSettled(() => reads(page)).toContain("forecast review:25");
+        await still(page);
+        const attempts = async () =>
+          (await reads(page)).filter((read) =>
+            read.startsWith("forecast review"),
+          );
+        const failed = await attempts();
+        expect(failed).toEqual(["forecast review:0", "forecast review:25"]);
+        await page.getByRole("button", { name: "Retry" }).press("Enter");
+        const count = () =>
+          page
+            .getByRole("group", { name: "Conversations", exact: true })
+            .getByRole("option")
+            .first()
+            .getAttribute("aria-setsize");
+        await expectSettled(count).toBe("41");
+        await expectSettled(() =>
+          input.evaluate((field) => document.activeElement === field),
+        ).toBe(true);
+        await show();
+        await still(page);
+        const final = await attempts();
+        expect(final).toEqual([...failed, "forecast review:25"]);
+        await expectSettled(count).toBe("50");
+        await input.press("End");
+        await expectSettled(() => activeChoice(page)).toBe(
+          "Forecast review 050",
+        );
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+  }
 });
