@@ -96,7 +96,9 @@ export const ListBotsResponse = zod.object({
           .describe("The subtitle under its name. May be empty."),
         roleDescription: zod
           .string()
-          .describe("What it does, in its owner's words."),
+          .describe(
+            "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+          ),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
         visibility: zod
           .enum(["public", "private"])
@@ -334,7 +336,7 @@ export const ListBotsResponse = zod.object({
 });
 
 /**
- * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a Bot
  */
 export const createBotPathOrganizationIdMin = 1;
@@ -452,7 +454,7 @@ export const CreateBotBody = zod
       .max(createBotBodyInstructionsMax)
       .optional()
       .describe(
-        "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
+        "What a Bot with no endpoint is told, 1 to 5000 characters once trimmed, kept apart from roleDescription, which the people who use it read. Only whoever may manage the Bot reads them back (getBotDetermined). Absent, the Bot runs on its roleDescription, as before, and that roleDescription is then shown only to whoever may manage it. Ignored with an endpoint. A server older than this keeps them only for the starter Bot; getDeployment says botInstructionsOnCreate where every Bot keeps them.",
       ),
     defaultModel: zod
       .object({
@@ -520,7 +522,9 @@ export const CreateBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -776,7 +780,9 @@ export const GetBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -1180,7 +1186,9 @@ export const UpdateBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -1606,7 +1614,9 @@ export const ReadBotsResponse = zod.object({
           .describe("The subtitle under its name. May be empty."),
         roleDescription: zod
           .string()
-          .describe("What it does, in its owner's words."),
+          .describe(
+            "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+          ),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
         visibility: zod
           .enum(["public", "private"])
@@ -1836,7 +1846,7 @@ export const ReadBotsResponse = zod.object({
 });
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. The copy carries the original's instructions only for a caller who may manage the original; anybody else's copy gets its name, picture and the description they can read, or a plain one, and runs on that.
  * @summary Duplicate a Bot
  */
 export const duplicateBotPathOrganizationIdMin = 1;
@@ -1882,7 +1892,9 @@ export const DuplicateBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -2151,7 +2163,9 @@ export const HideBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -2420,7 +2434,9 @@ export const UnhideBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -2689,7 +2705,9 @@ export const PinBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -2958,7 +2976,9 @@ export const UnpinBotResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -3275,7 +3295,9 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])
@@ -3544,7 +3566,9 @@ export const RemoveBotKeyResponse = zod.object({
         .describe("The subtitle under its name. May be empty."),
       roleDescription: zod
         .string()
-        .describe("What it does, in its owner's words."),
+        .describe(
+          "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
+        ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
       visibility: zod
         .enum(["public", "private"])

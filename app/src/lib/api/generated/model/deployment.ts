@@ -33,6 +33,8 @@ export interface Deployment {
   listEntryChanges?: boolean;
   /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
   partialBotChanges?: boolean;
+  /** Whether createBot keeps instructions as what a Bot with no endpoint is told, apart from its roleDescription. Absent from a server older than it, which keeps them only for the starter Bot and runs every other Bot on its roleDescription: an app there sends what the Bot is told as roleDescription. */
+  botInstructionsOnCreate?: boolean;
   /** Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before. */
   partialSkillChanges?: boolean;
   /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
