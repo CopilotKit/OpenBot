@@ -84,7 +84,7 @@ import { useAppTitleOf } from "@/lib/apps/app-titles";
 import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
-import { plainMarkdown } from "@/lib/plain-markdown";
+import { leadOf, plainMarkdown } from "@/lib/plain-markdown";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
@@ -502,6 +502,7 @@ export function AnswerDialog({
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
   const name = bot?.name ?? "Your Bot";
+  const said = leadOf(question.question);
   const ready = text.trim().length > 0 && !answer.isPending;
   const send = () => {
     if (!ready || stopIfReadOnly()) return;
@@ -532,16 +533,24 @@ export function AnswerDialog({
             </MetaLine>
           </div>
           {/* The question and its reason are what the Bot wrote, drawn as the chat draws its reply: a
-              list stays a list. The question still heads and names the box for a screen reader; a
-              heading by role, so the list and paragraphs it may hold sit in it as HTML allows. */}
+              list stays a list. Its first paragraph heads the box and names it for a screen reader,
+              its bold kept; what follows (a list of the choices, say) is said under it (`leadOf`). */}
           <DialogTitle
             className="text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]"
-            render={<div aria-level={2} role="heading" />}
+            render={
+              // biome-ignore lint/a11y/useSemanticElements: the heading holds the Bot's paragraph as markdown draws it, which an <h2> may not hold.
+              <div aria-level={2} role="heading" />
+            }
           >
             <GalleryMarkdown className="card-words">
-              {question.question}
+              {said.lead}
             </GalleryMarkdown>
           </DialogTitle>
+          {said.rest ? (
+            <GalleryMarkdown className="card-words text-foreground text-sm [overflow-wrap:anywhere]">
+              {said.rest}
+            </GalleryMarkdown>
+          ) : null}
           {question.why ? (
             <DialogDescription
               className="[overflow-wrap:anywhere]"
@@ -798,7 +807,9 @@ export function QuestionAnswers({
         <IconX />
       </Button>
       {more ? (
-        <RowMenu label={`More for ${plainMarkdown(question.question)}`}>{more}</RowMenu>
+        <RowMenu label={`More for ${plainMarkdown(question.question)}`}>
+          {more}
+        </RowMenu>
       ) : null}
       <AnswerDialog
         onAnswered={onAnswered}

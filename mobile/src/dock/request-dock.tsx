@@ -42,6 +42,7 @@ import {
 import type { BotRequest, ConversationResponse } from "../api/generated/model";
 import { stopTask } from "../api/generated/tasks/tasks";
 import { finishOf, finishPaint } from "../bot-finish";
+import { BotMarkdown } from "../components/bot-markdown";
 import { cn } from "../components/cn";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
@@ -81,7 +82,14 @@ import {
   EMPTY_DOCK,
 } from "./dock-order";
 import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
-import { countNews, countWords, loadFailedWords, rowTitle } from "./dock-words";
+import {
+  askedUnder,
+  countNews,
+  countWords,
+  loadFailedWords,
+  rowTitle,
+  subjectLine,
+} from "./dock-words";
 import { onHeldHere } from "./held-for";
 import {
   AccentIcon,
@@ -293,7 +301,11 @@ export function RequestDockShown({
   useEffect(() => {
     const count = state.order.length;
     const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
-    const news = countNews(shownCount.current, count, selected?.subject);
+    const news = countNews(
+      shownCount.current,
+      count,
+      selected ? subjectLine(selected) : undefined,
+    );
     shownCount.current = count;
     if (news) AccessibilityInfo.announceForAccessibility(news);
   }, [state.order.length, state.selectedId, byId]);
@@ -324,7 +336,10 @@ export function RequestDockShown({
         const request = byIdNow.current.get(held.requestId);
         if (request) dispatch({ type: "select", id: request.id });
         AccessibilityInfo.announceForAccessibility(
-          heldAnnouncement(request?.subject ?? "", request?.kind ?? held.kind),
+          heldAnnouncement(
+            request ? subjectLine(request) : "",
+            request?.kind ?? held.kind,
+          ),
         );
       }),
     [conversationId],
@@ -405,7 +420,7 @@ export function RequestDockShown({
       return {
         requestId: orphan.request.id,
         draftKey: orphan.draftKey,
-        label: `Reply to ${orphan.request.subject}`,
+        label: `Reply to ${subjectLine(orphan.request)}`,
         placeholder: "This request is closed",
         sendable: false,
         send: async () => undefined,
@@ -417,7 +432,7 @@ export function RequestDockShown({
     return {
       requestId: replying.id,
       draftKey,
-      label: `Reply to ${replying.subject}`,
+      label: `Reply to ${subjectLine(replying)}`,
       placeholder: "Write your answer",
       sendable: true,
       opened,
@@ -607,7 +622,7 @@ export function RequestDockShown({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}${inLater ? " for later" : ""}, ${request.subject}`}
+        accessibilityLabel={`${label}${inLater ? " for later" : ""}, ${subjectLine(request)}`}
         accessibilityHint="Opens the requests"
         accessibilityState={{ expanded: false }}
         onPress={() => go({ type: "unfold" })}
@@ -629,7 +644,7 @@ export function RequestDockShown({
           {inLater ? " for later" : ""}
         </Text>
         <Text tone="muted" numberOfLines={1} className="flex-1 text-[12px]">
-          {request.subject}
+          {subjectLine(request)}
         </Text>
         <Icon icon={IconChevronUp} size={16} color="accent-muted" />
       </Pressable>
@@ -694,7 +709,7 @@ export function RequestDockShown({
                   : "Closed · "
                 : "Replying to "}
               <Text className="font-semibold text-[13px]">
-                {replyTarget.subject}
+                {subjectLine(replyTarget)}
               </Text>
             </Text>
             {orphan ? null : (
@@ -712,7 +727,7 @@ export function RequestDockShown({
             // What the chat asked while this reply was being written: never hidden, one press away; the draft stays.
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`New ${heldHere.kind === "question" ? "question" : "request"}: ${heldHere.subject}. Show it`}
+              accessibilityLabel={`New ${heldHere.kind === "question" ? "question" : "request"}: ${subjectLine(heldHere)}. Show it`}
               onPress={closeReply}
               className={cn(HIT, "px-1.5 active:opacity-70")}
             >
@@ -770,10 +785,12 @@ export function RequestDockShown({
               />
             </View>
           </>
-        ) : replyTarget.message ? (
-          <Text className="mt-2 mb-px text-[14px] leading-5">
-            {replyTarget.message}
-          </Text>
+        ) : askedUnder(replyTarget) ? (
+          // What the question says past its first line (a list of its choices, say) and why it asks, drawn
+          // as the chat draws a reply, as the web app's reply band draws it.
+          <View className="mt-2 mb-px">
+            <BotMarkdown size="card" text={askedUnder(replyTarget)} />
+          </View>
         ) : null}
       </View>
     );

@@ -33,8 +33,14 @@ import {
   IconShieldCheck,
   type TablerIcon,
 } from "../icons";
+import { leadOf, plainMarkdown } from "../plain-markdown";
 import { useRedesignColors } from "../use-redesign-colors";
-import { approvalDecisions, partsAnswer, runChoices } from "./dock-words";
+import {
+  approvalDecisions,
+  askedUnder,
+  partsAnswer,
+  runChoices,
+} from "./dock-words";
 import {
   answer as answerRequest,
   checkAgain,
@@ -377,6 +383,9 @@ export function RequestCard({
     request.kind === "approval" ? "mt-[7px] gap-[7px]" : "mt-3 gap-[5px]",
   );
 
+  const said = leadOf(request.subject);
+  const saidUnder = askedUnder(request);
+
   const partsHere = answerHere && severalParts && parts;
   const questionParts = partsHere ? (
     <QuestionParts
@@ -394,7 +403,10 @@ export function RequestCard({
    * put, as the web app's dock pins them. A card that fits is drawn as before.
    */
   return (
-    <View accessibilityLabel={request.subject} className="shrink py-1">
+    <View
+      accessibilityLabel={plainMarkdown(request.subject)}
+      className="shrink py-1"
+    >
       <FadingBody>
         <View className="mb-[9px] flex-row items-center gap-1.5">
           <AccentIcon icon={requestMark(request)} color={paint.accent} />
@@ -410,12 +422,17 @@ export function RequestCard({
           accessibilityRole="header"
           className="font-semibold text-[15px] leading-[21px]"
         >
-          {request.subject}
+          {plainMarkdown(said.lead)}
         </Text>
-        {/* What the Bot wrote, drawn as the chat draws its reply (line breaks, lists, bold), as the web app's dock. */}
-        {request.message ? (
+        {/*
+         * What the Bot wrote, drawn as the chat draws its reply (line breaks, lists, bold), as the web
+         * app's dock. The server gives a question's words whole as the subject: its first paragraph
+         * heads the card in plain words, and the rest (a list of the choices, say) is drawn here, with
+         * the message after it.
+         */}
+        {saidUnder ? (
           <View className="mt-1">
-            <BotMarkdown size="card" text={request.message} />
+            <BotMarkdown size="card" text={saidUnder} />
           </View>
         ) : null}
         {pausedLine ? (

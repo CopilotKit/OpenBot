@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
 import { isBareAffirmation } from "@openbot/shared/affirmation-words";
 import type { Browser, Page } from "playwright-core";
+import type { BotRequest } from "@/lib/api/generated/model";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
@@ -59,14 +60,8 @@ const PHONE = { width: 390, height: 844 };
 const ORG = "/api/v2/organizations/default";
 const REQUESTS = `${ORG}/people/me/requests`;
 
-type Request = Record<string, unknown> & {
-  id: string;
-  kind: string;
-  version: number;
-  state: string;
-  subject: string;
-  later: { at: string } | null;
-};
+/** The API's own type, so a fixture that drifts from what the server sends fails the type check. */
+type Request = BotRequest;
 
 let raised = 0;
 function request(over: Partial<Request> & { id: string }): Request {
@@ -766,24 +761,25 @@ describe.skipIf(!asked)("the dock's control", () => {
     }, 120_000);
 
     test(`T3: a question answered in the Inbox closes every copy; the next keeps its own subject and choices, in ${engine}`, async () => {
+      // As the server sends a question: the Bot's words whole as the subject, its reason as the message.
       api.requests = [
         request({
           id: "region",
-          subject: "Which region first?",
-          message: "Which region should the launch start in?",
+          subject: "Which region should the launch start in?",
+          message: null,
           options: ["EMEA", "APAC"],
         }),
         request({
           id: "signups",
-          subject: "Signups by channel or plan?",
-          message: "Should I break down signups by channel or by plan?",
+          subject: "Should I break down signups by channel or by plan?",
+          message: "The board asked for one of the two.",
           options: ["By channel", "By plan"],
         }),
       ];
       const page = await opened(engine);
       await dock(page).waitFor({ timeout: 20_000 });
       await expectSettled(() => heading(page).textContent()).toBe(
-        "Signups by channel or plan?",
+        "Should I break down signups by channel or by plan?",
       );
 
       // To the Inbox, where the same question waits, and answered there.
@@ -817,7 +813,7 @@ describe.skipIf(!asked)("the dock's control", () => {
       await go(page, `/channel/${CONVERSATION}`);
       await dock(page).waitFor({ timeout: 20_000 });
       await expectSettled(() => heading(page).textContent()).toBe(
-        "Which region first?",
+        "Which region should the launch start in?",
       );
       await expectSettled(() =>
         dock(page).locator(".rd-choices button").allTextContents(),

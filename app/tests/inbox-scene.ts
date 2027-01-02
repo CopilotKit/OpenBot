@@ -1,4 +1,5 @@
 import type {
+  BotRequest,
   CheckInItem,
   CheckInItemWork,
   LostBotItems,
@@ -328,6 +329,7 @@ export function taskListPage(
     | "served"
     | "answered"
     | "inItsConversation"
+    | "asked"
   >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
@@ -373,6 +375,8 @@ export function taskListPage(
     ...(world?.served ? [OFFLINE] : []),
     ...back,
   ];
+  const question = open.find((one) => one.id === QUESTION_ENTRY);
+  if (question && world?.asked) question.title = world.asked;
   const finding = open.find((one) => one.id === FINDING_ENTRY);
   if (finding && world?.acrossBots)
     finding.bots = [
@@ -925,6 +929,11 @@ export type World = {
   additionalTasks?: number;
   /** Those review tasks are Now, ahead of the finding: the finding sits far down the list. */
   additionalNow?: boolean;
+  /**
+   * The Growth Analyst's question in other words (QUESTION_ASKED by default), as the server sends a
+   * question: whole as the request's subject and as its entry's title, markdown and all.
+   */
+  asked?: string;
   /** Two full history pages in front of the oldest row. */
   longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
@@ -1088,7 +1097,11 @@ export const QUESTION_ASKED =
   "Should I break down signups after the pricing launch by channel or by plan?";
 export const QUESTION_CHOICES = ["By channel", "By plan"];
 
-function questionRequest(state: "open" | "answered", answer?: unknown) {
+function questionRequest(
+  state: "open" | "answered",
+  answer?: unknown,
+  asked = QUESTION_ASKED,
+): BotRequest {
   return {
     id: QUESTION_REQUEST,
     version: 1,
@@ -1100,8 +1113,9 @@ function questionRequest(state: "open" | "answered", answer?: unknown) {
     askedFor: "mira",
     canAnswer: state === "open",
     answeredIn: "here",
-    subject: "Signups after the pricing launch",
-    message: QUESTION_ASKED,
+    // As the server sends a question: the Bot's words whole as the subject, no reason given.
+    subject: asked,
+    message: null,
     options: QUESTION_CHOICES,
     raisedAt: at("10:42"),
     updatedAt: at("10:42"),
@@ -1200,7 +1214,7 @@ export function answerInbox(
   if (path === `${PERSON}/requests` && method === "GET") {
     const open =
       world.scene === "inbox" && !world.answered?.includes(QUESTION_ENTRY)
-        ? [questionRequest("open")]
+        ? [questionRequest("open", undefined, world.asked)]
         : [];
     return Response.json({
       requests: open,
@@ -1444,7 +1458,7 @@ export async function answerServer(
     world.answered = [...(world.answered ?? []), QUESTION_ENTRY];
     world.answers = { ...world.answers, [QUESTION_REQUEST]: given };
     const { version: _, ...answer } = given;
-    return Response.json(questionRequest("answered", answer));
+    return Response.json(questionRequest("answered", answer, world.asked));
   }
   const answered =
     answerInbox(world, method, url) ?? answerFrame(world, method, url, init);

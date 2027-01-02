@@ -50,7 +50,7 @@ describe("a Bot's markdown in one line", () => {
   test("raw HTML is dropped, as the chat drops it", () => {
     expect(
       plainMarkdown(
-        "I'll send the invite.\n<script>window.raw = 1</script>\n\nThen <b onclick=\"x\">now</b>.",
+        'I\'ll send the invite.\n<script>window.raw = 1</script>\n\nThen <b onclick="x">now</b>.',
       ),
     ).toBe("I'll send the invite. Then now.");
   });

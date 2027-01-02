@@ -320,7 +320,9 @@ function RequestCardDrawn({
               role="heading"
               tabIndex={-1}
             >
-              <GalleryMarkdown className="card-words">{said.lead}</GalleryMarkdown>
+              <GalleryMarkdown className="card-words">
+                {said.lead}
+              </GalleryMarkdown>
             </div>
             <GalleryMarkdown className="card-words rd-message">
               {[said.rest, asked?.trim()].filter(Boolean).join("\n\n") ||
