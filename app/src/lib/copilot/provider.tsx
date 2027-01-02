@@ -14,6 +14,7 @@ import {
   organizationHeaders,
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
+import { heldRunReport } from "@/lib/requests/held-for";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
 import { ArtifactCommentTools } from "./artifact-comment-tools";
@@ -96,6 +97,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   return (
     <CopilotKitProvider
       enableInspector={false}
+      onError={reportCopilotError}
       runtimeUrl={apiUrl("/api/copilotkit")}
       credentials="include"
       headers={headers}
@@ -187,6 +189,25 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <FirstRunSourceProvider>{children}</FirstRunSourceProvider>
       </ActiveBotProvider>
     </CopilotKitProvider>
+  );
+}
+
+/**
+ * What CopilotKit reports as an error, logged as its own handler logs it (the same line), except a run
+ * the server held for a request waiting on the person (REQUEST_WAITING, lib/requests/held-for.ts): an
+ * expected outcome, answered on the page with the request brought forward and the words kept in the
+ * box, never an error in the console.
+ */
+export function reportCopilotError(event: {
+  error: Error;
+  code: string;
+  context: Record<string, unknown>;
+}): void {
+  if (heldRunReport(event)) return;
+  console.error(
+    `[CopilotKit] Error (${event.code}):`,
+    event.error,
+    event.context ?? {},
   );
 }
 
