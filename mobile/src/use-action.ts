@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { pressSaid } from "./unsent";
 
 /**
  * One write at a time, with its failure said out loud. `busy` names the action in flight so a
@@ -14,11 +15,7 @@ export function useAction() {
       await work();
       return true;
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not complete this action.",
-      );
+      setError(pressSaid(failure, "Could not complete this action."));
       return false;
     } finally {
       setBusy("");

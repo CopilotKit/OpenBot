@@ -9,7 +9,12 @@
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
 import { INBOX_WORDS } from "./shared-copy/inbox-words";
-import { JOB_DONE_WORD, JOB_STOPPED_WORD } from "./shared-copy/job-end-words";
+import { jobHeld } from "./shared-copy/job-end";
+import {
+  JOB_DONE_WORD,
+  JOB_HELD_LABEL,
+  JOB_STOPPED_WORD,
+} from "./shared-copy/job-end-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -94,9 +99,16 @@ const TASK_LABEL: Record<string, string> = {
 
 /** A task's state in a word or two. Under Done it is always Done. One this app doesn't know has none. */
 export function taskLabel(
-  task: Pick<Task, "status" | "stoppedAt" | "stopReason">,
+  task: Pick<Task, "status" | "stoppedAt" | "stopReason"> &
+    Partial<Pick<Task, "jobState">>,
   group: ActivityGroupId,
 ): string | undefined {
+  /*
+   * Taken over by the person, as its job's state says (`jobHeld`, one rule with the web app): theirs,
+   * never "Working", though its status says working. FOUND IN 1.5: it read Working while its thread
+   * said the person had it.
+   */
+  if (jobHeld(task)) return JOB_HELD_LABEL;
   if (stoppedByYou(task)) return JOB_STOPPED_WORD;
   // OpenBot stopped it: why, in a few words.
   if (task.status === "stopped") return stoppedLabel(task.stopReason);

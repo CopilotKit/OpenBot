@@ -1,3 +1,4 @@
+import { jobHeld } from "@openbot/shared/job-end";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { RequestReceipt } from "@/components/channels/requests/request-receipt";
@@ -285,6 +286,8 @@ export function InboxRow({
       data-routine-skipped={skipped > 0 ? skipped : undefined}
       data-speed={entry.speed}
       data-state={entry.state}
+      // Taken over by the person, as its job's state says: In progress still, and theirs (`jobHeld`).
+      data-job-held={jobHeld(entry) ? "" : undefined}
       data-closed={closed ? "" : undefined}
     >
       {/* One grid, as the design's row: the title, then dismiss and the action on its line, what

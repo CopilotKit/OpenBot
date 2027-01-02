@@ -43,6 +43,7 @@ import { useBotListScope } from "@/lib/agents/list-scope";
 import { whoseSentence } from "@/lib/agents/owners";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
+import { NARROWEST_SHARED_APPROVAL, sendWhenLoaded } from "@/lib/audience";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import {
   type Failure,
@@ -56,7 +57,6 @@ import {
   invalidatePlugins,
   setPluginGrantMutationOptions,
 } from "@/lib/plugins/mutations";
-import { NARROWEST_SHARED_APPROVAL, sendWhenLoaded } from "@/lib/audience";
 import type { PluginTool } from "@/lib/plugins/queries";
 import {
   approvalNamesNobody,
@@ -202,7 +202,12 @@ export function PluginBotPage({
         setGranting({ done, total: refs.length });
       }
     } catch (thrown) {
-      setError(failureOf(thrown, String(thrown)));
+      setError(
+        failureOf(
+          thrown,
+          "Couldn't give the app's tools to this Bot. Try again.",
+        ),
+      );
     } finally {
       await invalidatePlugins(queryClient);
       setGranting(null);
@@ -369,7 +374,9 @@ export function PluginBotPage({
       });
       setPendingGrant(null);
     } catch (thrown) {
-      setError(failureOf(thrown, String(thrown)));
+      setError(
+        failureOf(thrown, "Couldn't give the tool to this Bot. Try again."),
+      );
     } finally {
       setGrantingShared(false);
     }

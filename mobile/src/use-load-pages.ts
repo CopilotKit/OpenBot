@@ -7,6 +7,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { type LoadPages, pagesOptions } from "./load-pages";
+import { pressSaid } from "./unsent";
 
 export {
   type LoadPages,
@@ -33,9 +34,7 @@ export function useLoadPages<T>(load: LoadPages<T>, enabled = true) {
     data: enabled ? items : undefined,
     error:
       enabled && query.error
-        ? query.error instanceof Error
-          ? query.error.message
-          : "Could not load this screen."
+        ? pressSaid(query.error, "Could not load this screen.")
         : undefined,
     pending: query.isFetching,
     more: enabled && Boolean(hasNextPage),
