@@ -23,7 +23,7 @@ signedInForEachTest();
 /**
  * A MESSAGE SENT INTO A CONVERSATION WITH A HISTORY LEAVES AT ONCE, NOT AFTER THE JOIN.
  *
- * Home's Send into a Bot's main chat, measured on staging (1 Jan 2027): the run left 1.8 s after
+ * Home's Send into a Bot's main chat, measured in browsers (1 Jan 2027): the run left 1.8 s after
  * Send in Chromium and 2 s in WebKit. The message waited, one after another, for the conversation's
  * join to replay a long thread until its 1.5 s deadline, then for the store to be read, then (with
  * a call left unanswered in the dock) for the store to be read again. Claude and ChatGPT send the
