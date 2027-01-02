@@ -38,6 +38,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { AskBeforeRow } from "./ask-before-row";
 import {
@@ -255,7 +256,15 @@ export function ApprovalSettings() {
   const organization = useCurrentOrganizationInWords();
   const error =
     inbox.error ?? preferences.error ?? changeRule.error ?? revoke.error;
-  if (inbox.isPending && !error) return null;
+  // Not read yet: nothing while on its way, and why when it waits offline or is being asked again.
+  if (inbox.isPending && !error)
+    return (
+      <ValueUnknownLine
+        className="mt-6"
+        read={inbox}
+        said="Couldn't load your approval settings. Try again in a moment."
+      />
+    );
   const enforced = inbox.data?.team?.enforceAutoReview ?? false;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
   const everyBot = (inbox.data?.rules ?? []).filter(

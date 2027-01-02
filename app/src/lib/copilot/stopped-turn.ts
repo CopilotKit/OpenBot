@@ -1,5 +1,10 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
-import { saysServerSentence } from "@openbot/shared/unsent-words";
+import {
+  NOT_SENT,
+  openBotAnswered,
+  saysServerSentence,
+  unsentSentence,
+} from "@openbot/shared/unsent-words";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
@@ -9,6 +14,7 @@ import { FAILURE_WORDS, wordsHere } from "@/lib/copilot/failure-words";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
+import { pageSurface } from "@/lib/desktop/shell";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import {
   BUSY,
@@ -214,8 +220,10 @@ export const TURN_REFUSED = FAILURE_WORDS.refusedPartWay.words;
  * Said when the backend answered a first run, or a join, and refused it with no sentence of its own
  * for the person: the runtime's own `{ "error": … }`, or a fault on the server. The backend was
  * reached, so "couldn't reach" would be false, and the raw body is nothing the person can act on.
+ * The shared sentence every send says for OpenBot failing itself (shared/unsent-words.ts), Home's, a
+ * group's and the phone's too: the chat keeps no sentence of its own for it.
  */
-export const RUN_NOT_STARTED = FAILURE_WORDS.runNotStarted.words;
+export const RUN_NOT_STARTED = NOT_SENT;
 export const CONNECT_NOT_OPENED = FAILURE_WORDS.connectNotOpened.words;
 
 /**
@@ -483,6 +491,12 @@ export function tooManyRuns(reported: unknown): ClientError | undefined {
  */
 function backendAnswered(reported: unknown): boolean {
   const body = refusedBody(reported);
+  const kept =
+    reported instanceof Error
+      ? (reported as Error & { status?: unknown }).status
+      : undefined;
+  // The status, where AG-UI's HTTP agent kept it, is read as every send reads one (shared rule).
+  if (typeof kept === "number") return openBotAnswered(kept, body ?? null);
   return typeof body === "object" && body !== null && !Array.isArray(body);
 }
 
@@ -567,7 +581,10 @@ function backEndRefused(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
   if (!failed || !backendAnswered(reported)) return null;
   console.warn("OpenBot's backend refused the request.", errorText(reported));
-  return failed.request === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
+  // A message's send says it by the rule every send says it by, never in words of the chat's own.
+  return failed.request === "run"
+    ? unsentSentence({ reached: true }, pageSurface(), "message")
+    : CONNECT_NOT_OPENED;
 }
 
 /**

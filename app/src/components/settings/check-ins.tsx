@@ -14,12 +14,13 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
-import { failureSaid, unavailableSaid } from "@/lib/load-failure";
+import { failureSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -63,13 +64,13 @@ export function CheckInsSection() {
   ) : null;
   return (
     <PageSection title="Proactivity">
-      {preferences.isPending ? null : preferences.error ? (
-        // OpenBot saying why it isn't answering is said once, by the list above, for the whole page.
-        unavailableSaid(preferences.error) ? null : (
-          <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load your proactivity settings. Try again in a moment.
-          </p>
-        )
+      {/* Not known (failed, offline or being asked again): the row says why, never nothing. */}
+      {!preferences.data ? (
+        <ValueUnknownLine
+          className="mt-4"
+          read={preferences}
+          said="Couldn't load your proactivity settings. Try again in a moment."
+        />
       ) : (
         <PageRows>
           <Item size="sm">
