@@ -153,7 +153,8 @@ export function repairUnansweredToolCalls(
   mintId: () => string = newId,
   /**
    * Answers known from somewhere other than the thread, by call id: an approved action whose
-   * conversation could not be carried on keeps its result on the request (`leftAnswers`).
+   * conversation could not be carried on keeps its result on the request (`leftAnswers`). Used only
+   * for a call nothing answers yet, never in place of an answer already sent.
    */
   known: ReadonlyMap<string, string> = new Map(),
 ): ReadonlyArray<Message> {
@@ -161,12 +162,20 @@ export function repairUnansweredToolCalls(
    * A held step's stand-in is not its answer. Counted as one, it sat right after the call, so the
    * real answer the server's continuation put in later read as a second answer and was dropped as
    * misplaced: the next message went out with no answer for the step, and the transcript drew a
-   * declined file save as "Saved file". See `withoutWaitingPlaceholders`.
+   * declined file save as "Saved file". See `withoutWaitingPlaceholders`. That stand-in never
+   * leaves the browser, so taking it out changes nothing a model was sent.
+   *
+   * AN ANSWER ALREADY SENT IS NEVER REWRITTEN. A call answered with "no result came back"
+   * ({@link UNANSWERED}) while its step waited keeps those words, even once the step is decided and
+   * what came of it is known (`known`). Each request to a model provider is cached by its start,
+   * matched exactly, so swapping that answer for the outcome on the next message made everything
+   * after it new: the whole conversation from that step on was read again, uncached, on every later
+   * message. The outcome reaches the Bot the way Claude Code tells its model of anything that
+   * changed beside the conversation: in a note the server adds after the last message it sends the
+   * Bot, naming the step's call, for every Bot, built-in or connected over AG-UI. Only a call with no
+   * answer at all is answered from `known`, right after it, where nothing was sent before.
    */
-  const messages = withoutStandIns(
-    withoutWaitingPlaceholders(given) as Message[],
-    known,
-  );
+  const messages = withoutWaitingPlaceholders(given) as Message[];
   const changed = messages.length !== given.length;
   const called = new Set<string>();
   /** Answered where a provider can see it: by a result later in the array than the call. */

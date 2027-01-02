@@ -260,8 +260,10 @@ export type ApprovalSettingsData = {
 };
 /**
  * The answers the Bot never received, by the call each belongs to: actions decided whose
- * conversation could not be carried on (`left`). Sent with the next message in place of "no result
- * came back", so the Bot knows a post it asked for went out and does not make it again.
+ * conversation could not be carried on (`left`). Sent with the next message for a call that has no
+ * answer at all, so the Bot knows a post it asked for went out and does not make it again. A call
+ * already sent with "no result came back" keeps it: the server's note after the last message tells
+ * the Bot what came of it (`repairUnansweredToolCalls`).
  */
 export function leftAnswers(
   inbox: Pick<ApprovalQueueData, "requests"> | undefined,
@@ -703,8 +705,9 @@ type TranscriptLine = {
  *
  * The thread never received it: the turn that would have stored it is the one the server could not
  * carry on. Without it the step was drawn as still running, for good ("Send direct message" turning
- * under "Allowed once", found in the nightly soak). Only what is drawn: the next message sends the
- * Bot the same answer (`leftAnswers`).
+ * under "Allowed once", found in the nightly soak). Only what is drawn, never what is sent: a call
+ * with no answer is sent this one (`leftAnswers`), and one already sent "no result came back" keeps
+ * it, the Bot told what came of it in the server's note (`repairUnansweredToolCalls`).
  */
 export function withLeftAnswers<Line extends TranscriptLine>(
   given: readonly Line[],

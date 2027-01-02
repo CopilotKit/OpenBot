@@ -174,10 +174,12 @@ test("the next message sends the Bot the answer it never received, not that noth
 
 /*
  * The person wrote something else while the step waited, so the thread holds "no result came back"
- * for it, and allowed it afterwards. What came of it takes the stand-in's place, on screen and in
- * what the Bot is sent: told that the step never ran, the Bot could do it again.
+ * for it, and allowed it afterwards. On screen, what came of it takes the stand-in's place. In what
+ * the Bot is sent, the answer already sent stays as it was: a provider caches the conversation by its
+ * exact start, and the server's note after the last message tells the Bot what came of the step
+ * (earlier-answers-kept-on-send.test.tsx holds it through the real send).
  */
-test("a step allowed after the conversation went on shows and sends what came of it, not that it didn't run", () => {
+test("a step allowed after the conversation went on shows what came of it, and sends the answer it was already sent", () => {
   const call = (id: string) => ({
     id,
     type: "function",
@@ -203,15 +205,14 @@ test("a step allowed after the conversation went on shows and sends what came of
         message.role === "tool" ? [[message.toolCallId, message.content]] : [],
       ),
     );
-  const expected = { "call-send": ANSWER, "call-other": UNANSWERED };
   const sent = repairUnansweredToolCalls(
     history,
     () => "minted",
     leftAnswers(data),
   );
-  expect(answersIn(sent)).toEqual(expected);
-  expect(sent).toHaveLength(history.length);
+  // Nothing to repair: the very history, every answer as it was sent before.
+  expect(sent).toBe(history);
   expect(
     answersIn(withLeftAnswers(history, leftInConversation(data, "thread-1"))),
-  ).toEqual(expected);
+  ).toEqual({ "call-send": ANSWER, "call-other": UNANSWERED });
 });
