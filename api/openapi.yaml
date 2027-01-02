@@ -21869,7 +21869,7 @@ paths:
         - Host access
       operationId: getHostAccess
       summary: Read a person's folder access
-      description: Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+      description: Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -46553,6 +46553,7 @@ components:
               - deliveries
               - memory
               - requests
+              - hostAccess
         openbotUpdates:
           type: boolean
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
