@@ -7891,6 +7891,22 @@ components:
               description: >-
                 What the agent is called. An agent private to somebody other
                 than the caller is named Private agent.
+        with:
+          type: [object, 'null']
+          description: >-
+            Another of the person's Bots the task's work went to: the first
+            Bot its thread asked, or ran a subagent as, once that was under
+            way. Null when it reached no other Bot, or that Bot was deleted
+            since. Absent from a server that does not say.
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              description: The Bot's id.
+            name:
+              type: string
+              description: What the Bot is called now.
         conversationId:
           type: string
           description: The task's own conversation, where the person reads it and replies.
