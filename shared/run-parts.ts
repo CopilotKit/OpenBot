@@ -43,6 +43,16 @@
  * have read it ({@link readableStoredTurns}), so every Bot is sent the whole conversation, as before.
  * A message the stored history doesn't hold is refused like a part the server doesn't hold, and the
  * browser reads the whole history and sends the run again with every message.
+ *
+ * OR EVERYTHING STORED. A run sent for a conversation the page doesn't hold at all (Home's message
+ * into a Bot's main chat, sent as it is pressed) carries only the new message, and says the rest is
+ * everything the conversation has stored: `openbotRunParts.history` is `{ latest: true }`. Where the
+ * server says `runAfterStored`, it puts in front of the new message the stored messages the
+ * conversation's screen would have sent (its newest page as the screen reads it, and the stored
+ * messages before that, as `before` puts them back), so the Bot is sent the run that screen would
+ * have sent. A run the server can't fill so, because the screen's would have differed in something
+ * the server can't know, is refused like a part it doesn't hold, and nothing runs: the page then
+ * opens the conversation and sends the run from there.
  */
 
 /** The key, in `context`, that holds a run's parts sent by reference. */
@@ -73,12 +83,22 @@ export type StatePartReference = {
   value?: unknown;
 };
 
-/** The older part of a run's conversation, left out: the stored messages before `before`. */
-export type HistoryReference = { before: string };
+/**
+ * The older part of a run's conversation, left out: the stored messages before `before`, or
+ * (`latest`) every stored message the conversation's screen would have sent before the run's own.
+ */
+export type HistoryReference = { before: string } | { latest: true };
 
 export type RunPartReferences = Partial<
   Record<RunPartName, RunPartReference>
 > & { state?: StatePartReference[]; history?: HistoryReference };
+
+/**
+ * How many of a conversation's newest messages its screen reads as it opens, where the server takes
+ * the history by reference, and so what a screen holds when it sends: the server reads the same page
+ * to fill a run sent as `{ latest: true }` exactly as that screen would have sent it.
+ */
+export const SCREEN_HISTORY_PAGE = 100;
 
 /** The longest message id a history reference may name: the store's own limit on an anchor. */
 export const HISTORY_ANCHOR_MAX = 256;
@@ -301,6 +321,10 @@ function stateReferencesOf(
  * messages start part way through its conversation, at the message with that id: the server puts
  * the stored messages before it back. It is named whatever `whole` says, since `whole` is about the
  * parts the server holds by hash, and a run sent again with every message leaves it out.
+ *
+ * `historyLatest`, given only where the server says `runAfterStored`, says the run carries only its
+ * new message and every stored message goes in front of it (`{ latest: true }`). Never with
+ * `historyBefore`.
  */
 export async function byReference(
   input: Json,
@@ -309,6 +333,7 @@ export async function byReference(
     whole?: boolean;
     stateHeld?: (hash: string) => boolean;
     historyBefore?: string;
+    historyLatest?: boolean;
   } = {},
 ): Promise<{ body: Json; carried: string[] }> {
   const parts = partsOf(input);
@@ -347,6 +372,7 @@ export async function byReference(
   }
   if (options.historyBefore !== undefined)
     references.history = { before: options.historyBefore };
+  else if (options.historyLatest) references.history = { latest: true };
   if ("tools" in parts) body.tools = [];
   body.context = { [RUN_PARTS]: references };
   if ("catalog" in parts)
@@ -373,10 +399,23 @@ export type StoredHistoryBefore = (
   before: string,
 ) => Promise<unknown[] | undefined>;
 
+/**
+ * The stored messages that go in front of a run that carries only its new message (`{ latest: true
+ * }`): every one the conversation's screen would have sent before it, in order and in the form a run
+ * carries them, or undefined when the server can't say that the screen would have sent exactly this
+ * run (the run is then refused, and nothing runs). Handed the run's own messages and state.
+ */
+export type StoredHistoryLatest = (
+  threadId: string,
+  run: { messages: readonly unknown[]; state: unknown },
+) => Promise<unknown[] | undefined>;
+
 /** A history reference as a run sent it, when it is well formed. */
 function historyReferenceOf(reference: unknown): HistoryReference | undefined {
   if (!isObject(reference) || Object.keys(reference).length !== 1)
     return undefined;
+  if (owns(reference, "latest"))
+    return reference.latest === true ? { latest: true } : undefined;
   const { before } = reference;
   return typeof before === "string" &&
     before.length > 0 &&
@@ -399,11 +438,14 @@ function historyReferenceOf(reference: unknown): HistoryReference | undefined {
  * refuses it: such a run carries only the newest of its conversation, and must never run as though
  * that were all of it. The reference names the run's own first message, which is where the stored
  * messages go back in.
+ *
+ * `latest` does the same for a run that says every stored message goes in front (`{ latest: true
+ * }`); without it such a run is `as-sent`, and so refused.
  */
 export async function fillRunParts(
   body: unknown,
   held: (hash: string) => Promise<string | undefined>,
-  options: { history?: StoredHistoryBefore } = {},
+  options: { history?: StoredHistoryBefore; latest?: StoredHistoryLatest } = {},
 ): Promise<FilledRun> {
   if (!isObject(body) || !sentByReference(body)) return { outcome: "as-sent" };
   const context = body.context as Json;
@@ -476,17 +518,23 @@ export async function fillRunParts(
     const reference = historyReferenceOf(references.history);
     const messages = body.messages;
     const first = Array.isArray(messages) ? messages[0] : undefined;
-    if (
-      !reference ||
-      !options.history ||
-      typeof body.threadId !== "string" ||
-      !isObject(first) ||
-      first.id !== reference.before
-    )
+    const threadId = body.threadId;
+    if (!reference || typeof threadId !== "string" || !Array.isArray(messages))
       return { outcome: "as-sent" };
+    let read: () => Promise<unknown[] | undefined>;
+    if ("latest" in reference) {
+      const latest = options.latest;
+      if (!latest || messages.length === 0) return { outcome: "as-sent" };
+      read = () => latest(threadId, { messages, state: filled.state });
+    } else {
+      const history = options.history;
+      if (!history || !isObject(first) || first.id !== reference.before)
+        return { outcome: "as-sent" };
+      read = () => history(threadId, reference.before);
+    }
     // Only once nothing else is missing: a run that goes again whole is not worth reading for.
     if (needed.length === 0) {
-      const older = await options.history(body.threadId, reference.before);
+      const older = await read();
       if (older === undefined) needed.push("history");
       else {
         // A message the run carries is never sent twice: the store can list one out of its place.

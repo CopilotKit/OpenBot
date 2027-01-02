@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { MessageSchema } from "@ag-ui/core/schemas";
+import { SCREEN_HISTORY_PAGE } from "@openbot/shared/run-parts";
 import {
   readableStoredTurns,
   withCurrentA2uiVersion,
@@ -54,8 +55,11 @@ import { busyWaitMs } from "@/query-client";
  * the whole of it, as before.
  */
 
-/** How many of a conversation's newest messages a paged read asks for, and each older page. */
-export const HISTORY_PAGE = 100;
+/**
+ * How many of a conversation's newest messages a paged read asks for, and each older page. The
+ * server reads the same newest page to fill a run sent from outside the screen (`run-parts.ts`).
+ */
+export const HISTORY_PAGE = SCREEN_HISTORY_PAGE;
 
 /**
  * What a read gives back: the turns that parsed, and how many did not.
