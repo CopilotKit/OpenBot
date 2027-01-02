@@ -222,6 +222,55 @@ test("a shared conversation started from the group brings only the Bots the read
   ]);
 });
 
+/*
+ * Found on staging too: for Jordan, General Assistant's answering turn read "A Bot no longer here ·
+ * Thinking", since the transcript names a Bot from the same members list. Every Bot in it is listed
+ * now, so its turns carry its name, finished or still thinking; "no longer here" is kept for a Bot
+ * that really left.
+ */
+test("a member reads another member's private Bot's turns under its name, never as a Bot no longer here", async () => {
+  group.messages = [
+    {
+      id: "m-1",
+      ownerUserId: AVERY.userId,
+      agentId: null,
+      text: "@General Assistant what's on today?",
+      status: "completed",
+      createdAt: "2027-01-02T09:00:00.000Z",
+    },
+    {
+      id: "m-1:assistant",
+      ownerUserId: AVERY.userId,
+      agentId: "assistant",
+      text: "Two meetings and a review.",
+      status: "completed",
+      createdAt: "2027-01-02T09:00:10.000Z",
+    },
+    {
+      id: "m-2:assistant",
+      ownerUserId: AVERY.userId,
+      agentId: "assistant",
+      text: "",
+      status: "running",
+      createdAt: "2027-01-02T09:01:00.000Z",
+    },
+  ];
+  try {
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <GroupChat channelId={CHANNEL} />
+      </QueryClientProvider>,
+    );
+    await view.findByText("Two meetings and a review.");
+    await waitFor(() =>
+      expect(view.getAllByText("General Assistant").length).toBeGreaterThan(1),
+    );
+    expect(view.queryByText(/no longer here/i)).toBeNull();
+  } finally {
+    group.messages = [];
+  }
+});
+
 test("an empty plain group names only the Bots the reader may ask as the ones that answer", async () => {
   const view = render(
     <QueryClientProvider client={queryClient}>
