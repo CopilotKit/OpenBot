@@ -214,8 +214,9 @@ export function rowAction(entry: TaskListEntry): RowAction {
     return { label: "Review", mark: "finding", expands: false };
   // A card asked in a conversation (an approval card, a choice, a form) is answered where it was
   // asked: its button opens the conversation, as the old list's Open did. A run paused at its limit
-  // opens its own card under the row.
-  if (entry.kind === "card" && !entry.pausedRun)
+  // opens its own card under the row. A Bot's own question where no conversation shows its thread
+  // (a check-in's look) has nowhere else to be answered: it opens under the row, answered there.
+  if (entry.kind === "card" && !entry.pausedRun && entry.conversationId)
     return entry.ask === "approval"
       ? { label: "Review", mark: "approval", expands: false }
       : { label: "Answer", mark: "question", expands: false };

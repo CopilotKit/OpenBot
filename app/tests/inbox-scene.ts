@@ -328,6 +328,7 @@ export function taskListPage(
     | "served"
     | "answered"
     | "inItsConversation"
+    | "lookAsks"
   >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
@@ -344,6 +345,9 @@ export function taskListPage(
     day: null,
   }));
   const open = [
+    ...(world?.lookAsks && !world.answered?.includes(LOOK_ENTRY)
+      ? [lookEntry(world.lookAsks)]
+      : []),
     ...Array.from({ length: world?.additionalTasks ?? 0 }, (_, n) =>
       entry(
         {
@@ -963,7 +967,78 @@ export type World = {
    * In progress while it runs (`working`), Done today once its Bot answered (`done`).
    */
   inItsConversation?: "working" | "done";
+  /**
+   * A check-in's look whose connected Bot asked with its own AG-UI interrupt, in a thread no
+   * conversation shows: a card with no conversation, its request answered here (`LOOK_REQUEST`), in
+   * words (`question`) or yes or no (`approval`). None by default.
+   */
+  lookAsks?: "question" | "approval";
 };
+
+/** The look's card and its request: the Bot's own interrupt, answered in Inbox. */
+export const LOOK_ENTRY = "card:t-look:run_look:int_look";
+export const LOOK_REQUEST = "req_look";
+export const LOOK_ASKED = "Which city should this week's plan cover?";
+
+function lookEntry(asks: "question" | "approval"): TaskListEntry {
+  return entry(
+    { id: LOOK_ENTRY, title: LOOK_ASKED, ask: asks },
+    "growth",
+    "10:50",
+    0,
+  );
+}
+
+function lookRequest(
+  asks: "question" | "approval",
+  state: "open" | "answered",
+  answer?: unknown,
+) {
+  return {
+    id: LOOK_REQUEST,
+    version: 1,
+    kind: asks,
+    state,
+    botId: BOT.growth.id,
+    askingBotId: BOT.growth.id,
+    conversationId: null,
+    askedFor: "mira",
+    canAnswer: state === "open",
+    answeredIn: "here",
+    subject: LOOK_ASKED,
+    message: null,
+    ...(asks === "approval"
+      ? { allowedDecisions: state === "open" ? ["allow_once", "deny"] : [] }
+      : {}),
+    raisedAt: at("10:50"),
+    updatedAt: at("10:50"),
+    expiresAt: null,
+    interruptId: "int_look",
+    toolCallId: null,
+    responseSchema:
+      asks === "approval"
+        ? {
+            type: "object",
+            properties: { approved: { type: "boolean" } },
+            required: ["approved"],
+          }
+        : null,
+    source: { kind: "interrupt", id: LOOK_ENTRY.slice("card:".length) },
+    job: null,
+    later: null,
+    receipt:
+      state === "open"
+        ? null
+        : {
+            closedAt: NOON,
+            answeredBy: "mira",
+            via: "web",
+            answer,
+            version: 1,
+            outcome: "done",
+          },
+  };
+}
 
 /** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
 export const ROUTINE_WAITING_ENTRY = "approval:renewals";
@@ -1181,10 +1256,14 @@ export function answerInbox(
   }
   // The person's open requests: the design's question, until it is answered; none saved for Later.
   if (path === `${PERSON}/requests` && method === "GET") {
-    const open =
-      world.scene === "inbox" && !world.answered?.includes(QUESTION_ENTRY)
+    const open = [
+      ...(world.scene === "inbox" && !world.answered?.includes(QUESTION_ENTRY)
         ? [questionRequest("open")]
-        : [];
+        : []),
+      ...(world.lookAsks && !world.answered?.includes(LOOK_ENTRY)
+        ? [lookRequest(world.lookAsks, "open")]
+        : []),
+    ];
     return Response.json({
       requests: open,
       counts: { open: open.length, later: 0 },
@@ -1427,6 +1506,21 @@ export async function answerServer(
     world.answers = { ...world.answers, [QUESTION_REQUEST]: given };
     const { version: _, ...answer } = given;
     return Response.json(questionRequest("answered", answer));
+  }
+  // answerRequest on the look's request: the same, for the Bot's own interrupt answered here.
+  if (
+    url.pathname === `${PERSON}/requests/${LOOK_REQUEST}/answer` &&
+    method === "POST" &&
+    world.lookAsks
+  ) {
+    if (world.answered?.includes(LOOK_ENTRY))
+      return problem(409, "REQUEST_CLOSED");
+    const given = JSON.parse(body ?? "{}") as { version?: number };
+    if (given.version !== 1) return problem(409, "REQUEST_CHANGED");
+    world.answered = [...(world.answered ?? []), LOOK_ENTRY];
+    world.answers = { ...world.answers, [LOOK_REQUEST]: given };
+    const { version: _, ...answer } = given;
+    return Response.json(lookRequest(world.lookAsks, "answered", answer));
   }
   const answered =
     answerInbox(world, method, url) ?? answerFrame(world, method, url, init);

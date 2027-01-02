@@ -167,7 +167,9 @@ Bot's chat. Opening, copying or closing it answers nothing. **Esc** closes it
 again. A hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it
 up. Something waiting on you always has an answer on its row, even when a Bot asked it in a run with
 no conversation of yours to open: work another Bot handed it, its own part of a group conversation,
-or a look nobody watched.
+or a look nobody watched. That includes a question a connected Bot asks in a check-in's look: you
+answer it on its row (in words, or **Allow** or **Deny** when it asks yes or no), and the Bot carries
+the look on with your answer.
 
 **Open where it's worked on.** A row's title opens where the work is: its conversation, or the page
 in the service it came from (an email opens in Gmail, in a new tab). A run paused at its limit with

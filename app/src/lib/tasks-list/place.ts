@@ -82,7 +82,11 @@ export function entryPlace(
       : { kind: "conversation", channelId: entry.conversationId };
   const source = webAddress(entry.link);
   if (source) return { kind: "source", href: source };
-  if (entry.pausedRun || answeredOnItsRow(entry))
+  if (
+    entry.pausedRun ||
+    answeredOnItsRow(entry) ||
+    askedWithNoConversation(entry)
+  )
     return { kind: "answer", entryId: entry.id };
   return null;
 }
@@ -99,6 +103,20 @@ export function answeredOnItsRow(entry: PlacedEntry): boolean {
     (entry.kind === "approval" ||
       entry.kind === "question" ||
       entry.kind === "handoff")
+  );
+}
+
+/**
+ * A Bot's own question or yes-or-no where no conversation shows its thread (a card with none: a
+ * check-in's look, whose Bot asked with AG-UI's interrupt). The server answers it on its Inbox row
+ * (`answeredIn: here`), so it opens there, never nowhere.
+ */
+function askedWithNoConversation(entry: PlacedEntry): boolean {
+  return (
+    entry.state === "needs_you" &&
+    entry.kind === "card" &&
+    !entry.conversationId &&
+    !webAddress(entry.link)
   );
 }
 

@@ -15,6 +15,7 @@ import { copyText } from "@/components/settings/linked-accounts";
 import { originWords } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
 import { PlaceLink } from "@/components/tasks-list/place-link";
+import { Button } from "@/components/ui/button";
 import type {
   BotRequest,
   TaskListEntry,
@@ -86,12 +87,26 @@ export function InboxAnswer({
 }) {
   const paused =
     entry.state === "needs_you" && !closed ? pausedEntry(entry) : null;
+  /*
+   * A Bot's own question or yes-or-no (its AG-UI interrupt) where no conversation shows its thread,
+   * such as a check-in's look: the server answers it here (`answeredIn: here`), so it opens as a
+   * question or an approval does, never as a card to answer in a conversation there is none of.
+   */
+  const record = request ?? closed;
+  const ownHere =
+    entry.kind === "card" &&
+    record?.source.kind === "interrupt" &&
+    record.answeredIn === "here"
+      ? record.kind
+      : null;
   const body = paused ? (
     <PausedBody entry={paused} />
-  ) : entry.kind === "question" ? (
+  ) : entry.kind === "question" || ownHere === "question" ? (
     <QuestionBody closed={closed} entry={entry} request={request} />
   ) : entry.kind === "approval" ? (
     <WaitBody closed={closed} entry={entry} />
+  ) : ownHere === "approval" ? (
+    <DecisionBody closed={closed} entry={entry} request={request} />
   ) : closed ? (
     <AnsweredElsewhere closed={closed} entry={entry} />
   ) : (
@@ -217,6 +232,76 @@ function WaitBody({
       ) : null}
       {!request && (closed || !waiting.loading) ? (
         <AnsweredElsewhere closed={closed} entry={entry} />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A BOT'S OWN YES-OR-NO, ANSWERED HERE (its AG-UI interrupt where no conversation shows its thread):
+ * what it asks, then Deny and Allow, as every approval row offers them, by the request's id at the
+ * version shown (answerRequest). Only the answers the request takes are offered (`allowedDecisions`).
+ */
+function DecisionBody({
+  entry,
+  request,
+  closed,
+}: {
+  entry: TaskListEntry;
+  request: BotRequest | undefined;
+  closed: BotRequest | undefined;
+}) {
+  const answering = useMutation({
+    ...answerRequestMutationOptions(queryClient),
+    onSettled: settle,
+  });
+  const conflict = conflictOf(answering.error);
+  const offered = request?.allowedDecisions ?? [];
+  const answerable =
+    request?.state === "open" && request.canAnswer && offered.length > 0;
+  const send = (decision: "allow_once" | "deny") => {
+    if (!request || answering.isPending) return;
+    // Allow sends the Bot on with its work, which a read-only licence can't.
+    if (decision !== "deny" && stopIfReadOnly()) return;
+    answering.mutate({ request, answer: { decision } });
+  };
+  const asked = (request ?? closed)?.subject ?? entry.title;
+  return (
+    <>
+      <Heading>{asked}</Heading>
+      {answerable ? (
+        <div className="inbox-answer-actions">
+          {offered.includes("deny") ? (
+            <Button
+              disabled={answering.isPending}
+              onClick={() => send("deny")}
+              size="sm"
+              variant="outline"
+            >
+              Deny
+            </Button>
+          ) : null}
+          {offered.includes("allow_once") ? (
+            <Button
+              disabled={answering.isPending}
+              onClick={() => send("allow_once")}
+              size="sm"
+            >
+              Allow
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <AnsweredElsewhere closed={closed} entry={entry} />
+      )}
+      {conflict?.code === "REQUEST_CHANGED" ? (
+        <p className="inbox-answer-error" role="alert">
+          This request changed. Review it again.
+        </p>
+      ) : answering.error && !conflict ? (
+        <p className="inbox-answer-error" role="alert">
+          {failureSaid(answering.error)}
+        </p>
       ) : null}
     </>
   );
