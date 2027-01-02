@@ -465,6 +465,10 @@ describe.skipIf(!asked)(
           await expectSettled(async () =>
             (await typed(page)).trim().startsWith(WORDS),
           ).toBe(true);
+          // Once: a first message has one kept copy by then, never one put back on top of another.
+          await expectSettled(async () => (await typed(page)).trim()).toBe(
+            WORDS,
+          );
           const again = notice(page).getByRole("button", { name: "Try again" });
           await again.waitFor({ timeout: 30_000 });
           // at once: the notice is drawn (above); nothing reached the server, and no page sent it again.

@@ -118,6 +118,19 @@ export function setQueuedIn(
   for (const listener of [...(listeners.get(key) ?? [])]) listener();
 }
 
+/** Whether a reload of this tab would find this conversation's queue as it is now. */
+export function queueSaved(key: string): boolean {
+  const stored = storageKey(key);
+  if (!stored) return false;
+  try {
+    return (
+      (sessionStore().getItem(stored) ?? "[]") === JSON.stringify(queuedIn(key))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Hear when this conversation's queue changes. */
 export function onQueuedInChanged(
   key: string,

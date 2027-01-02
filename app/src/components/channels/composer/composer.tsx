@@ -92,7 +92,14 @@ import {
   toDraft,
 } from "./draft";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
-import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
+import {
+  handBackUnsent,
+  leaveUnsent,
+  type PutBack,
+  recordPutBack,
+  sendsInstead,
+  sentUnderOf,
+} from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
 import {
   attachesPaste,
@@ -1533,6 +1540,14 @@ function MessageBox({
   const putBackPending = useRef<Omit<PutBack, "whole" | "between"> | null>(
     null,
   );
+  /** Whether this box is on screen, so a Send that fails after it closed knows nothing took its words. */
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
   useEffect(() => {
     if (!savedKey) {
@@ -1593,7 +1608,7 @@ function MessageBox({
       .filter((attachment) => attachment.status === "ready")
       .map(heldFileOf)
       .filter((file): file is File => file !== undefined);
-    writeSavedDraft(savedKey, {
+    const inStorage = writeSavedDraft(savedKey, {
       segments: value,
       uploadGroup,
       staged: [
@@ -1607,15 +1622,20 @@ function MessageBox({
         : held.length,
       savedAt: Date.now(),
     });
-    // The first save after a failed Send put its words back: the box as the put-back left it.
+    /*
+     * The first save after a failed Send put its words back: the box as the put-back left it. The
+     * message's kept copy is marked as handed back here, in the step that saved its words, and not if
+     * the browser refused them (kept-first-message.ts): a page that goes before this keeps the copy.
+     */
     const putBack = putBackPending.current;
-    if (putBack && !isSubmitting) {
+    if (putBack && !isSubmitting && inStorage) {
       putBackPending.current = null;
       recordPutBack(savedKey, {
         ...putBack,
         between: " ",
         whole: segmentsToPlainText(value),
       });
+      if (channelId) handBackUnsent(channelId, putBack.id);
     }
     const before = savedHeld.current;
     if (
@@ -2347,6 +2367,10 @@ function MessageBox({
         return;
       }
 
+      // What the last failed Send put back and could not save goes in this message, as the person left it.
+      if (putBackPending.current && channelId)
+        sendsInstead(channelId, putBackPending.current.id);
+      putBackPending.current = null;
       submitInFlight.current = true;
       setIsSubmitting(true);
       // Clear optimistically; restore if the send fails before becoming a message.
@@ -2388,6 +2412,9 @@ function MessageBox({
          * the box again if the thread has it, and the box is as this left it (`takeBackDelivered`).
          */
         const sentAs = sentUnderOf(error);
+        // The box closed meanwhile: nothing below is drawn or saved, so its copy is left to be put back.
+        if (!open.current && sentAs && channelId)
+          leaveUnsent(channelId, sentAs);
         const refused = new Set(refusedHeldAttachments(error));
         putBackPending.current = sentAs
           ? {
@@ -2456,6 +2483,7 @@ function MessageBox({
       }
     },
     [
+      channelId,
       disabled,
       dictation.session,
       dictation.live.session,

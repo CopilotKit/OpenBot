@@ -64,20 +64,21 @@ const firstMessages = new Map<string, FirstMessage>();
 // The person's words, forgotten with the rest of the page when they sign out.
 keptByThePage(() => firstMessages.clear());
 
+/** Hand a new conversation's first message to its screen. Answers whether the browser keeps it too. */
 export function stashFirstMessage(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
   id?: string,
   firstTaskRun?: FirstTaskRun,
-): void {
+): boolean {
   firstMessages.set(channelId, {
     text,
     attachments,
     ...(id === undefined ? {} : { id }),
     ...(firstTaskRun ? { firstTaskRun } : {}),
   });
-  keepFirstMessage(channelId, text, attachments);
+  return keepFirstMessage(channelId, text, attachments);
 }
 
 /** Read the pending first message and forget it. Null for a channel opened any other way. */
