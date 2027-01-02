@@ -325,10 +325,9 @@ export function BotApprovalNotice({
                   {asked}
                 </p>
               ) : null}
-              <div
+              <fieldset
                 aria-labelledby={asked ? `asked-${interrupt.id}` : undefined}
-                className="flex flex-wrap gap-2"
-                role="group"
+                className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
               >
                 {choices.map((choice) => (
                   <Button
@@ -346,7 +345,7 @@ export function BotApprovalNotice({
                     {choice.label}
                   </Button>
                 ))}
-              </div>
+              </fieldset>
             </div>
           );
         return (
