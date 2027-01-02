@@ -272,10 +272,10 @@ function GroupPrivacy({
     group.data?.people.some(
       (person) => person.creator && person.userId === me?.id,
     ) ?? false;
+  // Which Bots' people it reaches is the server's to say (audience.sharedBy), never its first Bot.
   return (
     <ConversationPrivacy
       audience={audience}
-      botName={group.data?.bots[0]?.name || "this Bot"}
       conversationId={channelId}
       starter={starter}
     />
