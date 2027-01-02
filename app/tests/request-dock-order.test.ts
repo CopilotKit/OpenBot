@@ -6,7 +6,7 @@ import {
   dockPaging,
   dockReducer,
   EMPTY_DOCK,
-} from "@/lib/requests/dock-order";
+} from "@openbot/shared/dock-order";
 
 /**
  * The decision dock's order and views, as a person meets them: a request already shown keeps its
@@ -85,35 +85,44 @@ describe("the dock's order", () => {
   });
 
   /*
-   * Cards a Bot asks in one step are raised at the same moment and answered one after another. The
-   * dock's read of them and the first coming live land in either order; whichever, the one that can
-   * take an answer goes first, unless the person chose the other.
+   * What a Bot asks in one step is raised at one moment, listed by the server in the order the model
+   * asked it. The dock keeps that order, whatever else it knows: it opened on question 2 reading
+   * "1 / 2" when it ordered them its own way. A card the dock chose that waits its turn gives way to
+   * the one that can take an answer, without moving; one the person paged to stays.
    */
-  test("of cards raised together, the one that can take an answer goes first, in either order, unless the person chose", () => {
+  test("of requests raised together, the server's order stands, and the dock opens on the first", () => {
     const card = (id: string, waitsItsTurn: boolean): DockItem => ({
       ...item(id, 7),
       here: true,
       waitsItsTurn,
     });
-    // Read before either is live: the server's order.
     const read = run(
       EMPTY_DOCK,
-      sync([card("size", false), card("colour", false)]),
+      sync([card("colour", false), card("size", false), card("time", false)]),
     );
-    expect(read.selectedId).toBe("size");
-    // The first comes live: it goes first, and the dock, which chose for itself, shows it.
-    const live = run(read, sync([card("size", true), card("colour", false)]));
-    expect(live.order).toEqual(["colour", "size"]);
+    expect(read.order).toEqual(["colour", "size", "time"]);
+    expect(read.selectedId).toBe("colour");
+    // The first comes live, the others wait their turn: nothing moves.
+    const live = run(
+      read,
+      sync([card("colour", false), card("size", true), card("time", true)]),
+    );
+    expect(live.order).toEqual(["colour", "size", "time"]);
     expect(live.selectedId).toBe("colour");
-    // Read after it came live: the same.
-    expect(
-      run(EMPTY_DOCK, sync([card("size", true), card("colour", false)]))
-        .selectedId,
-    ).toBe("colour");
+    // Shown one that waits, of its own choosing: the live one, in its place.
+    const chose = run(
+      { ...read, selectedId: "size" },
+      sync([card("colour", false), card("size", true), card("time", true)]),
+    );
+    expect(chose.order).toEqual(["colour", "size", "time"]);
+    expect(chose.selectedId).toBe("colour");
     // The person paged to the one that waits: it stays.
     const paged = run(read, { type: "select", id: "size" });
     expect(
-      run(paged, sync([card("size", true), card("colour", false)])).selectedId,
+      run(
+        paged,
+        sync([card("colour", false), card("size", true), card("time", true)]),
+      ).selectedId,
     ).toBe("size");
   });
 

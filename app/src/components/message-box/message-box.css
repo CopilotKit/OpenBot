@@ -928,7 +928,7 @@
 
   /*
    * THE TRANSCRIPT UNDER THE GLASS (use-underlap.ts writes `--composer-height` and `data-underlap`).
-   * It reaches the overlap under the box, ends in a spacer as tall, and fades out under the box's
+   * It reaches the overlap under the box, ends in room as tall, and fades out under the box's
    * last 24px.
    */
   :root:where([data-redesign]:not([data-reduce-transparency]))
@@ -968,23 +968,21 @@
       transparent 100%
     );
   }
-  :root:where([data-redesign]:not([data-reduce-transparency]))
-    [data-slot="conversation"][data-underlap="on"]
-    [data-slot="message-scroller-viewport"]::after {
-    content: "";
-    display: block;
-    height: var(--underlap);
-  }
   /*
-   * The content fills what the spacer leaves, not the whole pane: filling it all, a conversation
-   * shorter than the pane still scrolled by the spacer's height and opened with its top under the
-   * head (the person's first message hidden in a skin with no intro above it, the Bot's orb cut flat
-   * in OpenBot's own).
+   * The room at the end, as tall as the overlap. A conversation with one Bot holds it in its content's
+   * own end padding (chat-transcript.tsx), where the scroller measures it: the room it makes for a
+   * turn, and whether the view is at the end, then count the box. A spacer here, after the content,
+   * was invisible to it, and an answer streaming in ran on under the glass with no way down offered.
+   * A group's lines have no such content (group-chat.tsx), so they end in the spacer.
    */
   :root:where([data-redesign]:not([data-reduce-transparency]))
     [data-slot="conversation"][data-underlap="on"]
-    [data-slot="message-scroller-content"] {
-    min-height: calc(100% - var(--underlap));
+    [data-slot="message-scroller-viewport"]:not(
+      :has([data-slot="message-scroller-content"])
+    )::after {
+    content: "";
+    display: block;
+    height: var(--underlap);
   }
   :root:where([data-redesign]:not([data-reduce-transparency]))
     [data-slot="conversation"][data-underlap="on"]

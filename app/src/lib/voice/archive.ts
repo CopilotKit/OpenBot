@@ -17,6 +17,7 @@ import {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { closingOf } from "./cut";
 import {
@@ -210,7 +211,7 @@ export function useVoiceArchive(channelId: string) {
      * so a call card is never spliced into a conversation already on screen. False after a failed
      * load too: the conversation is readable without its calls, and `error` says what went wrong.
      */
-    pending: saved.isPending,
+    pending: !readSettled(saved),
   };
 }
 

@@ -13,6 +13,7 @@ import {
 } from "@/components/icons";
 import { BoardRow } from "@/components/needs-you/board-row";
 import {
+  HELD_BY_YOU_ICON,
   STOPPED_BY_OPENBOT_ICON,
   STOPPED_BY_YOU_ICON,
 } from "@/components/tasks/stop-icons";
@@ -40,6 +41,8 @@ import {
   canTryAgain,
   couldNotFinish,
   failureSentence,
+  JOB_HELD_LABEL,
+  jobStanding,
   stoppedByOpenBot,
   stoppedByYou,
   TASK_DONE_LABEL,
@@ -82,14 +85,30 @@ function stopped({ task, status }: ListedTask): boolean {
 }
 
 /**
+ * Whether the row reads held: the person took the job over and hasn't handed it back, by the one
+ * rule every surface reads (`jobStanding`). Its status says working to an app that reads no job
+ * state; FOUND IN 1.5, the row said Working while the job's own thread said the person had it.
+ */
+function held({ task, status }: ListedTask): boolean {
+  return jobStanding({ ...task, status }) === "held";
+}
+
+/**
  * How a row draws its task. A task the person stopped is not a failure: it has the card's stop
  * icon and a quiet dot, never the warning triangle and the red one.
  */
 function look(listed: ListedTask): {
-  state: TaskStatus | "stopped" | typeof STOPPED_SHORT;
+  state: TaskStatus | "stopped" | typeof STOPPED_SHORT | "held";
   Icon: typeof IconProgress;
   dot: string | undefined;
 } {
+  // The person's own turn: the Take over glyph, with a quiet dot, as its card draws it.
+  if (held(listed))
+    return {
+      state: "held",
+      Icon: HELD_BY_YOU_ICON,
+      dot: "bg-muted-foreground",
+    };
   if (stopped(listed))
     return {
       state: "stopped",
@@ -125,6 +144,7 @@ const STOPPED_SHORT = "stopped_short";
  * as the heading over it says.
  */
 function statusLabel(listed: ListedTask, settled = false): string | null {
+  if (held(listed)) return JOB_HELD_LABEL;
   if (stopped(listed)) return TASK_STOPPED_LABEL;
   if (
     settled &&
@@ -149,7 +169,7 @@ function nextLine(listed: ListedTask): string | null {
     return task.failure ? failureSentence(task.failure) : TASK_STOPPED_SHORT;
   const said = taskLine(task.next);
   if (said) return said;
-  return status === "working" ? "Just started." : null;
+  return status === "working" && !held(listed) ? "Just started." : null;
 }
 
 /**

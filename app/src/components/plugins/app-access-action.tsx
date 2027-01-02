@@ -60,6 +60,7 @@ import {
   botSharedAppsQueryOptions,
   requestSharedUseMutationOptions,
 } from "@/lib/plugins/shared-use";
+import { readSettled } from "@/lib/settled-read";
 import { teamBotConsentMutationOptions } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 
@@ -118,7 +119,7 @@ function openToMember(access: AppAccess, ownerless = false): boolean {
  */
 export function useOwnerless(agentId: string): boolean | undefined {
   const bot = useQuery(agentQueryOptions(agentId));
-  if (bot.isPending) return undefined;
+  if (!readSettled(bot)) return undefined;
   return bot.data?.ownerless === true;
 }
 
@@ -547,7 +548,7 @@ export function useOpenApps(agentId: string): OpenApps | undefined {
   const bot = useQuery(agentQueryOptions(agentId));
   if (open === undefined) return undefined;
   if (!open) return null;
-  if (bot.isPending) return undefined;
+  if (!readSettled(bot)) return undefined;
   return { owner: (bot.data?.mine ?? false) && bot.data?.ownerless !== true };
 }
 
@@ -920,7 +921,10 @@ function AdminAction({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {error ? (
           <p className="text-destructive text-xs" role="alert">
-            <RefusalSaid error={error} />
+            <RefusalSaid
+              error={error}
+              own={`Couldn't give ${access.displayName} to this Bot. Try again.`}
+            />
           </p>
         ) : null}
         {tab.blockedUrl ? (
@@ -1103,7 +1107,10 @@ function OwnerGiveAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={error} />
+          <RefusalSaid
+            error={error}
+            own={`Couldn't give ${access.displayName} to this Bot. Try again.`}
+          />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1215,7 +1222,10 @@ function PersonalConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={error} />
+          <RefusalSaid
+            error={error}
+            own={`Couldn't connect ${access.displayName}. Try again.`}
+          />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1346,7 +1356,10 @@ function AddAndConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={error} />
+          <RefusalSaid
+            error={error}
+            own={`Couldn't connect ${access.displayName}. Try again.`}
+          />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1423,7 +1436,10 @@ function AllowOwnAccountAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {allow.error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={allow.error} />
+          <RefusalSaid
+            error={allow.error}
+            own={`Couldn't let this Bot use ${access.displayName}. Try again.`}
+          />
         </p>
       ) : null}
       <Button
@@ -1524,7 +1540,10 @@ function ConnectAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {tab.error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={tab.error} />
+          <RefusalSaid
+            error={tab.error}
+            own={`Couldn't connect ${access.displayName}. Try again.`}
+          />
         </p>
       ) : null}
       {tab.blockedUrl ? (
@@ -1628,7 +1647,10 @@ function SharedUseRequestAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {ask.error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={ask.error} />
+          <RefusalSaid
+            error={ask.error}
+            own={"Couldn't send the request. Try again."}
+          />
         </p>
       ) : null}
       <Button
@@ -1817,7 +1839,10 @@ function RequestAction({
         </div>
         {error ? (
           <p className="text-destructive text-xs" role="alert">
-            <RefusalSaid error={error} />
+            <RefusalSaid
+              error={error}
+              own={"Couldn't send the request. Try again."}
+            />
           </p>
         ) : null}
       </div>
@@ -1827,7 +1852,10 @@ function RequestAction({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <p className="text-destructive text-xs" role="alert">
-          <RefusalSaid error={error} />
+          <RefusalSaid
+            error={error}
+            own={"Couldn't change the request. Try again."}
+          />
         </p>
       ) : null}
       {access.request ? (
