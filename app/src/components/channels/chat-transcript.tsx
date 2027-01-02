@@ -188,6 +188,7 @@ import {
   useShowInChat,
 } from "@/lib/channels/show-in-chat";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { readOutcome } from "@/lib/computers/activity";
 import {
   fileSize,
@@ -1785,12 +1786,14 @@ function ItemReplyOrigin({
 }) {
   const item = useQuery(checkInItemQueryOptions(origin.itemId));
   const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule every screen names a Bot by: the checks across Bots, never the coordinator's.
+  const listed = useListedBot();
   const botId = item.data ? (item.data.replyBotId ?? item.data.botId) : null;
-  const name =
-    (botId &&
-      (roster.data?.find((bot) => bot.id === botId)?.name ??
-        item.data?.originBots?.find((bot) => bot.id === botId)?.name)) ||
-    "Your Bot";
+  const own =
+    botId &&
+    (roster.data?.find((bot) => bot.id === botId)?.name ??
+      item.data?.originBots?.find((bot) => bot.id === botId)?.name);
+  const name = (botId && own && listed.from(botId, own)) || "Your Bot";
   return (
     <div
       className="flex flex-col gap-3"
@@ -2657,11 +2660,13 @@ const MakeArtifactAction = memo(function MakeArtifactAction({
 /** Whose answer this is, by the name the person knows the Bot by. */
 function AnswererName({ botId }: { botId: string }) {
   const { data: bots } = useQuery(agentListQueryOptions());
-  // Nothing until the roster arrives, rather than a placeholder that is replaced a moment later.
-  if (!bots) return null;
+  const listed = useListedBot();
+  // Nothing until the roster and the naming rule arrive, rather than a name replaced a moment later.
+  if (!bots || !listed.ready) return null;
+  const own = bots.find((bot) => bot.id === botId)?.name;
   return (
     <MessageHeader className="text-xs font-medium text-muted-foreground">
-      {bots.find((bot) => bot.id === botId)?.name ?? BOT_NO_LONGER_HERE}
+      {own === undefined ? BOT_NO_LONGER_HERE : listed.from(botId, own)}
     </MessageHeader>
   );
 }

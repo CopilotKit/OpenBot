@@ -378,7 +378,7 @@ test("an answer refused because the last turn is still finishing says so, and go
     expect(
       view.container.querySelector('[data-bot-approval] [role="alert"]')
         ?.textContent,
-    ).toBe("The Bot is still finishing its last turn. Try again in a moment."),
+    ).toBe("The Bot is still finishing its last reply. Try again in a moment."),
   );
   expect(runRequests).toHaveLength(1);
 

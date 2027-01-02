@@ -2,6 +2,7 @@ import { Pressable, View } from "react-native";
 import { BotOrb } from "../components/bot-orb";
 import { cn } from "../components/cn";
 import { Text } from "../components/text";
+import { CHECKS_SAID } from "../coordinator";
 import { reviewLabel, type Waiting } from "./driver";
 import type { ChatPaint } from "./paint";
 
@@ -22,10 +23,15 @@ export function DriverBar({
   onTakeOver,
   onReview,
 }: {
+  /**
+   * The Bot as the one rule names it (../use-listed-bots.ts `shown`). `checks`: the coordinator's Bot in the new design,
+   * whose work is the Inbox's: the bar says "Run by your checks across Bots", with no orb, never "{Bot} is driving".
+   */
   bot: {
     name: string;
     seed: string | null;
     finish: string | null | undefined;
+    checks?: boolean;
   };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
@@ -40,22 +46,37 @@ export function DriverBar({
   const review = onReview ? reviewLabel(waiting) : null;
   const asksUser = waiting.kind !== "none";
   const whole = computerStep && !asksUser;
-  const label = `${bot.name}${whole ? " is driving this subthread" : " is driving"}`;
+  const label = bot.checks
+    ? CHECKS_SAID.driving
+    : `${bot.name}${whole ? " is driving this subthread" : " is driving"}`;
   return (
     <View
       className="min-h-11 flex-row items-center justify-between gap-1.5 pl-2"
       accessibilityLabel={label}
     >
       <View className="min-h-11 min-w-0 shrink flex-row items-center gap-2.5">
-        <BotOrb seed={bot.seed} finish={bot.finish} name={bot.name} size={24} />
+        {bot.checks ? null : (
+          <BotOrb
+            seed={bot.seed}
+            finish={bot.finish}
+            name={bot.name}
+            size={24}
+          />
+        )}
         <Text
           numberOfLines={2}
           className="shrink text-[14px] leading-[19px] tracking-[-0.18px] text-muted"
         >
-          <Text weight={535} className="text-[14px] text-foreground">
-            {bot.name}
-          </Text>
-          {whole ? " is driving this subthread" : " is driving"}
+          {bot.checks ? (
+            CHECKS_SAID.driving
+          ) : (
+            <>
+              <Text weight={535} className="text-[14px] text-foreground">
+                {bot.name}
+              </Text>
+              {whole ? " is driving this subthread" : " is driving"}
+            </>
+          )}
         </Text>
       </View>
       <View className="shrink-0 flex-row items-center gap-1">

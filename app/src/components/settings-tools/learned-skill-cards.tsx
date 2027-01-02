@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { createTwoFilesPatch } from "diff";
 import { DiffFrame } from "@/components/channels/diff-view";
 import { Badge } from "@/components/gallery/frame";
@@ -12,7 +11,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { CardRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
@@ -122,7 +121,8 @@ function useBotName(
   shown: LearnedShown | null,
   args: Record<string, unknown>,
 ): string | undefined {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const declared = useDeclaredBotId();
   return shown?.bot || botNamed(roster.data, args.botId, declared);
 }
