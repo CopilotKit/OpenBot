@@ -25,6 +25,21 @@ export { withoutOpenBotNotes };
 export const REFUSAL_MARKER = "Refused.";
 
 /**
+ * What follows {@link REFUSAL_MARKER} when nothing needed doing: what was asked is already so (a job
+ * already over, a conversation already archived). Nothing went wrong, so a card draws it as
+ * neutral, never as an error. Declared at both ends like {@link REFUSAL_MARKER}: it must match
+ * `ALREADY_SO_MARKER` in the server.
+ */
+export const ALREADY_SO_MARKER = "Nothing to change.";
+
+/** A refusal's reason with nothing that needed doing, less its marker; undefined for any other. */
+export function alreadySoOf(reason: string): string | undefined {
+  return reason.startsWith(ALREADY_SO_MARKER)
+    ? reason.slice(ALREADY_SO_MARKER.length).trim()
+    : undefined;
+}
+
+/**
  * Why a step was not carried out, when it was refused, or undefined when it was not: the reason
  * behind {@link REFUSAL_MARKER}, or the sentence the approval service answers a step the person
  * declined on the conversation's card with. That one carries no marker (the service answers every

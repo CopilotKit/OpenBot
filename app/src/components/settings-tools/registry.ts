@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import {
+  alreadySoOf,
   asText,
   flaggedFailure,
   refusalOf,
@@ -48,10 +49,16 @@ export const SETTINGS_TOOL_PREFIX = "mcp__openbot-settings__";
  * neither what happened nor why. The AI SDK keeps a denied call (`output-denied`) apart from a failed
  * one (`output-error`), and Claude Code says "Interrupted", not "rejected", for a call stopped
  * before it finished.
+ *
+ * UNCHANGED IS NOT REFUSED. FOUND ON STAGING: a Stop jobs call whose jobs had all ended read
+ * "Nothing was stopped: none of those jobs is still running." under a red "Not changed" badge, though
+ * nothing went wrong. Terraform says "No changes.", kubectl "unchanged" and git "Already up to date.",
+ * each as information, never as an error. The server marks such an answer, and it is drawn neutral.
  */
 export type SettingsToolCallState =
   | "running"
   | "done"
+  | "unchanged"
   | "refused"
   | "failed"
   | "stopped";
@@ -236,6 +243,7 @@ function stoppedBeforeRunning(answer: string): boolean {
  *
  * THE ONE PLACE EVERY SETTINGS CARD'S STATE IS DECIDED, from what the server wrote for the model:
  *
+ * - unchanged: the refusal marker and the marker for nothing to change, with what is already so;
  * - refused: the refusal marker and its reason, or the person's own "no";
  * - done: the tool's JSON inside the untrusted-content envelope, or the person did it themselves;
  * - failed: a failure, with the app's own reason where it gave one (`failureReason`);
@@ -257,6 +265,10 @@ export function settingsResult(result: string | undefined): {
   const flagged = flaggedFailure(text);
   const answer = (flagged ?? text).replace(/^Error: /, "");
   const refused = refusalOf(answer);
+  // Nothing needed doing: what was asked is already so. Nothing went wrong, so it is no refusal.
+  const already = refused === undefined ? undefined : alreadySoOf(refused);
+  if (already !== undefined)
+    return { state: "unchanged", output: null, reason: already };
   // In the person's words: the sentence a Bot is told when they said no is written for the model.
   if (refused !== undefined)
     return {
