@@ -18,7 +18,6 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
-import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -31,6 +30,11 @@ import {
   type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
+import { putInBox } from "@/components/channels/composer/kept-first-message";
+import {
+  putHeldWordsInBox,
+  reopenBox,
+} from "@/components/channels/composer/put-back";
 import {
   isKeptForTheNextPage,
   StillWorkingError,
@@ -48,6 +52,7 @@ import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
@@ -74,6 +79,7 @@ import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { isReplyDraftKey } from "@/lib/requests/dock-memory";
+import { type HeldFor, HeldForRequestError } from "@/lib/requests/held-for";
 import { newId } from "../../lib/new-id";
 import {
   type Resend,
@@ -119,6 +125,7 @@ export function ConversationView({
   attachmentLimits,
   disabled = false,
   onSendHeld,
+  holdsForRequest,
   onAddressedChange,
   pending = false,
   autoFocus = false,
@@ -252,6 +259,14 @@ export function ConversationView({
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  /**
+   * The request a message about to leave here is held for (lib/requests/held-for.ts), the caller
+   * having brought it forward; null when it goes. Asked of every way a message leaves: typed and
+   * sent, typed while the Bot works (never queued), and drained from the queue or sent from it with
+   * Send now. A held message's words go back in the box, never back in the queue, so a "yes" never
+   * goes out after the request is decided.
+   */
+  holdsForRequest?: (draft: ComposerDraft) => HeldFor | null;
   /** Which Bot the message in the box goes to, as it changes; forwarded to the composer. */
   onAddressedChange?: (agentId: string | null) => void;
   /**
@@ -647,6 +662,16 @@ export function ConversationView({
        * kept (the Bot still had the turn) is parked as before: the queue is its only owner.
        */
       if (isKeptForTheNextPage(error)) return;
+      /*
+       * HELD FOR A REQUEST (`holdsForRequest`, or the server's own hold): the words go back in the
+       * box, where the person decides what to send, and never back in the queue. Queued again, they
+       * went out with the next turn once the request was decided: a "yes" posted after the fact.
+       */
+      if (
+        error instanceof HeldForRequestError &&
+        heldBackInBox(channelId, messages)
+      )
+        return;
       const stillWorking = error instanceof StillWorkingError;
       // Before the restore, not after: the effect reads both off refs, and the guard has to be
       // true by the moment the queue is non-empty again rather than one statement later.
@@ -654,7 +679,7 @@ export function ConversationView({
       apply({ messages, type: "restore" });
       if (stillWorking) tryAgainSoon();
     },
-    [apply, tryAgainSoon],
+    [apply, channelId, tryAgainSoon],
   );
   /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
   const freeToSendRef = useRef(freeToSend);
@@ -668,6 +693,13 @@ export function ConversationView({
   nowIdle.current = !(pending || running) && !disabled;
 
   const start = async (draft: ComposerDraft) => {
+    /*
+     * HELD BEFORE IT GOES, whichever way it leaves: drained from the queue, sent from it with Send
+     * now, or pressed as Continue. The caller puts the words back in the box (`restoreFailedRun`),
+     * never back in the queue.
+     */
+    const held = holdsForRequestRef.current?.(draft);
+    if (held) throw new HeldForRequestError(held);
     setRunning(true);
     try {
       await onSubmit(draft);
@@ -679,6 +711,14 @@ export function ConversationView({
       setRunning(false);
     }
   };
+  /** Read through a ref, as `onSubmit` is: an inline function from the route re-runs nothing. */
+  const holdsForRequestRef = useRef(holdsForRequest);
+  holdsForRequestRef.current = holdsForRequest;
+  /** The same ask for the composer, one function for the life of the view. */
+  const composerHolds = useCallback(
+    (draft: ComposerDraft) => Boolean(holdsForRequestRef.current?.(draft)),
+    [],
+  );
   /** Read through a ref so an inline `onSubmit` from the route does not re-run the drain effect. */
   const startRef = useRef(start);
   startRef.current = start;
@@ -1290,6 +1330,7 @@ export function ConversationView({
             voiceCall={voiceCall}
             disabled={disabled}
             {...(onSendHeld ? { onSendHeld } : {})}
+            {...(holdsForRequest ? { holdsForRequest: composerHolds } : {})}
             {...(onAddressedChange ? { onAddressedChange } : {})}
             droppedAttachments={droppedAttachments}
             onQueue={
@@ -1373,6 +1414,32 @@ export function queueBehindTurn(key: string, text: string): void {
     },
     true,
   );
+}
+
+/**
+ * A HELD MESSAGE'S WORDS GO BACK IN THE BOX, NOT THE QUEUE (`holdsForRequest`): the queue would send
+ * them with the next turn, after the request is decided, and the box is where the person says what
+ * goes. Ahead of anything typed since, its files with it, and the box opened again to show them.
+ * False without a conversation to keep them for: the caller queues them again instead.
+ */
+function heldBackInBox(
+  channelId: string | undefined,
+  messages: readonly QueuedMessage[],
+): boolean {
+  if (channelId === undefined) return false;
+  const text = messages
+    .map((message) => message.text)
+    .filter((words) => words.trim().length > 0)
+    .join("\n");
+  const attachments = messages.flatMap((message) => message.attachments);
+  // Held words carry no files (the rule holds only words that agree): the box on screen takes them.
+  if (attachments.length === 0 && putHeldWordsInBox(channelId, text))
+    return true;
+  // No box open here (the person went to another conversation): kept for it, read as it opens.
+  if (text.trim() || attachments.length > 0)
+    putInBox(channelId, text, attachments);
+  reopenBox(channelId);
+  return true;
 }
 
 /**
@@ -1505,6 +1572,14 @@ function sendQueuedWhenTurnEndsAway({
       },
       (error: unknown) => {
         sending = false;
+        // Held for a request: back in the box, never the queue (`restoreFailedRun`).
+        if (
+          error instanceof HeldForRequestError &&
+          heldBackInBox(channelId, carried)
+        ) {
+          stop();
+          return;
+        }
         applyToQueue(key, { messages: carried, type: "restore" }, true);
         if (
           error instanceof StillWorkingError &&
