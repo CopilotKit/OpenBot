@@ -23,11 +23,14 @@
  *    `security.dialog_enable_delay`). The second counts from the turn, so a slow answer can't eat it. A press after
  *    that is meant, and does what the control says. A control that turned without a press of it (the Bot finished, a
  *    poll) takes a press at once: nothing was aimed at what it was.
- *  - WHAT APPEARS UNDER A PRESS SETTLES TOO, whatever control was pressed. Seen in real use: a double click on Send in
- *    a new subthread opened the subthread's own screen, whose box was drawn afresh, and its Stop the Bot appeared
- *    under the pointer 0.4 s after the click, taking a press at once. A control drawn for the first time, or turned
- *    into another action, within `SWAP_SETTLE_MS` of a press of any control on this rule (`swapPressNoted`) settles
- *    for a second from then, as Chromium's guard counts from when the prompt shows, not from which button made it.
+ *  - WHAT APPEARS UNDER A PRESS, IN ITS PLACE, SETTLES TOO, whatever control there was pressed. Seen in real use: a
+ *    double click on Send in a new subthread opened the subthread's own screen, whose box was drawn afresh, and its
+ *    Stop the Bot appeared under the pointer 0.4 s after the click, taking a press at once. Controls that take turns in
+ *    one place name it (`place`: the message box's send spot, which Send, Stop and the driver bar's buttons share; the
+ *    Computer panel's spot). A
+ *    control drawn for the first time, or turned into another action, within `SWAP_SETTLE_MS` of a press of a control
+ *    in its place (`swapPressNoted`) settles for a second from then, as Chromium's guard counts from when the prompt
+ *    shows, not from which button made it. A control anywhere else takes a press at once: nothing was aimed at it.
  *    The second counts from the frame that shows it (`swapPainted`), so a press just under a second always misses.
  *
  * Imports nothing, so OpenBot Mobile's copy is this file word for word.
@@ -35,6 +38,12 @@
 
 /** How long what a press turned a control into ignores presses: GOV.UK's second, Firefox's default. */
 export const SWAP_SETTLE_MS = 1000;
+
+/** The message box's send spot: Send, Stop the Bot, and the driver bar's Take over and Stop that take its place. */
+export const SEND_SPOT = "send-spot";
+
+/** The Computer panel's control spot: Take control and Hand back, and any control drawn beside them there (Stop). */
+export const PANEL_SPOT = "panel-spot";
 
 /** Where one control stands: what it does now, whether that is settling, and its last press. */
 export type SwapGate = {
@@ -46,40 +55,55 @@ export type SwapGate = {
   going: boolean;
   /** When it was last pressed, a press that went; `null` before any. */
   pressedAt: number | null;
+  /** The place it takes turns in with other controls (the message box's send spot); `null` when it has its own. */
+  place: string | null;
 };
 
 /**
- * A control just drawn at `now`. What it shows first is what the person saw, so it takes a press at once, unless a
- * press of any control on the rule went within the last second: then it appeared under that press, and settles.
+ * A control just drawn at `now` in `place`. What it shows first is what the person saw, so it takes a press at once,
+ * unless a control in the same place was pressed within the last second: then it appeared under that press, and
+ * settles.
  */
-export function swapGate(action: string | undefined, now?: number): SwapGate {
-  const under = now !== undefined && swapPressedLately(now);
-  return { action, since: under ? now : null, going: false, pressedAt: null };
+export function swapGate(
+  action: string | undefined,
+  now?: number,
+  place: string | null = null,
+): SwapGate {
+  const under = now !== undefined && swapPressedLately(place, now);
+  return {
+    action,
+    since: under ? now : null,
+    going: false,
+    pressedAt: null,
+    place,
+  };
 }
 
-/** When a control on the rule was last pressed, wherever it is drawn; `null` before any press. */
-let lastPress: number | null = null;
+/** When a control in each place was last pressed. */
+const lastPress = new Map<string, number>();
 
-/** Notes a press of a control on the rule at `now`: what appears or turns in the next second settles. */
-export function swapPressNoted(now: number): void {
-  lastPress = now;
+/** Notes a press in `place` at `now`: what appears or turns there in the next second settles. */
+export function swapPressNoted(place: string | null, now: number): void {
+  if (place !== null) lastPress.set(place, now);
 }
 
-/** Forgets the last press, as a page just loaded has none. */
+/** Forgets every press, as a page just loaded has none. */
 export function swapPressForgotten(): void {
-  lastPress = null;
+  lastPress.clear();
 }
 
-/** Whether a control on the rule was pressed within the second before `now`. */
-export function swapPressedLately(now: number): boolean {
-  return lastPress !== null && now - lastPress < SWAP_SETTLE_MS;
+/** Whether a control in `place` was pressed within the second before `now`. A control with no place has only its own. */
+export function swapPressedLately(place: string | null, now: number): boolean {
+  if (place === null) return false;
+  const at = lastPress.get(place);
+  return at !== undefined && now - at < SWAP_SETTLE_MS;
 }
 
 /**
  * The gate once the control shows `action` at `now`. The same action changes nothing. Another one settles when a press
  * turned it: one of this control still going, or one that went within the last second, or `elsewhere`, a press of
  * the same thing from another place that was going until now (the computer's one wheel, pressed from the panel), or a
- * press of any other control on the rule within the last second.
+ * press of another control in its place within the last second.
  */
 export function swapShows(
   gate: SwapGate,
@@ -91,7 +115,7 @@ export function swapShows(
   const pressed =
     gate.going ||
     elsewhere ||
-    swapPressedLately(now) ||
+    swapPressedLately(gate.place, now) ||
     (gate.pressedAt !== null && now - gate.pressedAt < SWAP_SETTLE_MS);
   return { ...gate, action, since: pressed ? now : null };
 }
@@ -123,9 +147,9 @@ export function swapPainted(gate: SwapGate, at: number): SwapGate {
   return { ...gate, since: at };
 }
 
-/** The gate once a press of the control went at `now`, and is going until its answer. Noted for every control. */
+/** The gate once a press of the control went at `now`, and is going until its answer. Noted for its place. */
 export function swapPressed(gate: SwapGate, now: number): SwapGate {
-  swapPressNoted(now);
+  swapPressNoted(gate.place, now);
   return { ...gate, going: true, pressedAt: now };
 }
 

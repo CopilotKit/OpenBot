@@ -1,7 +1,7 @@
 import { Pressable, useColorScheme, View } from "react-native";
 import { type FinishedBot, finishOf, finishPaint } from "../bot-finish";
 import { Text } from "../components";
-import { useSwapPress } from "../swap-press";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { type DriverState, driverAction, driverLine } from "./driver";
 import { BotFace, PersonFace } from "./faces";
 
@@ -34,6 +34,7 @@ export function DriverBar({
   // The bar takes the box's place once the Bot starts on what was sent: its button appears under that tap, and settles.
   const gate = useSwapPress(action ? action.label : undefined, {
     pending: action?.busy,
+    place: SEND_SPOT,
   });
   if (!line || !action) return null;
   const paint = finishPaint(finishOf(bot)?.finish, scheme).composer;
