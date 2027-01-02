@@ -6,9 +6,11 @@ import {
   browsers,
   does,
   earlier,
+  groupSent,
   holdFirstRun,
   idsRun,
   openConversation,
+  openGroup,
   runsOf,
   send,
   server,
@@ -296,6 +298,41 @@ describe.skipIf(!asked)("a message sent in a conversation", () => {
         ),
       ).toBe(false);
       expect(runsOf(queued)).toBe(1);
+    });
+
+  /*
+   * A GROUP'S MESSAGE IS KEPT AS A CONVERSATION WITH ONE BOT'S IS, IN THE SAME STORE. Found in the
+   * 1.5 putback list: a group kept no copy of a message on its way, so one that failed was said, and
+   * after a reload the words were in the box with nothing saying they hadn't gone.
+   */
+  for (const engine of engines)
+    test(`in a group, that cannot be sent is still said as not sent after a reload, the words back in the box once, and Try again sends it once, in ${engine}`, async () => {
+      const page = await openGroup(engine);
+      does.runsFail = true;
+      const text = "Plan the offsite.";
+      await send(page, text);
+      await page
+        .getByRole("button", { name: "Try again" })
+        .waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      does.runsFail = false;
+      await page.reload();
+      await box(page).waitFor({ timeout: 30_000 });
+      const again = page.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe(text);
+      await shoot(page, shots, `kept-until-sent-group-reloaded-${engine}`);
+      expect(does.groupHeld).toEqual([]);
+      await again.click();
+      // Sent once more, under the id it first went under: the server can tell it again.
+      await expectSettled(() => does.groupHeld.length).toBe(1);
+      const firstId = does.failedIds[0] ?? "";
+      expect(firstId).not.toBe("");
+      expect(groupSent(text).map((post) => post.id)).toEqual([
+        firstId,
+        firstId,
+      ]);
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
     });
 
   for (const engine of engines)

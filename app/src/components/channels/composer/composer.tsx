@@ -475,6 +475,12 @@ export type ComposerProps = {
    */
   sendAgainKey?: string;
   /**
+   * The conversation whose messages this box's Send keeps in the browser until the server has them
+   * (kept-first-message.ts): what a failed Send puts back here settles that copy. Defaults to
+   * `channelId`; a group's box, which takes no files and so has none, names its conversation here.
+   */
+  keptFor?: string;
+  /**
    * For a screen whose conversation is created by its first message: `/channel/new` and the home
    * screen. Picked, pasted and dropped files are held in this tab and shown on the strip exactly as
    * in a conversation, and `onSubmit` receives them on the draft with nothing uploaded yet. The
@@ -827,6 +833,7 @@ function MessageBox({
   autoFocus = false,
   channelId,
   sendAgainKey = channelId,
+  keptFor = channelId,
   holdsFilesUntilSent = false,
   startsConversation: startsConversationAsked = false,
   dropArea,
@@ -1795,7 +1802,7 @@ function MessageBox({
         between: " ",
         whole: segmentsToPlainText(value),
       });
-      if (channelId) handBackUnsent(channelId, putBack.id);
+      if (keptFor) handBackUnsent(keptFor, putBack.id);
     }
     const before = savedHeld.current;
     if (
@@ -1819,6 +1826,7 @@ function MessageBox({
     holdsFilesUntilSent,
     startsConversation,
     channelId,
+    keptFor,
     isSubmitting,
   ]);
 
@@ -2576,8 +2584,8 @@ function MessageBox({
       }
 
       // What the last failed Send put back and could not save goes in this message, as the person left it.
-      if (putBackPending.current && channelId)
-        sendsInstead(channelId, putBackPending.current.id);
+      if (putBackPending.current && keptFor)
+        sendsInstead(keptFor, putBackPending.current.id);
       putBackPending.current = null;
       submitInFlight.current = true;
       setIsSubmitting(true);
@@ -2659,8 +2667,8 @@ function MessageBox({
           },
         );
         // No box on screen took them: nothing here saves them, so the copy is the next opening's.
-        if (!takenElsewhere && !open.current && sentAs && channelId)
-          leaveUnsent(channelId, sentAs);
+        if (!takenElsewhere && !open.current && sentAs && keptFor)
+          leaveUnsent(keptFor, sentAs);
         /*
          * NOT RETHROWN, AND THE RETHROW THIS REPLACES REACHED NOTHING.
          *
@@ -2691,7 +2699,7 @@ function MessageBox({
       }
     },
     [
-      channelId,
+      keptFor,
       disabled,
       dictation.session,
       dictation.live.session,

@@ -1,6 +1,7 @@
 import { MutationObserver, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { forgetUnsent } from "@/components/channels/composer/kept-first-message";
 import type { keepWhileAddingBots } from "@/components/channels/composer/saved-draft";
 import { toast } from "@/components/ui/toast";
 import { failedStart, startGroupWith } from "@/lib/channels/start";
@@ -153,6 +154,8 @@ export function useMainChatSend() {
         adding?.release();
         try {
           await send(conversationId);
+          // The server has it: the copy the box kept from the press goes (kept-first-message.ts).
+          forgetUnsent(conversationId, messageId);
         } catch (error) {
           if (visit.aborted) return true;
           /*
@@ -168,6 +171,8 @@ export function useMainChatSend() {
           );
           if (visit.aborted) return true;
           if (unsent) throw error;
+          // The conversation holds it: sent, and its copy goes.
+          forgetUnsent(conversationId, messageId);
         }
         if (visit.aborted) return true;
         addedFor.delete(messageId);
