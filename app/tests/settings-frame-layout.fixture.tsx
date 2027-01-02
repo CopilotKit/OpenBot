@@ -53,6 +53,7 @@ import { type BotAdminSummary, botAdminKeys } from "@/lib/bot-admin/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import {
+  ONLY_ORGANIZATION,
   organizationKeys,
   type ReceivedInvitation,
 } from "@/lib/organizations/queries";
@@ -118,7 +119,11 @@ const ORGANIZATIONS = new OrganizationsServed(
             role: "owner",
           },
         ],
-  { active: () => workingIn },
+  {
+    active: () => workingIn,
+    // The personal edition serves one organization without listing it (ownOrganizations).
+    others: as === "personal" ? [ONLY_ORGANIZATION] : [],
+  },
 );
 queryClient.setQueryData(organizationKeys.mine(), {
   ...ORGANIZATIONS.page(),
