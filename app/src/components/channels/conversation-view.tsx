@@ -55,6 +55,7 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { pageLeaving } from "@/lib/cancelled-reads";
 import { useArtifactAsks } from "@/lib/channels/artifact-asks";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
@@ -425,6 +426,9 @@ export function ConversationView({
   const orbs = useBotLook() === "orb";
   const [ownKey] = useState(() => `view:${newId()}`);
   const key = queueKey ?? ownKey;
+  // The store reads the person working here now. A callback outliving this visit must never
+  // restore, release or send something from the queue the next person opens under this key.
+  const visit = personalSignal();
   const queued = useSyncExternalStore(
     useCallback(
       (changed: () => void) => onQueuedInChanged(key, changed),
@@ -574,6 +578,7 @@ export function ConversationView({
     cancelSendWhenTurnEndsAway(key);
     return () => {
       shown();
+      if (visit.aborted) return;
       if (queueKey === undefined) {
         for (const message of queuedIn(key)) {
           for (const attachment of message.attachments) {
@@ -593,7 +598,7 @@ export function ConversationView({
         send: (draft) => startRef.current(draft),
       });
     };
-  }, [key, queueKey]);
+  }, [key, queueKey, visit]);
 
   /**
    * A RUN BUILT OUT OF THIS QUEUE FAILED, SO THE DRAIN WAITS FOR A TURN BEFORE TRYING AGAIN.
@@ -643,7 +648,7 @@ export function ConversationView({
   }, []);
   const restoreFailedRun = useCallback(
     (messages: readonly QueuedMessage[], error?: unknown) => {
-      if (messages.length === 0) {
+      if (visit.aborted || messages.length === 0) {
         return;
       }
       /*
@@ -667,7 +672,7 @@ export function ConversationView({
       apply({ messages, type: "restore" });
       if (stillWorking) tryAgainSoon();
     },
-    [apply, tryAgainSoon],
+    [apply, tryAgainSoon, visit],
   );
   /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
   const freeToSendRef = useRef(freeToSend);
@@ -686,7 +691,11 @@ export function ConversationView({
       await onSubmit(draft);
       busyTries.current = 0;
       // The person's files are in the conversation now: its Files and links list them.
-      if (draft.attachments.length > 0 && channelId !== undefined)
+      if (
+        !visit.aborted &&
+        draft.attachments.length > 0 &&
+        channelId !== undefined
+      )
         refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
@@ -723,7 +732,8 @@ export function ConversationView({
         if (whileBusy && handsTo && parked && canHandToBot(parked)) {
           apply({ id, type: "handed" });
           void handToBot(handsTo, parked).then((taken) => {
-            if (!taken) apply({ ids: new Set([id]), type: "returned" });
+            if (!visit.aborted && !taken)
+              apply({ ids: new Set([id]), type: "returned" });
           });
         }
         return undefined;
@@ -790,7 +800,7 @@ export function ConversationView({
       }
       return parkWhenBusy;
     },
-    [apply, channelId, handsTo, key, queueKey, restoreFailedRun],
+    [apply, channelId, handsTo, key, queueKey, restoreFailedRun, visit],
   );
 
   /**
@@ -816,6 +826,7 @@ export function ConversationView({
      */
     if (queuedIn(key).some((message) => message.id === id && message.handed)) {
       void takeBack(channelId, id).then((answer) => {
+        if (visit.aborted) return;
         if (answer === "read") {
           apply({ ids: new Set([id]), type: "read" });
           return;
@@ -848,6 +859,7 @@ export function ConversationView({
       return;
     }
     void takeBack(channelId, id).then((answer) => {
+      if (visit.aborted) return;
       apply(
         answer === "read"
           ? { ids: new Set([id]), type: "read" }
@@ -1027,6 +1039,7 @@ export function ConversationView({
       return;
     }
     if (
+      visit.aborted ||
       disabled ||
       heldBack.current ||
       askingFree.current ||
@@ -1130,6 +1143,7 @@ export function ConversationView({
     queueKey,
     restoreFailedRun,
     tryAgainSoon,
+    visit,
     busyRetry,
   ]);
 
@@ -1438,12 +1452,14 @@ async function takeBackHanded(
 ): Promise<void> {
   const handed = queuedIn(key).filter((message) => message.handed);
   if (handed.length === 0) return;
+  const visit = personalSignal();
   const answers = await Promise.all(
     handed.map(async (message) => ({
       answer: await takeBack(conversationId, message.id),
       id: message.id,
     })),
   );
+  if (visit.aborted) return;
   const read = new Set(
     answers.filter(({ answer }) => answer === "read").map(({ id }) => id),
   );
@@ -1492,11 +1508,13 @@ function sendQueuedWhenTurnEndsAway({
   send: (draft: ComposerDraft) => Promise<void>;
 }): void {
   cancelSendWhenTurnEndsAway(key);
+  const visit = personalSignal();
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending = false;
   const stop = () => {
     off();
+    visit.removeEventListener("abort", stop);
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     if (awayDrains.get(key) === stop) awayDrains.delete(key);
@@ -1509,7 +1527,7 @@ function sendQueuedWhenTurnEndsAway({
   const drain = () => {
     timer = undefined;
     if (sending) return;
-    if (queueShown(key) || queuedIn(key).length === 0) {
+    if (visit.aborted || queueShown(key) || queuedIn(key).length === 0) {
       stop();
       return;
     }
@@ -1544,6 +1562,7 @@ function sendQueuedWhenTurnEndsAway({
       },
       (error: unknown) => {
         sending = false;
+        if (visit.aborted) return;
         applyToQueue(key, { messages: carried, type: "restore" }, true);
         if (
           error instanceof StillWorkingError &&
@@ -1558,6 +1577,7 @@ function sendQueuedWhenTurnEndsAway({
     );
   };
   const off = onTurnFinishedAway(channelId, drain);
+  visit.addEventListener("abort", stop, { once: true });
   awayDrains.set(key, stop);
   if (idle) again();
 }
