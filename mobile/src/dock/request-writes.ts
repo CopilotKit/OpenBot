@@ -16,14 +16,16 @@
 import type { QueryClient } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import { ApiError, ME, ORGANIZATION_ID } from "../api";
+import type { AnswerBotRequestBody, BotRequest } from "../api/generated/model";
 import {
   answerRequest,
   bringBackRequest,
   deferRequest,
   getRequest,
 } from "../api/generated/requests/requests";
-import type { AnswerBotRequestBody, BotRequest } from "../api/generated/model";
 import { KINDS, queries, withRequestNow } from "../queries";
+import { saysServerSentence } from "../shared-copy/unsent-words";
+import { answerSaid } from "../unsent";
 
 /** One of: a decision on an approval, the person's words on a question, a choice on a paused run. */
 export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
@@ -43,6 +45,8 @@ export type WriteOutcome =
       code: "REQUEST_CHANGED" | "REQUEST_CLOSED";
       request: BotRequest | undefined;
       unsent: RequestAnswer | undefined;
+      /** OpenBot's own sentence for the refusal, when it wrote one: said in place of the dock's. */
+      said?: string;
     }
   /** No verdict: the connection dropped, so the server may have it. Offer "Check again", never a replay. */
   | { kind: "lost" }
@@ -136,9 +140,13 @@ async function send(
             : "REQUEST_CLOSED",
         request: now,
         unsent,
+        ...(refused.said?.trim() && saysServerSentence(refused.status)
+          ? { said: refused.said.trim() }
+          : {}),
       };
     }
-    return { kind: "failed", message: refused.message };
+    // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+    return { kind: "failed", message: answerSaid(error) };
   }
 }
 

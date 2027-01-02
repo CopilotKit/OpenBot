@@ -1,4 +1,3 @@
-import { WorkRow } from "@/components/licence/work-button";
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import {
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
+import { WorkRow } from "@/components/licence/work-button";
 import {
   Item,
   ItemActions,
@@ -39,6 +39,7 @@ import {
   isHeld,
   tooManyRequests,
 } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** What a proposal would do to the Skills, in the person's words. */
@@ -192,7 +193,16 @@ export function LearningReview({
     const timer = setInterval(() => void refetchReview(), 30_000);
     return () => clearInterval(timer);
   }, [awaitingRun, refetchReview]);
-  if (review.isPending) return null;
+  if (review.isPending)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading what's waiting for review"
+        read={review}
+        rows={2}
+        said="Couldn't load what's waiting for review. Try again in a moment."
+      />
+    );
   // A read that failed after one that answered leaves what that one said on screen, with why it may be out of date.
   if (!review.data) {
     if (heldAbove && isHeld(review.error)) return null;

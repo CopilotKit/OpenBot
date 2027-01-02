@@ -1,3 +1,4 @@
+import { TURN_STOPPED } from "@openbot/shared/turn-stopped";
 import {
   createConversationJoinToken,
   getConversationRun,
@@ -87,12 +88,10 @@ export const SILENT_AFTER_ASKS = 1;
 
 /**
  * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
- * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
- * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
- * typing.
+ * server. A stop is not a failure, so it is said quietly. Its words live once, for the web app and
+ * the phone alike (shared/turn-stopped.ts).
  */
-export const TURN_STOPPED =
-  "The Bot was stopped before it finished. What it saved is shown here.";
+export { TURN_STOPPED };
 
 /** Said under a turn whose run ended without telling this browser. */
 export const RUN_ENDED_UNHEARD = FAILURE_WORDS.endedUnheard.words;
@@ -458,6 +457,43 @@ export async function askRunEnding(
  * server keeps the refused turn as its run starts, and the run ends at once.
  */
 const REFUSED_WITH_RUN_MS = 120_000;
+
+/**
+ * WHETHER A CONVERSATION JUST OPENED ASKS THE SERVER HOW ITS LAST RUN ENDED (`lastRunFailure`), so
+ * the note under the last turn comes from what the server keeps, never from the page's memory of a
+ * live run. Asked whenever the join isn't the record of that ending:
+ * - the join didn't connect, or broke part way (a reload the browser turned away);
+ * - it heard the last run start and never end (the events' carrier stalled, and the end was never
+ *   written);
+ * - IT BROUGHT NO RUN AT ALL. Found by dogfooding: a conversation said "The Bot was stopped" while
+ *   open, and opened again it said nothing. Its agent was kept from before, so the join was sent
+ *   only what was new, which was nothing, and the stop had been said from the live run's memory.
+ * Not where the join's replay, or the kept agent's own end, already said how it ended.
+ */
+export function asksHowLastRunEnded({
+  joined,
+  broke,
+  running,
+  heardRun,
+  saidFromReplay,
+  saidFromKept,
+}: {
+  /** The join connected (it may still have broken part way: `broke`). */
+  joined: boolean;
+  broke: boolean;
+  /** The last run the join heard started and has not ended. */
+  running: boolean;
+  /** The last run the join heard start, or null when it heard none. */
+  heardRun: string | null;
+  /** The replay said how the last run ended (a failure, a decline, a stop). */
+  saidFromReplay: boolean;
+  /** The kept agent's own watch said how its turn ended. */
+  saidFromKept: boolean;
+}): boolean {
+  if (!joined || broke) return true;
+  if (saidFromReplay || saidFromKept) return false;
+  return running || heardRun === null;
+}
 
 /**
  * Why the thread's last run ended without finishing, for a conversation opened without hearing its

@@ -7,6 +7,7 @@ import {
 import type { ArtifactExport } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { saveFile } from "@/lib/downloads";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 
 const FALLBACK = "Couldn't make that file. Try again in a moment.";
 
@@ -55,10 +56,21 @@ export async function makeArtifactFile(options: {
     if (Date.now() - started > GIVE_UP_MS)
       throw new Error("Making that file is taking too long. Try again later.");
     await wait(POLL_MS, options.signal);
-    made = await getArtifactExport(org, options.artifactId, made.id, {
-      fallback: FALLBACK,
-      signal: options.signal,
-    });
+    const id = made.id;
+    // Refused "not now" (a 429, an outage), it is waited out and asked again, as every read is
+    // (lib/failure-wait.ts), within the time this file is waited for at all.
+    made = await askAgainWhileNotNow(
+      () =>
+        getArtifactExport(org, options.artifactId, id, {
+          fallback: FALLBACK,
+          signal: options.signal,
+        }),
+      {
+        firstMs: POLL_MS,
+        signal: options.signal,
+        until: () => started + GIVE_UP_MS,
+      },
+    );
   }
   if (made.status === "failed") throw new Error(made.error ?? FALLBACK);
   return {

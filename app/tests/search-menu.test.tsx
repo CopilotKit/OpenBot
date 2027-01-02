@@ -210,7 +210,14 @@ async function openSearch({ listFilters = true, sidebar = false } = {}) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  act(() => openCommandMenu());
+  // The search loads on its own (command-menu.tsx), fetched once the page has drawn, so it is in
+  // before anybody presses Cmd/Ctrl+K: here too, before the press, or the first test of a cold run
+  // waits on the whole chunk. Then an awaited async act, which a plain act's dropped render would not
+  // be (./dropped-suspense.ts).
+  await import("@/components/navigation/search-menu");
+  await act(async () => {
+    openCommandMenu();
+  });
   await within(document.body).findByRole("dialog", { name: "Search" });
   return router;
 }

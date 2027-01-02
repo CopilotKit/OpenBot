@@ -8,6 +8,7 @@ import { lowerFirst } from "@openbot/shared/tool-name-words";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
+import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
 import {
   asksForApproval,
   botRaisedInterrupts,
@@ -19,6 +20,11 @@ import {
 } from "@/lib/copilot/bot-raised-interrupts";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere } from "@/lib/requests/answered-here";
+import {
+  answerSurface,
+  dockRequestFor,
+  useWorkDock,
+} from "@/lib/requests/drawn-once";
 import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
@@ -85,7 +91,10 @@ export function BotApprovalNotice({
 }) {
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(false);
+  // Held from the press itself, not the next render: two presses in one moment send one answer.
+  const sending = useRef(false);
   const [problem, setProblem] = useState<Failure | null>(null);
+  const dock = useWorkDock();
   // The agent's interrupts change when a run ends or starts, which is not a render of its own.
   useEffect(() => {
     const again = () => redraw((count) => count + 1);
@@ -109,6 +118,20 @@ export function BotApprovalNotice({
     open.length === 0
       ? pending
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
+  /*
+   * ONE SURFACE (`answerSurface`, drawn-once.ts). Where the dock is in charge and lists what the Bot
+   * asks, the dock alone offers Allow and Don't allow, and this card draws none: it was drawn twice,
+   * each with live buttons. One answer covers every wait of the step, so one wait the dock lists puts
+   * them all there.
+   */
+  const inDock = open.some(
+    (asked) =>
+      answerSurface({
+        closed: false,
+        dockInCharge:
+          dockRequestFor(dock, asked.toolCallId ?? asked.id) !== undefined,
+      }) === "dock",
+  );
 
   /*
    * THE DOCK ANSWERS IT TOO, the card's own way (`lib/requests/live-cards.ts`): the server lists the
@@ -144,7 +167,7 @@ export function BotApprovalNotice({
   shownRef.current = pending;
 
   const answer = async (approved: boolean) => {
-    if (busy) return;
+    if (busy || sending.current) return;
     const now = new Date();
     // If a displayed approval expired, redraw the card before taking the decision.
     if (approved && open.some((asked) => expired(asked, now))) {
@@ -162,6 +185,7 @@ export function BotApprovalNotice({
       redraw((count) => count + 1);
       return;
     }
+    sending.current = true;
     setBusy(true);
     setProblem(null);
     noteAnsweredHere(
@@ -173,14 +197,18 @@ export function BotApprovalNotice({
     try {
       await run(input);
     } catch (error) {
-      setProblem(failureOf(error, "Couldn't send your answer. Try again."));
+      // What OpenBot answered, or nothing answering, is said as every answer box says it
+      // (lib/channels/unsent.ts); the chat's own sentences for a resume (busy, not sent) stay.
+      setProblem(answerLine(failureOf(error, ANSWER_NOT_SENT)));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
   answerRef.current = answer;
 
-  if (pending.length === 0) return null;
+  // Nothing to answer here: the dock offers the answers.
+  if (pending.length === 0 || inDock) return null;
 
   return (
     <div

@@ -17,6 +17,7 @@ import type { CheckInItem } from "@/lib/api/generated/model";
 import { botCheckInItemsQueryOptions } from "@/lib/check-in-items/queries";
 import { loadFailure, unavailableSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 
 /** The three states a finding is in for the person, as the design's Findings list says them. */
 export type FindingState = "For review" | "Opened" | "Dismissed";
@@ -44,7 +45,17 @@ export function findingState(item: CheckInItem): FindingState {
 export function BotFindings({ botId }: { botId: string }) {
   const read = useInfiniteQuery(botCheckInItemsQueryOptions(botId));
   const items = read.data?.pages.flatMap((page) => page.checkInItems) ?? [];
-  if (read.isPending) return null;
+  // Not drawn without findings, so nothing while on its way; unreadable says so instead.
+  if (read.isPending)
+    return valueUnknown(read) ? (
+      <PageSection title="Findings">
+        <NotReadYet
+          loading="Loading this Bot's findings"
+          read={read}
+          said="Couldn't load this Bot's findings. Try again in a moment."
+        />
+      </PageSection>
+    ) : null;
   if (read.error && items.length === 0)
     return (
       <PageSection title="Findings">

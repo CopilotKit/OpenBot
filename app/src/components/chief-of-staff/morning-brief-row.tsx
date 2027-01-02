@@ -9,6 +9,10 @@ import { formatTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import {
+  PausedWhy,
+  TurnBackOnButton,
+} from "@/components/suggestions/proactive-panel";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -22,10 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  PausedWhy,
-  TurnBackOnButton,
-} from "@/components/suggestions/proactive-panel";
 import { Switch } from "@/components/ui/switch";
 import { PAUSED_LABEL } from "@/lib/bot-proactivity/looking";
 import { useCoordinator } from "@/lib/chief-of-staff/coordinator";
@@ -35,6 +35,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { type ProactivityPause, useCheckInPause } from "@/lib/proactive";
 import { updateMorningBriefMutationOptions } from "@/lib/tasks-list/mutations";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { TimeZoneNotice } from "./time-zone-notice";
 
@@ -119,7 +120,21 @@ export function MorningBriefRow({
   const paused = useBriefPause();
   const saved = settings.data;
   if (!saved) {
-    if (!settings.error) return null;
+    // Not read yet: the row keeps its place, and says it is loading or couldn't load.
+    if (!settings.error)
+      return (
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>Morning brief</ItemTitle>
+            <NotReadYet
+              loading="Loading your morning brief"
+              read={settings}
+              said="Couldn't load your morning brief. Try again in a moment."
+              shape="line"
+            />
+          </ItemContent>
+        </Item>
+      );
     return (
       <Item size="sm">
         <ItemContent>

@@ -11,7 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { updateCollaborationSettingMutationOptions } from "@/lib/artifacts/collaboration-settings/mutations";
 import { collaborationSettingQueryOptions } from "@/lib/artifacts/collaboration-settings/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+const COULD_NOT_LOAD =
+  "Couldn't load the artifact settings. Try again in a moment.";
 
 /**
  * Admin, Artifacts: Working together. Whether people see who else has an artifact open (presence).
@@ -25,12 +29,16 @@ export function ArtifactCollaborationSection() {
   );
   return (
     <PageSection title="Working together">
-      {setting.isPending ? null : setting.error ? (
+      {setting.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the artifact settings"
+          read={setting}
+          said={COULD_NOT_LOAD}
+        />
+      ) : setting.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            setting.error,
-            "Couldn't load the artifact settings. Try again in a moment.",
-          )}
+          {loadFailure(setting.error, COULD_NOT_LOAD)}
         </p>
       ) : (
         <>

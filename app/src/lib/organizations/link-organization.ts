@@ -34,6 +34,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getBot } from "@/lib/api/generated/bots/bots";
 import { getConversation } from "@/lib/api/generated/conversations/conversations";
 import { ClientError } from "@/lib/client";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { currentOrganizationId } from "./current";
 import { changeOver } from "./mutations";
 import {
@@ -41,6 +42,7 @@ import {
   ownOrganizationsQueryOptions,
   workIn,
 } from "./queries";
+import { saySwitchUnfinished } from "./switch-unfinished";
 
 /** The organization a link names, read as text whatever the router parsed it into. */
 export function linkedOrganizationOf(
@@ -67,10 +69,21 @@ async function mine(
   return queryClient.fetchQuery(ownOrganizationsQueryOptions());
 }
 
-/** Work in `organizationId`, on the server and then in the app, unless already there. */
+/** How long a link's switch refused "not now" is asked again before the link is given up. */
+export const LINK_SWITCH_WITHIN_MS = 15_000;
+
+/**
+ * Work in `organizationId`, on the server and then in the app, unless already there. A switch
+ * refused "not now" (a 429, an outage) is asked again on the app's one rule for it
+ * (lib/failure-wait.ts), within {@link LINK_SWITCH_WITHIN_MS}: a link opened while OpenBot was busy
+ * opened in the wrong organization.
+ */
 async function arriveIn(queryClient: QueryClient, organizationId: string) {
   if (currentOrganizationId() === organizationId) return;
-  await workIn(organizationId);
+  const startedAt = Date.now();
+  await askAgainWhileNotNow(() => workIn(organizationId), {
+    until: () => startedAt + LINK_SWITCH_WITHIN_MS,
+  });
   changeOver(queryClient, organizationId);
 }
 
@@ -91,6 +104,24 @@ export async function followLinkedOrganization(
   if (!named) return "not-theirs";
   await arriveIn(queryClient, named.id);
   return "here";
+}
+
+/**
+ * The signed-in gate's way in: {@link followLinkedOrganization}, and when it couldn't finish (the
+ * switch refused, the person's organizations not read), the server's own sentence, said as the
+ * account menu's switch says it (`saySwitchUnfinished`). The page then opens where the person
+ * already works. It opened there with nothing said, so the link read as pointing at nothing.
+ */
+export async function openLinkedOrganization(
+  queryClient: QueryClient,
+  linked: string | undefined,
+): Promise<LinkedOrganization> {
+  try {
+    return await followLinkedOrganization(queryClient, linked);
+  } catch (error) {
+    saySwitchUnfinished(error);
+    return "none";
+  }
 }
 
 /**

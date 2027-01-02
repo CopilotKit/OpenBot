@@ -17,8 +17,8 @@ import type { ComposerDraft } from "@/components/channels/composer/draft";
 import {
   conversationDraftKey,
   putWordsInBox,
-  saveHeldFiles,
   savedDraftKey,
+  saveHeldFiles,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { Toaster } from "@/components/ui/toast";
@@ -612,9 +612,34 @@ test("a host that switches people without a page load never shows the next one w
   expect(sent).toEqual([]);
 });
 
+/** The conversation events sockets the page opened, as a browser's: connecting until closed. */
+class EventsSocket {
+  static made: EventsSocket[] = [];
+  readyState = 0;
+  closed = false;
+  onopen = null;
+  onclose = null;
+  constructor(readonly url: string) {
+    EventsSocket.made.push(this);
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  close() {
+    this.closed = true;
+    this.readyState = 3;
+  }
+  send() {}
+}
+
 test("a host that switches people without a page load forgets what the page kept for the last one", async () => {
+  const PageWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = EventsSocket as unknown as typeof WebSocket;
+  EventsSocket.made = [];
   await runGate();
   expect(signedInNow()).toBe("person-ann");
+  // The gate opened the conversation events socket for her, on her session, before her page's reads.
+  const annsSocket = EventsSocket.made.at(-1);
+  expect(annsSocket?.closed).toBe(false);
   // A request of Ann's failed, about a conversation only she is in: kept for her bug report.
   const annsRequest =
     "/api/v2/organizations/org_acme/conversations/anns-private-conversation/messages";
@@ -638,6 +663,10 @@ test("a host that switches people without a page load forgets what the page kept
   expect(recentFailures().map((failure) => failure.path)).not.toContain(
     annsRequest,
   );
+  // Nor does he hear what her socket carried: it closed as he was answered, and he has his own.
+  expect(annsSocket?.closed).toBe(true);
+  expect(EventsSocket.made.filter((socket) => !socket.closed)).toHaveLength(1);
+  globalThis.WebSocket = PageWebSocket;
 });
 
 /** The keys of the files held for drafts, as this browser's IndexedDB keeps them. */

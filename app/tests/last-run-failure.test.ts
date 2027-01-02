@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  asksHowLastRunEnded,
   type LastRun,
   lastRunFailure,
   RUN_ENDED_UNHEARD,
@@ -95,6 +96,41 @@ test("a last run that was stopped is said as stopped, quietly, as it is live", a
   expect(
     await asked({ id: "r2", outcome: "cancelled", endedAt: ENDED }).said,
   ).toEqual({ message: TURN_STOPPED, ending: "stopped" });
+});
+
+/*
+ * A STOP SAID WHILE OPEN IS SAID OPENED AGAIN, FROM WHAT THE SERVER KEEPS. Found by dogfooding: the
+ * open page said the Bot was stopped, and the same chat opened again said nothing. Its kept agent's
+ * join brought no run (only what was new, which was nothing), and nothing asked the server.
+ */
+test("a chat opened again whose join brought no run asks the server, and says its stop as live", async () => {
+  const reopened = {
+    joined: true,
+    broke: false,
+    running: false,
+    heardRun: null,
+    saidFromReplay: false,
+    saidFromKept: false,
+  };
+  expect(asksHowLastRunEnded(reopened)).toBe(true);
+  expect(
+    await asked(
+      { id: "r2", outcome: "cancelled", endedAt: ENDED },
+      { heardByKeptAgent: true },
+    ).said,
+  ).toEqual({ message: TURN_STOPPED, ending: "stopped" });
+  // A replay that heard the run and said how it ended is the record: nothing is asked.
+  expect(
+    asksHowLastRunEnded({ ...reopened, heardRun: "r2", saidFromReplay: true }),
+  ).toBe(false);
+  // One that heard it finish asks nothing either: the run's own end said it.
+  expect(asksHowLastRunEnded({ ...reopened, heardRun: "r2" })).toBe(false);
+  // Heard start and never end, a join that broke, or none at all: asked.
+  expect(
+    asksHowLastRunEnded({ ...reopened, heardRun: "r2", running: true }),
+  ).toBe(true);
+  expect(asksHowLastRunEnded({ ...reopened, broke: true })).toBe(true);
+  expect(asksHowLastRunEnded({ ...reopened, joined: false })).toBe(true);
 });
 
 test("a last run that finished, stopped to ask, is going, or doesn't exist says nothing", async () => {
