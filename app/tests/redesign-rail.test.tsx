@@ -581,11 +581,14 @@ describe.skipIf(!asked)("the Bot rail", () => {
           page.locator("[data-reordering]").count(),
         ).toBe(0);
 
-        // Carried past Ledger's middle and dropped: Atlas lands after Ledger.
+        // Drop at Ledger's bottom edge, clear of its group preview even
+        // after a slow pass through the middle has activated it.
+        const ledger = await steadyBox(page.locator('[data-bot-row="ledger"]'));
+        if (!ledger) throw new Error("no Ledger row");
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x, y + 60, { steps: 12 });
-        await page.mouse.move(x, y + 120, { steps: 12 });
+        await page.mouse.move(x, ledger.y + ledger.height - 1, { steps: 12 });
         await still(page);
         await page.mouse.up();
         await page.waitForFunction(
