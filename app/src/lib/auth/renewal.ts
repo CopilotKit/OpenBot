@@ -428,7 +428,11 @@ export function renewInWindow(offer: RenewalOffer): "window" | "page" {
  * closed), or renewed as another person or as someone OpenBot couldn't name, when nothing that
  * waited is sent.
  */
-export type RenewalEnd = "renewed" | "put aside" | "another person" | "not known";
+export type RenewalEnd =
+  | "renewed"
+  | "put aside"
+  | "another person"
+  | "not known";
 
 /** The renewal on offer in this page, which writes refused for it wait on. Null while none is. */
 let offered: {
