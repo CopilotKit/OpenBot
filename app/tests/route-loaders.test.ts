@@ -27,7 +27,10 @@ import {
   channelListQueryOptions,
   channelQueryOptions,
 } from "@/lib/channels/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  deploymentReadQueryOptions,
+} from "@/lib/deployment/queries";
 import {
   appsSettingQueryOptions,
   computerModeQueryOptions,
@@ -148,6 +151,8 @@ test("home loads the conversation list, the Bots and the capabilities", async ()
       channelListQueryOptions(),
       agentListQueryOptions(),
       deploymentCapabilitiesQueryOptions(),
+      // The one read of the deployment the capabilities are taken from.
+      deploymentReadQueryOptions(),
     ),
   );
 });
@@ -243,6 +248,8 @@ test("Skills loads the skills, the person, the Bots, the browser and whether the
       agentListQueryOptions(true),
       browserStateQueryOptions(),
       learningOfferedQueryOptions(),
+      // The one read of the deployment whether there is Learning is taken from.
+      deploymentReadQueryOptions(),
     ),
   );
 });

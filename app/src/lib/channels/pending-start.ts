@@ -1,6 +1,7 @@
 import type { ComposerDraft } from "@/components/channels/composer";
 import type { Failure } from "@/lib/load-failure";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * A conversation that has been asked for and does not exist yet.
@@ -162,3 +163,16 @@ export function takeFailedStart(): FailedStart | null {
   failedStart = null;
   return taken;
 }
+
+/*
+ * WHAT A START LEFT IN THIS PAGE IS THE PERSON'S, AND GOES WITH THEM. The message a placeholder
+ * shows, the Bot picked for it, the conversation it became and a start that failed all hold their
+ * words or where they went: forgotten with everything else the page keeps, as a sign-out forgets it,
+ * so the next person signed in on this tab never opens them.
+ */
+keptByThePage(() => {
+  pendingStarts.clear();
+  pickedBots.clear();
+  startedChannels.clear();
+  failedStart = null;
+});

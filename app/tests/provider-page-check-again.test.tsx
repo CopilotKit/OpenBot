@@ -25,7 +25,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   AiConnection,
@@ -35,9 +35,11 @@ import type {
 import {
   CheckAiConnectionResponse,
   GetAiConnectionResponse,
+  GetModelCatalogueResponse,
   ListAiConnectionsResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
+import { MODEL_CATALOGUE_PATH, OFFERED_CATALOGUE } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -113,6 +115,9 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
         signIns: [],
       }),
     );
+  // A running connection's page reads it for its Images row (OFFERED_CATALOGUE says why it's here).
+  if (method === "GET" && url.pathname === MODEL_CATALOGUE_PATH)
+    return json(200, GetModelCatalogueResponse.parse(OFFERED_CATALOGUE));
   if (
     method === "POST" &&
     url.pathname === `${ORG}/ai-connections/${connection.id}/check`
@@ -229,6 +234,9 @@ test("Check again: still broken says so, a failed check says why, and once it wo
   await view.findByText("OpenBot couldn't check just now.");
   await press();
   await view.findByText("Working again. Your next message runs on it.");
+  // No notice, judged once the page's reads have settled, a retry's wait included: a read that
+  // fails draws its notice only after its retry, so an earlier look proves nothing.
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(checked).toBe(3);
