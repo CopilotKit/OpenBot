@@ -33,6 +33,7 @@ import {
   SIZE_LABELS,
   type SizeStep,
   sizeLadder,
+  sizeNamed,
   sizeOf,
   stopFor,
 } from "@/lib/models/sizes";
@@ -191,9 +192,11 @@ function ProviderRow({
  * SIMPLIFIED: a slider of five sizes, Extra small to Extra large, on one provider, as ChatGPT draws its
  * thinking slider. The sizes and what each runs are lib/models/sizes.ts. Over the slider, the size and
  * the model it runs, and a row of providers where several are connected, with a plus to connect
- * another (`ProviderRow`); another provider keeps the size. A pick made in All models that no size
- * runs is shown by its size where its model says one, and by its name where it doesn't; moving the
- * slider picks a size again.
+ * another (`ProviderRow`); another provider keeps the size. A pick whose model no size runs (one made
+ * in All models, one a Bot gave a job, the one model of a server of your own) is called by its model's
+ * own name, as the catalogue names it, never by the size of another model it sits nearest, so the
+ * model the button names is the one that runs. The slider sits at the nearest size, and moving it
+ * picks a size again.
  *
  * In Simplified the trigger says the maker's mark and the size ("Large"); its tooltip and accessible
  * name say the model and effort. Each size the slider settles on is picked at once and the popup stays
@@ -275,12 +278,15 @@ export function SimplePicker({
     models,
     grouped ? connection?.default : catalogue.default,
   );
+  const pick = selected ? { model: selected.id, effort } : undefined;
+  /** Where the pick sits on the slider: its own step, else the nearest. Never what it is called. */
+  const near: ModelSize | undefined =
+    ladder && pick ? sizeOf(ladder, pick, models) : undefined;
+  /** What the pick is called: a size only where a size runs its model, else its model's own name. */
   const size: ModelSize | undefined =
-    ladder && selected
-      ? sizeOf(ladder, { model: selected.id, effort }, models)
-      : undefined;
+    ladder && pick ? sizeNamed(ladder, pick, models) : undefined;
 
-  const settled = ladder ? stopFor(ladder, size ?? "medium") : 0;
+  const settled = ladder ? stopFor(ladder, near ?? "medium") : 0;
   const stop = moving ?? settled;
   /** The stop being dragged to, which the heading follows until it settles. */
   const movingTo: SizeStep | undefined =
@@ -303,7 +309,7 @@ export function SimplePicker({
     // The provider in use, unless nothing is picked on it yet: then pressing it picks its Medium.
     if (!next.ready || (selected && next.id === connection?.id)) return;
     const there = sizeLadder(next.models, next.default);
-    const step = there?.steps[stopFor(there, size ?? "medium")];
+    const step = there?.steps[stopFor(there, near ?? "medium")];
     if (step) pickStep(step, next.id);
   };
 
