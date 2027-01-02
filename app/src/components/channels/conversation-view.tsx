@@ -52,6 +52,10 @@ import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import { BannerStrip } from "@/components/layout/top-banner";
 import {
+  type JobEndedView,
+  transcriptClosing,
+} from "@/components/main-chat/job-ended";
+import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
@@ -183,6 +187,8 @@ export function ConversationView({
   finish,
   transcriptLabel,
   jobStoppedByYou,
+  jobCarriesOn,
+  jobEnded,
 }: {
   /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
   mainChat?: boolean;
@@ -191,6 +197,13 @@ export function ConversationView({
    * (`JobStoppedByYou`). Redesign only.
    */
   jobStoppedByYou?: boolean;
+  /**
+   * This conversation's job is at work: a step cut off at the very end of it is being carried on,
+   * and reads as under way (`ChatTranscript`'s `carriesOn`). Redesign only.
+   */
+  jobCarriesOn?: boolean;
+  /** How this conversation's job ended, drawn at the end of its transcript (`JobEnded`). */
+  jobEnded?: JobEndedView;
   /**
    * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
    * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
@@ -1265,6 +1278,7 @@ export function ConversationView({
                 readOnly={readOnly}
                 kept={kept}
                 {...(carriedCalls ? { carriedCalls } : {})}
+                {...(jobCarriesOn ? { carriesOn: true } : {})}
                 older={older}
                 {...(newer ? { newer } : {})}
                 {...(stopped ? { stopped } : {})}
@@ -1291,6 +1305,7 @@ export function ConversationView({
                   ? { onStopResume }
                   : {})}
                 working={working}
+                {...transcriptClosing(jobEnded, busy)}
                 reconnecting={reconnecting}
                 {...(modelFallbacks ? { modelFallbacks } : {})}
                 {...(partsNotLoaded ? { partsNotLoaded } : {})}

@@ -29,7 +29,8 @@ import time
 
 PROTOCOL = 1
 # 3: each operation runs as its own slot's user. Desktop refuses an agent older than that.
-VERSION = "3"
+# 4: a long output keeps its start as well as its end (`printed`).
+VERSION = "4"
 CONTROL = "/dev/virtio-ports/openbot-vnext.host-share"
 PORTS = "/dev/virtio-ports"
 MAX_CONCURRENT = 4
@@ -246,31 +247,68 @@ def end_relay(pid):
 
 # ---------- agent ----------
 
-class Tail:
-    """Keeps the last `limit` bytes written to it."""
+CONTINUATION_BYTES = tuple(bytes([byte]) for byte in range(0x80, 0xC0))
+
+
+def characters(data):
+    """How many characters `data` holds as UTF-8: every byte that is not a continuation byte."""
+    return len(data) - sum(data.count(byte) for byte in CONTINUATION_BYTES)
+
+
+class Ends:
+    """Keeps the first half and the last half of the `limit` bytes written to it, and counts the
+    characters left out between them. A failing command says what went wrong first at its start
+    and how it ended at its end, so both are kept (Desktop joins them with one counted marker)."""
 
     def __init__(self, limit):
         self.limit = limit
+        self.start_size = limit // 2
+        self.end_size = limit - self.start_size
+        self.start = bytearray()
         self.parts = collections.deque()
         self.size = 0
         self.total = 0
+        self.omitted = 0
 
     def add(self, chunk):
+        self.total += len(chunk)
+        room = self.start_size - len(self.start)
+        if room > 0:
+            self.start += chunk[:room]
+            chunk = chunk[room:]
+        if not chunk:
+            return
         self.parts.append(chunk)
         self.size += len(chunk)
-        self.total += len(chunk)
-        while self.size - len(self.parts[0]) >= self.limit:
-            self.size -= len(self.parts.popleft())
+        while self.size - len(self.parts[0]) >= self.end_size:
+            dropped = self.parts.popleft()
+            self.size -= len(dropped)
+            self.omitted += characters(dropped)
 
     def value(self):
+        """The start, the end, and the characters left out between them."""
         data = b"".join(self.parts)
-        return data[-self.limit:] if self.limit else b""
+        cut = max(0, len(data) - self.end_size)
+        return bytes(self.start), data[cut:], self.omitted + characters(data[:cut])
 
 
-def drain(stream, tail):
+def drain(stream, ends):
     while chunk := stream.read(65536):
-        tail.add(chunk)
+        ends.add(chunk)
     stream.close()
+
+
+def printed(stdout, stderr):
+    """What the script printed, as the answer carries it. `*_b64` is each stream's end, as an agent
+    older than 4 sent it; `*_start_b64` its start and `*_omitted` the characters between the two."""
+    answer = {}
+    for name, ends in (("stdout", stdout), ("stderr", stderr)):
+        start, end, omitted = ends.value()
+        answer[f"{name}_start_b64"] = base64.b64encode(start).decode()
+        answer[f"{name}_b64"] = base64.b64encode(end).decode()
+        answer[f"{name}_omitted"] = omitted
+        answer[f"{name}_truncated"] = ends.total > ends.limit
+    return answer
 
 
 class Agent:
@@ -570,7 +608,7 @@ class Agent:
         threading.Thread(target=self.feed, args=(request_write, payload), daemon=True).start()
         if stdin_write is not None:
             threading.Thread(target=self.feed, args=(stdin_write, frame["stdin"]), daemon=True).start()
-        stdout, stderr = Tail(frame["output_limit"]), Tail(frame["output_limit"])
+        stdout, stderr = Ends(frame["output_limit"]), Ends(frame["output_limit"])
         readers = [threading.Thread(target=drain, args=(process.stdout, stdout), daemon=True),
                    threading.Thread(target=drain, args=(process.stderr, stderr), daemon=True)]
         for reader in readers:
@@ -591,17 +629,11 @@ class Agent:
             self.finish(ident, {
                 "type": "result", "id": ident, "exit_code": outcome["exit_code"],
                 "oom_killed": self.oom_killed(entry["cgroup"]), "ran_for_ms": outcome["ran_for_ms"],
-                "stdout_b64": base64.b64encode(stdout.value()).decode(),
-                "stderr_b64": base64.b64encode(stderr.value()).decode(),
-                "stdout_truncated": stdout.total > stdout.limit,
-                "stderr_truncated": stderr.total > stderr.limit})
+                **printed(stdout, stderr)})
         elif entry["canceled"] and entry["started"]:
             self.finish(ident, {
                 "type": "result", "id": ident, "exit_code": 137, "oom_killed": False, "ran_for_ms": 0,
-                "stdout_b64": base64.b64encode(stdout.value()).decode(),
-                "stderr_b64": base64.b64encode(stderr.value()).decode(),
-                "stdout_truncated": stdout.total > stdout.limit,
-                "stderr_truncated": stderr.total > stderr.limit})
+                **printed(stdout, stderr)})
         elif entry["canceled"]:
             self.finish(ident, {"type": "error", "id": ident, "code": "canceled", "message": "canceled before start"})
         elif "error" in outcome:

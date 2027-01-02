@@ -129,7 +129,11 @@ function BotSpendLimit({ botId }: { botId: string }) {
           <ItemContent>
             <ItemTitle>{name}</ItemTitle>
             <ItemDescription className="tabular-nums">
-              {spendSummary(limit.spentUsd, limit.monthlyLimitUsd)}
+              {spendSummary(
+                limit.spentUsd,
+                limit.monthlyLimitUsd,
+                limit.unpricedRequests,
+              )}
             </ItemDescription>
           </ItemContent>
           {/* Today's row says a Bot at its limit is stopped; here as the design's tag (`scopeTag`). */}
@@ -148,6 +152,7 @@ function BotSpendLimit({ botId }: { botId: string }) {
         limitUsd={limit.monthlyLimitUsd}
         spentUsd={limit.spentUsd}
         state={state}
+        unpricedRequests={limit.unpricedRequests}
       />
       <p className="bot-spend-hint">
         {limitHint(limit.resetsAt, limit.canChange)}

@@ -393,6 +393,24 @@ export function checksPause<Pause>(
   );
 }
 
+/**
+ * The Chief of Staff's own pause (nothing it raised got an answer for 14 days), read from its check-in among the
+ * person's checks, or null. The morning brief is its first look of the workday, so while it is paused no brief comes.
+ * Null before either read is in, with no Chief of Staff, or from a server that sends no `pause`.
+ */
+export function briefPause<Pause>(
+  state:
+    | { chiefOfStaff: { botId: string; checkInId: string } | null }
+    | null
+    | undefined,
+  checks: readonly { id: string; pause?: Pause | null }[] | undefined,
+): { botId: string; pause: Pause } | null {
+  const chief = state?.chiefOfStaff;
+  if (!chief || !checks) return null;
+  const pause = checks.find((check) => check.id === chief.checkInId)?.pause;
+  return pause ? { botId: chief.botId, pause } : null;
+}
+
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */
 export function watchesLine(check: { subject: string; focus: string }): {
   title: string;
@@ -572,8 +590,11 @@ function briefDays(weekdays: readonly number[]): string {
  */
 export function briefSummary(
   brief: Pick<MorningBriefSettings, "enabled" | "time" | "weekdays">,
+  /** Its Chief of Staff paused itself (`briefPause`): no brief comes, so no days and time. */
+  paused = false,
 ): string {
   if (!brief.enabled) return "Off";
+  if (paused) return "Paused";
   // The same clock and days as the brief's own line, without the zone.
   const days = briefDays(brief.weekdays).replace(/^on /, "");
   return `${days.charAt(0).toUpperCase()}${days.slice(1)} · ${briefClock(brief.time)}`;

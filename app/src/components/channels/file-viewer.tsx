@@ -68,6 +68,7 @@ import {
   attachInMessageBox,
   useMessageBoxTakesFiles,
 } from "@/lib/hotkeys/type-to-focus";
+import { unavailableSaid } from "@/lib/load-failure";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { VIEW_ONLY } from "@/lib/view-only";
@@ -297,12 +298,14 @@ function ImageBody({ file, address }: { file: ViewedFile; address: string }) {
 }
 
 function PdfBody({ file }: { file: ViewedFile }) {
-  const { data: bytes, isError } = useQuery(
+  const { data: bytes, error } = useQuery(
     attachmentBytesQueryOptions(file.url),
   );
   const [failed, setFailed] = useState(false);
   const [pages, setPages] = useState<number>();
-  if (isError) return <Unavailable file={file} />;
+  const held = unavailableSaid(error);
+  if (held !== undefined) return <Held said={held} />;
+  if (error) return <Unavailable file={file} />;
   if (failed) return <NoPreview file={file} reason="unreadable" />;
   if (!bytes) return <Loading />;
   return (
@@ -332,10 +335,10 @@ function TextBody({
   file: ViewedFile;
   preview: FilePreview;
 }) {
-  const { data: text, isError } = useQuery(
-    attachmentTextQueryOptions(file.url),
-  );
-  if (isError) return <Unavailable file={file} />;
+  const { data: text, error } = useQuery(attachmentTextQueryOptions(file.url));
+  const held = unavailableSaid(error);
+  if (held !== undefined) return <Held said={held} />;
+  if (error) return <Unavailable file={file} />;
   if (text === undefined) return <Loading />;
   if (text.length > LARGEST_TEXT_SHOWN)
     return <NoPreview file={file} reason="large" />;
@@ -443,6 +446,22 @@ function Loading() {
       role="status"
     >
       Loading…
+    </div>
+  );
+}
+
+/**
+ * OpenBot holding off (busy, or a hold that says when to ask again): its own calm sentence, never the
+ * red of a file that is gone. The file is asked for again by itself after the wait (query-client.ts).
+ */
+function Held({ said }: { said: string }) {
+  return (
+    <div
+      aria-live="polite"
+      className="flex min-h-full items-center justify-center p-6 text-center text-muted-foreground text-sm"
+      role="status"
+    >
+      {said}
     </div>
   );
 }

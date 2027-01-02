@@ -37,11 +37,10 @@ import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
+  jobEnded,
   jobStateOf,
   type Reaction,
   reactionsQueryOptions,
-  stoppedByOpenBot,
-  stoppedByYou,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
   TASK_STOPPED,
@@ -95,25 +94,17 @@ export function cardState(
    * stands, and says Stopped for the person's own stop. An older server, or a state this app doesn't
    * know, is read by its status, as before.
    */
+  // An ended job, by the one rule every place that shows a job reads (`jobEnded`).
+  const ended = jobEnded(task);
+  if (ended) return ended;
   switch (jobStateOf(task)) {
     case "accepted":
     case "at_work":
       return "working";
     case "waiting_for_you":
       return "needs";
-    case "succeeded":
-      return "done";
-    case "failed":
-      return "failed";
-    case "stopped":
-      return stoppedByYou(task) ? "stopped" : "stopped_short";
   }
-  const status = task?.status;
-  if (status === "needs_input") return "needs";
-  if (status === "failed") return stoppedByYou(task) ? "stopped" : "failed";
-  if (status === "ready_for_review" || status === "resolved") return "done";
-  if (task && stoppedByOpenBot(task)) return "stopped_short";
-  return "working";
+  return task?.status === "needs_input" ? "needs" : "working";
 }
 
 const STATE: Record<
