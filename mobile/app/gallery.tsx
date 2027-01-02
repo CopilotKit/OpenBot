@@ -102,7 +102,6 @@ import {
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { REPLY_STOPPED } from "../src/live-run";
-import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { JobEndedStrip, JobEndingLine } from "../src/main-chat/job-ended";
 import {
@@ -145,7 +144,10 @@ import { typingLine } from "../src/shared-conversation/words";
 import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
-import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";
+import {
+  OPTIONS_SHEET_SAMPLES,
+  SubthreadMenusGallery,
+} from "../src/subthreads/menu-gallery";
 import { OptionsList } from "../src/subthreads/options-list";
 import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
 import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
@@ -712,36 +714,26 @@ export default function Gallery() {
         >
           <SubthreadScopeGallery />
         </Part>
-        <Part only={params.only} title="Subthread menus">
+        <Part only={params.only} title="Subthread menus" redesign>
           <SubthreadMenusGallery />
         </Part>
-        <Part only={params.only} title="Chat menus">
+        <Part only={params.only} title="Chat menus" redesign>
           <SubthreadMenusGallery bars />
         </Part>
-        <Part only={params.only} title="All subthread options">
-          <OptionsList
-            label="Subthread options"
-            rows={chatMenuRows({
-              kind: "subthread",
-              botName: "Research",
-              addPeople: false,
-              files: true,
-              group: true,
-              subthread: {
-                owner: false,
-                pinned: true,
-                archived: false,
-                botChange: true,
-                botCount: 2,
-                task: false,
-                botDrives: false,
-                routine: true,
-                archive: true,
-              },
-            })}
-            onPress={() => {}}
-          />
-        </Part>
+        {OPTIONS_SHEET_SAMPLES.map((sample) => (
+          <Part
+            key={sample.kind}
+            only={params.only}
+            title={`All subthread options, ${sample.kind}`}
+            redesign
+          >
+            <OptionsList
+              label={sample.label}
+              rows={sample.rows}
+              onPress={() => {}}
+            />
+          </Part>
+        ))}
         <Part
           only={params.only}
           title="Subthread preview, in the new design"

@@ -16,6 +16,7 @@ import type { ImportReminder } from "@/lib/api/generated/model";
 import { updateImportReminderMutationOptions } from "@/lib/imports/mutations";
 import { importReminderQueryOptions } from "@/lib/imports/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { ValueUnknownLine, valueUnknown } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -38,23 +39,25 @@ function every(days: number): string {
 export function ImportReminderSection() {
   const reminder = useQuery(importReminderQueryOptions());
   const change = useMutation(updateImportReminderMutationOptions(queryClient));
-  if (reminder.isPending) return null;
+  // A first read on its way draws nothing; one that failed, waits offline or is asked again says so.
+  if (reminder.isPending && !valueUnknown(reminder)) return null;
   return (
     <PageSection title="Reminder">
       <PageRows>
         <Item size="sm">
           <ItemContent>
             <ItemTitle>Remind me to import again</ItemTitle>
-            <ItemDescription>
-              {reminder.error
-                ? loadFailure(
-                    reminder.error,
-                    "Couldn't load your reminder. Try again in a moment.",
-                  )
-                : reminder.data.enabled
+            {reminder.data ? (
+              <ItemDescription>
+                {reminder.data.enabled
                   ? `OpenBot reminds you ${every(reminder.data.everyDays)} after an import, to bring your newest conversations over.`
                   : "OpenBot doesn't remind you."}
-            </ItemDescription>
+              </ItemDescription>
+            ) : null}
+            <ValueUnknownLine
+              read={reminder}
+              said="Couldn't load your reminder. Try again in a moment."
+            />
             {change.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {loadFailure(

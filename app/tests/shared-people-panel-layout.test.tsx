@@ -12,7 +12,8 @@ import { test } from "./renderer-crash";
 /**
  * Who is in a shared conversation, in the new design, in a real browser, in light and dark, wide and
  * on a phone: the People panel, its Remove, Leave, Make owner and Add someone dialogs, and the
- * "N people · M Bots" line. Drawn from shared-people-panel-layout.fixture.tsx, styled by the app's
+ * "N people · M Bots" line, and a plain group's People in this group taking a Bot from Add a Bot.
+ * Drawn from shared-people-panel-layout.fixture.tsx, styled by the app's
  * stylesheet, and held to the design's measures: a person's face is 25px round, a row at least 50px,
  * the form dialog 430px wide on a wide screen and a sheet at the bottom edge on a phone, and every
  * control 44px under a phone's finger. Nothing scrolls sideways and no words are cut off.
@@ -36,6 +37,8 @@ const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 const WINDOWS = [
   { width: 1440, height: 900 },
+  // A laptop's window, where the side panel squeezes the conversation: the group screens only.
+  { width: 1024, height: 768 },
   { width: 390, height: 844 },
 ];
 const PHONE = 820;
@@ -53,8 +56,17 @@ const SCREENS = {
   start: "Start a group",
   rowLeave: "Leave conversation",
   rowDelete: "Delete group",
+  // A plain group's People in this group: Add a Bot after its Bots, its picker, and the Bot listed.
+  group: null,
+  groupAddBot: "Add a Bot",
+  groupAdded: "Add a Bot",
 } as const;
 type Screen = keyof typeof SCREENS;
+const GROUP_SCREENS: ReadonlySet<Screen> = new Set([
+  "group",
+  "groupAddBot",
+  "groupAdded",
+]);
 
 async function bundle(): Promise<string> {
   const built = await browserBuild({
@@ -129,8 +141,14 @@ async function open(
       body: `<!doctype html><html lang="en" data-redesign class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(
+    `${ORIGIN}/${GROUP_SCREENS.has(screen) ? "?kind=group" : ""}`,
+    { waitUntil: "domcontentloaded" },
+  );
   await page.getByRole("list", { name: "People" }).waitFor();
+  // Add a Bot shows once the person's own Bots are read.
+  if (GROUP_SCREENS.has(screen))
+    await page.getByRole("button", { name: "Add a Bot" }).waitFor();
   const press = SCREENS[screen];
   if (press) {
     await (typeof press === "string"
@@ -153,9 +171,18 @@ async function open(
   // One is ticked, to show the picked fill and Add turned on.
   if (screen === "add" || screen === "start")
     await page.getByRole("checkbox", { name: "Dana Whitfield" }).click();
-  // And a Bot, for Start group's two groups both picked.
-  if (screen === "start")
+  // And a Bot, for Start group's two groups both picked, and the Bot a group takes.
+  if (screen === "start" || screen === "groupAddBot" || screen === "groupAdded")
     await page.getByRole("checkbox", { name: "Quill" }).click();
+  // Added: the picker gone, Quill listed with the group's Bots.
+  if (screen === "groupAdded") {
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Add", exact: true })
+      .click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.locator('[data-bot-id="quill"]').waitFor();
+  }
   // The hand-over confirmed: the dialog gone, Marcus marked the owner.
   if (screen === "handed") {
     await page
@@ -251,6 +278,7 @@ describe.skipIf(!asked)(
       for (const theme of THEMES)
         for (const window of WINDOWS)
           for (const screen of Object.keys(SCREENS) as Screen[]) {
+            if (window.width === 1024 && !GROUP_SCREENS.has(screen)) continue;
             test(`${screen} in ${engine}, ${theme}, ${window.width}px`, async () => {
               const page = await open(engine, theme, window, screen);
               const seen = await measure(page);
@@ -276,7 +304,20 @@ describe.skipIf(!asked)(
                     .locator('[data-person-id="marcus"]')
                     .getAttribute("data-owner"),
                 ).toBe("");
-              if (screen !== "panel" && screen !== "handed") {
+              if (screen === "groupAdded")
+                await expectSettled(() =>
+                  page
+                    .locator('ul[aria-label="Bots"] [data-bot-id]')
+                    .evaluateAll((rows) =>
+                      rows.map((row) => row.getAttribute("data-bot-id")),
+                    ),
+                ).toEqual(["atlas", "scout", "quill"]);
+              if (
+                screen !== "panel" &&
+                screen !== "handed" &&
+                screen !== "group" &&
+                screen !== "groupAdded"
+              ) {
                 const dialog = seen.dialog;
                 if (!dialog) throw new Error("no dialog");
                 expect(seen.dialogCut).toEqual([]);
