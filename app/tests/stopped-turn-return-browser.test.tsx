@@ -748,7 +748,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         }, 120_000);
 
   /*
-   * FOUND ON STAGING (1 JAN 2027). A run began, then failed before it did anything (a read it could
+   * SEEN IN REAL USE. A run began, then failed before it did anything (a read it could
    * have gone without), and the words went back in the box; sent again, the turn held the message
    * twice. The message stays once, the box stays empty, and the notice's Try again runs the same
    * message again, as ChatGPT's Regenerate does.

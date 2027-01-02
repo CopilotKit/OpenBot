@@ -119,6 +119,12 @@ type RunPlan =
    * Intelligence (`requestJoinCredentials$`: a 409 on a run throws AgentThreadLockedError).
    */
   | { kind: "busy" }
+  /**
+   * OpenBot holds the organization off for now (moving it, or its database briefly out of reach): the
+   * run request is answered 503 with the server's sentence and a Retry-After, as every address of a
+   * held organization is. Nothing ran.
+   */
+  | { kind: "held"; detail: string }
   /** The back end answers the run request with a server error. */
   | { kind: "breaks" }
   /** The run request never reaches a back end at all. */
@@ -164,7 +170,7 @@ let refusedTurns: RefusedTurn[] = [];
  * run is asked for is waited out with the screen's own retry, a second later (`factsFor` in
  * lib/copilot/bot-offer.ts), and that second is not what these tests are about.
  */
-let botRead: "found" | "not-found" | "breaks" = "found";
+let botRead: "found" | "not-found" | "breaks" | { held: string } = "found";
 /** Whether a run has been asked for since the test began, from when `botRead` applies. */
 let runAsked = false;
 let botReads = 0;
@@ -199,6 +205,28 @@ function remember(threadId: string, messages: Message[]) {
     ...known,
     ...messages.filter((message) => !ids.has(message.id)),
   ]);
+}
+
+/** OpenBot holding the organization off: 503, the server's sentence, and when to ask again. */
+function heldAnswer(detail: string): Response {
+  return NativeResponse.json(
+    {
+      type: "https://open.bot/errors/organization-moving",
+      title: "Service unavailable.",
+      status: 503,
+      detail,
+      code: "ORGANIZATION_MOVING",
+      category: "unavailable",
+      retryable: true,
+    },
+    {
+      status: 503,
+      headers: {
+        "content-type": "application/problem+json",
+        "retry-after": "2",
+      },
+    },
+  );
 }
 
 /** One run, as the runtime streams it and records it. */
@@ -265,6 +293,11 @@ function run(input: RunAgentInput): Response {
         code: "THREAD_ALREADY_RUNNING",
       },
     ]);
+  if (plan.kind === "held") {
+    // Every address of a held organization answers the same, the read of the Bot included.
+    botRead = { held: plan.detail };
+    return heldAnswer(plan.detail);
+  }
   if (plan.kind === "breaks")
     return NativeResponse.json({ error: "Bad gateway" }, { status: 502 });
   if (plan.kind === "unreachable") throw new TypeError("Failed to fetch");
@@ -584,24 +617,26 @@ beforeAll(() => {
         runAsked &&
         botRead !== "found"
       )
-        return botRead === "not-found"
-          ? NativeResponse.json(
-              {
-                // The API's `BotNotFound` problem, as api/openapi/bots.yaml gives it.
-                type: "https://open.bot/errors/bot-not-found",
-                title: "Bot not found.",
-                status: 404,
-                detail: "Couldn't find that Bot.",
-                code: "BOT_NOT_FOUND",
-                category: "not_found",
-                retryable: false,
-              },
-              {
-                status: 404,
-                headers: { "content-type": "application/problem+json" },
-              },
-            )
-          : NativeResponse.json({ error: "Bad gateway" }, { status: 502 });
+        return typeof botRead === "object"
+          ? heldAnswer(botRead.held)
+          : botRead === "not-found"
+            ? NativeResponse.json(
+                {
+                  // The API's `BotNotFound` problem, as api/openapi/bots.yaml gives it.
+                  type: "https://open.bot/errors/bot-not-found",
+                  title: "Bot not found.",
+                  status: 404,
+                  detail: "Couldn't find that Bot.",
+                  code: "BOT_NOT_FOUND",
+                  category: "not_found",
+                  retryable: false,
+                },
+                {
+                  status: 404,
+                  headers: { "content-type": "application/problem+json" },
+                },
+              )
+            : NativeResponse.json({ error: "Bad gateway" }, { status: 502 });
       if (url.pathname === botPath("failed-run-bot"))
         return NativeResponse.json({
           bot: {
@@ -1601,7 +1636,7 @@ test("a conversation whose last turn the engine refused shows the notice once af
 });
 
 /*
- * FOUND ON STAGING (1 Jan 2027). A run began (the server stored the message), then ended in a
+ * SEEN IN REAL USE. A run began (the server stored the message), then ended in a
  * RUN_ERROR before it did anything: a read the run could have gone without failed. The words went
  * back in the box as if the message had never gone; the person sent them again, and the turn held the
  * message twice. A send the server accepted keeps its message where it was sent, once, with the box
@@ -1679,6 +1714,25 @@ test("a Try again the server turns away as sent already says so, and is never a 
       name: "Try again",
     }),
   ).toBeNull();
+});
+
+/*
+ * The notice's sentence is reworded beside Try again (`withoutSendAgain`). OpenBot holding off is kept
+ * as the server's own error, and drawn calmly from the error itself (`isHeld`, by its class): a copy
+ * of it is a plain object, and was drawn as a failure, in red.
+ */
+test("OpenBot holding off is still said calmly, as a hold, where the notice's words are reworded", async () => {
+  const MOVING = "OpenBot is moving this organization. Try again in a moment.";
+  plans = [{ kind: "held", detail: MOVING }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.getByTestId("transcript-stopped").dataset.ending).toBe("held"),
+  );
+  expect(stopped.dataset.held).toBe("");
+  expect(within(stopped).queryByRole("alert")).toBeNull();
+  expect(within(stopped).getByRole("status").textContent).toContain(MOVING);
 });
 
 test("a failed turn offers Try again only on a message the person typed here, never a Slack participant's", async () => {
@@ -1775,7 +1829,7 @@ test("OpenBot trying the model again is nothing the Bot did: a turn that failed 
 
 /*
  * The server's sentence for a connected Bot that failed on its own side ends "Send your message again
- * to try again." (found on staging build 348). Beside Try again that is said twice.
+ * to try again." (seen in real use). Beside Try again that is said twice.
  */
 test("a Bot's failure beside Try again doesn't also tell the person to send their message again", async () => {
   const BOT_FAILED =

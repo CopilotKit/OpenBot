@@ -755,6 +755,20 @@ export function withoutSendAgain(message: string): string {
 }
 
 /**
+ * `ending` saying `message` instead. The same value where the words don't change, and never a copy
+ * of an Error: an ending kept as the server's own error (OpenBot holding off, a refusal) is told
+ * apart by its class (`isHeld`, `instanceof`), and a spread copy is a plain object that loses it, so
+ * a hold was drawn as a failure, in red. An Error keeps its own words.
+ */
+export function endingSaying<T extends object & { message: string }>(
+  ending: T,
+  message: string,
+): T {
+  if (ending instanceof Error || message === ending.message) return ending;
+  return { ...ending, message };
+}
+
+/**
  * OpenBot's own words about a run's way to its model, said while it tries again or moves to another
  * model: nothing the Bot did (the server's `openbot.reconnecting`, `openbot.reconnected`,
  * `openbot.model-fallback`).

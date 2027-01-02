@@ -175,7 +175,6 @@ import {
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
 import { NOT_SENT, NOT_SENT_AGAIN, unsentSaid } from "@/lib/channels/unsent";
-import { typedHere } from "./typed-here";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -273,6 +272,7 @@ import {
   asksToCarryOn,
   CONNECTION_CUT_OFF,
   didSomething,
+  endingSaying,
   failedRunReason,
   followLastRun,
   laterRunFailure,
@@ -368,6 +368,7 @@ import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { busyWaitMs, queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
 import { useFindingHead } from "./finding-origin";
+import { typedHere } from "./typed-here";
 
 /**
  * How long a stalled thread join is worth waiting for before it is ended.
@@ -4422,7 +4423,7 @@ export function ChannelChat({
     /*
      * NOR ANY TURN THE SERVER BEGAN (RUN_STARTED heard). The server took the message and keeps it in
      * the conversation, whatever the run came to after, so the box empties and nothing is kept to
-     * send again (`forgetUnsent` ran as it began). FOUND ON STAGING (1 Jan 2027): a run began, then
+     * send again (`forgetUnsent` ran as it began). SEEN IN REAL USE: a run began, then
      * ended in a RUN_ERROR before it did anything, and its words went back in the box; sent again,
      * the conversation held the message twice. Claude and ChatGPT keep a message they accepted in the
      * conversation when its answer fails, with the box empty, and offer a retry under it: here the
@@ -5946,12 +5947,12 @@ export function ChannelChat({
     shownEnding === null
       ? null
       : triesAgain !== null
-        ? { ...shownEnding, message: withoutSendAgain(shownEnding.message) }
+        ? endingSaying(shownEnding, withoutSendAgain(shownEnding.message))
         : failedBeforeWork !== null
-          ? {
-              ...shownEnding,
-              message: `${withoutSendAgain(shownEnding.message)} ${MAY_HAVE_STARTED}`,
-            }
+          ? endingSaying(
+              shownEnding,
+              `${withoutSendAgain(shownEnding.message)} ${MAY_HAVE_STARTED}`,
+            )
           : shownEnding;
   const introduces =
     findingHead === null && (head === "bot-intro" || head === "bot-first-view");
