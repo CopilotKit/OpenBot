@@ -53,6 +53,25 @@ export function tooManyRequests(error: unknown): error is ClientError {
 }
 
 /**
+ * How long a read with nothing to show yet is asked again quietly after its first 429, before the
+ * screen may say, calmly, that OpenBot is busy. A read that has something to show keeps showing it,
+ * and is asked again quietly for as long as it is refused (query-client.ts).
+ */
+export const QUIET_WHILE_BUSY_MS = 30_000;
+
+/**
+ * A query's `meta` that says other reads wait on it (the one read of the deployment every answer is
+ * taken from, lib/deployment/queries.ts): refused 429, it is asked again quietly for as long as it
+ * is refused, and each read waiting on it says OpenBot is busy in its own time.
+ */
+export const READ_FOR_OTHERS = { readForOthers: true } as const;
+
+/** Whether a query's `meta` says other reads wait on it ({@link READ_FOR_OTHERS}). */
+export function readForOthers(meta: Record<string, unknown> | undefined) {
+  return meta?.readForOthers === true;
+}
+
+/**
  * The server's own sentence when `error` is a 503 that carries one and a `Retry-After`, or a 429
  * (its sentence, or {@link BUSY} when it sent none).
  *
