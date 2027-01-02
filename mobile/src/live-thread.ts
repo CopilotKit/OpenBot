@@ -18,6 +18,7 @@
 import type { ConversationJoinToken } from "./api/generated/model";
 import {
   FIRST_RUN_WAITS_MS,
+  firstRunWaitMs,
   type RunStatusForJoin,
   runStatusUnserved,
   threadToJoin,
@@ -54,9 +55,10 @@ const HEARTBEAT_MS = 25_000;
  */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /**
- * After a message is sent, how long to wait before reading the run status again while there is nothing to join yet:
- * the Bot's run starts a moment after the message is taken, and until it has there is no thread. Read a few times over
- * the first seconds, so the reply to a conversation's first message is watched from its start (shared/live-join.ts).
+ * After a message is sent, the ceilings of the waits before reading the run status again while there is nothing to
+ * join yet: the Bot's run starts a moment after the message is taken, and until it has there is no thread. Read a few
+ * times over the first seconds, each wait drawn under its ceiling, so the reply to a conversation's first message is
+ * watched from its start (shared/live-join.ts).
  */
 const JOIN_SOON_MS = FIRST_RUN_WAITS_MS;
 /** Statuses that mean this server will never give this conversation a join token: stop asking. */
@@ -212,11 +214,11 @@ export function watchConversation(
   // No Bot has run here yet: nothing to join until a message is sent, which opens it again. Just after one is sent the
   // run may not have started: asked again shortly, a few times.
   const notYet = () => {
-    if (soon < joinSoon.length) {
-      const wait = joinSoon[soon];
-      soon += 1;
-      retry = setTimeout(() => void open(), wait);
-    }
+    // Drawn under its ceiling, as the web app draws it: phones that sent together don't read together.
+    const wait = firstRunWaitMs(soon, joinSoon);
+    if (wait === undefined) return;
+    soon += 1;
+    retry = setTimeout(() => void open(), wait);
   };
 
   /** Whether the status read says there is a thread to join; a server without the read is asked for the token. */
