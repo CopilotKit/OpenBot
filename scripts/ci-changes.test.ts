@@ -53,7 +53,7 @@ const ROOT = join(import.meta.dir, "..");
 /** Every check a full CI run passes, by the job names the Actions API reports. */
 const ALL_CI = [...CI_RULES, SUITE_RULE].flatMap((rule) => rule.checks);
 const API_BASELINE_JOBS = [
-  ...ALL_CI.map((name) => ({ name, conclusion: "success" })),
+  ...[...new Set(ALL_CI)].map((name) => ({ name, conclusion: "success" })),
   { name: "tests (changed files)", conclusion: "skipped" },
 ];
 
@@ -249,6 +249,7 @@ function actionsDecision(
 
 async function runActionsDecision(options: {
   event: "pull_request" | "push";
+  workflow?: "ci" | "desktop";
   responses: (sha: string, commits: string[]) => Record<string, unknown>;
   proof?: boolean | string;
   proofs?: (commits: string[]) => Record<string, string>;
@@ -316,11 +317,21 @@ async function runActionsDecision(options: {
       // checkout never fetched, with the head's tree so the proof covers everything.
       const origin = join(root, "origin.git");
       await gitIn(root, "clone", "--quiet", "--bare", repo, origin);
+      const testedBase = await gitIn(
+        origin,
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-m",
+        "tested base",
+      );
       const tested = await gitIn(
         origin,
         ...author,
         "commit-tree",
         `${sha}^{tree}`,
+        "-p",
+        testedBase,
         "-p",
         sha,
         "-m",
@@ -364,31 +375,169 @@ exec ${JSON.stringify(realGit)} "$@"
       options.remote.contacts = [];
     }
 
-    // A run's proof is its `changes` job's step name (ci.yml, `Tested checkout <sha>`), in the job
-    // list the API answers for that run: added to the first page of a run whose list is answered.
+    // Model the exact-attempt Actions endpoints the production planner reads. Fixture declarations
+    // may override any run or job field, including forged attempt IDs and truncated first pages.
     const responses = options.responses(sha, commits);
-    for (const [name, proof] of Object.entries(proofs)) {
-      const run = name.replace(/^ci-tested-tree-/, "");
-      const endpoint = `repos/CopilotKit/OpenBot/actions/runs/${run}/jobs?filter=all&per_page=100`;
-      const listed = responses[endpoint] as
-        | { jobs: unknown[] }
-        | { jobs: unknown[] }[]
-        | undefined;
-      if (!listed) continue;
-      const pages = Array.isArray(listed) ? [...listed] : [listed];
-      const first = pages[0] as { jobs: unknown[] };
-      pages[0] = {
-        ...first,
-        jobs: [
-          ...first.jobs,
-          {
-            name: "changes",
-            conclusion: "success",
-            steps: [{ name: `${TESTED_CHECKOUT_STEP} ${proof}` }],
-          },
-        ],
+    const prefix = `repos/${repository}`;
+    const completedStep = (name: string) => ({
+      name,
+      status: "completed",
+      conclusion: "success",
+    });
+    responses[`${prefix}/issues/7/timeline?per_page=100&page=1`] ??= [];
+    responses[`${prefix}/pulls/7`] ??= { draft: false };
+    for (const [endpoint, data] of Object.entries(responses)) {
+      const head = endpoint.match(
+        /actions\/runs\?head_sha=([a-f0-9]{40})/,
+      )?.[1];
+      if (!head) continue;
+      const { workflow_runs } = data as {
+        workflow_runs: Record<string, unknown>[];
       };
-      responses[endpoint] = Array.isArray(listed) ? pages : pages[0];
+      const runs = [];
+      for (const fields of workflow_runs) {
+        const run = {
+          id: 0,
+          event: "push",
+          head_sha: head,
+          head_branch: fields.event === "pull_request" ? "fix" : "main",
+          path: ".github/workflows/ci.yml",
+          workflow_id: 7,
+          created_at: "2027-01-01T00:00:02Z",
+          run_started_at: "2027-01-01T00:00:02Z",
+          run_attempt: 1,
+          status: "completed",
+          conclusion: "success",
+          pull_requests:
+            fields.event === "pull_request"
+              ? [{ number: 7, base: { ref: "main" } }]
+              : [],
+          ...fields,
+        };
+        runs.push(run);
+        const jobPath = `${prefix}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`;
+        const legacy = responses[
+          `${prefix}/actions/runs/${run.id}/jobs?filter=all&per_page=100`
+        ] as
+          | { jobs: Record<string, unknown>[] }
+          | { jobs: Record<string, unknown>[] }[]
+          | undefined;
+        if (!responses[jobPath] && legacy) {
+          const paged = Array.isArray(legacy);
+          const raw = (paged ? (legacy[0]?.jobs ?? []) : legacy.jobs).filter(
+            (job) =>
+              job.run_attempt === undefined ||
+              job.run_attempt === run.run_attempt,
+          );
+          let tested = proofs[`ci-tested-tree-${run.id}`];
+          if (tested && /^[a-f0-9]{40}$/.test(tested) && !options.remote) {
+            const testedBase =
+              commits[0] === head
+                ? await git(
+                    ...author,
+                    "commit-tree",
+                    `${tested}^{tree}`,
+                    "-m",
+                    "tested base",
+                  )
+                : (commits[0] as string);
+            tested = await git(
+              ...author,
+              "commit-tree",
+              `${tested}^{tree}`,
+              "-p",
+              testedBase,
+              "-p",
+              head,
+              "-m",
+              "tested merge",
+            );
+          }
+          if (run.event === "pull_request" && tested) {
+            const baseline = [
+              "changes",
+              "budget (cost of a push)",
+              "watched workflows",
+              "server serves this commit",
+            ];
+            raw.push({
+              name: "changes",
+              conclusion: "success",
+              steps: [
+                completedStep(`Tested checkout ${tested}`),
+                completedStep("Ready CI plan: synchronize PR 7 into main"),
+              ],
+            });
+            raw.push(
+              ...baseline
+                .slice(1)
+                .map((name) => ({ name, conclusion: "success" })),
+            );
+            raw.push({
+              name: "verify",
+              conclusion: "success",
+              steps: [
+                completedStep("Require current ready validation"),
+                completedStep(
+                  `CI validation: synchronize PR 7 into main checkout ${tested}`,
+                ),
+                completedStep(
+                  `CI coverage: ${JSON.stringify([...new Set([...baseline, ...raw.filter((job) => job.conclusion === "success" && job.name !== "verify").map((job) => job.name)])])}`,
+                ),
+              ],
+            });
+          }
+          if (
+            run.event === "pull_request" &&
+            !raw.some((job) =>
+              String(job.name).startsWith("Validation event: "),
+            )
+          )
+            raw.push({
+              name: `Validation event: ready synchronize PR 7 at 2027-01-01T00:00:01Z into main base ${commits[0]}`,
+              conclusion: "skipped",
+            });
+          if (
+            raw.some(
+              (job) =>
+                job.conclusion === "failure" || job.conclusion === "cancelled",
+            ) &&
+            fields.conclusion === undefined
+          )
+            run.conclusion = "failure";
+          responses[jobPath] = {
+            total_count:
+              raw.length +
+              (paged
+                ? legacy.slice(1).reduce((n, page) => n + page.jobs.length, 0)
+                : 0),
+            jobs: raw.map((job, index) => ({
+              id: index + 1,
+              run_id: run.id,
+              run_attempt: run.run_attempt,
+              status: "completed",
+              head_sha: run.head_sha,
+              ...(job.name === "API spec"
+                ? {
+                    steps: [
+                      completedStep("The generated clients match the spec"),
+                      completedStep(
+                        "The live channels' breaking-change check works",
+                      ),
+                    ],
+                  }
+                : {}),
+              ...job,
+            })),
+          };
+        }
+        responses[`${prefix}/actions/runs/${run.id}`] ??= run;
+      }
+      responses[endpoint] = {
+        ...(data as object),
+        workflow_runs: runs,
+        total_count: runs.length,
+      };
     }
     let checkout = sha;
     if (options.merge) {
@@ -407,10 +556,11 @@ exec ${JSON.stringify(realGit)} "$@"
     }
     for (const [endpoint, response] of Object.entries(responses)) {
       const file = join(fixture, "responses", responseFile(endpoint));
-      writeFileSync(
-        `${file}.json`,
-        `${JSON.stringify(Array.isArray(response) ? response[0] : response)}\n`,
-      );
+      const payload =
+        Array.isArray(response) && !endpoint.includes("/timeline?")
+          ? response[0]
+          : response;
+      writeFileSync(`${file}.json`, `${JSON.stringify(payload)}\n`);
       writeFileSync(
         `${file}.slurp.json`,
         `${JSON.stringify(Array.isArray(response) ? response : [response])}\n`,
@@ -425,15 +575,24 @@ exec ${JSON.stringify(realGit)} "$@"
       JSON.stringify({
         before: "b".repeat(40),
         pull_request: {
+          number: 7,
+          draft: false,
           labels: [],
           head: { ref: "fix", sha, repo: { full_name: repository } },
-          base: { sha: options.base ?? commits[options.baseIndex ?? 0] },
+          base: {
+            ref: "main",
+            sha: options.base ?? commits[options.baseIndex ?? 0],
+          },
         },
       }),
     );
     const output = join(root, "outputs");
     const cli = Bun.spawn(
-      [process.execPath, join(ROOT, "scripts/ci-changes.ts"), "ci"],
+      [
+        process.execPath,
+        join(ROOT, "scripts/ci-changes.ts"),
+        options.workflow ?? "ci",
+      ],
       {
         cwd: repo,
         env: {
@@ -450,7 +609,7 @@ exec ${JSON.stringify(realGit)} "$@"
           GITHUB_REF:
             options.event === "push" ? "refs/heads/main" : "refs/pull/7/merge",
           GITHUB_RUN_ID: "2",
-          WORKFLOW_NAME: "CI",
+          WORKFLOW_NAME: options.workflow === "desktop" ? "Desktop" : "CI",
           GITHUB_OUTPUT: output,
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
@@ -2069,7 +2228,7 @@ async function partialResultsGovernFixedJobReuse(
           const run = (id: number, event: string) => ({
             id,
             event,
-            head_branch: event === "push" ? "main" : "feature",
+            head_branch: event === "push" ? "main" : "fix",
             path: ".github/workflows/ci.yml",
             run_attempt: state === "retry" ? 2 : 1,
             head_repository: { full_name: "CopilotKit/OpenBot" },
@@ -2098,7 +2257,10 @@ async function partialResultsGovernFixedJobReuse(
                     run_attempt: state === "retry" ? 2 : 1,
                   },
                 ];
-          const full = ALL_CI.map((name) => ({ name, conclusion: "success" }));
+          const full = [...new Set(ALL_CI)].map((name) => ({
+            name,
+            conclusion: "success",
+          }));
           return {
             [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
               { workflow_runs: [] },
@@ -2133,9 +2295,18 @@ async function partialResultsGovernFixedJobReuse(
       state,
       app_browser: String(!recovered),
     });
-    expect(result.suite).toBe("false");
-    expect(result.static).toBe("false");
-    expect(result.build).toBe("false");
+    const complete = !["failure", "cancelled", "unreadable"].includes(state);
+    expect({
+      state,
+      suite: result.suite,
+      static: result.static,
+      build: result.build,
+    }).toEqual({
+      state,
+      suite: "false",
+      static: String(!complete),
+      build: String(!complete),
+    });
   }
 }
 
@@ -2354,9 +2525,9 @@ describe("the checkout a passing run proves", () => {
         { event, head_branch, webkit: String(!covered) },
       );
       expect(result.partial).toBe("false");
-      expect(result.suite).toBe("false");
-      expect(result.static).toBe("false");
-      expect(result.build).toBe("false");
+      expect(result.suite).toBe(String(!covered));
+      expect(result.static).toBe(String(!covered));
+      expect(result.build).toBe(String(!covered));
     }
   });
 
@@ -2390,7 +2561,7 @@ describe("the checkout a passing run proves", () => {
       responses: () => ({}),
     });
   });
-  test("passing checks on later job pages remain reusable after partial reruns", async () => {
+  test("incomplete attempt pages cannot supply reusable jobs", async () => {
     const result = await actionsDecision({
       event: "pull_request",
       proof: true,
@@ -2409,11 +2580,11 @@ describe("the checkout a passing run proves", () => {
           ],
       }),
     });
-    expect(result.suite).toBe("false");
-    expect(result.app_browser).toBe("false");
-    expect(result.app_browser_webkit).toBe("false");
+    expect(result.suite).toBe("true");
+    expect(result.app_browser).toBe("true");
+    expect(result.app_browser_webkit).toBe("true");
   });
-  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", async () => {
+  test("first attempts and reruns with full current evidence reuse the checkout proof", async () => {
     const results = await Promise.all(
       [1, 2].map((attempt) =>
         actionsDecision({
@@ -2433,6 +2604,217 @@ describe("the checkout a passing run proves", () => {
       expect(result.static).toBe("false");
     }
   });
+
+  test("draft API coverage, a newer failed rerun and conflicting PR provenance all require fresh API validation", async () => {
+    for (const failure of [
+      "draft",
+      "newer attempt",
+      "different target",
+      "API steps skipped",
+    ] as const) {
+      const result = await actionsDecision({
+        event: "pull_request",
+        proof: true,
+        responses: (sha) => {
+          const passing = { ...prRun(1), id: 5 };
+          const later = {
+            ...prRun(2),
+            run_started_at: "2027-01-01T00:00:10Z",
+            conclusion: "failure",
+          };
+          const malformed =
+            failure === "draft"
+              ? { ...prRun(1), conclusion: "failure" }
+              : failure === "different target"
+                ? {
+                    ...prRun(1),
+                    pull_requests: [
+                      { number: 7, base: { ref: "another-target" } },
+                    ],
+                  }
+                : prRun(1);
+          const jobs = API_BASELINE_JOBS.map((item) =>
+            item.name === "API spec" && failure === "API steps skipped"
+              ? {
+                  ...item,
+                  steps: [
+                    {
+                      name: "The generated clients match the spec",
+                      status: "completed",
+                      conclusion: "skipped",
+                    },
+                  ],
+                }
+              : item,
+          );
+          return {
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              {
+                workflow_runs:
+                  failure === "newer attempt" ? [passing, later] : [malformed],
+              },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs },
+            "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          };
+        },
+        proofs: (commits) => ({ "ci-tested-tree-5": commits[0] as string }),
+      });
+      expect({
+        failure,
+        api: result.api,
+        policy: result.release_policy,
+      }).toEqual({ failure, api: "true", policy: "true" });
+    }
+  });
+
+  test("Desktop's planner rejects an older green Windows job after a failed rerun or retarget", async () => {
+    for (const kind of ["green", "rerun", "retarget"] as const) {
+      const result = await actionsDecision({
+        workflow: "desktop",
+        event: "pull_request",
+        commits: [{ "desktop/src-tauri/Cargo.toml": "fixture only" }],
+        responses: (sha) => {
+          const attempt = kind === "rerun" ? 2 : 1;
+          const run = {
+            ...prRun(attempt),
+            path: ".github/workflows/desktop.yml",
+            pull_requests: [
+              {
+                number: 7,
+                base: { ref: kind === "retarget" ? "harness-cc" : "main" },
+              },
+            ],
+            conclusion: kind === "rerun" ? "failure" : "success",
+          };
+          const step = (name: string) => ({
+            name,
+            status: "completed",
+            conclusion: "success",
+          });
+          const jobs = [
+            {
+              name: "changes",
+              conclusion: "success",
+              steps: [
+                step(`Desktop checkout: ${"d".repeat(40)} head ${sha}`),
+                step(
+                  `Ready Desktop plan: true true synchronize PR 7 into ${run.pull_requests[0]?.base.ref}`,
+                ),
+              ],
+            },
+            ...DESKTOP_RULES.flatMap((rule) => rule.checks).map((name) => ({
+              name,
+              conclusion: "success",
+              run_attempt: 1,
+            })),
+            ...(kind === "rerun"
+              ? [
+                  {
+                    name: "app / tests (windows, rust)",
+                    conclusion: "failure",
+                    run_attempt: 2,
+                  },
+                ]
+              : []),
+          ];
+          return {
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              { workflow_runs: [run] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs },
+          };
+        },
+      });
+      expect({ kind, app: result.app }).toEqual({
+        kind,
+        app: String(kind !== "green"),
+      });
+    }
+  });
+
+  for (const workflow of ["ci", "desktop"] as const) {
+    test(`${workflow} planner ignores a delayed validation from an earlier ready period and keeps the latest red`, async () => {
+      for (const failed of [true, false]) {
+        const output = await actionsDecision({
+          workflow,
+          event: "pull_request",
+          merge: true,
+          commits: [{ "desktop/src-tauri/Cargo.toml": "fixture only" }],
+          responses: (sha, commits) => {
+            const time = (seconds: string) => `2027-01-01T00:00:${seconds}Z`;
+            const step = (name: string) => ({
+              name,
+              status: "completed",
+              conclusion: "success",
+            });
+            const path = `.github/workflows/${workflow}.yml`;
+            const marker = (seconds: string) => ({
+              name: `Validation event: ready synchronize PR 7 at ${time(seconds)} into main base ${commits[0]}`,
+              conclusion: "skipped",
+            });
+            const jobs =
+              workflow === "ci"
+                ? API_BASELINE_JOBS
+                : [
+                    {
+                      name: "changes",
+                      conclusion: "success",
+                      steps: [
+                        step(`Desktop checkout: ${"d".repeat(40)} head ${sha}`),
+                        step(
+                          "Ready Desktop plan: true true synchronize PR 7 into main",
+                        ),
+                      ],
+                    },
+                    ...DESKTOP_RULES.flatMap((rule) => rule.checks).map(
+                      (name) => ({ name, conclusion: "success" }),
+                    ),
+                  ];
+            const fresh = {
+              ...prRun(1),
+              path,
+              id: 5,
+              created_at: time("16"),
+              conclusion: failed ? "failure" : "success",
+            };
+            const delayed = {
+              ...fresh,
+              id: 6,
+              conclusion: "success",
+              created_at: time("20"),
+            };
+            return {
+              [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+                { workflow_runs: [delayed, fresh] },
+              "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100":
+                { jobs: [...jobs, marker("16")] },
+              "repos/CopilotKit/OpenBot/actions/runs/6/jobs?filter=all&per_page=100":
+                { jobs: [...jobs, marker("08")] },
+              "repos/CopilotKit/OpenBot/issues/7/timeline?per_page=100&page=1":
+                [
+                  { event: "ready_for_review", created_at: time("08") },
+                  { event: "convert_to_draft", created_at: time("10") },
+                  { event: "ready_for_review", created_at: time("15") },
+                ],
+            };
+          },
+          proofs: (commits): Record<string, string> =>
+            workflow === "ci"
+              ? {
+                  "ci-tested-tree-5": commits.at(-1)!,
+                  "ci-tested-tree-6": commits.at(-1)!,
+                }
+              : {},
+        });
+        expect(
+          output[workflow === "ci" ? "api" : "app"],
+          `${workflow} red=${failed}`,
+        ).toBe(String(failed));
+      }
+    });
+  }
 
   test("a missing or malformed proof cannot stand in for a tested checkout", async () => {
     const results = await Promise.all(
@@ -2535,7 +2917,10 @@ describe("the checkout a passing run proves", () => {
     expect(result.static).toBe("false");
     expect(result.suite).toBe("false");
     expect(requests.filter((r) => r.startsWith("run download"))).toEqual([]);
-    expect(requests.length).toBeLessThanOrEqual(budget?.rest ?? 0);
+    const historical = requests.filter(
+      (request) => !request.includes("/pulls/7"),
+    );
+    expect(historical.length).toBeLessThanOrEqual(budget?.rest ?? 0);
   });
 
   const head = "a".repeat(40);
@@ -2990,8 +3375,10 @@ describe("the rules name the jobs the workflows run", () => {
       "reopened",
       "labeled",
       "ready_for_review",
+      "converted_to_draft",
+      "edited",
     ]);
-    expect(workflow.jobs.changes.if).toBeUndefined();
+    expect(workflow.jobs.changes.if).toContain("action == 'edited'");
     expect(workflow.jobs.verify.if).toBe("always()");
   });
   test("the cross-browser list runs each engine in a separate job, retaining both required results", () => {

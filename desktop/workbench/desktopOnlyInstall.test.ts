@@ -75,6 +75,7 @@ describe("a desktop-only install", () => {
       copy("desktop/package.json");
       copy("app/package.json");
       copy("tests/support");
+      copy("scripts/local-browser/policy.ts");
       // tests/support/each-test-starts-clean.ts empties the memory this keeps in place of browser
       // storage. The release jobs check out the whole tree, so it is there, and it imports nothing.
       copy("shared/browser-storage.ts");

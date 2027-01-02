@@ -24,7 +24,12 @@ setDefaultTimeout(15_000);
 const ROOT = join(import.meta.dir, "..");
 const FIXTURES = join(import.meta.dir, "verify-failures.fixtures");
 
-type Step = { name?: string; run?: string; env?: Record<string, string> };
+type Step = {
+  name?: string;
+  if?: string;
+  run?: string;
+  env?: Record<string, string>;
+};
 type Job = { name?: string; steps?: Step[] };
 const ci = Bun.YAML.parse(
   readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
@@ -81,6 +86,45 @@ function verify(results: string, fixture?: string) {
 }
 
 describe("verify names what failed", () => {
+  test("verify still reports on failed runs once either checkout has brought the helper", () => {
+    const condition = (step?.if ?? "")
+      .replace(/^\$\{\{\s*|\s*\}\}\s*$/g, "")
+      .replace(/steps\.([\w-]+)/g, 'steps["$1"]');
+    const enabled = new Function(
+      "always",
+      "steps",
+      "hashFiles",
+      "github",
+      `return Boolean(${condition});`,
+    );
+    const report = (
+      first: string,
+      retry: string,
+      helper = true,
+      action = "synchronize",
+      changes: object = {},
+    ) =>
+      enabled(
+        () => true,
+        {
+          "checkout-2": { outcome: first },
+          "verify-checkout-retry": { outcome: retry },
+        },
+        (path: string) => (helper && path === "scripts/gh.sh" ? "hash" : ""),
+        { event_name: "pull_request", event: { action, changes } },
+      );
+    expect(report("success", "skipped")).toBe(true);
+    expect(report("failure", "success")).toBe(true);
+    // A partial failed checkout can leave files behind. Those are not proof of a checkout.
+    expect(report("failure", "failure")).toBe(false);
+    expect(report("skipped", "skipped")).toBe(false);
+    expect(report("success", "skipped", false)).toBe(false);
+    expect(report("success", "skipped", true, "edited")).toBe(false);
+    expect(report("success", "skipped", true, "edited", { base: {} })).toBe(
+      true,
+    );
+  });
+
   test("the job that stopped the run is named in full, with its step, and nothing it stopped is (#2706)", () => {
     const run = verify(
       "success cancelled cancelled cancelled success cancelled cancelled cancelled cancelled failure skipped cancelled cancelled cancelled cancelled cancelled skipped skipped",

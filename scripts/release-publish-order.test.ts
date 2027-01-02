@@ -337,8 +337,10 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
     "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
   expect(ci.concurrency).toEqual({
     group: expression(
-      `${fork} && format('ci-{0}-forks', github.workflow) || ` +
-        "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
+      "(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) && " +
+        "format('metadata-{0}', github.run_id) || " +
+        `(${fork} && format('ci-{0}-forks', github.workflow) || ` +
+        "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref))",
     ),
     // Only a newer push, or a person's full-ci or release-blocker label, replaces the run in
     // progress; anything else on the same commit waits for it (scripts/workflow-concurrency.test.ts).

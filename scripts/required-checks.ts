@@ -49,6 +49,7 @@ export type Listed = {
     posted?: string;
     stops?: boolean;
     ruleset?: string;
+    integration_id?: number;
   }[];
 };
 
@@ -64,7 +65,9 @@ export type Ruleset = {
   }[];
   rules?: {
     type: string;
-    parameters?: { required_status_checks?: { context: string }[] };
+    parameters?: {
+      required_status_checks?: { context: string; integration_id?: number }[];
+    };
   }[];
 };
 
@@ -156,6 +159,22 @@ export function problems(
       out.push(
         `${LIST} does not match ${label} (${required.join(", ") || "nothing required"}).${notListed.length ? ` Required but not listed: ${notListed.join(", ")}.` : ""}${notRequired.length ? ` Listed but not required: ${notRequired.join(", ")}.` : ""} Change the list or the ruleset so they agree.`,
       );
+    const sources = (ruleset.rules ?? [])
+      .filter((rule) => rule.type === "required_status_checks")
+      .flatMap((rule) => rule.parameters?.required_status_checks ?? []);
+    for (const check of own.checks) {
+      if (
+        check.integration_id !== undefined &&
+        !sources.some(
+          (source) =>
+            source.context === check.context &&
+            source.integration_id === check.integration_id,
+        )
+      )
+        out.push(
+          `${check.context} in ${label} does not require integration ${check.integration_id}.`,
+        );
+    }
     const who = bypassers(ruleset);
     const posted = own.checks.filter((check) => check.posted !== undefined);
     if (posted.length && who.length)

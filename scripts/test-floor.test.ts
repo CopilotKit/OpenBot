@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
   mkdir,
@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import {
   MINIMUM_TESTS,
   parseShard,
@@ -415,21 +416,89 @@ describe("CI's wiring of the shards to the total", () => {
     );
   });
 
-  // Skipped would read as a pass to anything that requires the check. It is skipped only when
-  // `changes` found the suite was not needed, and then no shard ran either.
+  // A ready run skips the total only when the suite was not selected. A deferred draft skips
+  // both shards and total; the required verify gate rejects that run (ci-ready.test.ts).
   test("the total is the `tests` check, runs even when a shard failed, and verify needs it", () => {
     const total = jobs["test-total"]!;
     expect(total.name).toBe("tests");
     expect(total.needs).toEqual(["changes", "test"]);
-    expect(total.if).toBe("always() && needs.changes.outputs.suite == 'true'");
+    expect(total.if).toBe(
+      "always() && needs.changes.outputs.suite == 'true' && needs.changes.outputs.draft != 'true'",
+    );
     // The shards also wait for `format, lint, types` (scripts/ci-settle.test.ts); skipped after it
     // failed, they leave the total red, never skipped.
     expect(jobs.test!.if).toBe(
-      "needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')",
+      "needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped') && needs.changes.outputs.draft != 'true'",
     );
     expect(jobs.verify!.needs).toContain("test-total");
     expect(jobs.verify!.needs).toContain("test");
     expect(jobs.verify!.needs).toContain("changes");
+  });
+
+  test("deferral never skips the selected ready suite's failed or missing shard aggregate", () => {
+    function enabled(
+      id: string,
+      draft: boolean,
+      suite: boolean,
+      shards: string,
+      cancelled = false,
+    ) {
+      const statuses = new Map(
+        Object.entries({ always: true, cancelled }).map(([name, value]) => [
+          name,
+          {
+            name,
+            minArgs: 0,
+            maxArgs: 0,
+            call: () => new data.BooleanData(value),
+          },
+        ]),
+      );
+      const tree = new Parser(
+        new Lexer(jobs[id]!.if!).lex().tokens,
+        ["needs"],
+        [...statuses.values()],
+      ).parse();
+      const context = JSON.parse(
+        JSON.stringify({
+          needs: {
+            changes: {
+              result: "success",
+              outputs: { suite: String(suite), draft: String(draft) },
+            },
+            static: { result: "success" },
+            test: { result: shards },
+          },
+        }),
+        data.reviver,
+      ) as data.Dictionary;
+      return (
+        new Evaluator(tree, context, statuses).evaluate().coerceString() ===
+        "true"
+      );
+    }
+    for (const result of ["success", "failure", "cancelled", "skipped", ""]) {
+      for (const cancelled of [false, true]) {
+        // always() still runs the total on ready validations, including cancelled runs.
+        expect(enabled("test-total", false, true, result, cancelled)).toBe(
+          true,
+        );
+        expect(enabled("test-total", true, true, result, cancelled)).toBe(
+          false,
+        );
+        expect(enabled("test-total", false, false, result, cancelled)).toBe(
+          false,
+        );
+      }
+      if (result !== "success")
+        expect(totalOfShards(result, fourShards).pass).toBe(false);
+    }
+    expect(enabled("test", true, true, "skipped")).toBe(false);
+    expect(enabled("test", false, true, "skipped")).toBe(true);
+    expect(enabled("test", false, true, "skipped", true)).toBe(false);
+    expect(enabled("test", false, false, "skipped")).toBe(false);
+    // Even a successful shard result cannot conceal missing count records.
+    expect(totalOfShards("success", fourShards.slice(0, 3)).pass).toBe(false);
   });
 });
 

@@ -20,6 +20,7 @@ const ROOT = join(import.meta.dir, "..");
 const WORKFLOWS = join(ROOT, ".github/workflows");
 
 type Job = {
+  if?: string;
   name?: string;
   "runs-on"?: unknown;
   uses?: string;
@@ -187,7 +188,11 @@ describe("every job CI watches has a budget under its time limit", () => {
       const budget = budgets[workflow];
       const problems: string[] = [];
       for (const [id, job] of Object.entries(read(file as string).jobs)) {
-        if (job["runs-on"] === undefined) continue;
+        if (
+          job["runs-on"] === undefined ||
+          job.if === `${EXPRESSION} !always() }}`
+        )
+          continue;
         const limit = limitOf(job["timeout-minutes"]);
         for (const name of names(id, job)) {
           const allowed = budget?.jobs[name];

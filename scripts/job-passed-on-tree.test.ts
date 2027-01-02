@@ -265,7 +265,11 @@ for (const { file, checks } of SIGNING) {
     );
     expect(jobs.checks?.needs).toBe("reuse");
     expect(jobs.checks?.if).toBe(
-      expression("!cancelled() && needs.reuse.outputs.passed != 'true'"),
+      expression(
+        "!cancelled() && needs.reuse.outputs.passed != 'true' && " +
+          "(github.event_name != 'pull_request' || (toJSON(github.event.pull_request.draft) == 'false' && " +
+          "(github.event.action != 'edited' || !!github.event.changes.base)))",
+      ),
     );
     // Signing runs beside the regressions, so its approval is asked for at the start of the run
     // (scripts/release-signing-approval.test.ts); what is signed is attached only after they passed.

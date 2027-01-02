@@ -134,6 +134,13 @@ export function aggregate(name: string): boolean {
   return AGGREGATES.has(own) || /^verify \(.+\)$/.test(own);
 }
 
+function ranCode(job: Job) {
+  return !job.steps?.some(
+    (step) =>
+      step.name === "Metadata-only PR edit" && step.conclusion === "success",
+  );
+}
+
 /**
  * The jobs that failed in an earlier attempt of this run and passed in its latest: the same commit,
  * the same inputs, a different result. The failed attempt's job is returned, for its log.
@@ -142,7 +149,10 @@ export function flakyInRun(jobs: Job[], latestAttempt: number): Job[] {
   const passed = new Set(
     jobs
       .filter(
-        (j) => j.run_attempt === latestAttempt && j.conclusion === "success",
+        (j) =>
+          j.run_attempt === latestAttempt &&
+          j.conclusion === "success" &&
+          ranCode(j),
       )
       .map((j) => j.name),
   );
@@ -152,6 +162,7 @@ export function flakyInRun(jobs: Job[], latestAttempt: number): Job[] {
       job.run_attempt < latestAttempt &&
       job.conclusion === "failure" &&
       passed.has(job.name) &&
+      ranCode(job) &&
       !aggregate(job.name)
     ) {
       flaky.set(job.name, job);
@@ -206,7 +217,9 @@ export function oneOutage(tests: string[]): boolean {
  */
 export function flakyAcrossRuns(current: Job[], earlier: Job[][]): Job[] {
   const passed = new Set(
-    current.filter((j) => j.conclusion === "success").map((j) => j.name),
+    current
+      .filter((j) => j.conclusion === "success" && ranCode(j))
+      .map((j) => j.name),
   );
   const flaky = new Map<string, Job>();
   for (const jobs of earlier) {
@@ -214,6 +227,7 @@ export function flakyAcrossRuns(current: Job[], earlier: Job[][]): Job[] {
       if (
         job.conclusion === "failure" &&
         passed.has(job.name) &&
+        ranCode(job) &&
         !aggregate(job.name)
       )
         flaky.set(job.name, job);
@@ -842,8 +856,12 @@ async function main() {
     // `created_at`, which GraphQL's check runs do not have. Then, and outside a tick, by REST.
     const wholeRun =
       recorded && run.conclusion === "success" && run.run_attempt === 1;
+    const guardRun =
+      run.name === "Guards on main's tip" && run.event === "pull_request";
     const jobs =
-      (wholeRun ? undefined : prefetched(run.id, run.run_attempt)?.jobs) ??
+      (wholeRun || guardRun
+        ? undefined
+        : prefetched(run.id, run.run_attempt)?.jobs) ??
       jobsOf(repository, run.id);
     const latest = run.run_attempt;
     const where = `[run ${run.id}, attempt ${latest}](${run.html_url}/attempts/${latest}) on ${run.event === "pull_request" ? "a pull request" : run.head_branch}, commit ${run.head_sha.slice(0, 10)}`;
@@ -866,7 +884,8 @@ async function main() {
           current,
           earlierRuns.map(
             (r) =>
-              prefetched(r.id, r.run_attempt)?.jobs ?? jobsOf(repository, r.id),
+              (guardRun ? undefined : prefetched(r.id, r.run_attempt)?.jobs) ??
+              jobsOf(repository, r.id),
           ),
         ).filter((j) => !flaky.some((f) => f.name === j.name)),
       );

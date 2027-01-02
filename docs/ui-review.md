@@ -15,18 +15,16 @@ under `app/tests` and render the production component with the app stylesheet, i
 upstream skill suggests a scratch route. Reuse test fixtures when possible.
 [State Machine](../.claude/skills/state-machine/SKILL.md)
 
-To inspect approvals, install dependencies with the Bun version pinned in `package.json`, then run
-the repository's browser test. If the browser binaries are absent, run
-`bunx playwright-core install chromium webkit` first.
+On macOS, run the approval fixture in the [isolated Docker guest](../scripts/local-browser/README.md).
+Select one engine and give the full test title.
 
 ```sh
-bun scripts/generate-app-config.ts
-OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit \
-  OPENBOT_APP_SHOTS=/tmp/openbot-approval-states \
-  bun test app/tests/approval-answered-layout.test.tsx -t 'approval state and viewport review'
+bun --no-env-file scripts/local-browser/run.ts app/tests/approval-answered-layout.test.tsx chromium \
+  'approval state and viewport review > renders pending, allowed once and denied together in chromium'
 ```
 
-Open the `approval-states-*.png` captures. Each page shows the pending card with a long tool name
+For a separate authorized screenshot run in a suitable environment, the fixture writes
+`approval-states-*.png` when `OPENBOT_APP_SHOTS` names an output directory. Each page shows the pending card with a long tool name
 and omitted tool arguments, then the expanded Allowed once and Denied cards. The fixture serves
 deterministic reads. At 390 px in light mode it also delays a simulated approval submission, then
 returns a failure. The `submitting` and `submission-failed` captures show those states without sending
@@ -39,9 +37,8 @@ button deliberately oversized in the browser to check that the measurement can c
 
 Invoke `viewport-audit` with the affected route and the states behind its menus, sheets and
 dialogs. Use a local test account and skip destructive actions. Scope a whole-app sweep
-explicitly. OpenBot ships `playwright-core`. Use the project's browser tests or an existing
-Playwright browser session for the sweep. The upstream sweep helper expects the full `playwright`
-package. [Viewport Audit](../.claude/skills/viewport-audit/SKILL.md)
+explicitly. On macOS, use the Docker guest for supported fixtures. Record any viewport audit
+that requires a separately authorized environment. [Viewport Audit](../.claude/skills/viewport-audit/SKILL.md)
 
 - Check 320, 390, 768 and 1280 CSS pixels and both sides of any breakpoint the surface uses.
 - Include light and dark mode, a skin and 200% text resize. Review relevant zoom results separately

@@ -17,7 +17,10 @@ name: Supersede
 # It checks nothing out and runs no pull request's code. It reads runs through the API and cancels
 # by exact id: only runs of the same pull request (the same head branch, from this repository),
 # only of older heads (another head commit, created before the run that started this), never the
-# run that started this, and never a fork's.
+# run that started this, and never a fork's. Run ordering alone is not PR ordering: delayed events
+# and force pushes can revisit an older head. Resolve one open PR and require the trigger's head
+# to still be current, then recheck before each cancel. Missing or ambiguous metadata cancels nothing.
+# Native concurrency still applies before this helper runs; this cannot undo its cancellations.
 on:
   workflow_run:
     workflows: [CI, Desktop, Desktop upgrade]
@@ -49,6 +52,8 @@ jobs:
     permissions:
       # To list runs and force-cancel them.
       actions: write
+      # Confirm live PR identity before cancelling an obsolete run.
+      pull-requests: read
     steps:
       - name: Force-cancel the runs of the pull request's older heads
         env:
@@ -69,6 +74,15 @@ jobs:
             out=$(mktemp)
             err=$(mktemp)
             for ((attempt = 1; attempt <= attempts; attempt++)); do
+              # A retried cancellation must not use the identity checked before its backoff.
+              if [ "$attempt" -gt 1 ] && [ "${4:-}" = POST ]; then
+                if ! recheck; then
+                  status=1
+                  : >"$out"
+                  : >"$err"
+                  break
+                fi
+              fi
               "$@" >"$out" 2>"$err" && status=0 || status=$?
               if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error' "$err"; then
                 break
@@ -99,13 +113,105 @@ jobs:
             echo "::warning::A branch name with a quote or a backslash is not looked up, so no run is cancelled: $HEAD_BRANCH"
             exit 0
           fi
-          older=$(retry gh api -X GET "repos/$REPOSITORY/actions/runs" \
-            -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=100 \
-            --jq ".workflow_runs[] | select(.id < $TRIGGER and .status != \"completed\" and .head_sha != \"$HEAD_SHA\" and .head_branch == \"$HEAD_BRANCH\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.path | split(\"@\")[0])\"") \
-            || { echo "::warning::Could not list the pull request's runs."; exit 0; }
-          [ -n "$older" ] || { echo "No run of an older head is left."; exit 0; }
-          while read -r id path; do
-            [ -n "${id:-}" ] || continue
+          # Include closed PRs: an empty run association needs a unique branch history. Reused
+          # branches require explicit run associations; a full page cannot prove uniqueness.
+          read_pull() {
+            retry gh api -X GET "repos/$REPOSITORY/pulls" \
+              -f "head=${REPOSITORY%%/*}:$HEAD_BRANCH" -f state=all -f per_page=100
+          }
+          current=$(read_pull) \
+            || { echo "::warning::Could not resolve the current pull request."; exit 0; }
+          identity=$(jq -ce --arg sha "$HEAD_SHA" --arg branch "$HEAD_BRANCH" --arg repo "$REPOSITORY" '
+            if type == "array" and length < 100 then (length == 1) as $unique |
+              map(select(.state == "open")) | if length == 1 then .[0] | select(
+              .state == "open" and .head.sha == $sha and .head.ref == $branch and
+              .head.repo.full_name == $repo and .base.repo.full_name == $repo and
+              (.number | type == "number" and . > 0) and
+              (.base.ref | type == "string" and length > 0) and
+              (.base.sha | test("^[0-9a-f]{40}$")) and
+              (.created_at | test("^[0-9T:Z-]+$"))) |
+              {number, created_at, unique: $unique, head: .head.sha, base: {ref: .base.ref, sha: .base.sha}}
+              else empty end else empty end
+          ' <<< "$current") \
+            || { echo "::warning::No unique current PR for this branch and head; nothing is cancelled."; exit 0; }
+          trigger=$(retry gh api "repos/$REPOSITORY/actions/runs/$TRIGGER") \
+            || { echo "::warning::Could not verify the trigger run."; exit 0; }
+          jq -e --argjson identity "$identity" --argjson id "$TRIGGER" --arg sha "$HEAD_SHA" \
+            --arg branch "$HEAD_BRANCH" --arg repo "$REPOSITORY" '
+            .id == $id and .event == "pull_request" and .run_attempt == 1 and
+            .head_sha == $sha and .head_branch == $branch and .head_repository.full_name == $repo and
+            (.created_at | type == "string") and .created_at >= $identity.created_at and
+            (.pull_requests | type == "array" and (length > 0 or $identity.unique) and all(.number == $identity.number))
+          ' <<< "$trigger" >/dev/null \
+            || { echo "::warning::Trigger identity changed or is ambiguous; nothing is cancelled."; exit 0; }
+          # A requested workflow_run does not carry the PR activity type. Read job admission
+          # in the requested attempt before treating it as a cancellation signal. An empty or
+          # skipped plan cancels nothing. Native concurrency and CI's admitted planner also
+          # clean up older heads once the new run can proceed.
+          case "$(jq -r '.path | split("@")[0]' <<< "$trigger")" in
+            .github/workflows/ci.yml|.github/workflows/desktop.yml) plan=changes ;;
+            .github/workflows/desktop-upgrade.yml) plan='still a draft' ;;
+            *) exit 0 ;;
+          esac
+          admitted=$(retry gh api "repos/$REPOSITORY/actions/runs/$TRIGGER/attempts/1/jobs?per_page=100") || exit 0
+          jq -e --arg plan "$plan" '
+            .total_count == (.jobs | length) and
+            ([.jobs[] | select(.name == $plan and
+              (.status == "queued" or .status == "in_progress" or .conclusion == "success"))] | length == 1)
+          ' <<< "$admitted" >/dev/null || exit 0
+          # This predicate is used for the list and again on the fresh candidate. It never relies
+          # on commit ancestry (a force push may replace history), nor on run ordering alone.
+          # shellcheck disable=SC2016 # These are jq variables, bound with --arg below.
+          eligible='def eligible:
+            .event == "pull_request" and .head_repository.full_name == $repo and .head_branch == $branch and
+            (.id | type == "number") and .id < $trigger.id and
+            (.head_sha | test("^[0-9a-f]{40}$")) and .head_sha != $sha and
+            (.status | IN("queued", "in_progress", "waiting", "pending", "requested")) and
+            (.created_at | type == "string") and
+            .created_at >= $identity.created_at and .created_at <= $trigger.created_at and
+            (.pull_requests | type == "array" and (length > 0 or $identity.unique) and all(.number == $identity.number));'
+          runs=$(retry gh api -X GET "repos/$REPOSITORY/actions/runs" \
+            -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=100) \
+            || { echo "::warning::Could not list the pull request runs."; exit 0; }
+          older=$(jq -er --argjson trigger "$trigger" --argjson identity "$identity" \
+            --arg sha "$HEAD_SHA" --arg branch "$HEAD_BRANCH" --arg repo "$REPOSITORY" \
+            "$eligible"'.workflow_runs[] | select(eligible) | .id' <<< "$runs") \
+            || { echo "No verified obsolete run on this page; missing or ambiguous associations are left alone."; exit 0; }
+          recheck() {
+            candidate=$(retry gh api "repos/$REPOSITORY/actions/runs/$id") \
+              || { echo "::warning::Could not recheck run $id; leaving it alone."; return 1; }
+            jq -e --argjson trigger "$trigger" --argjson identity "$identity" --argjson id "$id" \
+              --arg sha "$HEAD_SHA" --arg branch "$HEAD_BRANCH" --arg repo "$REPOSITORY" \
+              "$eligible"'.id == $id and eligible' <<< "$candidate" >/dev/null \
+              || { echo "::warning::Run $id is no longer provably obsolete; leaving it alone."; return 1; }
+            path=$(jq -er '.path | split("@")[0]' <<< "$candidate") || return 1
+            # Only the audited PR validation paths; release/manual/signing events never qualify.
+            case "$path" in
+              .github/workflows/ci.yml|.github/workflows/desktop.yml|.github/workflows/desktop-upgrade.yml|\
+              .github/workflows/desktop-macos-signing.yml|.github/workflows/desktop-signing.yml|\
+              .github/workflows/guards.yml|.github/workflows/main-is-green.yml|.github/workflows/release-note.yml|\
+              .github/workflows/release-freeze-check.yml|.github/workflows/security_zizmor.yml|\
+              .github/workflows/model-lock.yml|.github/workflows/model-lifecycle.yml) ;;
+              *) return 1 ;;
+            esac
+            current=$(read_pull) \
+              || { echo "::warning::Could not recheck the pull request; stopping cancellation."; return 1; }
+            jq -e --argjson identity "$identity" --arg branch "$HEAD_BRANCH" --arg repo "$REPOSITORY" '
+              type == "array" and length < 100 and ((length == 1) == $identity.unique) and
+              (map(select(.state == "open")) | length == 1 and (.[0] |
+                .number == $identity.number and .created_at == $identity.created_at and .state == "open" and
+                .head.sha == $identity.head and .head.ref == $branch and .head.repo.full_name == $repo and
+                .base.repo.full_name == $repo and .base.ref == $identity.base.ref and .base.sha == $identity.base.sha))
+            ' <<< "$current" >/dev/null \
+              || { echo "::warning::PR identity, head or base changed; stopping cancellation."; return 1; }
+          }
+          while read -r id; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            recheck || continue
+            if jq -e '.pull_requests | length == 0' <<< "$candidate" >/dev/null; then
+              echo "Run $id has no PR association; verified its unique branch history and creation interval."
+            fi
+            # retry calls recheck again before every repeated write.
             if retry gh api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
               echo "Force-cancelled run $id ($path): its head is no longer the pull request's."
             else

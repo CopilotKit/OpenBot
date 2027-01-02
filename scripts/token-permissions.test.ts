@@ -107,8 +107,15 @@ function scopesOf(code: string): Map<string, Level> {
   for (const raw of joined.split("\n")) {
     const line = raw.trim();
     if (/^(\/\/|\*|\/\*|#)/.test(line)) continue;
-    for (const m of line.matchAll(PATH))
-      need(SCOPE_OF_PATH[m[1] as string] as string, "read");
+    for (const m of line.matchAll(PATH)) {
+      const tail = line.slice((m.index ?? 0) + m[0].length);
+      const timeline =
+        m[1] === "issues" && /^\/(?:\$\{[^}]+\}|\d+)\/timeline\b/.test(tail);
+      need(
+        timeline ? "issue-timeline" : (SCOPE_OF_PATH[m[1] as string] as string),
+        "read",
+      );
+    }
     // `--repo owner/name` is a call to another repository.
     if (/--repo\s+["']?[\w-]+\/[\w-]+/.test(line)) continue;
     for (const m of line.matchAll(COMMAND)) {
@@ -210,6 +217,12 @@ function grants(
   scope: string,
   level: Level,
 ): boolean {
+  // GitHub's issue timeline endpoint accepts either read scope.
+  if (scope === "issue-timeline")
+    return (
+      grants(permissions, "issues", level) ||
+      grants(permissions, "pull-requests", level)
+    );
   // No block: the repository's default, which this test doesn't judge.
   if (permissions === undefined) return true;
   if (typeof permissions === "string")
@@ -282,6 +295,22 @@ describe("the run's token has a scope for every call made with it", () => {
       ...of("gh pr list --repo CopilotKit/OpenBot --state open"),
       ...of(`// reads repos/${v("repository")}/pulls/1`),
     ]).toEqual([]);
+  });
+
+  test("the lifecycle endpoint can use the existing pull-request read grant", () => {
+    const calls = scopesOf(
+      "lifecycle(`repos/$REPOSITORY/issues/7/timeline`, get)",
+    );
+    expect([...calls]).toEqual([["issue-timeline", "read"]]);
+    expect([
+      ...scopesOf('gh api "repos/$REPOSITORY/issues/7/timeline?per_page=100"'),
+    ]).toEqual([["issue-timeline", "read"]]);
+    expect(grants({ "pull-requests": "read" }, "issue-timeline", "read")).toBe(
+      true,
+    );
+    expect(grants({ issues: "read" }, "issue-timeline", "read")).toBe(true);
+    expect(grants({ contents: "read" }, "issue-timeline", "read")).toBe(false);
+    expect(grants({ "pull-requests": "read" }, "issues", "read")).toBe(false);
   });
 
   test("a write needs write: read alone, or write in another scope, is not enough", () => {

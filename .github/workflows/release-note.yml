@@ -7,9 +7,8 @@ name: Release note
 # note. And the pull request's own text names nothing that is not public (scripts/public-text.ts
 # text): a squash merge makes its title and description the commit message on main.
 #
-# A required check of its own (`release note`, beside CI's `verify`), apart from CI: editing a
-# description starts this workflow alone and re-reads the note in seconds, and never re-runs or
-# cancels CI's run. A newer edit or push replaces a check still running, in this group only.
+# A required check of its own (`release note`, beside CI's `verify`): editing a description
+# re-reads the note in seconds. A text edit has its own group and starts no code validation.
 #
 # It can be dispatched by hand on a branch with its pull request's number. A ruleset never counts a
 # dispatched run: a bot's pull request gets this check by being opened with the CI App's token
@@ -30,7 +29,7 @@ concurrency:
   # A dispatch is never cancelled, in a group of its own: it is the only run a bot's pull request
   # gets. Only a newer push ends the run in progress; an edit, a reopen, marking ready or a re-run
   # on the same commit waits for it (scripts/workflow-concurrency.test.ts).
-  group: release-note-${{ github.event_name == 'pull_request' && 'pull' || 'dispatch' }}-${{ github.event.pull_request.number || inputs.pull_request }}
+  group: ${{ github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base && format('metadata-{0}-', github.run_id) || '' }}release-note-${{ github.event_name == 'pull_request' && 'pull' || 'dispatch' }}-${{ github.event.pull_request.number || inputs.pull_request }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs

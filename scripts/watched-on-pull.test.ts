@@ -12,10 +12,26 @@
  * pull request never runs, fails this test.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DESKTOP_CHECKS } from "./desktop-ci-jobs";
 import { type Run, WATCHED, WATCHED_STATUSES } from "./main-is-green";
-import { type Job, judge, OWN, others, verdict } from "./watched-on-pull";
+import {
+  desktopPaths,
+  type Job,
+  judge,
+  OWN,
+  others,
+  verdict,
+} from "./watched-on-pull";
 
 setDefaultTimeout(15_000);
 
@@ -174,6 +190,322 @@ describe("a watched workflow's run on the pull request's head", () => {
   });
 });
 
+test("the full merge diff selects Desktop after a rename away and a later unrelated push", () => {
+  const { on } = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/desktop.yml"), "utf8"),
+  ) as { on: { pull_request: { paths: string[] } } };
+  const cwd = mkdtempSync(join(tmpdir(), "openbot-desktop-selection-"));
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd },
+    );
+  const write = (path: string) => writeFileSync(join(cwd, path), path);
+  try {
+    git("init", "-q", "-b", "main");
+    mkdirSync(join(cwd, "desktop"));
+    write("desktop/test.rs");
+    git("add", ".");
+    git("commit", "-qm", "base");
+    git("switch", "-qc", "feature");
+    git("mv", "desktop/test.rs", "moved.rs");
+    git("commit", "-qm", "move Desktop file out of scope");
+    write("later.txt");
+    git("add", ".");
+    git("commit", "-qm", "unrelated later push");
+    expect(desktopPaths(on.pull_request.paths, cwd)).toBe(false); // Just the latest commit.
+    git("switch", "-q", "main");
+    git("merge", "--no-ff", "-qm", "test merge", "feature");
+    expect(desktopPaths(on.pull_request.paths, cwd)).toBe(true);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Desktop on the same SHA needs the current ready attempt for the current target", async () => {
+  const pull = {
+    number: 4112,
+    state: "open",
+    draft: false,
+    head: { sha: HEAD, ref: "feature", repo: { full_name: REPO } },
+    base: { ref: "main", sha: "b".repeat(40) },
+  };
+  const readyAt = "2027-01-01T00:00:10Z";
+  const formerReadyAt = "2027-01-01T00:00:06Z";
+  const receipt = (kind: string, action: string, at: string) =>
+    `Validation event: ${kind} ${action} PR 4112 at ${at} into main base ${pull.base.sha}`;
+  const timeline = [
+    { event: "ready_for_review", created_at: formerReadyAt },
+    { event: "convert_to_draft", created_at: "2027-01-01T00:00:08Z" },
+    { event: "ready_for_review", created_at: readyAt },
+  ];
+  const base = {
+    ...runs4112[0],
+    path: ".github/workflows/desktop.yml",
+    workflow_id: 7,
+    head_branch: pull.head.ref,
+    head_repository: pull.head.repo,
+    head_sha: HEAD,
+    event: "pull_request",
+    run_attempt: 1,
+    status: "completed",
+    conclusion: "success",
+  };
+  const stale = {
+    ...base,
+    id: 100,
+    created_at: "2027-01-01T00:00:05Z",
+    pull_requests: [{ number: 4112, base: { ref: "harness-cc" } }],
+  };
+  const skipped = {
+    ...base,
+    id: 101,
+    display_title: receipt("metadata", "edited", readyAt),
+    created_at: readyAt,
+    pull_requests: [{ number: 4112, base: { ref: "main" } }],
+  };
+  const ready = {
+    ...skipped,
+    id: 102,
+    display_title: receipt("ready", "ready_for_review", readyAt),
+  };
+  const red = {
+    ...ready,
+    id: 104,
+    created_at: "2027-01-01T00:00:11Z",
+    conclusion: "failure",
+  };
+  const delayed = {
+    ...ready,
+    id: 105,
+    created_at: "2027-01-01T00:00:20Z",
+    display_title: receipt("ready", "ready_for_review", formerReadyAt),
+  };
+  const step = (name: string) => ({
+    name,
+    status: "completed",
+    conclusion: "success",
+  });
+  const plan = {
+    name: "changes",
+    conclusion: "success",
+    steps: [
+      step("Ready Desktop plan: true true ready_for_review PR 4112 into main"),
+      step(`Desktop checkout: ${"d".repeat(40)} head ${HEAD}`),
+    ],
+  };
+  const jobs = [
+    plan,
+    ...[...DESKTOP_CHECKS.core, ...DESKTOP_CHECKS.app].map((name) => ({
+      name,
+      conclusion: "success",
+    })),
+  ];
+  const ambiguity = {
+    ...ready,
+    id: 103,
+    conclusion: "failure",
+    pull_requests: [{ number: 4112 }],
+  };
+  let clock = 0;
+  let looks = 0;
+  const paths: string[] = [];
+  let includeAmbiguity = false;
+  let incomplete = false;
+  let wrongAttempt = false;
+  let missingSchema = false;
+  let replayEarlierReady = false;
+  let includeRed = false;
+  let omit: string | undefined;
+  const options: NonNullable<Parameters<typeof judge>[2]> = {
+    desktop: {
+      pull,
+      expected: true,
+      history: timeline,
+    },
+    get: <T>(path: string) => {
+      paths.push(path);
+      if (path.endsWith("/runs/102")) return ready as T;
+      if (path.endsWith("/runs/105")) return delayed as T;
+      if (path.endsWith("/pulls/4112")) return pull as T;
+      if (path.includes("/timeline?")) return timeline as T;
+      const id = Number(path.match(/runs\/(\d+)\/attempts/)?.[1]);
+      if (id) {
+        const marker = {
+          name: "Validation event schema v2",
+          conclusion: "skipped",
+        };
+        const rows = [
+          ...(!missingSchema || id === 101 ? [marker] : []),
+          ...(id === 101
+            ? []
+            : id === 103 || id === 104
+              ? [{ name: "changes", conclusion: "failure" }]
+              : jobs.filter((job) => job.name !== omit)),
+        ];
+        return {
+          jobs: rows.map((job, index) => ({
+            id: index + 1,
+            status: "completed",
+            run_id: id,
+            run_attempt: wrongAttempt ? 2 : 1,
+            head_sha: HEAD,
+            ...job,
+          })),
+          total_count: rows.length,
+        } as T;
+      }
+      looks++;
+      const runs = [
+        stale,
+        skipped,
+        ...(looks > 1 ? [ready] : []),
+        ...(includeAmbiguity ? [ambiguity] : []),
+        ...(replayEarlierReady ? [delayed] : []),
+        ...(includeRed ? [red] : []),
+      ];
+      return {
+        workflow_runs: runs,
+        total_count: incomplete ? 101 : runs.length,
+      } as T;
+    },
+    now: () => clock,
+    sleep: async (s) => {
+      clock += s * 1000;
+    },
+    say: () => {},
+  };
+  const verdicts = await judge(REPO, HEAD, options);
+  expect(looks).toBeGreaterThanOrEqual(3);
+  expect(clock).toBeGreaterThan(0);
+  expect(verdicts[0]?.state).toBe("pass");
+  expect(verdicts[0]?.run?.id).toBe(ready.id);
+  expect(paths.some((path) => path.includes("/runs/100/"))).toBe(false);
+  expect(paths.some((path) => path.includes("/runs/102/attempts/1/jobs"))).toBe(
+    true,
+  );
+
+  missingSchema = true;
+  expect((await judge(REPO, HEAD, options))[0]?.state).toBe("fail");
+  missingSchema = false;
+  omit = "app / tests (windows, rust)";
+  const [unproven] = await judge(REPO, HEAD, options);
+  expect(unproven?.state).toBe("fail");
+  expect(unproven?.message).toContain(omit);
+  omit = undefined;
+  replayEarlierReady = true;
+  includeRed = true;
+  const [currentRed] = await judge(REPO, HEAD, options);
+  expect(currentRed?.state).toBe("fail");
+  expect(currentRed?.run?.id).toBe(red.id);
+  includeRed = false;
+  expect((await judge(REPO, HEAD, options))[0]?.run?.id).toBe(ready.id);
+  replayEarlierReady = false;
+  includeAmbiguity = true;
+  expect((await judge(REPO, HEAD, options))[0]?.message).toContain(
+    "incomplete or conflicting PR or target",
+  );
+  includeAmbiguity = false;
+  incomplete = true;
+  await expect(judge(REPO, HEAD, options)).rejects.toThrow(
+    "Incomplete Desktop workflow history",
+  );
+  incomplete = false;
+  wrongAttempt = true;
+  await expect(judge(REPO, HEAD, options)).rejects.toThrow("Job identity");
+});
+
+test("Desktop's real planner step verifies GitHub's merge checkout and the head tested by its jobs", () => {
+  const read = (file: string) =>
+    Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows", file), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          steps?: { name?: string; with?: { ref?: string }; run?: string }[];
+          with?: { ref: string };
+        }
+      >;
+    };
+  const workflow = read("desktop.yml");
+  const step = workflow.jobs.changes?.steps?.find((step) =>
+    step.name?.startsWith("Desktop checkout: "),
+  );
+  expect(step?.run).toBeDefined();
+  const headRef = `\${{ github.event.pull_request.head.sha || github.sha }}`;
+  expect(
+    workflow.jobs.changes?.steps?.find((step) => step.with)?.with?.ref,
+  ).toBeUndefined();
+  for (const name of ["core", "live"])
+    expect(
+      workflow.jobs[name]?.steps?.find((step) => step.with?.ref)?.with?.ref,
+    ).toBe(headRef);
+  expect(workflow.jobs.app?.with?.ref).toBe(headRef);
+  const build = read("desktop-build.yml");
+  for (const name of ["app", "tests"])
+    expect(
+      build.jobs[name]?.steps?.find((step) => step.with?.ref)?.with?.ref,
+    ).toBe(`\${{ inputs.ref }}`);
+
+  const directory = mkdtempSync(join(tmpdir(), "openbot-desktop-checkout-"));
+  try {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
+    git("init", "--quiet");
+    git(
+      "-c",
+      "user.name=CI",
+      "-c",
+      "user.email=ci@example.test",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "base",
+    );
+    const base = git("rev-parse", "HEAD");
+    const tree = git("rev-parse", "HEAD^{tree}");
+    const commit = (message: string, ...parents: string[]) =>
+      git(
+        "-c",
+        "user.name=CI",
+        "-c",
+        "user.email=ci@example.test",
+        "commit-tree",
+        tree,
+        ...parents.flatMap((parent) => ["-p", parent]),
+        "-m",
+        message,
+      );
+    const head = commit("PR head", base);
+    const tip = commit("target advanced", base);
+    const merge = commit("PR merge", tip, head);
+    git("checkout", "--quiet", "--detach", merge);
+    const prove = (sha: string, prHead: string) =>
+      spawnSync("bash", ["-ec", step?.run ?? "exit 2"], {
+        cwd: directory,
+        env: { ...process.env, GITHUB_SHA: sha, PR_HEAD: prHead },
+      }).status;
+    expect(prove(merge, head)).toBe(0);
+    expect(prove(merge, base)).toBe(1);
+    expect(prove(head, head)).toBe(1);
+    git("checkout", "--quiet", "--detach", head);
+    expect(prove(head, head)).toBe(1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 /**
  * FOUND 17 DECEMBER 2026, pull request 4274: marked ready right after a push, it had two Desktop runs
  * on its head created in the same second (20:08:00Z). The first, 50146306520, was cancelled at once by
@@ -222,7 +554,7 @@ describe("two runs of a watched workflow created in the same second (4274)", () 
     for (const listed of [runs4274, [...runs4274].reverse()]) {
       const v = verdict(DESKTOP, listed, () => []);
       expect(v.state).toBe("wait");
-      expect(v.state === "wait" && v.run.id).toBe(LIVE_4274);
+      expect(v.state === "wait" && v.run?.id).toBe(LIVE_4274);
     }
   });
 
@@ -242,7 +574,7 @@ describe("two runs of a watched workflow created in the same second (4274)", () 
       conclusion: "cancelled",
     };
     const v = verdict(DESKTOP, [cancelled, ranAgain], () => []);
-    expect(v.state === "wait" && v.run.id).toBe(old.id);
+    expect(v.state === "wait" && v.run?.id).toBe(old.id);
     // Cancelled with nothing after it on the head (by hand): it holds, as before.
     expect(verdict(DESKTOP, [cancelled], () => []).state).toBe("fail");
   });
@@ -317,7 +649,9 @@ describe("every job main-is-green watches holds a pull request", () => {
   test("`verify` needs `watched workflows`, which reads every other watched workflow on the pull request's head", () => {
     expect(verifyNeeds).toContain("watched");
     const job = ci.jobs.watched;
-    expect(job?.if).toBe("github.event_name == 'pull_request'");
+    expect(job?.if).toBe(
+      "github.event_name == 'pull_request' && needs.changes.outputs.draft == 'false'",
+    );
     const step = job?.steps?.find((s) =>
       s.run?.includes("scripts/watched-on-pull.ts"),
     );

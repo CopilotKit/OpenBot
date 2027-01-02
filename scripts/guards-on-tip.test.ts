@@ -310,7 +310,13 @@ type Job = {
   "runs-on"?: string;
   "timeout-minutes"?: number;
   permissions?: Record<string, string>;
-  steps: { uses?: string; with?: Record<string, unknown>; run?: string }[];
+  steps: {
+    name?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
+    run?: string;
+    "working-directory"?: string;
+  }[];
 };
 type Workflow = {
   on: Record<string, { types?: string[]; branches?: string[] } | null>;
@@ -344,6 +350,23 @@ describe("guards.yml and guards-sweep.yml", () => {
       }),
     );
     expect(guardsWf.jobs.guards?.name).toBe("guards on main's tip");
+  });
+  test("the guards install frozen Desktop dependencies immediately after the root install", () => {
+    const steps = guardsWf.jobs.guards?.steps ?? [];
+    const command = "timeout 5m bun install --frozen-lockfile --ignore-scripts";
+    const root = steps.findIndex(
+      (step) => step.run === command && !step["working-directory"],
+    );
+    const guards = steps.findIndex((step) =>
+      step.run?.includes("guards-on-tip.ts run"),
+    );
+    expect(root).toBeGreaterThanOrEqual(0);
+    expect(guards).toBeGreaterThan(root + 1);
+    expect(steps[root + 1]).toMatchObject({
+      name: "Desktop packages for the desktop-only guard",
+      "working-directory": "desktop",
+      run: command,
+    });
   });
   test("they run on the pull request merged onto main's tip, and a newer push ends an older one", () => {
     const steps = guardsWf.jobs.guards?.steps ?? [];
@@ -386,6 +409,8 @@ describe("guards.yml and guards-sweep.yml", () => {
     expect(guardsWf.permissions).toEqual({ contents: "read" });
     // And the tests set aside, read once for the guards (.github/actions/flaky-tests-list).
     expect(guardsWf.jobs.guards?.permissions).toEqual({
+      actions: "read",
+      "pull-requests": "read",
       contents: "read",
       issues: "read",
     });

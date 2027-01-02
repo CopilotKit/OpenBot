@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import type { Browser, BrowserServer, Page } from "playwright-core";
@@ -57,6 +58,7 @@ export async function measuredPage(
   const playwright = await import("playwright-core");
   const type = playwright[engine];
   // Launched as a server, so the browser's own processes can be found and their memory read.
+  requireBrowserGuest();
   const server: BrowserServer = await type.launchServer({
     host: "127.0.0.1",
     // The CI job installs full Chromium without the headless shell.

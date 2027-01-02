@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 /**
  * Writes the web app's icons into `app/public`, from the orb in OpenBot Desktop's icon.
  *
@@ -96,6 +97,7 @@ function ico(images: { size: number; png: Buffer }[]): Buffer {
 }
 
 if (import.meta.main) {
+  requireBrowserGuest();
   const master = `data:image/png;base64,${readFileSync(MASTER).toString("base64")}`;
   const browser = await chromium.launch({
     headless: true,

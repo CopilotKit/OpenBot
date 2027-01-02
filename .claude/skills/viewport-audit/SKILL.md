@@ -28,6 +28,10 @@ Leave it and report it when the remedy is a new design. A table that needs to be
 
 ## 1. Find a browser and the running app
 
+On macOS, use the [OpenBot isolated Docker browser runner](../../../scripts/local-browser/README.md).
+For a route or screenshot workflow without a guest fixture, follow [Without a browser](no-browser.md)
+and report the coverage gap.
+
 Screenshots come from the first of these that works:
 
 1. `agent-browser`, when `agent-browser --version` answers.

@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 /**
  * The Recorder in a real Chromium, built as it ships: what a tab it recorded costs once nothing is recorded.
  *
@@ -25,6 +26,7 @@ import { buildExtension } from "../scripts/build";
 import { until as waitUntil } from "./support/until";
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 
 /** Long enough for the slowest reconnect the content script would make (0.5 s), with room for a busy runner. */
 const AFTER_STOP_MS = 6_000;

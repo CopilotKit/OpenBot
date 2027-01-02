@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Facts,
+  type Job,
   OWN_WORKFLOW,
   POLL_SECONDS,
   type Pull,
@@ -31,7 +32,7 @@ const run = (overrides: Partial<Run>): Run => ({
   head_sha: "aaa",
   created_at: minutesAgo(1),
   head_repository: { full_name: REPO },
-  pull_requests: [{ number: 10 }],
+  pull_requests: [{ number: 10, base: { ref: "main" } }],
   ...overrides,
 });
 
@@ -45,6 +46,7 @@ const fork = (overrides: Partial<Run>) =>
       full_name: "someone/OpenBot",
       owner: { login: "someone" },
     },
+    head_sha: "fff",
     head_branch: "a-branch",
     pull_requests: [],
     ...overrides,
@@ -66,6 +68,7 @@ const someonesPull = (overrides: Partial<Pull> = {}): Pull => ({
   state: "open",
   draft: false,
   user: { login: "someone" },
+  base: { ref: "main" },
   head: {
     sha: "fff",
     ref: "a-branch",
@@ -74,18 +77,90 @@ const someonesPull = (overrides: Partial<Pull> = {}): Pull => ({
   ...overrides,
 });
 
-const facts = (overrides: Partial<Facts>): Facts => ({
-  repository: REPO,
-  now: NOW,
-  active: [],
-  cancelled: [],
-  jobsOf: () => [],
-  pullsFor: byHead([someonesPull()]),
-  reviewsOf: () => [],
-  // GitHub answers `read` for anyone on a public repository (octocat, in permissions.json).
-  permissionOf: () => "read",
-  runsAt: () => [],
-  ...overrides,
+const marker = (number: number, kind = "ready", target = "main"): Job => ({
+  name: `Validation event: ${kind} ${kind === "metadata" ? "edited" : "synchronize"} PR ${number} at 2026-11-20T03:29:00Z into ${target} base ${"a".repeat(40)}`,
+  status: "completed",
+  conclusion: "skipped",
+  created_at: minutesAgo(1),
+});
+const facts = (overrides: Partial<Facts> = {}): Facts => {
+  const pullsFor = overrides.pullsFor ?? byHead([someonesPull()]);
+  return {
+    repository: REPO,
+    now: NOW,
+    active: [],
+    cancelled: [],
+    pullsFor,
+    reviewsOf: () => [],
+    permissionOf: () => "read",
+    runsAt: () => [],
+    ...overrides,
+    jobsOf: (run) => {
+      const jobs = overrides.jobsOf?.(run) ?? [];
+      if (
+        run.event !== "pull_request" ||
+        jobs.some((job) => job.name?.startsWith("Validation event: "))
+      )
+        return jobs;
+      const pull = pullsFor(run).find(
+        (candidate) => candidate.head.sha === run.head_sha,
+      );
+      const number = run.pull_requests?.[0]?.number ?? pull?.number;
+      return number ? [...jobs, marker(number)] : jobs;
+    },
+  };
+};
+
+test("ordinary metadata neither pauses a ready fork run nor suppresses its resume", () => {
+  const team = run({ id: 22, status: "queued" });
+  const contributor = fork({ id: 23 });
+  const cancelled = {
+    ...contributor,
+    status: "completed",
+    conclusion: "cancelled",
+  };
+  const metadata = {
+    ...contributor,
+    id: 24,
+    status: "completed",
+    conclusion: "failure",
+  };
+  const jobsOf = (item: Run) =>
+    item.id === team.id
+      ? [
+          marker(10, "metadata"),
+          { name: "verify", status: "queued", created_at: minutesAgo(4) },
+        ]
+      : item.id === metadata.id
+        ? [marker(10, "metadata")]
+        : [];
+  expect(plan(facts({ active: [team, contributor], jobsOf })).cancel).toEqual(
+    [],
+  );
+  expect(
+    plan(
+      facts({
+        active: [team],
+        cancelled: [cancelled],
+        jobsOf,
+        runsAt: () => [metadata],
+      }),
+    ).rerun,
+  ).toEqual([cancelled]);
+  const other = { ...contributor, id: 25 };
+  const readyTeam = (item: Run) =>
+    item.id === team.id
+      ? [
+          marker(10),
+          { name: "tests", status: "queued", created_at: minutesAgo(4) },
+        ]
+      : item.id === other.id
+        ? [marker(10, "ready", "another-target")]
+        : [];
+  expect(
+    plan(facts({ active: [team, contributor, other], jobsOf: readyTeam }))
+      .cancel,
+  ).toEqual([contributor]);
 });
 
 describe("contributor CI makes way for CopilotKit's", () => {
@@ -200,7 +275,7 @@ describe("contributor CI resumes when the runners are free", () => {
             conclusion: "cancelled",
             head_sha: "fff",
             created_at: minutesAgo(10),
-            pull_requests: [{ number: 11 }],
+            pull_requests: [],
           }),
           fork({
             id: 6,
@@ -208,7 +283,7 @@ describe("contributor CI resumes when the runners are free", () => {
             conclusion: "cancelled",
             head_sha: "fff",
             created_at: minutesAgo(40),
-            pull_requests: [{ number: 12 }],
+            pull_requests: [],
           }),
         ],
       }),
@@ -321,6 +396,8 @@ describe("a fork's pull request CopilotKit vouches for is never starved", () => 
   /** #4071 at the commit its cancelled run was on, as when the sweep cancelled it. */
   const mark = pullsAsRecorded.map((pull) => ({
     ...pull,
+    base: pull.base ?? { ref: "main" },
+    draft: pull.draft ?? false,
     head: { ...pull.head, sha: forkRun.head_sha },
   }));
   const NOW_4071 = Date.parse("2026-12-16T22:37:47Z");
@@ -423,7 +500,7 @@ describe("a fork's pull request CopilotKit vouches for is never starved", () => 
       cancelledWith(approvedReviews, [
         someonesPull({ user: { login: "jerelvelarde" }, draft: true }),
       ]),
-    ).toEqual([88]);
+    ).toEqual([]);
     // An approval from someone without write access.
     expect(
       cancelledWith(

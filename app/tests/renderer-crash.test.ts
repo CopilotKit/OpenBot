@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -27,6 +28,7 @@ const FIXTURE_TEST_MS = 60_000;
 
 describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
   test("is run again, up to twice; any other failure is not", async () => {
+    requireBrowserGuest();
     const run = Bun.spawn(
       [
         "bun",
@@ -128,6 +130,7 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
       // Timed on purpose: the fixtures' tests run past this limit, which is what is under test.
       TEST_TIMEOUT_MS: "1500",
     };
+    requireBrowserGuest();
     const run = Bun.spawn(
       [
         "bun",

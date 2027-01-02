@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 // Captures one current view. Links carry route and overrides; there is no scripted replay.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,6 +19,7 @@ import { DEFAULT_WINDOW, decodeState, encodeState } from "./urlState";
 const USAGE =
   "Usage: bun run desktop-workbench:shot [preset] [--url <workbench-link>] [--route </path>] [--fake <#hash|?search#hash>] [--size <w>x<h>] [--os mac|windows] [--theme light|dark] [--host desktop|browser] [--role member|admin|owner] [--skin <skin>] [--sidebar open|closed] [--grid] [--out <dir>]";
 export async function main(argv = process.argv.slice(2)): Promise<void> {
+  requireBrowserGuest();
   const catalog = await loadScenesInBun();
   const params = new URLSearchParams();
   let link: URL | null = null;

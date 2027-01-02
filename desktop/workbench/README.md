@@ -60,9 +60,10 @@ the latest workbench shot". The PNG is the window at the stage's zoom; the repor
 To capture a view from the command line, copy a link, or name a preset:
 
 ```sh
-bun run desktop-workbench:shot --url 'http://localhost:3021/workbench/?scene=app-home&route=%2Fconnections'
-bun run desktop-workbench:shot app-home --route /settings --theme light --size 1000x800
-bun run desktop-workbench:shot setup-update --fake '#local-app-too-old'
+# On a supported non-Mac operator machine
+bun --no-env-file run desktop-workbench:shot --url 'http://localhost:3021/workbench/?scene=app-home&route=%2Fconnections'
+bun --no-env-file run desktop-workbench:shot app-home --route /settings --theme light --size 1000x800
+bun --no-env-file run desktop-workbench:shot setup-update --fake '#local-app-too-old'
 ```
 
 `--fake` opens a setup preset in any state of `src/fakeNative/states.ts`, its hash, its search or
@@ -84,12 +85,13 @@ All Workbench checks are manual. No CI job runs its browser, unit or type checks
 # From desktop/
 bun run typecheck:desktop-workbench
 bun test workbench/urlState.test.ts workbench/CommentLayer.test.tsx workbench/commentPrompt.test.ts
-OPENBOT_APP_BROWSER=1 bun test workbench/live.browser.test.ts
 # From app/
 bun run typecheck:desktop-workbench
 bun test workbench/preboot.test.ts workbench/session.test.ts workbench/api
 ```
 
-The browser smoke requires the root Playwright Chromium installation. The screenshot command and
-manual tests start and stop their own server leases. `WORKBENCH_PORT` and `WORKBENCH_APP_PORT`
+The local Docker runner refuses Workbench browser tests before setup. Guest coverage requires
+the offline app frame to render `/connections` with a visible heading or button after navigation.
+The exact browser test remains in the repository for a separately authorized environment. The
+screenshot command and manual tests start and stop their own server leases. `WORKBENCH_PORT` and `WORKBENCH_APP_PORT`
 select alternate ports for another viewer.

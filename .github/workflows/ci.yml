@@ -1,10 +1,12 @@
 name: CI
+run-name: "${{ github.event_name == 'pull_request' && format('Validation event: {0} {1} PR {2} at {3} into {4} base {5}', ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')), github.event.action, github.event.pull_request.number, github.event.pull_request.updated_at, github.event.pull_request.base.ref, github.event.pull_request.base.sha) || '' }}"
 
 on:
   pull_request:
     # Adding full-ci must start the full replacement run on the same commit.
-    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    # Drafts defer ordinary tests and builds; ready starts applicable checks on the same SHA.
+    # Retargets validate again. Text edits run only the required evidence gate.
+    types: [opened, synchronize, reopened, labeled, ready_for_review, converted_to_draft, edited]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
   # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
   # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
@@ -59,7 +61,7 @@ permissions:
 # green. The release's call runs with the release push's context, a push to main or to a release
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  group: ${{ (github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) && format('metadata-{0}', github.run_id) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)) }}
   # Only a newer push ends a pull request's run in progress, or a person's `full-ci` or
   # `release-blocker` label, which asks for a whole new run at once. Marking ready, any other label,
   # a reopen or a re-run on the same commit waits for the run in progress, and skips what it passed
@@ -91,6 +93,15 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 20
 
 jobs:
+  activity:
+    # A static marker identifies workflows that set the event receipt in run-name.
+    name: Validation event schema v2
+    if: ${{ !always() }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
+
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
   # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
@@ -100,6 +111,7 @@ jobs:
   # main is reverted (main-red-revert.yml). CHANGELOG.md is never a reason to run anything: the
   # release writes it, so a pull request leaves its change out of every decision.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
     name: changes
     # Depot's 4 cores: it reads the API for a few seconds, and every other job waits on it. On 2 it
     # took 74 seconds where it took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
@@ -138,8 +150,8 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
       # A pull request's narrowed suite: `tests (changed files)` runs `bun test --changed=<it>`.
       changed_base: ${{ steps.decide.outputs.changed_base }}
-      # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
-      # liveDraft): the jobs a draft leaves out read it.
+      # CI defers draft events, and ready events whose live state returned to draft.
+      # A ready event gets its own validation even when the head is unchanged.
       draft: ${{ steps.decide.outputs.draft }}
       # On main, when this push's batch may start its real-browser jobs, in seconds since the epoch,
       # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
@@ -235,6 +247,9 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
+      - name: "Ready CI plan: ${{ github.event.action }} PR ${{ github.event.pull_request.number }} into ${{ github.base_ref }}"
+        if: github.event_name == 'pull_request' && steps.decide.outputs.draft == 'false'
+        run: echo "Recorded the ready plan for this pull request and target."
       # The tests set aside, read here once for the run with one request, and handed to each test
       # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
       # included, sets nothing aside with a warning and never fails this job.
@@ -525,7 +540,7 @@ jobs:
   static:
     name: format, lint, types
     needs: changes
-    if: needs.changes.outputs.static == 'true'
+    if: needs.changes.outputs.static == 'true' && needs.changes.outputs.draft == 'false'
     # Depot's 2 cores: 0.8 minutes there, 0.5 on 4 (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 14 # usually about a minute
@@ -691,6 +706,7 @@ jobs:
       - name: Lint the spec
         run: bun run api:lint
       - name: The generated clients match the spec
+        if: needs.changes.outputs.draft == 'false'
         run: |
           set -euo pipefail
           bun run api:generate
@@ -800,9 +816,11 @@ jobs:
         run: bun install --cwd api/asyncapi-tools --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
+        if: needs.changes.outputs.draft == 'false'
         with:
           artifact: flaky-tests-quarantine
       - name: The live channels' breaking-change check works
+        if: needs.changes.outputs.draft == 'false'
         run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
       - name: No breaking change to the live channels against the base branch
         if: github.event_name == 'pull_request'
@@ -884,7 +902,7 @@ jobs:
   mobile:
     name: native types
     needs: changes
-    if: needs.changes.outputs.mobile == 'true'
+    if: needs.changes.outputs.mobile == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -1560,7 +1578,7 @@ jobs:
   test:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [changes, static]
-    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
+    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped') && needs.changes.outputs.draft != 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 19 # usually about 2 minutes
     permissions:
@@ -1671,7 +1689,7 @@ jobs:
       checks: read
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
-    if: always() && needs.changes.outputs.suite == 'true'
+    if: always() && needs.changes.outputs.suite == 'true' && needs.changes.outputs.draft != 'true'
     needs: [changes, test]
     outputs:
       # What cancelled the shards, when it names it: `verify` says it without reading the commit's
@@ -1740,7 +1758,7 @@ jobs:
   changed-tests:
     name: tests (changed files)
     needs: [changes, static]
-    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
+    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped') && needs.changes.outputs.draft != 'true'
     # Depot's 8 cores, as a shard: the suite's files run side by side, a worker per core, and a
     # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -1893,7 +1911,7 @@ jobs:
   langgraph-ts:
     name: typescript langgraph engine
     needs: changes
-    if: needs.changes.outputs.langgraph_ts == 'true'
+    if: needs.changes.outputs.langgraph_ts == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -1954,7 +1972,7 @@ jobs:
   python-harness:
     name: python harnesses
     needs: changes
-    if: needs.changes.outputs.python_harness == 'true'
+    if: needs.changes.outputs.python_harness == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 4 cores: fourteen harnesses at once, where each had 2 cores of its own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 19 # usually under 3 minutes for the slowest harness
@@ -2079,7 +2097,7 @@ jobs:
   python-harness-compose:
     name: compose config
     needs: changes
-    if: needs.changes.outputs.python_harness == 'true'
+    if: needs.changes.outputs.python_harness == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 2 cores: 0.1 to 0.4 minutes longer than on 4, under the run's longest job
     # (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
@@ -2153,7 +2171,7 @@ jobs:
   build:
     name: build
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.build == 'true' && needs.changes.outputs.draft != 'true'
     # Depot's 4 cores: 0.5 minutes there, 0.4 on 16 (trial run 49018466007, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 14 # usually under a minute
@@ -2226,9 +2244,10 @@ jobs:
     # builds them anyway.
     needs: changes
     if: >-
-      github.event_name != 'pull_request' ||
+      needs.changes.outputs.draft != 'true' &&
+      (github.event_name != 'pull_request' ||
       needs.changes.outputs.components == 'true' ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')
+      contains(github.event.pull_request.labels.*.name, 'full-ci'))
     outputs:
       components: ${{ steps.list.outputs.components }}
     steps:
@@ -2365,7 +2384,8 @@ jobs:
   # A break shows up there. Setting the variable and its key switches this back on.
   server:
     name: server serves this commit
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.draft == 'false'
     # Depot's 2 cores: it starts the check elsewhere and waits.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 30 # seconds when the spec and the app's source are unchanged; minutes when not
@@ -2507,17 +2527,18 @@ jobs:
   # workflow started by its paths cannot be required itself (a pull request that leaves its paths
   # alone would wait for it for ever), and `needs` cannot see another workflow's jobs. Pull request
   # 4112 merged with Desktop's Rust tests red, two minutes after `verify` passed without them.
-  # A workflow that did not run on the head holds nothing. On a pull request only: on main each
-  # watched workflow's own run is what "main is green" reads.
+  # Read Desktop's paths from its workflow against the whole diff: an applicable Desktop plan must
+  # belong to this ready PR and target. On main, "main is green" reads Desktop's own push run.
   watched:
     name: watched workflows
     needs: changes
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.draft == 'false'
     # Depot's 2 cores: it reads the API about once a minute while the other workflow runs.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 30 # seconds when nothing else runs; as long as Desktop's run when it does
     permissions:
       contents: read
+      pull-requests: read
       # To read the other workflows' runs and jobs, and to cancel this run at its first failure
       # (.github/actions/stop-on-failure).
       actions: write
@@ -2528,8 +2549,13 @@ jobs:
         timeout-minutes: 2
         with: &watched-checkout
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout: |
             .github/actions/stop-on-failure
+            .github/workflows/desktop.yml
+            scripts/ci-evidence.ts
+            scripts/ci-ready.ts
+            scripts/desktop-ci-jobs.ts
             scripts/watched-on-pull.ts
             scripts/main-is-green.ts
             scripts/run-order.ts
@@ -2573,6 +2599,8 @@ jobs:
   # Every event, on its own runner beside the others (it needs nothing), and no API request but the
   # required-checks step's on main.
   budget:
+    needs: changes
+    if: needs.changes.outputs.draft == 'false'
     name: budget (cost of a push)
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
     timeout-minutes: 11 # usually under a minute
@@ -2625,8 +2653,8 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
-  # One check for branch protection to require. A new job above is covered by this without anybody
-  # remembering to add it to a list, and a job that was skipped for the wrong reason is not a pass.
+  # One check for branch protection to require. The ready gate explicitly requires every selected
+  # dependency; scripts/ci-ready.test.ts keeps its results and selection map complete.
   # A job `changes` found nothing to do for is skipped and passes; `changes` itself must succeed, so
   # a decision that failed skips nothing.
   verify:
@@ -2639,7 +2667,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
+    needs: [activity, changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
@@ -2650,6 +2678,18 @@ jobs:
       # To read the release PR a pull request sits behind (the wait for its tag, below).
       pull-requests: read
     steps:
+      - name: Metadata-only PR edit
+        if: github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base
+        run: echo "This event does not validate code."
+      - name: Hold deferred draft validation
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true || needs.changes.outputs.draft == 'true'
+        env:
+          DRAFT: ${{ needs.changes.outputs.draft }}
+        run: |
+          if [ "$DRAFT" != false ]; then
+            echo "::error::Draft validation is deferred. Mark ready when authorized for review."
+            exit 1
+          fi
       # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-2
@@ -2657,11 +2697,14 @@ jobs:
         timeout-minutes: 2
         with: &verify-checkout-2
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout: |
             scripts/gh.sh
             scripts/gh.ts
             scripts/retry.sh
             scripts/release-refs.ts
+            scripts/ci-evidence.ts
+            scripts/ci-ready.ts
           sparse-checkout-cone-mode: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
@@ -2677,6 +2720,7 @@ jobs:
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
+        id: verify-checkout-retry
         if: steps.checkout-2.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 6
@@ -2686,6 +2730,11 @@ jobs:
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
       # limit there is a warning and never holds the answer (GH_RATE_LIMIT_MAX_WAIT 0).
       - name: Require every check
+        if: >-
+          ${{ always() &&
+            (steps.checkout-2.outcome == 'success' || steps.verify-checkout-retry.outcome == 'success') &&
+            hashFiles('scripts/gh.sh') != '' &&
+            !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) }}
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
@@ -2815,7 +2864,7 @@ jobs:
         uses: $/.github/actions/setup-bun
       - name: The base branch's tip now
         id: main-tip
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base)
         # Over git, which spends none of the token's API requests.
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -2825,7 +2874,7 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No tip for $BASE_REF."; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Wait for the release ahead to be tagged
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base)
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ steps.main-tip.outputs.sha }}
@@ -2834,3 +2883,61 @@ jobs:
           # The base commit's title over git, not the API (scripts/release-refs.ts).
           RELEASE_REFS_GIT: "1"
         run: bun scripts/release-refs.ts freeze "$BASE_SHA" "$HEAD_SHA"
+      # Read-only metadata, last: no PR code runs with write permissions in this gate.
+      - name: Require current ready validation
+        id: ready
+        if: github.event_name == 'pull_request' && !(github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_RATE_LIMIT_MAX_WAIT: "0"
+          BROWSER_ENGINES: ${{ needs.changes.outputs.browser_engines }}
+          RESULT_ACTIVITY: ${{ needs.activity.result }}
+          RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_SETTLE: ${{ needs.settle.result }}
+          RESULT_STATIC: ${{ needs.static.result }}
+          RESULT_API: ${{ needs.api.result }}
+          RESULT_MOBILE: ${{ needs.mobile.result }}
+          RESULT_APP_BROWSER: ${{ needs.app-browser.result }}
+          RESULT_APP_BROWSER_WEBKIT: ${{ needs.app-browser-webkit.result }}
+          RESULT_APP_BROWSER_DESKTOP: ${{ needs.app-browser-desktop.result }}
+          RESULT_APP_BROWSER_SOAK: ${{ needs.app-browser-soak.result }}
+          RESULT_TEST: ${{ needs.test.result }}
+          RESULT_TEST_TOTAL: ${{ needs.test-total.result }}
+          RESULT_CHANGED_TESTS: ${{ needs.changed-tests.result }}
+          RESULT_STARTUP: ${{ needs.startup.result }}
+          RESULT_LANGGRAPH_TS: ${{ needs.langgraph-ts.result }}
+          RESULT_PYTHON_HARNESS: ${{ needs.python-harness.result }}
+          RESULT_PYTHON_HARNESS_COMPOSE: ${{ needs.python-harness-compose.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_COMPONENT_LIST: ${{ needs.component-list.result }}
+          RESULT_COMPONENT_DOCKERFILES: ${{ needs.component-dockerfiles.result }}
+          RESULT_SERVER: ${{ needs.server.result }}
+          RESULT_WATCHED: ${{ needs.watched.result }}
+          RESULT_BUDGET: ${{ needs.budget.result }}
+          SELECT_DRAFT: ${{ needs.changes.outputs.draft }}
+          SELECT_STATIC: ${{ needs.changes.outputs.static }}
+          SELECT_API: ${{ needs.changes.outputs.api }}
+          SELECT_RELEASE_POLICY: ${{ needs.changes.outputs.release_policy }}
+          SELECT_MOBILE: ${{ needs.changes.outputs.mobile }}
+          SELECT_APP_BROWSER: ${{ needs.changes.outputs.app_browser }}
+          SELECT_APP_BROWSER_WEBKIT: ${{ needs.changes.outputs.app_browser_webkit }}
+          SELECT_SUITE: ${{ needs.changes.outputs.suite }}
+          SELECT_PARTIAL: ${{ needs.changes.outputs.partial }}
+          SELECT_STARTUP: ${{ needs.changes.outputs.startup }}
+          SELECT_LANGGRAPH_TS: ${{ needs.changes.outputs.langgraph_ts }}
+          SELECT_PYTHON_HARNESS: ${{ needs.changes.outputs.python_harness }}
+          SELECT_BUILD: ${{ needs.changes.outputs.build }}
+          SELECT_COMPONENTS: ${{ needs.changes.outputs.components }}
+        run: bun scripts/ci-ready.ts
+      - name: "CI validation: ${{ github.event.action }} PR ${{ github.event.pull_request.number }} into ${{ github.base_ref }} checkout ${{ github.sha }}"
+        if: github.event_name == 'pull_request' && (github.event.action != 'edited' || !!github.event.changes.base)
+        run: echo "Recorded the merge checkout for this completed validation attempt."
+      - name: "CI coverage: ${{ steps.ready.outputs.coverage }}"
+        if: github.event_name == 'pull_request' && (github.event.action != 'edited' || !!github.event.changes.base)
+        run: echo "Recorded the selected jobs for this completed validation attempt."
+      - name: Follow current code validation
+        if: github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_RATE_LIMIT_MAX_WAIT: "0"
+        run: bun scripts/ci-ready.ts

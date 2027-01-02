@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "./local-browser/policy";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -64,6 +65,7 @@ async function saveEnvironment(envPath: string, content: string) {
 }
 
 async function interactiveSelfHosted(apiUrl: string, existingKey?: string) {
+  requireBrowserGuest();
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.once("SIGINT", cancel);
@@ -126,6 +128,8 @@ export async function setupLearning(
     ) => KeyIntelligence;
   } = {},
 ): Promise<SetupLearningResult> {
+  if (!options.nonInteractive && !options.setupSelfHosted && !options.runCli)
+    requireBrowserGuest();
   const directory = resolve(options.directory ?? process.cwd());
   const environment = options.environment ?? process.env;
   const run = options.runCli ?? runCli;

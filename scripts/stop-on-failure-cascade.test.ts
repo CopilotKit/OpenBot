@@ -207,6 +207,7 @@ function condition(
           action: "synchronize",
           pull_request: {
             number: 1,
+            draft: false,
             labels: [],
             head: {
               sha: "head",

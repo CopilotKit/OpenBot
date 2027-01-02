@@ -710,25 +710,42 @@ describe("the fast path in Actions", () => {
         "lib/data.json": '{"answer":43}\n',
       });
       const repository = "CopilotKit/OpenBot";
-      // main's push run of the base passed every check.
+      // main's push run of the base passed every check in one completed attempt.
+      const mainRun = {
+        id: 1,
+        event: "push",
+        path: ".github/workflows/ci.yml",
+        workflow_id: 9,
+        head_sha: base,
+        head_branch: "main",
+        head_repository: { full_name: repository },
+        created_at: "2027-01-01T00:00:01Z",
+        run_attempt: 1,
+        status: "completed",
+        conclusion: "success",
+      };
+      const mainJobs = [
+        ...ALL_CHECKS.map((name) => ({ name, conclusion: "success" })),
+        { name: "tests (changed files)", conclusion: "skipped" },
+      ].map((job, index) => ({
+        ...job,
+        id: index + 1,
+        run_id: 1,
+        run_attempt: 1,
+        head_sha: base,
+        status: "completed",
+      }));
       const responses: Record<string, unknown> = {
         [`repos/${repository}/actions/runs?head_sha=${base}&per_page=100`]: {
-          workflow_runs: [
-            {
-              id: 1,
-              event: "push",
-              path: ".github/workflows/ci.yml",
-              head_branch: "main",
-              head_repository: { full_name: repository },
-            },
-          ],
+          workflow_runs: [mainRun],
+          total_count: 1,
         },
-        [`repos/${repository}/actions/runs/1/jobs?filter=all&per_page=100`]: {
-          jobs: [
-            ...ALL_CHECKS.map((name) => ({ name, conclusion: "success" })),
-            { name: "tests (changed files)", conclusion: "skipped" },
-          ],
+        [`repos/${repository}/actions/runs/1/attempts/1/jobs?per_page=100`]: {
+          jobs: mainJobs,
+          total_count: mainJobs.length,
         },
+        [`repos/${repository}/actions/runs/1`]: mainRun,
+        [`repos/${repository}/pulls/7`]: { draft: false },
       };
       const fixture = join(directory, "fixture.json");
       writeFileSync(fixture, JSON.stringify(responses));
@@ -748,10 +765,14 @@ console.log(JSON.stringify(process.argv.includes("--slurp") ? [response] : respo
       writeFileSync(
         event,
         JSON.stringify({
+          action: "synchronize",
           pull_request: {
+            number: 7,
+            state: "open",
+            draft: false,
             labels: [],
             head: { ref: "fix", sha: head, repo: { full_name: repository } },
-            base: { sha: base },
+            base: { sha: base, ref: "main" },
           },
         }),
       );
@@ -767,7 +788,16 @@ console.log(JSON.stringify(process.argv.includes("--slurp") ? [response] : respo
             GITHUB_EVENT_NAME: "pull_request",
             GITHUB_EVENT_PATH: event,
             GITHUB_REPOSITORY: repository,
-            GITHUB_SHA: head,
+            GITHUB_SHA: git(
+              "commit-tree",
+              `${head}^{tree}`,
+              "-p",
+              base,
+              "-p",
+              head,
+              "-m",
+              "synthetic PR merge",
+            ),
             GITHUB_REF: "refs/pull/7/merge",
             GITHUB_RUN_ID: "2",
             WORKFLOW_NAME: "CI",

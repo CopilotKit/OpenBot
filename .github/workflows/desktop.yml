@@ -1,4 +1,5 @@
 name: Desktop
+run-name: "${{ github.event_name == 'pull_request' && format('Validation event: {0} {1} PR {2} at {3} into {4} base {5}', ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')), github.event.action, github.event.pull_request.number, github.event.pull_request.updated_at, github.event.pull_request.base.ref, github.event.pull_request.base.sha) || '' }}"
 
 # The shell is the one thing here that cannot be proved by running it on Linux: it is a macOS app, a
 # Windows app and a Linux app built from one tree, and the ways they differ are exactly the ways
@@ -9,8 +10,8 @@ name: Desktop
 # it at runtime with an `expect`, so a bad row panics the window rather than failing a type check.
 on:
   pull_request:
-    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Drafts defer Desktop; marking ready runs the applicable checks (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     paths: ["desktop/**", "shared/harnesses.json", "shared/marks/**", "shared/recorder-extension.json", "shared/fixtures/client-version/**", "package.json", ".github/workflows/desktop.yml", ".github/workflows/desktop-build.yml", "!**/*.md"]
   push:
     branches: [main]
@@ -24,7 +25,7 @@ permissions:
 # run; a call of this workflow stays out of its caller's group and is never cancelled; and pull
 # requests from forks share one group, one run at a time.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  group: ${{ (github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) && format('metadata-{0}', github.run_id) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)) }}
   # Only a newer push ends a pull request's run in progress. Marking ready, a reopen or a re-run on
   # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action == 'synchronize' && github.run_attempt == '1' }}
@@ -45,12 +46,22 @@ defaults:
     shell: bash
 
 jobs:
+  activity:
+    # A static marker identifies workflows that set the event receipt in run-name.
+    name: Validation event schema v2
+    if: ${{ !always() }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
+
   # What this push has to run (scripts/ci-changes.ts), as in CI: on a pull request, a job whose
   # inputs are unchanged since a commit where it passed is skipped. The setup window's own tests run
   # in CI's suite, so a change to them alone builds no app here, and neither does a release PR that
   # moves only the versions, nor that release's commit on main: the release's signing runs build its
   # installers. Any other event builds everything.
   changes:
+    if: github.event_name != 'pull_request' || (toJSON(github.event.pull_request.draft) == 'false' && (github.event.action != 'edited' || !!github.event.changes.base))
     name: changes
     # A standard runner: it reads the API for a few seconds, and every other job waits on it,
     # so it must not queue behind the 16-core pool's backlog.
@@ -145,6 +156,18 @@ jobs:
           # main is told from it.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts desktop
+      # The planner uses the PR merge checkout. The Desktop jobs below test its head parent.
+      - name: "Desktop checkout: ${{ github.sha }} head ${{ github.event.pull_request.head.sha }}"
+        if: github.event_name == 'pull_request' && steps.decide.outputs.draft == 'false'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          read -r checkout base head extra <<< "$(git rev-list --parents -n 1 HEAD)"
+          test "$checkout" = "$GITHUB_SHA" && test -n "$base" && test "$head" = "$PR_HEAD" && test -z "$extra"
+      - name: "Ready Desktop plan: ${{ steps.decide.outputs.core }} ${{ steps.decide.outputs.app }} ${{ github.event.action }} PR ${{ github.event.pull_request.number }} into ${{ github.base_ref }}"
+        if: github.event_name == 'pull_request' && steps.decide.outputs.draft == 'false'
+        run: echo "Recorded the ready Desktop plan for this pull request and target."
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -155,7 +178,7 @@ jobs:
   core:
     name: core
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.core == 'true' && needs.changes.outputs.draft == 'false'
     # Depot's 2 cores: under a minute from the Rust cache on 4 (desktop.yml runs, 10-12 December
     # 2026), like the light checks in CI that took 0.1 to 0.4 minutes longer on 2.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}

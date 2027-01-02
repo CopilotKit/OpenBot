@@ -25,8 +25,15 @@
  *
  * Env: GITHUB_REPOSITORY and GH_TOKEN (actions: write, pull-requests: write).
  */
+import {
+  type Job as EvidenceJob,
+  checkedAttempt,
+  workflowPath,
+  validationEvent,
+} from "./ci-evidence";
+import { lifecycle, requireLifecycle, validationOrigin } from "./ci-ready";
 import { GH, RATE_LIMITED } from "./gh";
-import { olderFirst } from "./run-order";
+import { isNewer, olderFirst } from "./run-order";
 
 /** How long a CopilotKit job may wait for a runner before contributor CI makes way. */
 export const WAIT_MINUTES = 3;
@@ -62,17 +69,25 @@ export type Run = {
   status: string;
   conclusion: string | null;
   head_sha: string;
+  display_title?: string;
   created_at: string;
+  run_started_at?: string;
+  run_attempt?: number;
   head_branch?: string | null;
   head_repository?: {
     full_name?: string;
     owner?: { login?: string } | null;
   } | null;
   /** Empty on a run from a fork: GitHub lists only pull requests whose head is in this repository. */
-  pull_requests?: { number: number }[];
+  pull_requests?: { number: number; base?: { ref?: string } }[];
 };
 
-export type Job = { status: string; created_at: string };
+export type Job = {
+  status: string;
+  created_at: string;
+  name?: string;
+  conclusion?: string | null;
+};
 
 /** A pull request, as GET /repos/{repo}/pulls lists it. */
 export type Pull = {
@@ -81,6 +96,7 @@ export type Pull = {
   draft?: boolean;
   user: { login: string } | null;
   head: { sha: string; ref: string; repo: { full_name: string } | null };
+  base?: { ref: string };
 };
 
 /** A review, as GET /repos/{repo}/pulls/{number}/reviews lists it. */
@@ -95,15 +111,30 @@ const WRITE = new Set(["admin", "write"]);
 
 /** The fork's open pull request whose head is this run's branch, if any. */
 export function pullOf(run: Run, facts: Facts): Pull | undefined {
+  const event = validationEvent(facts.jobsOf(run), run);
+  if (
+    event?.kind !== "ready" ||
+    !Array.isArray(run.pull_requests) ||
+    run.pull_requests.length > 1 ||
+    (run.pull_requests.length === 1 &&
+      (run.pull_requests[0]?.number !== event.number ||
+        run.pull_requests[0]?.base?.ref !== event.target))
+  )
+    return;
   const repo = (run.head_repository?.full_name ?? "").toLowerCase();
-  return facts
+  const candidates = facts
     .pullsFor(run)
-    .find(
+    .filter(
       (pull) =>
         pull.state === "open" &&
+        pull.draft === false &&
+        pull.number === event.number &&
+        pull.base?.ref === event.target &&
+        pull.head.sha === run.head_sha &&
         pull.head.ref === run.head_branch &&
         (pull.head.repo?.full_name ?? "").toLowerCase() === repo,
     );
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 /**
@@ -144,11 +175,12 @@ export function vouched(pull: Pull, facts: Facts): boolean {
 
 /** A pull request from a fork, run against this repository. */
 export function isContributorRun(run: Run, repository: string): boolean {
+  const source = run.head_repository?.full_name?.toLowerCase();
   return (
     run.event === "pull_request" &&
-    WORKFLOWS.includes(run.path) &&
-    (run.head_repository?.full_name ?? "").toLowerCase() !==
-      repository.toLowerCase()
+    WORKFLOWS.includes(workflowPath(run) ?? "") &&
+    !!source &&
+    source !== repository.toLowerCase()
   );
 }
 
@@ -174,7 +206,7 @@ export function teamIsWaiting(
   return runs.find(
     (run) =>
       isTeamRun(run, repository, now) &&
-      jobsOf(run).some(
+      teamJobs(run, jobsOf).some(
         (job) =>
           job.status === "queued" &&
           now - Date.parse(job.created_at) > WAIT_MINUTES * 60_000,
@@ -182,12 +214,25 @@ export function teamIsWaiting(
   );
 }
 
+function teamJobs(run: Run, jobsOf: (run: Run) => Job[]) {
+  const jobs = jobsOf(run);
+  if (run.event !== "pull_request") return jobs;
+  const proof = validationEvent(jobs, run);
+  const link = run.pull_requests?.[0];
+  return proof?.kind === "ready" &&
+    run.pull_requests?.length === 1 &&
+    link?.number === proof.number &&
+    link.base?.ref === proof.target
+    ? jobs
+    : [];
+}
+
 /** An active run of CopilotKit's own, recent enough that a queued job in it is someone waiting. */
 function isTeamRun(run: Run, repository: string, now: number): boolean {
   if (!ACTIVE.has(run.status) || isContributorRun(run, repository)) {
     return false;
   }
-  if (run.path === OWN_WORKFLOW) return false;
+  if (workflowPath(run) === OWN_WORKFLOW) return false;
   if (now - Date.parse(run.created_at) > WAITING_RUN_HOURS * 3_600_000) {
     return false;
   }
@@ -205,16 +250,21 @@ function isTeamRun(run: Run, repository: string, now: number): boolean {
  * paused at once, rather than at the next scheduled look.
  */
 export function teamMayWaitSoon(facts: Facts): boolean {
-  if (!facts.active.some((run) => isContributorRun(run, facts.repository))) {
+  if (
+    !facts.active.some(
+      (run) => isContributorRun(run, facts.repository) && !!pullOf(run, facts),
+    )
+  ) {
     return false;
   }
   const recent = (time: string) =>
     facts.now - Date.parse(time) <= WAIT_MINUTES * 60_000;
   return facts.active.some((run) => {
     if (!isTeamRun(run, facts.repository, facts.now)) return false;
-    const jobs = facts.jobsOf(run);
+    const jobs = teamJobs(run, facts.jobsOf);
     // A run just requested may not have its jobs yet.
-    if (jobs.length === 0) return recent(run.created_at);
+    if (jobs.length === 0)
+      return run.event !== "pull_request" && recent(run.created_at);
     return jobs.some(
       (job) => job.status === "queued" && recent(job.created_at),
     );
@@ -246,8 +296,8 @@ export type Facts = {
 };
 
 export function plan(facts: Facts): Plan {
-  const contributors = facts.active.filter((run) =>
-    isContributorRun(run, facts.repository),
+  const contributors = facts.active.filter(
+    (run) => isContributorRun(run, facts.repository) && !!pullOf(run, facts),
   );
   const isVouched = vouchedRuns(facts);
   const waiting = teamIsWaiting(
@@ -315,10 +365,11 @@ function resume(
 ): Run[] {
   const rerun: Run[] = [];
   for (const path of WORKFLOWS) {
-    if (active.some((run) => run.path === path)) continue;
+    if (active.some((run) => workflowPath(run) === path)) continue;
     const candidates = facts.cancelled
       .filter(
-        (run) => run.path === path && isContributorRun(run, facts.repository),
+        (run) =>
+          workflowPath(run) === path && isContributorRun(run, facts.repository),
       )
       .filter(
         (run) =>
@@ -329,15 +380,38 @@ function resume(
     let first: Run | undefined;
     for (const run of candidates) {
       // Only the commit its pull request is at now, and only while it is open.
-      if (pullOf(run, facts)?.head.sha !== run.head_sha) continue;
+      const pull = pullOf(run, facts);
+      if (!pull) continue;
       // Not when this commit has run again since, or is running now.
-      const since = facts
-        .runsAt(path, run.head_sha)
-        .some(
-          (other) =>
-            other.id !== run.id &&
-            (ACTIVE.has(other.status) || other.conclusion !== "cancelled"),
-        );
+      const since = facts.runsAt(path, run.head_sha).some((other) => {
+        if (
+          other.id === run.id ||
+          other.event !== "pull_request" ||
+          workflowPath(other) !== path ||
+          other.head_sha !== run.head_sha ||
+          other.head_branch !== run.head_branch ||
+          other.head_repository?.full_name !== run.head_repository?.full_name ||
+          !isNewer(
+            { ...other, created_at: other.run_started_at ?? other.created_at },
+            { ...run, created_at: run.run_started_at ?? run.created_at },
+          )
+        )
+          return false;
+        const event = validationEvent(facts.jobsOf(other), other);
+        if (
+          event &&
+          (event.kind !== "ready" ||
+            event.number !== pull.number ||
+            event.target !== pull.base?.ref)
+        )
+          return false;
+        if (
+          other.pull_requests?.length === 1 &&
+          other.pull_requests[0]?.number !== pull.number
+        )
+          return false;
+        return ACTIVE.has(other.status) || other.conclusion !== "cancelled";
+      });
       if (since) continue;
       if (isVouched(run)) {
         first = run;
@@ -445,7 +519,7 @@ if (import.meta.main) {
       "cancelled",
       `&event=pull_request&created=%3E${since}`,
     ).filter((run) => isContributorRun(run, repository));
-    const jobs = new Map<number, Job[]>();
+    const jobs = new Map<string, Job[]>();
     const pulls = new Map<string, Pull[]>();
     const reviews = new Map<number, Review[]>();
     const permissions = new Map<string, string>();
@@ -457,12 +531,27 @@ if (import.meta.main) {
       // A job list is read only when a contributor run could be paused or re-run, once a look.
       jobsOf: (run) => {
         if (!anyContributor && cancelled.length === 0) return [];
-        let list = jobs.get(run.id);
+        const key = `${run.id}/${run.run_attempt}`;
+        let list = jobs.get(key);
         if (!list) {
-          list = json<{ jobs: Job[] }>([
-            `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-          ]).jobs;
-          jobs.set(run.id, list);
+          if (
+            !Number.isSafeInteger(run.run_attempt) ||
+            (run.run_attempt ?? 0) < 1
+          )
+            return [];
+          try {
+            const response = json<{
+              jobs: (Job & EvidenceJob)[];
+              total_count: number;
+            }>([
+              `repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+            ]);
+            checkedAttempt(run, response);
+            list = response.jobs;
+          } catch {
+            return [];
+          }
+          jobs.set(key, list);
         }
         return list;
       },
@@ -529,17 +618,57 @@ if (import.meta.main) {
     },
   );
   console.log(result.why);
+  const currentPull = (run: Run, status: (state: Run) => boolean) => {
+    const event = facts && validationEvent(facts.jobsOf(run), run);
+    const pull = facts && pullOf(run, facts);
+    if (!event || !pull) return;
+    try {
+      const current = json<Pull>([`repos/${repository}/pulls/${pull.number}`]);
+      const latest = json<Run>([`repos/${repository}/actions/runs/${run.id}`]);
+      if (
+        current.number !== pull.number ||
+        current.state !== "open" ||
+        current.draft !== false ||
+        current.head.sha !== run.head_sha ||
+        current.head.ref !== run.head_branch ||
+        current.head.repo?.full_name !== run.head_repository?.full_name ||
+        current.base?.ref !== pull.base?.ref ||
+        latest.id !== run.id ||
+        latest.run_attempt !== run.run_attempt ||
+        latest.event !== run.event ||
+        latest.head_sha !== run.head_sha ||
+        latest.display_title !== run.display_title ||
+        latest.head_branch !== run.head_branch ||
+        latest.head_repository?.full_name !== run.head_repository?.full_name ||
+        workflowPath(latest) !== workflowPath(run) ||
+        !status(latest)
+      )
+        return;
+      requireLifecycle(
+        validationOrigin(run, event.updatedAt),
+        lifecycle(
+          `repos/${repository}/issues/${pull.number}/timeline`,
+          (path) => json([path]),
+        ),
+        event.action,
+      );
+      return current;
+    } catch {
+      return;
+    }
+  };
   for (const run of result.cancel) {
     console.log(
       `${dryRun ? "Would cancel" : "Cancelling"} run ${run.id} (${run.path}).`,
     );
     if (dryRun) continue;
+    const pull = currentPull(run, (latest) => ACTIVE.has(latest.status));
+    if (!pull) continue;
     gh(
       ["-X", "POST", `repos/${repository}/actions/runs/${run.id}/cancel`],
       true,
     );
-    const number = facts ? pullOf(run, facts)?.number : undefined;
-    if (number === undefined) continue;
+    const number = pull.number;
     const marker = `${PAUSED_MARKER} ${run.id} -->`;
     const comments = json<{ body: string }[]>([
       `repos/${repository}/issues/${number}/comments?per_page=100`,
@@ -557,7 +686,14 @@ if (import.meta.main) {
     console.log(
       `${dryRun ? "Would re-run" : "Re-running"} run ${run.id} (${run.path}).`,
     );
-    if (!dryRun)
+    if (
+      !dryRun &&
+      currentPull(
+        run,
+        (latest) =>
+          latest.status === "completed" && latest.conclusion === "cancelled",
+      )
+    )
       gh(["-X", "POST", `repos/${repository}/actions/runs/${run.id}/rerun`]);
   }
 }

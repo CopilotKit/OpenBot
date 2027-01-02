@@ -220,22 +220,22 @@ describe("what a push to a pull request costs, priced from its files", () => {
     }
   });
 
-  test("the cost check runs on every push, and verify, the required check, needs it", () => {
+  test("verify needs the cost check on main and ready validation, and a deferred plan skips it", () => {
     const ci = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
       jobs: Record<
         string,
-        { if?: string; needs?: string[]; steps?: { run?: string }[] }
+        { if?: string; needs?: string | string[]; steps?: { run?: string }[] }
       >;
     };
     const budget = ci.jobs.budget;
-    expect(budget?.if).toBeUndefined();
-    expect(budget?.needs).toBeUndefined();
+    expect(budget?.if).toBe("needs.changes.outputs.draft == 'false'");
+    expect(budget?.needs).toBe("changes");
     expect(
       budget?.steps?.some((s) => s.run === "bun scripts/ci-budget.ts"),
     ).toBe(true);
-    expect(ci.jobs.verify?.needs).toContain("budget");
+    expect([ci.jobs.verify?.needs ?? []].flat()).toContain("budget");
   });
 
   test("the ratchet only comes down", () => {

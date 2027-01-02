@@ -1,4 +1,5 @@
 name: Desktop upgrade
+run-name: "${{ github.event_name == 'pull_request' && format('Validation event: {0} {1} PR {2} at {3} into {4} base {5}', ((github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready')), github.event.action, github.event.pull_request.number, github.event.pull_request.updated_at, github.event.pull_request.base.ref, github.event.pull_request.base.sha) || '' }}"
 
 # OpenBot Desktop upgrades the back end it runs at Start (desktop/src-tauri/src/upgrade.rs): stop,
 # back the database up, set the previous version aside, lay out and pull the new one, start, and put
@@ -18,8 +19,8 @@ name: Desktop upgrade
 # engine; Windows and macOS runners have none that runs Linux containers.
 on:
   pull_request:
-    # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Drafts defer upgrades; marking ready runs the applicable checks (scripts/runner-class.test.ts).
+    types: [opened, synchronize, reopened, ready_for_review, edited]
     paths:
       - "desktop/src-tauri/**"
       - "desktop/scripts/upgrade-legs.ts"
@@ -35,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-upgrade-${{ github.ref }}
+  group: ${{ (github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base) && format('metadata-{0}', github.run_id) || (format('desktop-upgrade-{0}', github.ref)) }}
   # Only a newer push ends a pull request's run in progress. Marking ready, a reopen or a re-run on
   # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
@@ -52,6 +53,15 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 20
 
 jobs:
+  activity:
+    # A static marker identifies workflows that set the event receipt in run-name.
+    name: Validation event schema v2
+    if: ${{ !always() }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
+
   # The window of releases, for the nightly and on-demand runs. A pull request has a single leg, the
   # previous release, and its upgrade job finds that itself: one runner to wait for, not two in a row.
   legs:
@@ -129,7 +139,7 @@ jobs:
   # (scripts/workflow-live-draft.test.ts). A standard runner, a few seconds, pull requests only.
   draft:
     name: still a draft
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && toJSON(github.event.pull_request.draft) == 'false' && (github.event.action != 'edited' || !!github.event.changes.base)
     runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
     timeout-minutes: 11 # usually under half a minute
     permissions:
@@ -189,7 +199,7 @@ jobs:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
       actions: write
-    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
+    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' && ((github.event_name == 'pull_request' && needs.draft.result == 'success' && needs.draft.outputs.draft == 'false') || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
     # Depot's 4 cores: 2.6 minutes there, 1.5 on 16, beside a pull request's CI that takes longer
     # (trial runs 49018466007 and 49018662815, 12 December 2026). By its label: never a self-hosted pool, and no repository variable
     # picks another runner. A fork's pull request takes GitHub's standard runner.

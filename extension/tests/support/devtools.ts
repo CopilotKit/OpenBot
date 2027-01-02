@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../../scripts/local-browser/policy";
 /**
  * A real Chromium with the Recorder built as it ships, driven over the DevTools Protocol at the browser level: target
  * discovery, a session on any target, and a person's clicks as real input. For the tests that load the built extension
@@ -88,6 +89,7 @@ export async function launchChromium(dist: string): Promise<{
   url: string;
   close(): Promise<void>;
 }> {
+  requireBrowserGuest();
   const profile = mkdtempSync(path.join(tmpdir(), "recorder-profile-"));
   const { chromium } = await import("playwright-core");
   const chrome = Bun.spawn(

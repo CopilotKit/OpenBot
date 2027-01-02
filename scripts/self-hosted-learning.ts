@@ -1,7 +1,7 @@
+import { requireBrowserGuest } from "./local-browser/policy";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { chromium } from "playwright-core";
 import type { RunCli } from "./copilotkit-cli";
 import { runLocalIntelligenceCli } from "./local-intelligence-cli";
 
@@ -125,7 +125,9 @@ export async function learningSessionOrigin(
 }
 
 async function openBrowser(signal: AbortSignal): Promise<SetupBrowser> {
+  requireBrowserGuest();
   signal.throwIfAborted();
+  const { chromium } = await import("playwright-core");
   const missingBrowser = (error: unknown) =>
     error instanceof Error &&
     /(?:executable.*doesn't exist|distribution.*not found)/i.test(
@@ -210,6 +212,7 @@ export async function setupSelfHostedLearning(options: {
   pollIntervalMs?: number;
   timeoutMs?: number;
 }): Promise<LearningConnection> {
+  if (!options.openBrowser) requireBrowserGuest();
   const apiUrl = intelligenceApiOrigin(options.apiUrl);
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), options.timeoutMs ?? 600_000);

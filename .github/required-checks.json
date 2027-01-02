@@ -4,25 +4,45 @@
     {
       "context": "verify",
       "workflow": "ci.yml",
-      "job": "verify"
+      "job": "verify",
+      "integration_id": 15368
     },
     {
       "context": "guards on main's tip",
       "workflow": "guards.yml",
       "job": "guards",
-      "stops": false
+      "stops": false,
+      "integration_id": 15368
     },
     {
       "context": "release note",
       "workflow": "release-note.yml",
       "job": "release-note",
-      "stops": false
+      "stops": false,
+      "integration_id": 15368
     },
     {
       "context": "server compatibility",
       "posted": "By the server's own CI, within minutes of each push: its tests, run against the pull request merged onto main (CONTRIBUTING.md, \"Changes the server must serve\").",
       "ruleset": "server compatibility",
-      "stops": false
+      "stops": false,
+      "integration_id": 6173058
+    },
+    {
+      "context": "main is green",
+      "workflow": "main-is-green.yml",
+      "job": "check",
+      "ruleset": "main is green",
+      "stops": false,
+      "integration_id": 15368
+    },
+    {
+      "context": "release freeze",
+      "workflow": "release-freeze-check.yml",
+      "job": "check",
+      "ruleset": "release freeze",
+      "stops": false,
+      "integration_id": 15368
     }
   ]
 }

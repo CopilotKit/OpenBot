@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import {
   closeGo,
@@ -147,6 +148,7 @@ function relaunching(first: Browser, launch: () => Promise<Browser>): Browser {
 
 /** Patch Playwright's browser types once per process, when a test file asks for a real browser. */
 if (process.env.OPENBOT_APP_BROWSER === "1") {
+  requireBrowserGuest();
   const playwright = await import("playwright-core");
   for (const type of [playwright.chromium, playwright.webkit]) {
     const marked = type as typeof type & { rendererCrashWatched?: true };
@@ -155,7 +157,10 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     const launch = type.launch.bind(type);
     type.launch = async (...args: Parameters<typeof type.launch>) => {
       const again = async () => watchBrowser(await launch(...args));
-      return relaunching(await again(), again);
+      const browser = await again();
+      return process.env.OPENBOT_LOCAL_BROWSER === "1"
+        ? browser
+        : relaunching(browser, again);
     };
     // Every other way a test gets a browser or a context gets the same: a browser reached through
     // launchServer and connect (live-turn-memory, long-turn-reopen, renderer-memory) is not one
@@ -259,6 +264,7 @@ export async function survivingRendererCrash(
       await runGo(go, body);
       return;
     } catch (error) {
+      if (process.env.OPENBOT_LOCAL_BROWSER === "1") throw error;
       const crashed = await crashedSince(before, error);
       const failedInside = !crashed && webKitFailedInside(error);
       if ((!crashed && !failedInside) || tries === CRASH_RETRIES || over())

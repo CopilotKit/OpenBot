@@ -25,6 +25,7 @@ describe("browser engine selection", () => {
         { chromium: factory("chromium"), webkit: factory("webkit") },
         selection,
         opened,
+        "linux",
       );
       expect(calls).toEqual(
         expected.map((engine) => ({
@@ -56,6 +57,7 @@ describe("browser engine selection", () => {
         },
         "chromium,webkit",
         opened,
+        "linux",
       ),
     ).rejects.toThrow("WebKit launch failed");
     expect(opened).toEqual([["chromium", chromium]]);
@@ -76,6 +78,7 @@ describe("browser engine selection", () => {
         { chromium: factory, webkit: factory },
         "unsupported",
         [],
+        "linux",
       ),
     ).rejects.toThrow("Unsupported browser engine");
     expect(launched).toBe(false);

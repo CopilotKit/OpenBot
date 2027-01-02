@@ -85,6 +85,8 @@ function runStop(
   context: {
     /** The pull request's event (`opened`, `synchronize`, ...). */
     event?: string;
+    kind?: string;
+    liveHead?: string;
     /** What the Actions cache lookup found: "true" when a job of the run attempt stopped already. */
     stopped?: string;
     /** The job's workspace (GITHUB_WORKSPACE): a checkout, made by `checkout` below. */
@@ -113,6 +115,12 @@ function runStop(
     "inputs.only-job": given["only-job"] ?? "",
     "github.event.action": context.event ?? "synchronize",
     "steps.seen.outputs.cache-hit": context.stopped ?? "",
+    "github.event.pull_request.number": "1",
+    "github.base_ref": "main",
+    "github.event.pull_request.base.sha": SHA,
+    "github.event.pull_request.updated_at": "2027-01-01T00:00:00Z",
+    "(github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready') || 'other'":
+      context.kind ?? "ready",
     "github.event.pull_request.head.sha": SHA,
     "github.event.pull_request.head.ref": ours.head_branch,
     "github.event.repository.default_branch": "main",
@@ -133,8 +141,41 @@ function runStop(
       ...(context.workspace ? { GITHUB_WORKSPACE: context.workspace } : {}),
       GITHUB_RUN_ATTEMPT: String(context.attempt ?? 1),
     },
-    runs,
+    runs.map((run) => ({
+      pull_requests: [{ number: 1, base: { ref: "main" } }],
+      run_attempt: 1,
+      ...run,
+      jobs: [
+        ...(run.jobs ?? []),
+        ...(run.marker === false
+          ? []
+          : [
+              job(
+                run.marker ??
+                  `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+                "skipped",
+                [],
+              ),
+            ]),
+      ],
+    })),
     files,
+    [
+      [
+        {
+          number: 1,
+          state: "open",
+          draft: false,
+          created_at: "2026-12-01T00:00:00Z",
+          head: {
+            sha: context.liveHead ?? SHA,
+            ref: ours.head_branch,
+            repo: { full_name: REPOSITORY },
+          },
+          base: { sha: SHA, ref: "main", repo: { full_name: REPOSITORY } },
+        },
+      ],
+    ],
   );
   // The step's outputs: `stopped` tells the action's next steps to save the run's marker.
   return { ...after, outputs: readFileSync(output, "utf8") };
@@ -383,7 +424,7 @@ describe("only a required workflow's failure stops anything", () => {
         { attempt: 2 },
       );
       expect(after.cancelled).toEqual([]);
-      expect(after.out).toContain("this is a re-run (attempt 2)");
+      expect(after.calls).toEqual([]);
     });
 
     test("a first attempt on that head is still cancelled before its work", () => {
@@ -391,7 +432,7 @@ describe("only a required workflow's failure stops anything", () => {
       expect(after.cancelled).toEqual([String(OWN)]);
     });
 
-    test("a fresh failure in attempt 2 still stops attempt 2's head", () => {
+    test("a fresh failure in attempt 2 stops its own jobs and preserves other runs", () => {
       const after = runStop(
         "ci.yml",
         [run(41, "desktop.yml"), ownRun(fake, "ci.yml")],
@@ -400,7 +441,7 @@ describe("only a required workflow's failure stops anything", () => {
         { [LIST]: TEST_LIST },
         { attempt: 2 },
       );
-      expect(after.cancelled).toEqual(["41"]);
+      expect(after.cancelled).toEqual([]);
       expect(after.dispatched).toEqual([
         {
           workflow: "stop-run.yml",
@@ -713,6 +754,70 @@ describe("CI's start: the older heads' runs, and a head that already failed", ()
   });
 });
 
+test("cross-workflow stops leave another PR, another target and metadata on the same branch alone", () => {
+  const input = [
+    {
+      ...run(41, "desktop.yml"),
+      pull_requests: [{ number: 2, base: { ref: "main" } }],
+    },
+    {
+      ...run(42, "desktop.yml"),
+      pull_requests: [{ number: 1, base: { ref: "other" } }],
+    },
+    {
+      ...run(43, "desktop.yml"),
+      marker: `Validation event: metadata edited PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    { ...run(44, "desktop.yml"), marker: false as const },
+    { ...run(45, "desktop.yml"), run_attempt: 2 },
+    {
+      ...run(46, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(47, "desktop.yml"),
+      marker: false as const,
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(48, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: metadata edited PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+    },
+    {
+      ...run(49, "desktop.yml"),
+      marker: "Validation event schema v2",
+      display_title: `Validation event: ready synchronize PR 1 at 2027-01-01T00:00:00Z into main base ${SHA}`,
+      on_read: { display_title: "receipt changed" },
+    },
+  ];
+  expect(runStop("ci.yml", input).cancelled).toEqual(["46"]);
+  expect(
+    runStop(
+      "ci.yml",
+      input,
+      {},
+      FAILING_RUNNER,
+      { [LIST]: TEST_LIST },
+      { event: "edited", kind: "metadata" },
+    ).calls,
+  ).toEqual([]);
+  const older = input.map((run) => ({ ...run, head_sha: "a".repeat(40) }));
+  const at = { at: "start", "cancel-older-heads": "true" };
+  expect(
+    runStop(
+      "ci.yml",
+      older,
+      at,
+      FAILING_RUNNER,
+      { [LIST]: TEST_LIST },
+      { liveHead: "b".repeat(40) },
+    ).cancelled,
+  ).toEqual([]);
+  expect(runStop("ci.yml", older.slice(0, 2), at).cancelled).toEqual([]);
+});
+
 // 11 Dec 2026 (in a repository that runs this action): the start read every other run's jobs (one
 // request each) in the first job of every pull request workflow, five workflows listed and cancelled
 // the same older-head runs, and the stop listed twice. That spent the Actions token's 1,000 requests
@@ -729,7 +834,7 @@ describe("what a start and a stop cost of the token's hour", () => {
     )[`stop-on-failure ${key}`]?.rest ?? -1;
   /** The requests that are not one run's cancel. */
   const beyondCancels = (calls: string[]) =>
-    calls.filter((call) => !/\/runs\/\d+\/cancel --silent$/.test(call));
+    calls.filter((call) => !/\/runs\/\d+(?:\/|$)|\/pulls\/\d+$/.test(call));
   /** The kind of each request a stop made. */
   const kinds = (calls: string[]) =>
     calls.map((call) =>
@@ -773,13 +878,15 @@ describe("what a start and a stop cost of the token's hour", () => {
     }
   });
 
-  test("CI's start is one listing, however many runs the head has, and cancels only what no concurrency group does", () => {
+  test("CI's start uses one listing and rechecks the PR and the obsolete run before cancelling", () => {
     const after = runStop("ci.yml", busyHead(), {
       at: "start",
       "cancel-older-heads": "true",
     });
     expect(after.calls).toEqual([
       expect.stringMatching(/^api -X GET repos\/[^ ]+\/actions\/runs /),
+      `api repos/${REPOSITORY}/pulls/1`,
+      `api repos/${REPOSITORY}/actions/runs/150`,
       `api -X POST repos/${REPOSITORY}/actions/runs/150/cancel --silent`,
     ]);
     expect(beyondCancels(after.calls)).toHaveLength(
@@ -802,14 +909,14 @@ describe("what a start and a stop cost of the token's hour", () => {
     );
   });
 
-  test("a stop whose head's runs had all started: the list once, one listing, one request per cancel, one dispatch, and the run's marker", () => {
+  test("a stop checks the same event and attempt before each cancel and records the run marker", () => {
     const runs = [...busyHead().slice(0, 12), ownRun(fake, "ci.yml")];
     const after = runStop("ci.yml", runs);
     expect(after.cancelled).toHaveLength(12);
     expect(kinds(after.calls)).toEqual([
       "list",
       "runs",
-      ...Array.from({ length: 12 }, () => "cancel"),
+      ...Array.from({ length: 12 }, () => ["jobs", "runs", "cancel"]).flat(),
       "dispatch",
     ]);
     expect(beyondCancels(after.calls)).toHaveLength(
@@ -854,7 +961,7 @@ describe("what a start and a stop cost of the token's hour", () => {
     expect(kinds(after.calls)).toEqual([
       "list",
       "runs",
-      ...Array.from({ length: 12 }, () => "cancel"),
+      ...Array.from({ length: 12 }, () => ["jobs", "runs", "cancel"]).flat(),
     ]);
     expect(beyondCancels(after.calls)).toHaveLength(
       budget("stop of a one-job run, before its cancels"),

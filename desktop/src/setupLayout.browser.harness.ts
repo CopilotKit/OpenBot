@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { beforeAll } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { closedWithItsTest } from "../../tests/support/browser-test";
@@ -11,6 +12,7 @@ import { sharedChromium } from "../../tests/support/shared-browser";
  * longest job of a run. Each file calls `withSetupWindow` for its own build and browser.
  */
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 
 /*
  * Playwright comes from the root install, which the real-browser CI job has. The desktop's own

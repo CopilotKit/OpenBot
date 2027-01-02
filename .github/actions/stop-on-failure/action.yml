@@ -170,6 +170,11 @@ runs:
         # "true" when a job of this run attempt has stopped the head already (the lookup above).
         STOPPED: ${{ steps.seen.outputs.cache-hit }}
         ONLY_JOB: ${{ inputs.only-job }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BASE_REF: ${{ github.base_ref }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        EVENT_UPDATE: ${{ github.event.pull_request.updated_at }}
+        EVENT_KIND: ${{ (github.event.action == 'edited' && !github.event.changes.base && 'metadata') || (toJSON(github.event.pull_request.draft) == 'true' && 'draft') || (toJSON(github.event.pull_request.draft) == 'false' && 'ready') || 'other' }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         HEAD_REF: ${{ github.event.pull_request.head.ref }}
         # "<owner>/<repo>/.github/workflows/<file>@<ref>": which workflow this run is.
@@ -232,7 +237,7 @@ runs:
         # One request each ("Cancel a workflow run"): 202, or 409 when the run is over already.
         # `gh run cancel` reads the run and its workflow first: three requests for one cancel.
         cancel_run() {
-          bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$1/cancel" --silent
+          GH_ATTEMPTS=1 bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$1/cancel" --silent
         }
         if [ "$AT" != start ] && [ "${STOPPED:-}" = true ]; then
           # A job of this run attempt failed first and stopped the head (only a required workflow's
@@ -240,73 +245,92 @@ runs:
           echo "::notice title=Stopped already::$JOB failed after another job of this run, which stopped the pull request's other checks already."
           exit 0
         fi
+        if [ "$EVENT_KIND" = metadata ]; then exit 0; fi
         if [ "$AT" != start ] && advisory "$workflow"; then
           echo "::notice::$workflow is advisory (not known as a required check, $REQUIRED), so its failure stops nothing."
           exit 0
         fi
-        # This pull request's other runs, every workflow and every status (queued, waiting, pending,
-        # requested, in progress, completed): its head commit, its head branch, this repository.
-        # One line each: id, status, workflow file.
-        others() {
-          local out
-          out=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
-            -f head_sha="$HEAD_SHA" -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
-            --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_sha == \"$HEAD_SHA\" and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.path | split(\"@\")[0])\"") || return 1
-          printf '%s\n' "${out//$'\r'/}" # Windows' gh ends its lines with CRLF.
+        # Branch and SHA are shared by different PRs. Require an explicit association, and use
+        # the skipped scheduler job to match the same event before a cross-workflow write.
+        identity='def ours:
+          .event == "pull_request" and .head_branch == $branch and .head_repository.full_name == $repo and
+          (.pull_requests | type == "array" and length == 1 and .[0].number == $pr and .[0].base.ref == $base);'
+        list_runs() {
+          local response
+          response=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
+            -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 "$@") || return 1
+          jq -er --arg branch "$HEAD_REF" --arg repo "$REPOSITORY" --argjson pr "$PR_NUMBER" --arg base "$BASE_REF" \
+            --argjson own "$RUN_ID" "$identity"'
+              if (.workflow_runs | length) != .total_count then error("Incomplete run list") else
+                [.workflow_runs[] | select(.id != $own and ours) |
+                 [.id, .status, .conclusion // "-", .head_sha, (.path | split("@")[0]), .run_attempt, (.display_title // "-")] | @tsv] | .[]
+              end' <<< "$response"
         }
+        matching_event() {
+          local report
+          report=$(bash "$GH_SH" api "repos/$REPOSITORY/actions/runs/$1/attempts/$2/jobs?per_page=100") || return 1
+          jq -e --arg name "Validation event: $EVENT_KIND $ACTION PR $PR_NUMBER at $EVENT_UPDATE into $BASE_REF base $BASE_SHA" \
+            --argjson id "$1" --argjson attempt "$2" --arg sha "$HEAD_SHA" --arg title "$3" '
+              (.total_count == (.jobs | length)) and
+              all(.jobs[]; .run_id == $id and .run_attempt == $attempt and .head_sha == $sha) and
+              ([.jobs[] | select(.name == "Validation event schema v2" or (.name | startswith("Validation event: ")))] |
+                length == 1 and
+                (.[0].name == $name or (.[0].name == "Validation event schema v2" and $title == $name)) and
+                .[0].status == "completed" and .[0].conclusion == "skipped")
+            ' <<< "$report" >/dev/null
+        }
+        recheck() {
+          local report
+          report=$(bash "$GH_SH" api "repos/$REPOSITORY/actions/runs/$1") || return 1
+          jq -e --arg branch "$HEAD_REF" --arg repo "$REPOSITORY" --argjson pr "$PR_NUMBER" --arg base "$BASE_REF" \
+            --argjson id "$1" --argjson attempt "$2" --arg sha "$3" --arg title "${4:-}" "$identity"'
+              ours and .id == $id and .run_attempt == $attempt and .head_sha == $sha and
+              ($title == "" or (.display_title // "-") == $title) and
+              (.status | IN("queued", "waiting", "pending", "requested", "in_progress"))
+            ' <<< "$report" >/dev/null
+        }
+        # Repository-defined actions and new drafts do not invalidate other ready validation.
+        case "$ACTION" in
+          opened|synchronize|reopened|ready_for_review|edited) cohort=true ;;
+          *) cohort=false ;;
+        esac
+        [ "$EVENT_KIND" = ready ] || cohort=false
+        [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$RUN_ID" =~ ^[0-9]+$ && -n "$BASE_REF" ]] || cohort=false
+        [[ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ]] || cohort=false
 
         if [ "$AT" = start ]; then
-          # Every workflow's start but CI's: no API request (CANCEL_OLDER_HEADS unset).
-          [ "$CANCEL_OLDER_HEADS" = true ] || exit 0
-          # A pull request's first head: no older head to cancel, and a run of this head that fails
-          # first cancels this one itself. No request.
-          [ "$ACTION" != opened ] || exit 0
-          # ONE REST request: the pull request's branch, every head, every workflow.
-          runs=$(bash "$GH_SH" api -X GET "repos/$REPOSITORY/actions/runs" \
-            -f branch="$HEAD_REF" -f event=pull_request -f per_page=100 \
-            --jq ".workflow_runs[] | select(.id != $RUN_ID and .head_branch == \"$HEAD_REF\" and .head_repository.full_name == \"$REPOSITORY\") | \"\(.id) \(.status) \(.conclusion) \(.head_sha) \(.path | split(\"@\")[0])\"") \
-            || { echo "::warning::Could not list the pull request's runs, so older heads' runs run to the end."; exit 0; }
-          runs="${runs//$'\r'/}" # Windows' gh ends its lines with CRLF.
-          # The workflows this head started, this one among them.
+          [ "$CANCEL_OLDER_HEADS" = true ] && [ "$cohort" = true ] && [ "$ACTION" != opened ] || exit 0
+          runs=$(list_runs) || exit 0
           started=" $workflow "
-          while read -r id status conclusion sha path; do
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
             [ -n "${id:-}" ] && [ "$sha" = "$HEAD_SHA" ] && started="$started$path "
           done <<< "$runs"
-          failed=""
-          while read -r id status conclusion sha path; do
-            [ -n "${id:-}" ] || continue
-            # The pull request's runs of an older head. Each workflow's concurrency group cancels its
-            # own older run when the new head starts that workflow again, for no request; a
-            # path-filtered one the new head does not touch never starts, and its older run went on
-            # (seen on 10 Dec 2026), so those are cancelled here. Only runs GitHub created before this
-            # one (a lower id), so a re-run of an older head never cancels a newer one.
+          # Only a genuine push can make another head obsolete. Confirm that this event is
+          # still the live PR before pruning any earlier run.
+          live_head() {
+            local pull
+            pull=$(bash "$GH_SH" api "repos/$REPOSITORY/pulls/$PR_NUMBER") || return 1
+            jq -e --argjson pr "$PR_NUMBER" --arg ref "$HEAD_REF" --arg sha "$HEAD_SHA" \
+              --arg repo "$REPOSITORY" --arg base "$BASE_REF" '
+                .number == $pr and .state == "open" and .draft == false and .head.sha == $sha and
+                .head.ref == $ref and .head.repo.full_name == $repo and .base.ref == $base
+              ' <<< "$pull" >/dev/null
+          }
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
+            [[ "${id:-}" =~ ^[0-9]+$ && "${attempt:-}" =~ ^[1-9][0-9]*$ ]] || continue
             if [ "$sha" != "$HEAD_SHA" ]; then
+              [ "$ACTION" = synchronize ] && ((id < RUN_ID)) && [ "$status" != completed ] || continue
               case "$started" in *" $path "*) continue ;; esac
-              if ((id < RUN_ID)) && [ "$status" != completed ] && cancel_run "$id" >/dev/null 2>&1; then
+              if live_head && recheck "$id" "$attempt" "$sha" && cancel_run "$id" >/dev/null 2>&1; then
                 echo "Cancelled run $id ($path): its head is no longer the pull request's."
               fi
-              continue
-            fi
-            # This head's run of a required workflow that ended failed: a job of it failed and no stop
-            # cancelled it (a cancelled run, by a stop, a newer push or by hand, ends cancelled). Not
-            # this workflow's own: one this run replaced (a re-run) is not this head failing elsewhere.
-            if [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$path" != "$workflow" ] && ! advisory "$path"; then
-              failed="${failed:-$id ($path)}"
+            elif [ "$status" = completed ] && [ "$conclusion" = failure ] && [ "$path" != "$workflow" ] &&
+                [ "$attempt" = 1 ] && ! advisory "$path" && matching_event "$id" "$attempt" "$title"; then
+              echo "::notice title=Stopped before it started::Run $id ($path) failed this validation event."
+              cancel_run "$RUN_ID" || echo "::warning::Could not cancel this run."
+              break
             fi
           done <<< "$runs"
-          # A re-run (this run's second attempt or later) is someone asking for this run again on this
-          # head, after its failure or another's: an earlier failure is why they asked, so it never
-          # cancels the re-run. Only a failure in the re-run's own attempt stops it (the failure path
-          # below). On 12 Dec 2026 a re-run of only the failed and cancelled jobs, to get past a
-          # registry's rate limit, was the way to retry one job (a whole new push restarts every
-          # check), and this check would have cancelled it whenever another workflow stayed red.
-          # The runner sets GITHUB_RUN_ATTEMPT on every job.
-          if [ -n "$failed" ] && [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
-            echo "::notice::Run $failed failed on this pull request's head before, and this is a re-run (attempt ${GITHUB_RUN_ATTEMPT}), so it goes on: only a failure in this attempt stops it."
-          elif [ -n "$failed" ]; then
-            echo "::notice title=Stopped before it started::Run $failed already failed on this pull request's head, so this run is cancelled."
-            cancel_run "$RUN_ID" || echo "::warning::Could not cancel this run."
-          fi
           exit 0
         fi
 
@@ -319,10 +343,13 @@ runs:
         done_ids=" "
         waiting=""
         cancel_others() {
-          local list id status path
-          list=$(others) || { echo "::warning::Could not list the pull request's other runs, so they run to the end."; return; }
-          while read -r id status path; do
-            [ -n "${id:-}" ] && [ "$status" != completed ] || continue
+          [ "$cohort" = true ] || return 0
+          local list id status conclusion sha path attempt title
+          list=$(list_runs -f head_sha="$HEAD_SHA") || { echo "::warning::Could not list the pull request's other runs, so they run to the end."; return; }
+          while IFS=$'	' read -r id status conclusion sha path attempt title; do
+            [[ "${id:-}" =~ ^[0-9]+$ ]] && [ "$status" != completed ] &&
+              [ "$sha" = "$HEAD_SHA" ] && [ "$attempt" = 1 ] &&
+              matching_event "$id" "$attempt" "$title" && recheck "$id" "$attempt" "$sha" "$title" || continue
             case "$done_ids" in
               *" $id "*)
                 # Cancelled on the first pass and still waiting to start: GitHub can accept a cancel
@@ -332,7 +359,7 @@ runs:
                 # that started is cancelling, and is left to finish its always() jobs.
                 case "$status" in
                   queued | waiting | pending | requested)
-                    if bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
+                    if GH_ATTEMPTS=1 bash "$GH_SH" api -X POST "repos/$REPOSITORY/actions/runs/$id/force-cancel" --silent; then
                       echo "Force-cancelled run $id ($path, still $status after its cancel)."
                     else
                       echo "::warning::Could not force-cancel run $id ($path, still $status)."

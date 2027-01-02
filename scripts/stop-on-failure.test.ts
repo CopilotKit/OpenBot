@@ -132,8 +132,11 @@ describe("the failing job stops the pull request's checks", () => {
         .filter(
           ([id, job]) => id !== "verify" && id !== "app-failed" && job.steps,
         )
-        .filter(([, job]) => {
+        .filter(([id, job]) => {
           const last = job.steps?.at(-1);
+          // The schema marker must be skipped without allocating a runner.
+          if (id === "activity")
+            return job.if !== `\${{ !always() }}` || last?.run !== "exit 1";
           return (
             last?.uses !== STOP ||
             (last.if !== "failure()" && last.if !== STOP_IF_OWN_FAILURE) ||
@@ -198,10 +201,10 @@ describe("the failing job stops the pull request's checks", () => {
       "pull-requests": "read",
     });
     const step = verify.steps?.find(
-      (candidate) =>
-        candidate.run && candidate.name !== "Clear the first try's checkout",
+      (candidate) => candidate.name === "Require every check",
     );
     const script = step?.run ?? "";
+    expect(step?.if).toContain("always()");
     expect(script).toContain("success|skipped) ;;");
     expect(script).toContain('echo "::error::A required check reported');
     // How it names them: scripts/verify-failures.test.ts.

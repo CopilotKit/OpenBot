@@ -1,248 +1,191 @@
-import { describe, expect, test, setDefaultTimeout } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { BrowserType } from "playwright-core";
-import {
-  guardWebkit,
-  isWebkitGuarded,
-  windowServerKeepsSurfaces,
-} from "./support/macos-webkit";
 
-// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
-setDefaultTimeout(30_000);
+// These fixtures start Bun subprocesses. Keep the repository minimum for process tests.
+setDefaultTimeout(15_000);
 
-/**
- * WebKit tests on a Mac must not film a window.
- *
- * David's Mac crashed three times in two days (Dec 6 23:12, Dec 7 13:50 and 17:23 PT): WindowServer
- * aborted at its IOSurface limit and logged him out, ending every session. While every display is
- * asleep, each picture Playwright's WebKit takes of a window through WindowServer (a trace's
- * screenshots, a video, page.screencast) is kept by WindowServer until a display wakes, about 25 a
- * second (microsoft/playwright#43066, Apple FB25101947). A plain page.screenshot() is drawn by the
- * page itself and keeps nothing.
- *
- * So on a Mac outside CI, the WebKit that `bun test` hands every test file refuses each of those, and
- * keeps the display awake while it runs (`caffeinate -d -i`, what Playwright's maintainers advise).
- * CI runs on Linux and is left exactly as it was. Nothing here starts a browser: the fakes stand in
- * for playwright-core's BrowserType, Browser, BrowserContext and Page with the same shapes and the
- * same calls (Browser.newPage goes through this.newContext, as playwright-core's does).
- */
+const root = resolve(import.meta.dir, "..");
+const preload = join(root, "tests/support/browser-guest-preload.ts");
+const refused = "Browser execution on macOS is blocked";
+const optIn = ["OPENBOT", "APP", "BROWSER"].join("_");
 
-const repositoryRoot = resolve(import.meta.dir, "..");
-
-/**
- * What `promise` was refused with, as a function that throws it, for `toThrow`. Awaited here rather
- * than with `expect(promise).rejects` (scripts/browser-matchers.test.ts says why).
- */
-async function rejection(promise: Promise<unknown>): Promise<() => void> {
-  try {
-    await promise;
-  } catch (error) {
-    return () => {
-      throw error;
+for (const cwd of [".", "app", "desktop", "extension"]) {
+  test(`${cwd} refuses opted-in browsers before any other test preload`, () => {
+    const config = join(root, cwd, "bunfig.toml");
+    const parsed = Bun.TOML.parse(readFileSync(config, "utf8")) as {
+      test: { preload: string[] };
     };
-  }
-  return () => {};
+    expect(resolve(dirname(config), parsed.test.preload[0]!)).toBe(preload);
+  });
 }
 
-function fakeWebkit() {
-  const made: string[] = [];
-  const page = () => ({
-    screencast: {
-      start: async () => {
-        made.push("screencast");
-      },
-    },
-  });
-  const context = () => {
-    const pages: ReturnType<typeof page>[] = [];
-    const onPage: ((opened: ReturnType<typeof page>) => void)[] = [];
-    const self = {
-      tracing: {
-        start: async (options: object = {}) => {
-          made.push(`trace ${JSON.stringify(options)}`);
-        },
-      },
-      pages: () => [...pages],
-      on(event: string, listener: (opened: ReturnType<typeof page>) => void) {
-        if (event === "page") onPage.push(listener);
-        return self;
-      },
-      async newPage() {
-        const opened = page();
-        pages.push(opened);
-        for (const listener of onPage) listener(opened);
-        return opened;
-      },
-    };
-    return self;
-  };
-  const browser = {
-    async newContext(options: object = {}) {
-      made.push(`context ${JSON.stringify(options)}`);
-      return context();
-    },
-    async newPage(options: object = {}) {
-      const opened = await this.newContext(options);
-      return opened.newPage();
-    },
-  };
-  const webkit = {
-    launch: async () => browser,
-    connect: async () => browser,
-    launchPersistentContext: async (_dir: string, options: object = {}) => {
-      made.push(`persistent ${JSON.stringify(options)}`);
-      return context();
-    },
-  };
-  return { made, webkit: webkit as unknown as BrowserType };
-}
-
-describe("where WindowServer keeps the windows WebKit films", () => {
-  test("a Mac outside CI, and nowhere else", () => {
-    expect(windowServerKeepsSurfaces({}, "darwin")).toBe(true);
-    expect(windowServerKeepsSurfaces({ CI: "true" }, "darwin")).toBe(false);
-    expect(windowServerKeepsSurfaces({}, "linux")).toBe(false);
-    expect(windowServerKeepsSurfaces({ CI: "true" }, "linux")).toBe(false);
-  });
-});
-
-describe("the guarded WebKit", () => {
-  test("refuses a video, a trace's screenshots and a screencast, and lets the rest through", async () => {
-    const { made, webkit } = fakeWebkit();
-    const spawned: string[][] = [];
-    guardWebkit(webkit, {
-      spawn: (command) => spawned.push(command),
-      pid: 4242,
-    });
-    expect(isWebkitGuarded(webkit)).toBe(true);
-
-    const browser = await webkit.launch();
-    const video = { recordVideo: { dir: "videos" } };
-    expect(await rejection(browser.newContext(video))).toThrow(
-      "WebKit cannot record a video on this Mac",
-    );
-    expect(await rejection(browser.newPage(video))).toThrow(
-      "WebKit cannot record a video on this Mac",
-    );
-    expect(
-      await rejection(webkit.launchPersistentContext("profile", video)),
-    ).toThrow("WebKit cannot record a video on this Mac");
-
-    const context = await browser.newContext({ viewport: null });
-    expect(
-      await rejection(context.tracing.start({ screenshots: true })),
-    ).toThrow("WebKit cannot take a trace's screenshots on this Mac");
-    await context.tracing.start({ snapshots: true, sources: true });
-
-    const page = await context.newPage();
-    expect(
-      await rejection(page.screencast.start({ path: "film.webm" })),
-    ).toThrow("WebKit cannot film a page on this Mac");
-    const opened = await browser.newPage();
-    expect(await rejection(opened.screencast.start())).toThrow(
-      "WebKit cannot film a page on this Mac",
-    );
-    const persistent = await webkit.launchPersistentContext("profile", {});
-    expect(
-      await rejection(persistent.tracing.start({ screenshots: true })),
-    ).toThrow("WebKit cannot take a trace's screenshots on this Mac");
-
-    // Only what was let through reached the browser.
-    expect(made).toEqual([
-      'context {"viewport":null}',
-      'trace {"snapshots":true,"sources":true}',
-      "context {}",
-      "persistent {}",
-    ]);
-  });
-
-  test("keeps the display awake from its first launch until the test process ends, once", async () => {
-    const { webkit } = fakeWebkit();
-    const spawned: string[][] = [];
-    guardWebkit(webkit, {
-      spawn: (command) => spawned.push(command),
-      pid: 4242,
-    });
-    expect(spawned).toEqual([]);
-    await webkit.launch();
-    await webkit.connect("ws://webkit.test");
-    await webkit.launchPersistentContext("profile", {});
-    guardWebkit(webkit, {
-      spawn: (command) => spawned.push(command),
-      pid: 4242,
-    });
-    await webkit.launch();
-    expect(spawned).toEqual([
-      ["caffeinate", "-u", "-t", "5"],
-      ["caffeinate", "-d", "-i", "-w", "4242"],
-    ]);
-  });
-});
-
-const PRELOAD = resolve(
-  repositoryRoot,
-  "tests/support/webkit-guard-preload.ts",
-);
-
-/**
- * playwright-core's own WebKit, after the preload ran in a process that says it is a Mac. A process
- * of its own, so this run's playwright-core is never touched, and nothing is launched.
- */
-function webkitAfterPreload(env: Record<string, string>) {
-  const scratch = mkdtempSync(join(tmpdir(), "macos-webkit-"));
+function simulateMac(code: string, flags: Record<string, string> = {}) {
+  const scratch = mkdtempSync("/tmp/openbot-mac-route-");
   try {
-    const probe = join(scratch, "probe.ts");
+    const entry = join(scratch, "probe.test.ts");
     writeFileSync(
-      probe,
-      [
-        'Object.defineProperty(process, "platform", { value: "darwin" });',
-        `await import(${JSON.stringify(PRELOAD)});`,
-        `const { isWebkitGuarded } = await import(${JSON.stringify(join(repositoryRoot, "tests/support/macos-webkit.ts"))});`,
-        `const playwright = await import(${JSON.stringify(require.resolve("playwright-core"))});`,
-        "console.log(JSON.stringify({ webkit: isWebkitGuarded(playwright.webkit), chromium: isWebkitGuarded(playwright.chromium) }));",
-      ].join("\n"),
+      entry,
+      `
+Object.defineProperty(process, "platform", { value: "darwin" });
+const policy = await import(${JSON.stringify(join(root, "scripts/local-browser/policy.ts"))});
+const preload = ${JSON.stringify(preload)};
+const { test } = await import("bun:test");
+test("inert Mac probe", async () => {
+${code}
+});
+`,
     );
-    const { CI: _ci, ...rest } = process.env;
-    const run = Bun.spawnSync([process.execPath, probe], {
-      cwd: repositoryRoot,
-      env: { ...rest, NO_COLOR: "1", ...env },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const output = run.stdout.toString().trim();
-    if (run.exitCode !== 0)
-      throw new Error(`The probe failed:\n${output}\n${run.stderr.toString()}`);
-    return JSON.parse(output.split("\n").pop() ?? "") as {
-      webkit: boolean;
-      chromium: boolean;
+    const result = Bun.spawnSync(
+      [process.execPath, "test", "--no-env-file", entry],
+      {
+        cwd: scratch,
+        env: { HOME: scratch, PATH: "/usr/bin:/bin", ...flags },
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 10_000,
+      },
+    );
+    return {
+      status: result.exitCode,
+      message: result.stdout.toString() + result.stderr.toString(),
     };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-describe("every `bun test` run on a Mac", () => {
-  // Bun reads bunfig.toml from the directory `bun test` runs in, so each of these needs it.
-  for (const directory of [".", "app", "desktop", "extension"]) {
-    test(`from ${directory === "." ? "the repository root" : `${directory}/`}, preloads the guard`, () => {
-      const bunfig = resolve(repositoryRoot, directory, "bunfig.toml");
-      const parsed = Bun.TOML.parse(readFileSync(bunfig, "utf8")) as {
-        test?: { preload?: string[] };
-      };
-      const preloads = (parsed.test?.preload ?? []).map((entry) =>
-        resolve(dirname(bunfig), entry),
-      );
-      expect(preloads).toContain(PRELOAD);
-    });
-  }
+test("Mac opt-in is refused before loading Playwright, also with CI and local guest flags", () => {
+  const result = simulateMac(
+    `
+Bun.plugin({name: "inert", setup(build) {
+  build.onResolve({filter: /^playwright-core$/}, () => {
+    throw new Error("Playwright loaded before refusal");
+  });
+}});
+await import(preload);
+`,
+    { CI: "true", OPENBOT_LOCAL_BROWSER: "1", [optIn]: "1" },
+  );
+  expect(result.status).toBe(1);
+  expect(result.message).toContain(refused);
+  expect(result.message).not.toContain("Playwright loaded before refusal");
+});
 
-  test("the preload guards playwright-core's WebKit outside CI, and leaves it alone in CI", () => {
-    expect(webkitAfterPreload({})).toEqual({ webkit: true, chromium: false });
-    expect(webkitAfterPreload({ CI: "true" })).toEqual({
-      webkit: false,
-      chromium: false,
-    });
-  }, 30_000);
+test("the preload also blocks unmarked Playwright and executable paths", () => {
+  const result = simulateMac(`
+const playwright = await import(${JSON.stringify(require.resolve("playwright-core"))});
+const actions = ["launch", "launchServer", "launchPersistentContext", "connect",
+  "connectOverCDP", "executablePath"];
+for (const type of [playwright.chromium, playwright.firefox, playwright.webkit]) {
+  for (const action of actions) {
+    type[action] = () => { throw new Error("original reached"); };
+  }
+}
+await import(preload);
+for (const type of [playwright.chromium, playwright.firefox, playwright.webkit]) {
+  for (const action of actions) {
+    try {
+      type[action]();
+      throw new Error("unexpected success");
+    } catch (error) {
+      if (error.message !== policy.macBrowserRefusal) throw error;
+      console.log("refused");
+    }
+  }
+}
+`);
+  if (result.status !== 0) throw new Error(result.message);
+  expect(result.message.match(/^refused$/gm)).toHaveLength(18);
+});
+
+test("a browser launch from a nested cwd refuses before reaching its factory", () => {
+  const result = simulateMac(`
+const { launchBrowserEngines } = await import(${JSON.stringify(join(root, "app/tests/browser-engines.ts"))});
+const factory = { launch() { throw new Error("factory reached"); } };
+await launchBrowserEngines({ chromium: factory, webkit: factory }, "chromium", []);
+`);
+  expect(result.status).toBe(1);
+  expect(result.message).toContain(refused);
+  expect(result.message).not.toContain("factory reached");
+});
+
+test("Learning setup and the direct Recorder launcher refuse before credentials or profiles", () => {
+  const result = simulateMac(`
+const paths = ${JSON.stringify([
+    join(root, "scripts/setup-learning.ts"),
+    join(root, "scripts/self-hosted-learning.ts"),
+    join(root, "extension/tests/support/devtools.ts"),
+  ])};
+const [{ setupLearning }, { setupSelfHostedLearning }, { launchChromium }] =
+  await Promise.all(paths.map((path) => import(path)));
+const calls = [
+  () => setupLearning({ directory: "/does-not-exist" }),
+  () => setupSelfHostedLearning({ apiUrl: "invalid", selectProject() { throw Error("prompt"); } }),
+  () => launchChromium("/does-not-exist"),
+];
+for (const call of calls) {
+  try {
+    await call();
+    throw new Error("unexpected success");
+  } catch (error) {
+    if (error.message !== policy.macBrowserRefusal) throw error;
+    console.log("refused");
+  }
+}
+`);
+  if (result.status !== 0) throw new Error(result.message);
+  expect(result.message.match(/^refused$/gm)).toEqual([
+    "refused",
+    "refused",
+    "refused",
+  ]);
+});
+
+test("the date-bomb browser dry run fails before spawning its clock probes", () => {
+  const scratch = mkdtempSync("/tmp/openbot-date-route-");
+  try {
+    const mac = join(scratch, "platform.ts");
+    writeFileSync(
+      mac,
+      `
+Object.defineProperty(process, "platform", { value: "darwin" });
+Bun.spawn = () => { throw new Error("spawn reached"); };
+`,
+    );
+    const dateBomb = join(root, "scripts/date-bomb.ts");
+    for (const args of [
+      ["probe", "--browser", "--dry-run"],
+      [
+        "run",
+        "--probe",
+        "--",
+        "bun",
+        dateBomb,
+        "probe",
+        "--browser",
+        "--dry-run",
+      ],
+    ]) {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          "--no-env-file",
+          "--preload",
+          mac,
+          dateBomb,
+          ...args,
+        ],
+        {
+          cwd: scratch,
+          env: { HOME: scratch, PATH: "/usr/bin:/bin" },
+          timeout: 10_000,
+        },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toContain(refused);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });

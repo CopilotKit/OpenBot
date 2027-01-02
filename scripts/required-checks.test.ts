@@ -110,9 +110,9 @@ describe("every required check runs on every pull request", () => {
   test("the release note runs again on a description edit, in a workflow and group of its own", () => {
     const rn = workflow("release-note.yml");
     expect(prTypes(rn)).toContain("edited");
-    // An edit never starts, re-runs or cancels CI: CI does not listen for edits, and the release
-    // note's group is not CI's.
-    expect(prTypes(workflow("ci.yml"))).not.toContain("edited");
+    // CI also listens for edits so a retarget gets validation. It reuses unchanged successful
+    // checks, and its group remains independent of the release note's.
+    expect(prTypes(workflow("ci.yml"))).toContain("edited");
     expect(rn.concurrency?.group).toContain("release-note-");
     expect(rn.concurrency?.group).not.toBe(
       workflow("ci.yml").concurrency?.group,

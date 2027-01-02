@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 /**
  * A Bot using the person's own signed-in browser, end to end: the Recorder built as it ships, in a real Chromium, against
  * an OpenBot that serves exactly the two Recorder operations of api/openapi.yaml (takeRecorderBrowserTask and
@@ -43,6 +44,7 @@ import {
 } from "./support/devtools";
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 const shots = process.env.OWN_BROWSER_SHOTS ?? "";
 const TOKEN = "obr_test_connection_token";
 const SECRET = "Your balance is 4,210 plum tokens";

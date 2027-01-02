@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import {
@@ -33,6 +34,7 @@ function go(name: string): number {
 
 const browser = () =>
   sharedChromium(async (): Promise<Browser> => {
+    requireBrowserGuest();
     const playwright = await import("playwright-core");
     return closedWithItsTest(
       await playwright.chromium.launch({ channel: "chromium" }),

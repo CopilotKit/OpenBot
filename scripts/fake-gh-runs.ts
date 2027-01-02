@@ -17,6 +17,8 @@
  * - `api -X POST .../workflows/FILE/dispatches -f ref=REF -f inputs[k]=v` records the dispatch.
  * - `api repos/R/contents/PATH` is "Get repository content" with the raw media type: the file the
  *   test gave (`files`), or a 404.
+ * - `api repos/R/pulls` and `.../pulls/NUMBER` read the supplied public PR snapshots in order,
+ *   holding the last snapshot thereafter, so a force push between reads can be reproduced.
  * --jq is applied with jq, as gh does.
  * https://docs.github.com/en/rest/actions/workflow-runs, https://docs.github.com/en/rest/actions/workflow-jobs
  */
@@ -39,9 +41,10 @@ const state = JSON.parse(readFileSync(file, "utf8"));
 const save = () => writeFileSync(file, JSON.stringify(state));
 const args = process.argv.slice(2);
 state.calls.push(args.join(" "));
-const jobsOf = (run) => (run.jobs ?? []).map((job) => {
+const jobsOf = (run) => (run.jobs ?? []).map((job, index) => {
   const over = job.ends_at_look === undefined || (state.looks[run.id] ?? 0) >= job.ends_at_look;
-  return { ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
+  return { id: index + 1, run_id: run.id, run_attempt: run.run_attempt ?? 1, head_sha: run.head_sha,
+    ...job, status: over ? "completed" : "in_progress", conclusion: over ? job.conclusion : null };
 });
 // A run's conclusion as GitHub lists it: none until it completes; a cancelled run (a stop, a newer
 // push, by hand) is cancelled whatever its jobs say, even its failed ones (run 48740078712, 11 Dec
@@ -72,6 +75,12 @@ if (args[0] === "api" && cancelled) {
 const forced = /\\/actions\\/runs\\/(\\d+)\\/force-cancel$/.exec(args.find((a) => a.includes("/force-cancel")) ?? "");
 if (args[0] === "api" && forced) {
   const run = state.runs.find((r) => String(r.id) === forced[1]);
+  if (run?.force_errors > 0) {
+    run.force_errors -= 1;
+    save();
+    process.stderr.write("gh: transient server error (HTTP 503)\\n");
+    process.exit(1);
+  }
   state.forceCancelled.push(forced[1]);
   if (run) cancel(run);
   save();
@@ -114,13 +123,26 @@ if (content) {
   process.exit(0);
 }
 let body;
-const one = /\\/actions\\/runs\\/(\\d+)(\\/jobs)?$/.exec(parsed.pathname);
+const pull = /\\/pulls(?:\\/(\\d+))?$/.exec(parsed.pathname);
+if (pull) {
+  const snapshots = state.pulls ?? [];
+  const pulls = snapshots[Math.min(state.pullReads ?? 0, snapshots.length - 1)] ?? [];
+  state.pullReads = (state.pullReads ?? 0) + 1;
+  body = pull[1] ? pulls.find((p) => String(p.number) === pull[1]) : pulls.filter((p) =>
+    (!params.state || params.state === "all" || p.state === params.state) &&
+    (!params.head || params.head === p.head.repo.full_name.split("/")[0] + ":" + p.head.ref));
+  if (!body) { save(); process.exit(1); }
+} else {
+const one = /\\/actions\\/runs\\/(\\d+)((?:\\/attempts\\/(\\d+))?\\/jobs)?$/.exec(parsed.pathname);
 if (one) {
   const run = state.runs.find((r) => String(r.id) === one[1]);
   if (!run) process.exit(1);
+  if (run.on_read) Object.assign(run, run.on_read);
   if (one[2]) {
+    if (one[3] && Number(one[3]) !== (run.run_attempt ?? 1)) process.exit(1);
     state.looks[run.id] = (state.looks[run.id] ?? 0) + 1;
-    body = { jobs: jobsOf(run) };
+    const jobs = jobsOf(run);
+    body = { jobs, total_count: jobs.length };
   } else body = run;
 } else {
   state.lists += 1;
@@ -129,6 +151,8 @@ if (one) {
     (!params.head_sha || run.head_sha === params.head_sha) &&
     (!params.branch || run.head_branch === params.branch) &&
     (!params.event || run.event === params.event)).map((run) => ({ ...run, conclusion: conclusionOf(run) })) };
+  body.total_count = body.workflow_runs.length;
+}
 }
 save();
 const out = Bun.spawnSync(["jq", "-r", jq], { stdin: new TextEncoder().encode(JSON.stringify(body)) });
@@ -145,7 +169,29 @@ export type FakeJob = {
   runner_name?: string;
   ends_at_look?: number;
 };
+export type FakePull = {
+  number: number;
+  state: string;
+  created_at: string;
+  draft?: boolean;
+  base: { ref: string; sha: string; repo: { full_name: string } };
+  head: { sha: string; ref: string; repo: { full_name: string } };
+};
 export type FakeRun = {
+  display_title?: string;
+  pull_requests?: { number: number; base?: { ref?: string } }[];
+  marker?: string | false;
+  created_at?: string;
+  run_attempt?: number;
+  force_errors?: number;
+  /** A concurrent API change between list and get. */
+  on_read?: {
+    display_title?: string;
+    head_sha?: string;
+    status?: string;
+    event?: string;
+    head_branch?: string;
+  };
   id: number;
   path: string;
   status: string;
@@ -159,6 +205,8 @@ export type FakeRun = {
   jobs?: FakeJob[];
 };
 export type FakeState = {
+  pulls?: FakePull[][];
+  pullReads?: number;
   runs: FakeRun[];
   lists: number;
   looks: Record<string, number>;
@@ -235,6 +283,8 @@ export function fakeGitHub(repository: string) {
     env: Record<string, string>,
     runs: FakeRun[],
     files: Record<string, string> = {},
+    pulls: FakePull[][] = [],
+    allowStderr = false,
   ): FakeState => {
     const stateFile = join(work, `state-${Math.random()}.json`);
     const start: FakeState = {
@@ -246,6 +296,8 @@ export function fakeGitHub(repository: string) {
       forceCancelled: [],
       dispatched: [],
       files,
+      pulls,
+      pullReads: 0,
     };
     writeFileSync(stateFile, JSON.stringify(start));
     const result = Bun.spawnSync(["bash", "-c", script], {
@@ -255,7 +307,7 @@ export function fakeGitHub(repository: string) {
         FAKE_GH_STATE: stateFile,
       },
     });
-    expect(result.stderr.toString()).toBe("");
+    if (!allowStderr) expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
     return {
       ...(JSON.parse(readFileSync(stateFile, "utf8")) as FakeState),

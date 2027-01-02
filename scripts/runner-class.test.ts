@@ -56,12 +56,9 @@ const VARIABLES = {
   OPENBOT_PRIORITY_RUNNER_WINDOWS: "openbot-windows-16core-priority",
 };
 /**
- * The jobs a draft still runs on a larger runner: the unit tests (the shards, or only the tests the
- * change reaches).
+ * No ordinary tests on the larger runners allocate while CI is deferred.
  */
-const DRAFT_FAST_SET: Record<string, string[]> = {
-  "ci.yml": ["test", "changed-tests"],
-};
+const DRAFT_FAST_SET: Record<string, string[]> = {};
 /** Inputs a call can pass that reach a runner the defaults do not (the Linux installer). */
 const CALL_INPUTS: Record<string, Record<string, unknown>> = {
   "desktop-build.yml": { platforms: '["macos","windows","linux"]' },

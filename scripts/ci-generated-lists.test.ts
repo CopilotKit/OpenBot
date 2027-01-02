@@ -78,7 +78,7 @@ const tracked = (): string[] =>
     );
 
 /** Whether one `${{ }}` expression hands a generated list on whole. */
-function wholeList(expression: string): boolean {
+function wholeList(expression: string, file: string): boolean {
   // A scalar read out of a parsed list is fine: drop `fromJSON(...)` followed by a field.
   let rest = expression.replace(
     /fromJSON\(\s*[\w.*-]+\s*\)(\.[\w-]+)+/g,
@@ -86,6 +86,15 @@ function wholeList(expression: string): boolean {
   );
   // Each job's result alone is small and bounded by the workflow.
   rest = rest.replace(/toJSON\(\s*needs\.\*\.result\s*\)/g, "SCALAR");
+  // CI's selector calls its boolean "components" too; the component-list job's output
+  // is the growing list. Only the selector's scalar is safe in the environment.
+  if (file === ".github/workflows/ci.yml")
+    rest = rest.replace(/\bneeds\.changes\.outputs\.components\b/g, "SCALAR");
+  // This snapshot of the PR draft flag is a single boolean or null.
+  rest = rest.replace(
+    /toJSON\(\s*github\.event\.pull_request\.draft\s*\)/g,
+    "SCALAR",
+  );
   if (/toJSON\(/.test(rest)) return true;
   for (const match of rest.matchAll(/\b(?:outputs|inputs)\.([\w-]+)/g))
     if (GROWING.has(match[1] ?? "")) return true;
@@ -98,7 +107,12 @@ function findings(files: Record<string, string>): string[] {
   const scan = (at: string, what: string, value: unknown) => {
     if (typeof value !== "string") return;
     for (const match of value.matchAll(/\$\{\{([^}]*)\}\}/g))
-      if (wholeList(match[1] ?? ""))
+      if (
+        wholeList(
+          match[1] ?? "",
+          at.startsWith("ci.yml |") ? ".github/workflows/ci.yml" : "",
+        )
+      )
         found.add(`${at} | ${what} | ${match[0].trim()}`);
   };
   const env = (at: string, vars?: Record<string, unknown>) => {
@@ -136,6 +150,24 @@ describe("a generated list reaches a process as a file, never whole through the 
     expect(
       Object.keys(KNOWN).filter((where) => !found.includes(where)),
     ).toEqual([]);
+  });
+
+  test("CI's boolean selector is bounded; the component list itself is not", () => {
+    expect(
+      wholeList("needs.changes.outputs.components", ".github/workflows/ci.yml"),
+    ).toBe(false);
+    expect(
+      wholeList(
+        "needs.component-list.outputs.components",
+        ".github/workflows/ci.yml",
+      ),
+    ).toBe(true);
+    expect(
+      wholeList(
+        "needs.changes.outputs.components",
+        ".github/workflows/images.yml",
+      ),
+    ).toBe(true);
   });
 
   test("the rule, on the shape that broke the shards and the set-aside list as it was", () => {

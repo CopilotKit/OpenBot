@@ -1,6 +1,8 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
+import { join } from "node:path";
 import type { Browser } from "playwright-core";
-import { ensureServer, HOOK_START_MS, HOOK_STOP_MS } from "./server";
+import { ensureServer, HOOK_START_MS, HOOK_STOP_MS, leaseDir } from "./server";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 
@@ -8,11 +10,19 @@ import { steadyBox } from "../../tests/support/steady-box";
 setDefaultTimeout(30_000);
 
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 let browser: Browser | undefined;
 let server: Awaited<ReturnType<typeof ensureServer>> | undefined;
 beforeAll(async () => {
   if (!asked) return;
   server = await ensureServer();
+  if (!server.app) {
+    const log = await Bun.file(join(leaseDir(), "server.log"))
+      .text()
+      .catch(() => "");
+    throw new Error(`Workbench app server did not answer.
+${log.slice(-4096)}`);
+  }
   const { chromium } = await import("playwright-core");
   browser = await chromium.launch({ channel: "chromium" });
 }, HOOK_START_MS);

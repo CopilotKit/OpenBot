@@ -71,7 +71,30 @@ import {
   type TestGraph,
   testHarness,
 } from "./ci-affected";
+import {
+  attemptOrder,
+  checkedAttempt,
+  completeList,
+  eventScope,
+  exactPull,
+  type Job,
+  possiblePull,
+  type Pull,
+  type Run,
+  sameAttempt,
+  successfulJob,
+  workflowPath,
+} from "./ci-evidence";
+import {
+  lifecycle,
+  metadataAttempt,
+  predatesLifecycle,
+  readyProof,
+  requireLifecycle,
+  validationOrigin,
+} from "./ci-ready";
 import { mainBatch, mainRuns } from "./ci-settle";
+import { DESKTOP_CHECKS, desktopProof } from "./desktop-ci-jobs";
 import { GH } from "./gh";
 import {
   FIX_LABEL,
@@ -81,7 +104,7 @@ import {
   WATCHED,
 } from "./main-is-green";
 import { changedFiles } from "./release-candidate-check";
-import { type CiRun, releaseFileViolations } from "./release-ci-gate";
+import { releaseFileViolations } from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
 export const MAX_ANCESTORS = 50;
@@ -399,7 +422,7 @@ export const SUITE_RULE: Rule = {
 export const DESKTOP_RULES: Rule[] = [
   {
     output: "core",
-    checks: ["core"],
+    checks: DESKTOP_CHECKS.core,
     reads: (path) =>
       (!isDocs(path) && matcher("desktop/src-tauri/**")(path)) ||
       desktopInputs(path),
@@ -407,16 +430,7 @@ export const DESKTOP_RULES: Rule[] = [
   {
     output: "app",
     // The builds, and the Docker regression tests desktop.yml runs beside them on the same gate.
-    checks: [
-      "app / app (macos)",
-      "app / app (windows)",
-      "app / app (linux)",
-      // Windows' Rust tests, beside its build (desktop-build.yml's `tests`).
-      "app / tests (windows, rust)",
-      "app / tests (windows, window)",
-      "live (images)",
-      "live (engines)",
-    ],
+    checks: DESKTOP_CHECKS.app,
     // desktop.yml's own path filter, less the docs and the tests the suite runs.
     reads: (path) =>
       (!isDocs(path) &&
@@ -1762,60 +1776,8 @@ function exec(
   return result.stdout.toString();
 }
 
-type ApiRun = {
-  id: number;
-  path: string;
-  event: string;
-  head_branch: string | null;
-  run_attempt: number;
-  head_repository?: { full_name?: string } | null;
-};
-type ApiJob = {
-  name: string;
-  conclusion: string | null;
-  run_attempt?: number;
-  id?: number;
-  steps?: { name?: string }[];
-};
-
-/**
- * The step of ci.yml's `changes` whose name records the commit the run's checkout tested
- * (`Tested checkout ${{ github.sha }}`): a pull request's run tests GitHub's merge of its head into
- * the base, which the run API does not name (it names the head). The step's name, as the run's job
- * list reports it, is that proof, so it costs no request of its own: the job list is read for the
- * run's results anyway. It was an artifact, whose download took two REST requests a run read (the
- * run's artifacts, then the archive), 12 Dec 2026.
- */
+type ApiJob = Job;
 export const TESTED_CHECKOUT_STEP = "Tested checkout";
-
-/** The commit a run's `changes` job names as tested, from the run's job list; none when absent. */
-export function checkoutProof(jobs: ApiJob[]): string | undefined {
-  const prefix = `${TESTED_CHECKOUT_STEP} `;
-  for (const job of jobs) {
-    if (job.name !== "changes") continue;
-    const step = job.steps?.find((step) => step.name?.startsWith(prefix));
-    if (step?.name) return step.name.slice(prefix.length);
-  }
-  return undefined;
-}
-
-/** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
-function jobsOf(
-  repository: string,
-  run: Pick<CiRun, "id">,
-  command: (cmd: string[]) => string = exec,
-): ApiJob[] {
-  const pages = JSON.parse(
-    command([
-      ...GH,
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-    ]),
-  ) as { jobs: ApiJob[] }[];
-  return pages.flatMap((page) => page.jobs);
-}
 
 /** The run API's SHA proves CI's PR head only when checkout explicitly used it (Desktop). */
 export function testedCheckout(
@@ -1868,15 +1830,14 @@ function liveDeps(
   workflow: Workflow,
   repository: string,
   currentRun: number,
-  trustedRepositories: string[],
   /**
    * GitHub's merge commit a pull request's CI run checked out: no run is ever listed under it (a
    * pull request's runs are listed under its head, a push's under the branch's tip), so its
    * listing, a REST request every pull request run made, is never made.
    */
   merge?: string,
+  pull?: Pull,
 ): Deps {
-  const trusted = trustedRepositories.map((name) => name.toLowerCase());
   const { remaining, run: historyCommand } = historyCommands(45_000);
   const browserChecks = new Set(
     CI_RULES.filter((rule) =>
@@ -1886,48 +1847,123 @@ function liveDeps(
   let harness: Set<string> | undefined;
   let graph: TestGraph | undefined;
   const records = new Map<string, Map<string, Set<string>>>();
+  let history: ReturnType<typeof lifecycle> | undefined;
+  const get = <T>(endpoint: string): T =>
+    JSON.parse(historyCommand([...GH, "api", endpoint])) as T;
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
     if (cached) return cached;
     const trees = new Map<string, Set<string>>();
     records.set(sha, trees);
     if (sha === merge || remaining() <= 0) return trees;
-    let runs: ApiRun[];
     try {
-      runs = (
-        JSON.parse(
-          historyCommand([
-            ...GH,
-            "api",
-            `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
-          ]),
-        ).workflow_runs as ApiRun[]
-      ).filter(
-        (run) =>
-          run.path === WORKFLOW_PATH[workflow] &&
-          run.id !== currentRun &&
-          trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
-      );
-    } catch {
-      return trees;
-    }
-    for (const run of runs) {
-      if (remaining() <= 0) break;
+      const endpoint = `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`;
+      const candidates = () => {
+        const page = get<{ workflow_runs: Run[]; total_count: number }>(
+          endpoint,
+        );
+        return attemptOrder(
+          completeList(
+            page.workflow_runs,
+            page.total_count,
+            "historical run list",
+          ).filter(
+            (run) =>
+              workflowPath(run) === WORKFLOW_PATH[workflow] &&
+              run.id !== currentRun &&
+              ((pull && !pull.draft && possiblePull(pull, run, sha)) ||
+                (run.event === "push" &&
+                  run.head_repository?.full_name === repository &&
+                  run.head_branch ===
+                    (pull?.base.ref ??
+                      (process.env.GITHUB_REF ?? "").replace(
+                        /^refs\/heads\//,
+                        "",
+                      )))),
+          ),
+        );
+      };
+      const checked = new Map<string, Job[]>();
+      const latest = (runs: Run[]) => {
+        for (const run of runs) {
+          if (run.head_sha !== sha)
+            throw new Error(
+              "Historical run does not match the queried commit.",
+            );
+          if (
+            !Number.isSafeInteger(run.workflow_id) ||
+            (run.workflow_id ?? 0) < 1
+          )
+            throw new Error("Historical workflow identity is incomplete.");
+          const key = `${run.id}/${run.run_attempt}`;
+          const jobs =
+            checked.get(key) ??
+            checkedAttempt(
+              run,
+              get(
+                `repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+              ),
+            );
+          if (run.status === "completed") checked.set(key, jobs);
+          const event =
+            pull && run.event === "pull_request"
+              ? eventScope(run, jobs, pull)
+              : undefined;
+          if (metadataAttempt(jobs, false, run) || event?.kind === "draft")
+            continue;
+          if (pull && run.event === "pull_request") {
+            history ??= lifecycle(
+              `repos/${repository}/issues/${pull.number}/timeline`,
+              get,
+            );
+            if (
+              predatesLifecycle(history, run.created_at) ||
+              (event &&
+                predatesLifecycle(
+                  history,
+                  validationOrigin(run, event.updatedAt),
+                ))
+            )
+              continue;
+          }
+          return { run, jobs };
+        }
+      };
+      const evidence = latest(candidates());
+      if (
+        evidence?.run.status !== "completed" ||
+        evidence.run.conclusion !== "success"
+      )
+        return trees;
+      const { run, jobs } = evidence;
       let tree = testedCheckout(workflow, sha, run.event);
-      let jobs: ApiJob[] | undefined;
-      if (workflow === "ci" && run.event === "pull_request") {
-        // Actions attributes this run to the PR head, but checkout tested its temporary merge, which
-        // `changes` names in a step (checkoutProof), read from the job list the results come from.
-        // Runs without that step (before it existed), an unreadable list and unreachable trees
-        // never stand in.
-        try {
-          jobs = jobsOf(repository, run, historyCommand);
-          tree = testedCheckout(workflow, sha, run.event, checkoutProof(jobs));
-          if (!tree) continue;
+      if (run.event !== "pull_request" && !tree) return trees;
+      let selected: string[] | undefined;
+      if (run.event === "pull_request") {
+        if (!pull || !exactPull(pull, run, sha)) return trees;
+        const proof =
+          workflow === "ci"
+            ? readyProof(
+                run,
+                jobs,
+                pull,
+                pull.head.repo.full_name === repository,
+              )
+            : desktopProof(run, jobs, pull);
+        history ??= lifecycle(
+          `repos/${repository}/issues/${pull.number}/timeline`,
+          get,
+        );
+        requireLifecycle(
+          validationOrigin(run, proof.updatedAt),
+          history,
+          proof.action,
+        );
+        tree = proof.checkout;
+        selected = proof.selected;
+        if (workflow === "ci") {
           const present = () => {
             try {
-              // Asks the local clone only (a whole clone, never a partial one, so nothing is
-              // fetched on the side). A missing commit gets the explicit, deadline-bounded fetch below.
               exec(["git", "cat-file", "-e", `${tree}^{commit}`]);
               return true;
             } catch {
@@ -1935,50 +1971,47 @@ function liveDeps(
             }
           };
           if (!present()) {
-            historyCommand([
-              "git",
-              // not a download: an optional read inside the history's time budget; a miss skips this tree
-              "fetch",
-              "--no-tags",
-              "origin",
-              tree,
-            ]);
-            if (!present()) continue;
+            // not a download: this optional Git probe has a five-second limit within the history time budget.
+            historyCommand(["git", "fetch", "--no-tags", "origin", tree]);
           }
-        } catch {
-          continue;
+          if (!present()) return trees;
+          const [, , head, extra] = exec([
+            "git",
+            "rev-list",
+            "--parents",
+            "-n",
+            "1",
+            tree,
+          ])
+            .trim()
+            .split(" ");
+          if (head !== sha || extra) return trees;
         }
       }
-      if (!tree) continue;
-      try {
-        const names = trees.get(tree) ?? new Set<string>();
-        jobs ??= jobsOf(repository, run, historyCommand);
-        // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
-        // reruns retain older jobs, so only the latest partial result establishes that coverage.
-        const partial = jobs
-          .filter((job) => job.name === "tests (changed files)")
-          .sort(
-            (a, b) =>
-              (b.run_attempt ?? 0) - (a.run_attempt ?? 0) ||
-              (b.id ?? 0) - (a.id ?? 0),
-          )[0];
-        const browserCovered =
-          workflow !== "ci" ||
-          // Only supported producers discover PR changes or test the protected main branch.
-          ((run.event === "pull_request" ||
-            (run.event === "push" && run.head_branch === "main")) &&
-            (partial?.conclusion === "success" ||
-              partial?.conclusion === "skipped"));
-        for (const job of jobs)
-          if (
-            job.conclusion === "success" &&
-            (browserCovered || !browserChecks.has(job.name))
-          )
-            names.add(job.name);
-        trees.set(tree, names);
-      } catch {
-        // An unreadable run is no proof; earlier completed/cached proofs remain usable.
-      }
+      if (!tree) return trees;
+      const fresh = get<Run>(`repos/${repository}/actions/runs/${run.id}`);
+      const current = latest(candidates())?.run;
+      if (!current || !sameAttempt(run, fresh) || !sameAttempt(run, current))
+        return trees;
+      const partial = jobs.find((job) => job.name === "tests (changed files)");
+      const browserCovered =
+        workflow !== "ci" ||
+        ((run.event === "pull_request" || run.head_branch === "main") &&
+          (partial?.conclusion === "success" ||
+            partial?.conclusion === "skipped"));
+      const names = new Set(
+        (selected ?? jobs.map((job) => job.name)).filter(
+          (name) =>
+            successfulJob(jobs, name) &&
+            (browserCovered || !browserChecks.has(name)),
+        ),
+      );
+      trees.set(tree, names);
+    } catch (error) {
+      // History is an optimization. Incomplete, conflicting or unavailable proof runs the checks.
+      console.log(
+        `Historical validation unavailable for ${sha}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     return trees;
   };
@@ -2118,7 +2151,7 @@ type PullRequestEvent = {
     draft?: boolean;
     labels?: { name: string }[];
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
-    base: { sha: string };
+    base: { sha: string; ref?: string };
   };
   /** A push's previous head of the branch. */
   before?: string;
@@ -2159,6 +2192,28 @@ export function liveDraft(
   }
 }
 
+/** CI keeps draft events deferred and checks for a return to draft before allocating work. */
+export function deferredCi(
+  eventName: string,
+  event: PullRequestEvent,
+  repository: string,
+  command: (cmd: string[]) => string = exec,
+): boolean {
+  if (eventName !== "pull_request") return false;
+  if (event.pull_request?.draft !== false) return true;
+  // liveDraft reads only events marked draft. Force that read for a ready event too;
+  // an unavailable API is deferred, never permission to skip required validation.
+  return liveDraft(
+    eventName,
+    {
+      ...event,
+      pull_request: { ...event.pull_request, draft: true },
+    },
+    repository,
+    command,
+  );
+}
+
 /**
  * Why a push to main is more than a release commit (empty when it is only that), or undefined when
  * it cannot be told: a push of more than one commit, or a diff that could not be read.
@@ -2190,7 +2245,7 @@ if (import.meta.main && process.argv[2] === "draft") {
   writeOutput(
     "draft",
     String(
-      liveDraft(
+      deferredCi(
         process.env.GITHUB_EVENT_NAME ?? "",
         (process.env.GITHUB_EVENT_PATH
           ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"))
@@ -2276,10 +2331,20 @@ if (import.meta.main) {
           workflow,
           repository,
           Number(process.env.GITHUB_RUN_ID ?? 0),
-          // This repository's runs, and the pull request's own when it comes from a fork, so one
-          // fork's run never stands in for another's.
-          [repository, pr?.headRepository ?? repository],
           pr?.checkout && pr.checkout !== pr.head ? pr.checkout : undefined,
+          pull?.number && pull.base.ref && pull.head.repo?.full_name
+            ? {
+                number: pull.number,
+                draft: pull.draft !== false,
+                state: "open",
+                head: {
+                  sha: pull.head.sha,
+                  ref: pull.head.ref,
+                  repo: { full_name: pull.head.repo.full_name },
+                },
+                base: { ref: pull.base.ref, sha: pull.base.sha },
+              }
+            : undefined,
         ),
       );
       if (workflow === "ci") engines = browserEngines(pr);
@@ -2294,7 +2359,6 @@ if (import.meta.main) {
         workflow,
         repository,
         Number(process.env.GITHUB_RUN_ID ?? 0),
-        [repository],
       );
       const { base, head } = fallbackChanges;
       decision = fullDecision(workflow, why, local, () =>
@@ -2307,7 +2371,7 @@ if (import.meta.main) {
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));
   }
-  writeOutput("draft", String(liveDraft(eventName, event, repository)));
+  writeOutput("draft", String(deferredCi(eventName, event, repository)));
   let settleUntil = "";
   if (
     // Main's own run of a push, not the release's call of these checks (scripts/ci-settle.ts,

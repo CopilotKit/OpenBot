@@ -77,10 +77,29 @@ of `CHANGELOG.md`.
 The required `release note` check fails a pull request that changes `CHANGELOG.md`, has no note,
 or deprecates part of the API without naming it in the note with its sunset. A change to CI alone
 still needs the section, with `none`. The check is a workflow of its own: editing the description
-runs it again in seconds, and never re-runs or cancels CI. Nothing needs to be pushed. A note can still be corrected after the pull
+runs it again in seconds. CI starts fresh validation for retargets. Title and description edits check existing validation evidence. Nothing needs to be pushed. A note can still be corrected after the pull
 request merges, by editing its description before the release is prepared.
 
 ## How CI runs on your pull request
+
+Open with `gh pr create --draft` (or `draft=true` in the API) while developing, batch changes and
+run tests locally before pushing. This saves repeated CI work; it does not remove ready validation.
+Drafts are encouraged, not mandatory. Once authorized for review, mark ready: even on the same
+commit, CI runs the checks applicable to the changes, with the existing path selection and reuse.
+Subsequent ready pushes do the same. Returning to draft defers ordinary tests and builds again.
+
+Drafts still run security and release policies, selected API compatibility checks and the separate
+moving-base guards. Desktop builds, ordinary tests, static validation, the CI server dispatch and
+budget checks wait for ready. The required `verify` holds deferred drafts. When ready, it requires
+every job selected by the current plan. It rejects stale head, target, lifecycle and attempt evidence.
+
+A title or description edit runs the release-note check and the required evidence gates in separate
+concurrency groups. The gates follow the current applicable validation for a bounded period. A
+failed, missing, cancelled or ambiguous attempt leaves the PR blocked. Retargets validate against
+the new target, including when the edit also changes prose. Scheduled, manual, release and
+post-merge checks retain their triggers. The explicit Windows signing label still requests its
+environment-gated operation.
+
 
 - **A maintainer approves it first.** CI on a pull request from an outside contributor waits for a
   maintainer to approve it before it runs.
@@ -165,5 +184,6 @@ repository, then biome and the types of the files the change touched, and, once 
 request, the public-text check on its title and description, which an admin merge would otherwise skip. The test set is derived, in every folder (`app/` and `desktop/` too), from what each test
 reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only if it passes.
 
-Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`
-run the linters, and `bun run typecheck` checks the types.
+Locally, `bun install` and then `bun test --no-env-file` runs the browser-free suite.
+`bun run lint` and `bun run format:check` run the linters, and `bun run typecheck` checks the types.
+On macOS, run real-browser tests in the [isolated Docker guest](scripts/local-browser/README.md).

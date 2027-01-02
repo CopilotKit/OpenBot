@@ -63,15 +63,30 @@ jobs:
   ]);
 });
 
-test("no workflow or action reads the event's draft flag", () => {
+test("only job admission, event evidence and the required draft hold read the event draft flag", () => {
+  const admission = new Set([
+    ".github/workflows/ci.yml: jobs.verify.steps[1].if",
+    ".github/workflows/desktop.yml: jobs.changes.if",
+    ".github/workflows/desktop-upgrade.yml: jobs.draft.if",
+    ".github/workflows/desktop-signing.yml: jobs.checks.if",
+    ".github/workflows/model-lock.yml: jobs.changed.if",
+    ".github/workflows/desktop-macos-signing.yml: jobs.checks.if",
+    ...["ci", "desktop", "desktop-upgrade", "guards"].map(
+      (name) => `.github/workflows/${name}.yml: run-name`,
+    ),
+    ".github/workflows/guards.yml: jobs.guards.steps[14].name",
+    ".github/actions/stop-on-failure/action.yml: runs.steps[1].env.EVENT_KIND",
+  ]);
   const found = [
     ...yamlFiles(join(root, ".github/workflows")),
     ...yamlFiles(join(root, ".github/actions")),
   ].flatMap((path) =>
-    eventDraftReads(Bun.YAML.parse(readFileSync(path, "utf8"))).map(
-      (at) =>
-        `${relative(root, path)}: ${at} reads github.event.pull_request.draft; read the draft state now instead (a \`draft\` output from \`bun scripts/ci-changes.ts draft\`, gated as needs.<job>.outputs.draft != 'true').`,
-    ),
+    eventDraftReads(Bun.YAML.parse(readFileSync(path, "utf8")))
+      .filter((at) => !admission.has(`${relative(root, path)}: ${at}`))
+      .map(
+        (at) =>
+          `${relative(root, path)}: ${at} reads github.event.pull_request.draft; read the draft state now instead (a \`draft\` output from \`bun scripts/ci-changes.ts draft\`, gated as needs.<job>.outputs.draft != 'true').`,
+      ),
   );
   expect(found).toEqual([]);
 });

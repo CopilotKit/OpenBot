@@ -1,5 +1,10 @@
 # Taking the screenshots
 
+On macOS, use the [OpenBot isolated Docker runner](../../../scripts/local-browser/README.md)
+for supported browser fixtures. The raw browser commands below require a separately authorized
+environment.
+
+
 The order every capture follows, the sweep and the commands for agent-browser and Playwright.
 
 ## What every capture needs

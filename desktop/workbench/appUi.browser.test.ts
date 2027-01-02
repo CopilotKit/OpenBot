@@ -1,3 +1,4 @@
+import { requireBrowserGuest } from "../../scripts/local-browser/policy";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   ensureServer,
@@ -13,6 +14,7 @@ import { expectSettled } from "../../tests/support/settled-read";
  *   OPENBOT_APP_BROWSER=1 bun test workbench/appUi.browser.test.ts
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+if (asked) requireBrowserGuest();
 
 // Playwright comes from the root install. Installed for the manual Workbench checks.
 const PLAYWRIGHT: string = "playwright-core";

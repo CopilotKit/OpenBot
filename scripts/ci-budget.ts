@@ -1008,6 +1008,7 @@ export type Job = {
   name: string;
   run_attempt: number;
   conclusion: string | null;
+  steps?: { name: string; conclusion: string | null }[];
   /** When GitHub created the job, its `needs` done: it waits for a runner from then. */
   created_at?: string | null;
   started_at: string | null;

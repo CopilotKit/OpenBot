@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { liveDraft } from "./ci-changes";
+import { deferredCi, liveDraft } from "./ci-changes";
 import { GH } from "./gh";
 
 // Imports a script that starts processes (scripts/test-timeouts.ts): its tests take milliseconds,
@@ -77,14 +77,14 @@ test("`ci-changes.ts draft`, the step Desktop upgrade runs, writes the draft sta
   const dir = mkdtempSync(join(tmpdir(), "ci-changes-draft-"));
   try {
     // A `gh` on PATH that answers `gh api repos/{o}/{r}/pulls/{n} --jq .draft` as GitHub's does for
-    // a pull request marked ready, and records what it was asked.
+    // a ready pull request, and records what it was asked.
     const asked = join(dir, "asked");
     writeFileSync(
       join(dir, "gh"),
       `#!/usr/bin/env bash\necho "$*" >> "${asked}"\necho false\n`,
     );
     chmodSync(join(dir, "gh"), 0o755);
-    writeFileSync(join(dir, "event.json"), JSON.stringify(event(true)));
+    writeFileSync(join(dir, "event.json"), JSON.stringify(event(false)));
     const out = join(dir, "output");
     writeFileSync(out, "");
     const run = Bun.spawn(
@@ -121,4 +121,31 @@ test("when the pull request cannot be read, the event's word stands", () => {
   expect(
     liveDraft("pull_request", event(true), "CopilotKit/OpenBot", command),
   ).toBe(true);
+});
+
+// Price readiness separately from the existing history traversal, which has its own fixture.
+test("CI's live ready-state read stays within its declared request count; draft events read nothing", () => {
+  const budgets = JSON.parse(
+    readFileSync(join(import.meta.dir, "../.github/api-budgets.json"), "utf8"),
+  );
+  const { asked, command } = gh("false\n");
+  expect(
+    deferredCi("pull_request", event(false), "CopilotKit/OpenBot", command),
+  ).toBe(false);
+  expect(asked).toEqual([
+    [...GH, "api", "repos/CopilotKit/OpenBot/pulls/3500", "--jq", ".draft"],
+  ]);
+  expect(asked.length).toBe(
+    budgets["ci-changes live draft state per ready pull request run"]?.rest,
+  );
+  const draft = gh("false\n");
+  expect(
+    deferredCi(
+      "pull_request",
+      event(true),
+      "CopilotKit/OpenBot",
+      draft.command,
+    ),
+  ).toBe(true);
+  expect(draft.asked).toEqual([]);
 });

@@ -164,3 +164,28 @@ describe("one issue per title", () => {
     expect(keeperOf(issues, "CI over budget: CI / build")).toBeUndefined();
   });
 });
+
+test("a guard evidence edit cannot report a flaky code job", () => {
+  const code = {
+    id: 1,
+    name: "guards on main's tip",
+    run_attempt: 1,
+    conclusion: "failure",
+    started_at: null,
+    completed_at: null,
+  };
+  const edit = {
+    ...code,
+    run_attempt: 2,
+    conclusion: "success",
+    steps: [{ name: "Metadata-only PR edit", conclusion: "success" }],
+  };
+  expect(flakyInRun([code, edit], 2)).toEqual([]);
+  expect(flakyAcrossRuns([edit], [[code]])).toEqual([]);
+  expect(
+    flakyAcrossRuns(
+      [{ ...code, conclusion: "success" }],
+      [[{ ...edit, conclusion: "failure" }]],
+    ),
+  ).toEqual([]);
+});

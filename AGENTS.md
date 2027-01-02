@@ -27,6 +27,24 @@ own. Other agents: when a task matches a skill, read its `SKILL.md` before start
 
 How to contribute, and the checks to run: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Before opening a pull request
+
+Run applicable tests locally as you work. Avoid using GitHub Actions as an iterative development
+environment. Keep your PR in draft until ready for review.
+
+To open a draft, use `gh pr create --draft` (or `draft=true` in the API). Batch changes before
+pushing. Security, release policies and merge guards still run. CI defers ordinary tests, static
+validation and Desktop builds, and holds `verify` until ready validation succeeds. Title and body
+edits recheck the release note and existing CI evidence. Retargets validate against the new base.
+Once authorized for review, mark ready: checks applicable to the changes run, including
+on subsequent ready pushes. Drafts are encouraged, not required; never change a pull request's
+state without authorization.
+
+On macOS, run browser tests only in the repository's isolated Docker guest. Use the exact-file
+and exact-title command in [Local browser tests](scripts/local-browser/README.md). Keep browser-free
+tests on the host with `bun test --no-env-file`. For browser tools, CLI commands, MCP and nested
+runners, use the same Docker boundary. Record unsupported native and live checks separately.
+
 ## How we work
 
 These hold for every change, whoever or whatever writes it. "The person you're working for" is
