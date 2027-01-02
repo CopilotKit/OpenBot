@@ -73,9 +73,16 @@
 /* The new design's Home field: two sparse rings of dots round the box, drawn only on its Home. */
 @import "./components/home/home-dots.css";
 
-/* Buttons and other actions use the same pointer as links throughout the new design,
- * including portals. The base layer lets drag handles, splitters and editors keep their cursors. */
 @layer base {
+  /* Tailwind emits the conversation step from redesign.css globally. Without the new design,
+   * messages and the editor keep the base step from theme.css (two lines fit in 45px). */
+  :root:where(:not([data-redesign])) {
+    --text-conversation: var(--text-base);
+    --text-conversation--line-height: var(--text-base--line-height);
+  }
+
+  /* Buttons and other actions use the same pointer as links throughout the new design,
+   * including portals. The base layer lets drag handles, splitters and editors keep their cursors. */
   :root[data-redesign]
     :where(
       a[href],
