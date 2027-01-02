@@ -125,10 +125,12 @@ async function open(theme: Theme, window: { width: number; height: number }) {
     });
   });
   await page.goto(`${ORIGIN}/`);
-  await page
-    .locator("a[data-slot=quiet-thread]")
-    .nth(JOBS.length)
-    .waitFor({ state: "attached", timeout: 15_000 });
+  // A Stop's outcome replaces its receipt. Each job has one Inspect work link, in its own reply.
+  await expectSettled(() =>
+    page
+      .locator("[data-slot=task-report] a[data-slot=quiet-thread]")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+  ).toEqual(JOBS.map((job) => `/channel/${job.thread}`));
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
