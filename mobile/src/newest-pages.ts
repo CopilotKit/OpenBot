@@ -24,6 +24,7 @@ import {
   type Page,
   pushedDown,
 } from "./load-pages";
+import { pressSaid } from "./unsent";
 
 export type NewestLoad<T> = LoadPages<T> & {
   /** What tells two items apart, across pages read at different times. */
@@ -47,7 +48,7 @@ export type NewestView<T> = {
 };
 
 const failure = (error: unknown) =>
-  error instanceof Error ? error.message : "Could not load this screen.";
+  pressSaid(error, "Could not load this screen.");
 
 /** The lists a screen shows now, so an item gone from OpenBot can be taken out of every one ({@link takeOut}). */
 const showing = new Set<NewestPages<unknown>>();

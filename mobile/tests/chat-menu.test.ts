@@ -21,6 +21,8 @@ import {
   peopleRowScreen,
 } from "../src/main-chat/chat-menu";
 import { newSubthreadHref } from "../src/main-chat/new-subthread";
+import { PARTICIPANTS_WORDS } from "../src/shared-copy/participants";
+import { PEOPLE_IN_GROUP } from "../src/shared-copy/people-actions";
 
 // It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -235,7 +237,9 @@ const KINDS = {
 } as const;
 
 /** A subthread's own rows' input, as the lists the phone holds say it. */
-const own = (owner: boolean, group: boolean) => ({
+const own = (owner: boolean, group: boolean, shared: boolean) => ({
+  main: false,
+  shared,
   owner,
   pinned: false,
   archived: false,
@@ -254,9 +258,8 @@ test("every conversation that isn't a main chat has options with Pin, Rename, Ar
     const kind = barMenuKind(conversation);
     expect({ name, kind }).not.toEqual({ name, kind: "main" });
     expect(chatMenuLabel(kind)).toBe("Subthread options");
-    const group =
-      conversation.botIds.length > 1 ||
-      ("shared" in conversation && conversation.shared === true);
+    const shared = "shared" in conversation && conversation.shared === true;
+    const group = conversation.botIds.length > 1 || shared;
     for (const owner of [true, false]) {
       const rows = ids(
         chatMenuRows({
@@ -264,10 +267,16 @@ test("every conversation that isn't a main chat has options with Pin, Rename, Ar
           botName: "Research",
           addPeople: true,
           group,
-          shared: "shared" in conversation,
-          subthread: own(owner, group),
+          shared,
+          subthread: own(owner, group, shared),
         }),
       );
+      // The owner of a shared one has Leave group beside Delete (the one rule, conversationEndings).
+      expect({ name, owner, leave: rows.includes("leave") }).toEqual({
+        name,
+        owner,
+        leave: !owner || shared,
+      });
       expect({ name, owner, pin: rows.includes("pin") }).toEqual({
         name,
         owner,
@@ -334,6 +343,55 @@ test("only a subthread leads back to its Bot and lists its Participants, and nev
       "participants",
     );
   }
+});
+
+/*
+ * A ROW NAMES THE SCREEN IT OPENS. SEEN IN REAL USE (2 Jan 2027): People in this group opened a panel titled "People
+ * in this conversation". Each row of the bar's menu that opens a titled sheet says the sheet's title, from one wording
+ * the row and the sheet both read, the design's words (PEOPLE_IN_GROUP is the web app's too).
+ */
+test("each row of the bar's menu that opens a titled sheet names it as the sheet's title", () => {
+  const rows = chatMenuRows({
+    kind: "subthread",
+    botName: "Research",
+    addPeople: false,
+    group: true,
+  });
+  const read = (...path: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...path), "utf8");
+  // Row, the words it says, and where each screen it opens takes its title from.
+  const opens = [
+    {
+      id: "people-in-group",
+      words: PEOPLE_IN_GROUP,
+      constant: "PEOPLE_IN_GROUP",
+      screens: [
+        // A shared conversation's people (peopleRowScreen(true)), the new design's sheet.
+        ["src", "shared-conversation", "people-sheet.tsx"],
+        // A plain group's details (peopleRowScreen(false)), titled so in the new design.
+        ["app", "conversation-info.tsx"],
+      ],
+    },
+    {
+      id: "participants",
+      words: PARTICIPANTS_WORDS.title,
+      constant: "PARTICIPANTS_WORDS.title",
+      screens: [["app", "participants.tsx"]],
+    },
+  ];
+  for (const open of opens) {
+    expect(rows.find((row) => row.id === open.id)?.title).toBe(open.words);
+    for (const screen of open.screens)
+      expect({ screen, title: read(...screen) }).toMatchObject({
+        title: expect.stringMatching(
+          new RegExp(
+            `(SheetTitle title=\\{|title: )${open.constant.replace(".", "\\.")}\\b`,
+          ),
+        ),
+      });
+  }
+  expect(peopleRowScreen(true)).toBe("/conversation-people");
+  expect(peopleRowScreen(false)).toBe("/conversation-info");
 });
 
 test("People in this group opens a shared conversation's people, and a plain group's details", () => {

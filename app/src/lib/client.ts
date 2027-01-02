@@ -20,6 +20,7 @@ import {
   capabilitiesValue,
   DATA_CHANGED,
   REQUEST_HELD,
+  RESUME_CURSOR,
   SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
@@ -95,6 +96,8 @@ export const CLIENT_NAME = clientToken("web");
  * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for
  *   it and never sent; the request comes forward in the dock and the words stay in the box
  *   (lib/requests/held-for.ts).
+ * - `resume-cursor`: the conversation events socket that drops picks up where it left off, and a short
+ *   drop reads nothing afresh (lib/live/resume-cursor.ts). No REST answer reads it.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -103,6 +106,7 @@ export const PAGE_CAPABILITIES: readonly string[] = [
   DATA_CHANGED,
   SHARED_CONVERSATIONS,
   REQUEST_HELD,
+  RESUME_CURSOR,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -627,6 +631,11 @@ export class ClientError extends Error {
    * its `error` there, such as `insufficient_scope` (RFC 6750).
    */
   readonly authenticate: string | undefined;
+  /**
+   * The request's own sentence for its failure, when the caller gave one (`fallback`): what a screen
+   * says when OpenBot failed itself, whatever text the server sent with it (lib/load-failure.tsx).
+   */
+  readonly fallback: string | undefined;
   constructor(
     message: string,
     status: number,
@@ -634,6 +643,7 @@ export class ClientError extends Error {
     body?: Record<string, unknown>,
     retryAfterMs?: number,
     authenticate?: string,
+    fallback?: string,
   ) {
     super(message);
     this.name = "ClientError";
@@ -648,6 +658,7 @@ export class ClientError extends Error {
           : undefined;
     this.retryAfterMs = retryAfterMs;
     this.authenticate = authenticate;
+    this.fallback = fallback;
   }
 }
 
@@ -702,6 +713,7 @@ async function refusal(
       : undefined,
     retryAfterOf(response),
     response.headers.get("WWW-Authenticate") ?? undefined,
+    fallback,
   );
   /*
    * A run refused for want of a plan, from whichever screen asked for it: the one dialog that says

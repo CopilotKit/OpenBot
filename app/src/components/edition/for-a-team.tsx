@@ -9,6 +9,7 @@ import { PageEmpty } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { readSettled } from "@/lib/settled-read";
 
 /** The sentence an Admin setting that needs a team shows in the personal edition. */
 export const FOR_A_TEAM = "This applies when OpenBot runs for a team.";
@@ -59,7 +60,7 @@ export function ForATeam({ children }: { children?: ReactNode }) {
  */
 export function useEdition(): "team" | "personal" | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.edition ?? "team";
 }
 

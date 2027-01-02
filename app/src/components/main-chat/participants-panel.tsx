@@ -18,7 +18,7 @@ import {
   useMessageBoxTakesMentions,
   writeInMessageBox,
 } from "@/lib/hotkeys/type-to-focus";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { driverOf } from "@/lib/main-chat/driver";
 import { useOpenMainChat, useTakeOver } from "@/lib/main-chat/mutations";
 
@@ -48,7 +48,7 @@ export function openParticipantsPanel(panel: SidePanel, channelId: string) {
 function said(error: Error) {
   toast.add({
     type: failureToastType(error),
-    description: loadFailureText(error, error.message),
+    description: failureWords(error),
   });
 }
 
