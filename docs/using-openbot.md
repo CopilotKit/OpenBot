@@ -1014,8 +1014,8 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   group conversation's bar does the same: its **Keep private** or **Share again**, then its **Files
   and links**, move into its Subthread options. Who it reaches (**Private**, or **Shared with people
   who use** its Bot) stays, as its icon alone.
-  The chat's name keeps room to be read. Widen the window or close the side panel and they come back
-  to the bar.
+  The chat's name keeps room to be read on one line, on a phone too. Widen the window or close the
+  side panel and they come back to the bar.
 
 ### Call a Bot from the top of a chat
 
