@@ -331,7 +331,15 @@ function ViewerAiRow({ personal }: { personal: PersonalAiConnection }) {
 /** From an OpenBot older than the AI connection: what serves the models, by the model listing. */
 function CatalogueProviderRow() {
   const available = useQuery(availableModelsQueryOptions());
-  if (available.isPending) return null;
+  if (available.isPending)
+    return (
+      <NotReadYet
+        className="mt-4"
+        loading="Loading the provider"
+        read={available}
+        said="Couldn't load the provider. Try again in a moment."
+      />
+    );
   if (available.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
@@ -813,7 +821,13 @@ export function AllowedModelsDialog({
               Your organization has no AI yet, so no models are listed. Add each
               model by its full name.
             </p>
-          ) : available.isPending ? null : available.error ? (
+          ) : available.isPending ? (
+            <NotReadYet
+              loading="Loading the provider's models"
+              read={available}
+              said="Couldn't load the provider's models. Try again in a moment."
+            />
+          ) : available.error ? (
             <p className="text-destructive text-sm" role="alert">
               {failureSaid(available.error)}
             </p>

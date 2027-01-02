@@ -203,3 +203,20 @@ test("a send answered 408 is not a refusal: its outcome is unknown", () => {
   expect(answeredRefusal(new TypeError("Failed to fetch"))).toBe(false);
   expect(answeredRefusal(new ClientError("Server error.", 503))).toBe(false);
 });
+
+test("a key the server says was used for another body is not a refusal: the first try may have made it", () => {
+  expect(
+    answeredRefusal(
+      new ClientError(
+        "This Idempotency-Key was used for a different request.",
+        409,
+        "IDEMPOTENCY_KEY_CONFLICT",
+      ),
+    ),
+  ).toBe(false);
+  expect(
+    answeredRefusal(
+      new ClientError("Still being answered.", 409, "IDEMPOTENCY_IN_PROGRESS"),
+    ),
+  ).toBe(false);
+});

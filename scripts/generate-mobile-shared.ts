@@ -143,6 +143,9 @@
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
+ * - way-back.ts: shared/way-back.ts, word for word, so a conversation's Back on the phone goes where the web app's
+ *   goes: its first Bot the reader can use, else where they came from, never a Bot they can't use. A member of a
+ *   shared conversation whose Bots were all the owner's had no way back on the web, and the phone named the owner's Bot.
  * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
  *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
@@ -211,11 +214,14 @@ export const COPIED = [
   "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
+  "swap-press.ts",
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
+  "turn-stopped.ts",
   "unsent-words.ts",
   "unread.ts",
+  "way-back.ts",
   "web-address.ts",
 ] as const;
 

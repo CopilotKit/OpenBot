@@ -22,6 +22,7 @@ import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { wakeUpLine } from "./wake-up-line";
 
@@ -43,7 +44,16 @@ export function WakesWhenRows({
     enabled: offered && checks.length > 0,
   });
   if (!offered || checks.length === 0) return null;
-  if (wakeUps.isPending) return null;
+  if (wakeUps.isPending)
+    return (
+      <NotReadYet
+        className="px-3 py-2"
+        loading="Loading what it wakes for"
+        read={wakeUps}
+        said="Couldn't load what it wakes for. Try again in a moment."
+        shape="line"
+      />
+    );
   if (wakeUps.error)
     return (
       <>

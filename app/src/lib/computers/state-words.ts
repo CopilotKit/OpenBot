@@ -41,6 +41,17 @@ export const COMPUTER_STATE_WORDS: Record<ComputerStanding, string> = {
   failed: "Can't start",
 };
 
+/**
+ * What every view of the computer says while a press of its wheel is going, on the button and in the status line
+ * alike, from the press until the server answers: the design's "Handing back" and "Requesting control", said as the
+ * button's own verb (Apple's "Checking out…").
+ */
+export const WHEEL_CHANGING_WORDS = {
+  take: "Taking control…",
+  release: "Handing back…",
+  cancel: "Cancelling…",
+} as const;
+
 /** What the status read says, as the server answers it. */
 type Status = Pick<ComputerStatus, "state" | "paused" | "activity">;
 
@@ -56,6 +67,11 @@ type Wheel = { holder: string; requested: boolean } | null | undefined;
  *
  * Paused comes first: the person stopped it, whatever it was doing. Off next: a computer that isn't running is used by
  * nothing. Then what is happening on it, then where it is in its life.
+ *
+ * WHO HOLDS THE WHEEL IS THE WHEEL'S TO SAY. Given the wheel, held and waiting come from it alone, never from the
+ * status read's `activity`, which is read on its own and lags a hand-over. Seen in real use: a person pressed Hand back,
+ * the wheel answered that the Bot held it, and the panel's status line still said "You have control" from a status read
+ * a moment older, beside a button that already offered Take control.
  */
 export function computerStanding(
   status: Status | undefined,
@@ -64,13 +80,16 @@ export function computerStanding(
   if (!status) return undefined;
   if (status.paused === true) return "paused";
   if (status.state === "absent") return "off";
-  const activity = status.activity
-    ? activityState(status.activity)
-    : wheel?.holder === "human"
+  const read = status.activity ? activityState(status.activity) : "idle";
+  const activity = !wheel
+    ? read
+    : wheel.holder === "human"
       ? "held"
-      : wheel?.requested
+      : wheel.requested
         ? "waiting"
-        : "idle";
+        : read === "held" || read === "waiting"
+          ? "idle"
+          : read;
   if (activity === "held") return "held";
   if (activity === "waiting") return "waiting";
   if (activity === "working") return "in-use";
