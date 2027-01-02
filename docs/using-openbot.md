@@ -2366,8 +2366,17 @@ Choose **Light**, **Dark** or **System** under **Appearance** in **General**. **
 your device. In the new design, the Bot rail and the subthread list have their own controls.
 See [Your Bots and their subthreads](#your-bots-and-their-subthreads-the-new-design).
 
-In the earlier design, **Skin** changes the layout and **Conversation list** chooses between
-**Compact** and **Detailed**. Your saved choices are kept.
+Under Appearance, still in General's Preferences:
+
+- **Skin** changes how OpenBot looks for you, on every device you sign in from: OpenBot's own look,
+  OpenDuet, OpenDots or OpenFuse. Every skin keeps everything OpenBot does.
+- **Conversation list** chooses **Compact** or **Detailed** for this browser. Compact lists each
+  subthread on one line. Detailed adds each subthread's Bot under its title wherever the list shows
+  every Bot's subthreads together, as Home does. On a phone, Home always shows both lines.
+- **Message list emphasis**, shown with Detailed, chooses which of the two lines stands out: the
+  **Conversation title** or the **Bot name**. It's kept on your account.
+
+You can also ask any Bot to change your skin or the emphasis for you.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
