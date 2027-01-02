@@ -725,8 +725,7 @@ export type RunFailure = Failure & {
 };
 
 /** Said under a failed turn that may have started on the work, where Try again would run it twice. */
-export const MAY_HAVE_STARTED =
-  "This may have started. Check before sending again.";
+export const MAY_HAVE_STARTED = FAILURE_WORDS.mayHaveStarted.words;
 
 /**
  * The server's sentence for a connected Bot that failed on its own side ends by telling the person to

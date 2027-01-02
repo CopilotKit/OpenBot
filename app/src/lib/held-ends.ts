@@ -9,12 +9,20 @@
  * with a small read every address of the organization answers (the person, `/people/me`). An answer
  * that isn't a hold, whatever it is, is the organization answering. A request that couldn't be made
  * says nothing, and it is asked again.
+ *
+ * EXCEPT TOO MANY REQUESTS (429), WHICH THAT READ CAN'T SPEAK FOR. The organization answering says a
+ * move is over; it says nothing about a limit, and the read is never the one refused, so a 429's
+ * notice went at the first look: five seconds in, the wait used when a 429 doesn't say, whatever the
+ * server had asked (seen in the browser test of a run refused for too many requests). A 429 goes when
+ * the server said it would (its `Retry-After`), as Claude says when a limit resets and that is what
+ * the person reads until then. Without one (a run's 429: CopilotKit's client throws its body alone,
+ * its headers gone), it is said until the person sends again, which clears it.
  */
 import { useEffect, useRef } from "react";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { askAgainAfterMs, isHeld } from "@/lib/load-failure";
+import { askAgainAfterMs, isHeld, tooManyRequests } from "@/lib/load-failure";
 
 /** How long to wait when a hold didn't say (`Retry-After`), or a request couldn't be made. */
 const ASK_AGAIN_MS = 10_000;
@@ -24,9 +32,18 @@ function askOrganization(): Promise<unknown> {
   return getPerson(organizationId(), "me");
 }
 
+/** The 429 `held` is, or was thrown for (`cause`), if it is one. */
+function tooManyOf(held: unknown): ClientError | undefined {
+  if (tooManyRequests(held)) return held;
+  return held instanceof Error && tooManyRequests(held.cause)
+    ? held.cause
+    : undefined;
+}
+
 /**
- * Calls `ended` once the organization answers again after `held`. Nothing when `held` isn't a hold.
- * Returns how to stop asking.
+ * Calls `ended` once the organization answers again after `held`, or, for too many requests, once its
+ * `Retry-After` has run out (never, when it didn't say). Nothing when `held` isn't a hold. Returns
+ * how to stop.
  */
 export function whenHoldEnds(
   held: unknown,
@@ -36,6 +53,17 @@ export function whenHoldEnds(
   if (!isHeld(held)) return () => {};
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const busy = tooManyOf(held);
+  if (busy) {
+    if (busy.retryAfterMs !== undefined)
+      timer = setTimeout(() => {
+        if (!stopped) ended();
+      }, busy.retryAfterMs);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }
   const later = (after: unknown) => {
     // The hold's own Retry-After, or the one of the hold it was thrown for (`cause`).
     const wait =

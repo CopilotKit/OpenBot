@@ -47,10 +47,13 @@ export const ATTACH_ACTIONS: readonly MenuAction[] = [
 /** One of the new box's 44px round buttons, its glyph 21px (the design's `.cb`). */
 export function BarButton({
   label,
+  hint,
   disabled,
   children,
 }: {
   label: string;
+  /** What it opens, where the label alone doesn't say: the + that offers Hand back. */
+  hint?: string;
   disabled?: boolean;
   children: ReactNode;
 }) {
@@ -59,6 +62,7 @@ export function BarButton({
       accessible
       accessibilityRole="button"
       accessibilityLabel={label}
+      {...(hint ? { accessibilityHint: hint } : {})}
       accessibilityState={{ disabled: Boolean(disabled) }}
       className={cn(
         "size-11 items-center justify-center rounded-full",

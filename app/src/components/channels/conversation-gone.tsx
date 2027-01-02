@@ -14,7 +14,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
-import { unavailableSaid } from "@/lib/load-failure";
+import { HeldNotice, isHeld } from "@/lib/load-failure";
 import {
   type ConversationElsewhere,
   findConversationOrganization,
@@ -31,9 +31,16 @@ import { cn } from "@/lib/utils";
  * - `unknown`: looking couldn't finish (their organizations couldn't be read, or the switch was
  *   refused). The page says what it always said for a conversation it can't find.
  *
+ * - held: looking was refused by OpenBot holding off (busy). The page says so calmly, with Try again
+ *   ({@link ConversationHeld}), never that it was deleted.
+ *
  * Undefined for any other answer, which the page says as it always did.
  */
-export type ConversationNotHere = "looking" | "gone" | "unknown";
+export type ConversationNotHere =
+  | "looking"
+  | "gone"
+  | "unknown"
+  | { held: unknown; tryAgain: () => void };
 
 const GONE_TITLE = "This conversation was deleted";
 const GONE_SAID = "It isn't in any of your organizations any more.";
@@ -60,13 +67,39 @@ export function useConversationElsewhere(
   if (!notHere) return undefined;
   if (embedded) return "gone";
   /*
-   * OpenBot holding off (busy, or a hold that says when to ask again) is no answer: the lookup is
-   * asked again by itself after the wait (query-client.ts), and is still looking until then.
+   * OpenBot holding off (busy, or a hold that says when to ask again) is no answer: said calmly, with
+   * Try again. Its retries are off, so it is never asked again by itself, and was left drawing nothing.
    */
-  if (looked.isError && unavailableSaid(looked.error) !== undefined)
-    return "looking";
+  if (looked.isError && isHeld(looked.error))
+    return { held: looked.error, tryAgain: () => void looked.refetch() };
   if (looked.isError) return "unknown";
   return looked.data === "nowhere" ? "gone" : "looking";
+}
+
+/** Whether looking was held off (`useConversationElsewhere`): said by {@link ConversationHeld}. */
+export function heldLooking(
+  notHere: ConversationNotHere | undefined,
+): notHere is { held: unknown; tryAgain: () => void } {
+  return typeof notHere === "object";
+}
+
+/**
+ * A conversation not found where the person works, looked for in their other organizations while
+ * OpenBot held off: the shared calm hold, with Try again (lib/load-failure.tsx, `HeldNotice`), in
+ * place of the conversation.
+ */
+export function ConversationHeld({
+  notHere,
+}: {
+  notHere: { held: unknown; tryAgain: () => void };
+}) {
+  return (
+    <HeldNotice
+      className="p-8"
+      error={notHere.held}
+      onTryAgain={notHere.tryAgain}
+    />
+  );
 }
 
 /**

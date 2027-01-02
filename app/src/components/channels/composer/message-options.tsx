@@ -1,3 +1,4 @@
+import { plusOffersHandBack } from "@openbot/shared/hand-back-words";
 import type { ReactNode } from "react";
 import { IconFile, IconPlus } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,23 @@ export type ComposerMenuRow = {
   label: string;
   icon?: ReactNode;
   onSelect: () => void;
+  /**
+   * The + says it offers this row (Hand back), in its tooltip: the design's "Attach a file or hand
+   * back to {Bot}", so the person who took a thread over can see where Hand back is.
+   */
+  named?: boolean;
 };
+
+/** What the + says it opens: the row it names (`named`, Hand back), else "Message options". */
+export function messageOptionsTitle(
+  rows: readonly ComposerMenuRow[],
+  attachments: boolean,
+): string {
+  const named = rows.find((row) => row.named);
+  return named
+    ? plusOffersHandBack(named.label, attachments)
+    : "Message options";
+}
 
 /**
  * The + at the foot of the message box. With nothing but files behind it, it opens the file picker
@@ -73,7 +90,7 @@ export function MessageOptions({
             data-slot="composer-attach"
             disabled={disabled}
             {...(size ? { size } : {})}
-            title="Message options"
+            title={messageOptionsTitle(rows, attachments)}
             type="button"
             variant="ghost"
           />

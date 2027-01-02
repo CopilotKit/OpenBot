@@ -114,6 +114,11 @@ export function linkNamesOtherOrganization(
 const notFound = (error: unknown) =>
   error instanceof ClientError && error.status === 404;
 
+/** An organization's answer that it doesn't have a conversation, or the person can't open it there. */
+const notThere = (error: unknown) =>
+  error instanceof ClientError &&
+  (error.status === 404 || error.status === 403);
+
 /**
  * The most other organizations a conversation is looked for in. A person is in a few (OpenBot Cloud
  * gives each at most three of their own, plus those they're invited to), so this only bounds a list
@@ -148,15 +153,26 @@ export async function findConversationOrganization(
     .filter((one) => one.id !== here)
     .slice(0, MOST_ORGANIZATIONS_ASKED);
   if (others.length === 0) return "nowhere";
+  /*
+   * Each answers that it has it, or that it doesn't (not found, or not theirs to open). Any other
+   * answer is no answer: OpenBot busy, or a read that broke. FOUND IN REVIEW, 2 JAN 2027: every failure
+   * counted as "doesn't have it", so a conversation asked for while OpenBot was busy was said to be
+   * deleted.
+   */
   const answers = await Promise.all(
     others.map((one) =>
       getConversation(one.id, conversationId).then(
-        () => one.id,
-        () => undefined,
+        () => ({ found: one.id }),
+        (error: unknown) => (notThere(error) ? {} : { failed: error }),
       ),
     ),
   );
-  const found = answers.filter((id): id is string => id !== undefined);
+  const found = answers.flatMap((answer) =>
+    "found" in answer ? [answer.found] : [],
+  );
+  // No answer from one that might have it: looking couldn't finish, said by what it failed with.
+  const failed = answers.find((answer) => "failed" in answer);
+  if (found.length === 0 && failed && "failed" in failed) throw failed.failed;
   // A conversation id is one organization's: two answering would be a server that answers wrongly.
   if (found.length !== 1 || found[0] === undefined) return "nowhere";
   await arriveIn(queryClient, found[0]);

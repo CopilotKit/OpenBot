@@ -16,6 +16,7 @@ import { AppState } from "react-native";
 import { ApiError, everyPage, ORGANIZATION_ID } from "../api";
 import {
   createConversationJoinToken,
+  getConversationRunStatus,
   joinConversationPresence,
   leaveConversationPresence,
   listConversationMembers,
@@ -30,6 +31,7 @@ import type {
 import { getArtifactCollaborationSetting } from "../api/generated/organization-settings/organization-settings";
 import { authClient, serverUrl } from "../auth";
 import { readNewestPage } from "../newest-messages";
+import { threadReady } from "../shared-copy/live-join";
 import { KINDS } from "../queries";
 import { queryClient } from "../query-client";
 import { clientHeaders } from "../release";
@@ -310,9 +312,18 @@ export function useSharedTurnStreams(
       };
       streams.current.set(id, stream);
       const current = () => streams.current.get(id) === stream;
-      createConversationJoinToken(ORGANIZATION_ID, channelId, {
-        botId: line.botId ?? "",
-      })
+      const botId = line.botId ?? "";
+      // Joined only once the Bot's thread has a run: a first turn's line is running a moment before its run begins,
+      // and a token asked for then is refused (409). Not begun after every wait: the line's own reads carry it.
+      threadReady(() =>
+        getConversationRunStatus(ORGANIZATION_ID, channelId, { botId }),
+      )
+        .then((ready) => {
+          if (!ready) throw new Error("This Bot's turn hasn't started yet.");
+          return createConversationJoinToken(ORGANIZATION_ID, channelId, {
+            botId,
+          });
+        })
         .then((token) => {
           if (!current()) return;
           stream.leave = follow(

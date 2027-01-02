@@ -56,7 +56,7 @@ import {
 } from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
-import { outcomeUnknown, startTry } from "./start-try";
+import { outcomeUnknown, type StartTry, startTry } from "./start-try";
 import { noteStartedOpening } from "./started-openings";
 
 /**
@@ -344,6 +344,11 @@ export async function startWithModel(input: {
   await input.open(channel.id);
 }
 
+/** `going`, telling its try once it has come back, whichever way (`StartTry.settled`). */
+function whenBack<T>(attempt: StartTry, going: Promise<T>): Promise<T> {
+  return going.finally(() => attempt.settled());
+}
+
 /**
  * What the person typed or attached while their first message was making this conversation, handed
  * on to the conversation's box (`handDraftOn`): typed after Send in the box it was sent from, and
@@ -532,8 +537,8 @@ export function useStartChannel(
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
     if (!withRun) void factsFor(queryClient, agentId);
-    // The same words to the same Bot from the same box, tried again, get the conversation the first
-    // try made (`startTry`).
+    // The same words to the same Bot from the same box, tried again once the first try came back,
+    // get the conversation the first try made (`startTry`).
     signal.throwIfAborted();
     const attempt = startTry(sentFrom ?? "", [
       "one",
@@ -541,7 +546,7 @@ export function useStartChannel(
       text,
       files.map((file) => file.id),
     ]);
-    return startWithModel({
+    const going = startWithModel({
       pick: pick ?? null,
       create: async () => {
         const id = attempt.messageId;
@@ -637,6 +642,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   const startGroup = (
@@ -657,7 +663,7 @@ export function useStartChannel(
     // The first message's own id, so a send whose answer was lost can be looked for by it.
     const messageId = attempt.messageId;
     const failed = failedStart(queryClient, messageId, signal);
-    return startGroupWith({
+    const going = startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
@@ -710,6 +716,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   /** Bots and people: a shared conversation, whose first message names the Bots named in it. */
@@ -733,7 +740,7 @@ export function useStartChannel(
     // The first message's own id, so a send whose answer was lost can be looked for by it.
     const messageId = attempt.messageId;
     const failed = failedStart(queryClient, messageId, signal);
-    return startSharedWith({
+    const going = startSharedWith({
       agentIds,
       people,
       text,
@@ -781,6 +788,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   return {
