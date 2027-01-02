@@ -347,6 +347,11 @@ the list to continue from the first new row.
   You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
+- Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
+  **Subthread options**: **Back to** its Bot, **People in this group**, **Pin**, **Bot settings**,
+  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
+  instead, which asks first, as Leave conversation does. It works the same on a phone.
 
 ### Start a group
 
