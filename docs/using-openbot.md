@@ -1072,6 +1072,18 @@ already had an account before you were invited: it checks you're signed in, adds
 organization and opens it. Elsewhere you keep working where you are, and the invitation then offers
 the switch. You can also accept from the invitation's email.
 
+### Confirm it's you
+
+On OpenBot Cloud, a change an admin makes to the organization (inviting somebody, changing a role,
+renaming it) may ask you to **Confirm it's you to continue**. You're still signed in, and the page
+stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
+window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
+closes. Your change then goes through on its own, and the page shows it, for example **Invitation
+sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
+goes to the sign-in and comes back, and your change goes through then. If you sign in there as a
+different account, your change isn't made, what you typed is cleared, and OpenBot says a different
+account is signed in.
+
 ## Report a bug
 
 Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under

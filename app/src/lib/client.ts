@@ -28,10 +28,14 @@ import {
 } from "@openbot/shared/person-time-zone";
 import pLimit from "p-limit";
 import {
+  ANOTHER_PERSON_SAID,
   keepPendingWrite,
+  RENEWAL_ANOTHER_PERSON,
+  type RenewalEnd,
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
+  waitForRenewal,
 } from "@/lib/auth/renewal";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
@@ -659,8 +663,8 @@ async function refusal(
    */
   if (error.code === PLAN_REQUIRED) showCardNeeded(error.body ?? {});
   /*
-   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: renewed in the
-   * background, and the write it interrupted is sent again once the page is back.
+   * A hosted OpenBot's sign-in needing renewal, which is never being signed out: offered in place,
+   * and the write it interrupted is kept, to be sent again once renewed (lib/auth/renewal.ts).
    */
   if (renew !== false && renewalRequired(error))
     renewHostedSignIn(
@@ -668,6 +672,18 @@ async function refusal(
       sent ? await keepPendingWrite(sent.path, sent.init) : null,
     );
   return error;
+}
+
+/**
+ * A write that waited for a renewal and is never sent (lib/auth/renewal.ts): the window finished as
+ * another person, or as someone OpenBot couldn't name. Another person is not a 401, which reads as
+ * being signed out: the new person is signed in. Undefined for an end that keeps the refusal.
+ */
+function notSentAfter(ended: RenewalEnd | null): Error | undefined {
+  if (ended === "another person")
+    return new ClientError(ANOTHER_PERSON_SAID, 409, RENEWAL_ANOTHER_PERSON);
+  if (ended === "not known") return new NotSentError();
+  return undefined;
 }
 
 /**
@@ -690,13 +706,27 @@ export async function clientRequest(
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;
-  if (!response.ok)
-    throw await refusal(
+  if (!response.ok) {
+    const error = await refusal(
       response,
       fallback,
       renew === false ? undefined : { path, init },
       renew,
     );
+    /*
+     * A write refused for renewal waits where it was made while the person confirms it's them in the
+     * renewal's own window, and is then sent again, once, with its own Idempotency-Key, so its screen
+     * shows the answer (an invitation sent) rather than a sign-in page (lib/auth/renewal.ts).
+     */
+    const renewal =
+      renew !== false && renewalRequired(error)
+        ? waitForRenewal(init.method)
+        : null;
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
+      return clientRequest(path, init, fallback, renew, onUploadProgress);
+    throw notSentAfter(ended) ?? error;
+  }
   return response;
 }
 
@@ -727,11 +757,18 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok)
-    throw await refusal(response, options.fallback, {
-      path,
-      init: initOf(options),
-    });
+  if (!response.ok) {
+    const init = initOf(options);
+    const error = await refusal(response, options.fallback, { path, init });
+    // A write refused for renewal waits for it, then is sent again, as in `clientRequest`.
+    const renewal = renewalRequired(error) ? waitForRenewal(init.method) : null;
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
+      return typeof keyOrOptions === "string"
+        ? client<T>(path, keyOrOptions, maybeOptions)
+        : client(path, keyOrOptions);
+    throw notSentAfter(ended) ?? error;
+  }
 
   if (key === undefined) return response;
 
