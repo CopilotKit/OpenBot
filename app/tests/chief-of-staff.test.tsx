@@ -1047,14 +1047,14 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   // for any other.
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Review: Post the launch note to #general",
       })
       .getAttribute("href"),
   ).toBe("/channel/c-launch");
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Answer: Keep going with the competitor scan?",
       })
       .getAttribute("href"),
