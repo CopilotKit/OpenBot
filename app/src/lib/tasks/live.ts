@@ -13,8 +13,7 @@ import { type BotTask, taskKeys } from "./queries";
  * that drew it.
  *
  * FOUND ON STAGING (build 344, 1 Jan 2027): three short turns with the General Assistant read its
- * conversation's tasks 42 times from one tab. The server limits how many requests one person has in
- * flight, and each of those reads counted.
+ * conversation's tasks 42 times from one tab.
  *
  * Now, as TkDodo's "Using WebSockets with React Query" (6 Jun 2021) and TanStack Query's guides on
  * invalidation and `setQueryData` have it, a push stream keeps the cached item current and a read is
