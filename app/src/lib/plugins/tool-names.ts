@@ -1,11 +1,15 @@
-import { knowShortenedToolNames } from "@openbot/shared/tool-name";
+import {
+  knowShortenedToolNames,
+  knowToolTitles,
+} from "@openbot/shared/tool-name";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { getShortenedToolNames } from "@/lib/api/generated/apps/apps";
 import { organizationId } from "@/lib/api/request";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
- * What shortened tool names stand for, so a step is drawn by the action's own name.
+ * What shortened tool names stand for, and the titles actions gave themselves, so a step is drawn by
+ * the action's own name, the one its approval card says.
  *
  * A long app action travels under a name cut to 64 characters and ended with a hash, and its step
  * read "Update dimensi 82883606". The server pairs each cut name with the whole one
@@ -28,6 +32,9 @@ export const shortenedToolNamesQueryOptions = () =>
         const names =
           body.names && typeof body.names === "object" ? body.names : {};
         knowShortenedToolNames(names);
+        // Actions' own titles, so a step says "Open new issue" as its approval card does.
+        if (body.titles && typeof body.titles === "object")
+          knowToolTitles(body.titles);
         return names;
       } catch {
         return {};

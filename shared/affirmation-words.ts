@@ -91,3 +91,16 @@ export function heldAnnouncement(subject: string, kind: string): string {
     ? `${named} still needs your ${what}.`
     : `A request still needs your ${what}.`;
 }
+
+/**
+ * What a sighted person reads by the message box when a message was held for a request: the same
+ * reason the live region says, as the design's own reply to a bare "yes" words it ("Use the controls
+ * on the request to confirm your decision." for an approval; "Choose a response or write a reply on
+ * this request." for anything else), pointed at the card above the box. Shown until the person edits
+ * the box, answers the card, or the request ends. One copy for every app, like `heldAnnouncement`.
+ */
+export function heldHint(kind: string): string {
+  return kind === "approval"
+    ? "Use the controls on the request above to confirm your decision."
+    : "Choose a response or write a reply on the request above.";
+}

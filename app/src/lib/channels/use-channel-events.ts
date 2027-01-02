@@ -26,6 +26,7 @@ import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
+import { inBackground } from "@/lib/in-background";
 import {
   applyEveryHint,
   applyHint,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/live/apply-hints";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
+import { modelKeys } from "@/lib/models/queries";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -68,6 +70,7 @@ import {
   rosterPatched,
 } from "./roster-head";
 import {
+  carriedOn,
   leavesArchivedOut,
   patchRows,
   readAgain,
@@ -922,20 +925,23 @@ export function applyToLists(
 
 /**
  * THE PERSON'S OWN ARRANGEMENT OF A CONVERSATION CHANGED IN ANOTHER TAB: ITS PIN, ITS PLACE AMONG
- * THE PINS, OR ITS ARCHIVE. The server tells the person's tabs with one frame for all three, the pin
- * as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads it again. So
- * on that frame alone, never on a turn's, the conversation is read once by its id, and the archive it
- * has now is laid on its row in every list (`patchRows`): an archived one leaves every list that
- * leaves archived ones out, and one brought back returns, the list that no longer holds it read
- * again for it. Still archived, or still not, with its pin still on, the pins were put in a new
- * order, which only the server knows: the lists that draw pins first are read again, the roster
+ * THE PINS, ITS ARCHIVE, OR THE BOT IT IS WITH. The server tells the tabs with one frame for all of
+ * them, the pin as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads
+ * it again. So on that frame alone, never on a turn's, the conversation is read once by its id. Its
+ * Bots changed, it was carried on with another Bot: it leaves the old Bot's lists and joins the new
+ * one's, and its screen starts over on the new Bot and thread (`carriedOn`). The archive it has now
+ * is laid on its row in every list (`patchRows`): an archived one leaves every list that leaves
+ * archived ones out, and one brought back returns, the list that no longer holds it read again for
+ * it. Still archived, or still not, with its pin still on, and its Bot the same, the pins were put in
+ * a new order, which only the server knows: the lists that draw pins first are read again, the roster
  * from its first page, where every pin is.
  *
  * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
  * `channel_unarchive`) and its clients update their lists from it.
  *
  * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
- * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched.
+ * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched. A
+ * conversation moved to another Bot stayed under the Bot it left until a reload.
  */
 export async function applyArrangement(
   queryClient: QueryClient,
@@ -943,7 +949,7 @@ export async function applyArrangement(
   before: ChannelSummary | undefined,
 ): Promise<void> {
   if (activity.pinned === undefined) return;
-  let read: { archivedAt?: string | null; agentIds: string[] };
+  let read: AgentChannel & { archivedAt?: string | null };
   try {
     read = channelOf(
       (
@@ -956,6 +962,22 @@ export async function applyArrangement(
     // Gone, or not reached: a deletion says so itself, and a reconnect reads every list again.
     return;
   }
+  const moved =
+    before !== undefined &&
+    (before.agentIds.length !== read.agentIds.length ||
+      before.agentIds.some((bot) => !read.agentIds.includes(bot)));
+  if (moved) {
+    carriedOn(queryClient, activity.channelId, read);
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(activity.channelId),
+      }),
+      // The new Bot's default model is the conversation's now.
+      queryClient.invalidateQueries({
+        queryKey: modelKeys.conversation(activity.channelId),
+      }),
+    );
+  }
   // A server without personal order keeps no archive: nothing more than the pin to lay.
   if (read.archivedAt === undefined) return;
   const archivedAt = read.archivedAt ?? null;
@@ -967,7 +989,7 @@ export async function applyArrangement(
   );
   const archiveChanged =
     before === undefined || Boolean(before.archivedAt) !== Boolean(archivedAt);
-  if (archiveChanged || !activity.pinned || !before?.pinned) return;
+  if (moved || archiveChanged || !activity.pinned || !before?.pinned) return;
   void refreshRoster(queryClient);
   for (const query of queryClient
     .getQueryCache()

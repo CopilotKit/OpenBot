@@ -347,6 +347,11 @@ the list to continue from the first new row.
   You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
+- Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
+  **Subthread options**: **Back to** its Bot, **People in this group**, **Pin**, **Bot settings**,
+  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
+  instead, which asks first, as Leave conversation does. It works the same on a phone.
 
 ### Start a group
 
@@ -501,8 +506,10 @@ orb goes back to its color and the panel says why. Press the orb again, or Escap
 colors.
 
 **Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
-private copy of the Bot, with its instructions and color, without its conversations or keys. It
-starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+private copy of the Bot, with its instructions and color, without its conversations or keys. Its
+**Instructions** are what the Bot is told, from its INSTRUCTIONS.md where it has one; what you change
+there goes to the copy's. The everyday Bot's instructions come with the copy as they are, and show
+read-only. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
 connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
@@ -828,9 +835,15 @@ latest message**) above the message box to return to the newest reply.
   Once the work has ended (it's done, you stopped it, or it couldn't finish, for example because it
   waited for you in the Bot's browser and that request ended before anyone answered it), nothing
   says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
-  Where the work stands shows on its line in your chat. A step your **Stop** cut off says
-  **Stopped**; a step cut off for any other reason says **interrupted**. Work you stopped isn't
-  listed in Inbox for review. Use **Try again** on work that couldn't finish.
+  The subthread ends the same way however the work ended: the Bot's last line (for example
+  "Stopped, as you asked"), then a line with the Bot and where the work stands: **Done**,
+  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. Where
+  the work stands also shows on its line in your chat. A step your **Stop** cut off says
+  **Stopped**, and so does a question or a request for you that it cut off, which then has nothing
+  to answer; a step cut off for any other reason, that nothing carries on, says **interrupted**.
+  After you hand the subthread back, a step that waited for you reads as under way until the Bot
+  has done it. Work you stopped isn't listed for review, in Inbox or under **For review**. Use
+  **Try again** on work that couldn't finish.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -852,7 +865,8 @@ latest message**) above the message box to return to the newest reply.
   once, in the list above the message box, never again as a line in the chat.
 - **Follow a piece of work.** The line under the Bot's reply shows both Bots' pictures and the
   work's title, with three dots while it's working; point at it to see who's on it and where it
-  stands. Work you stopped reads **Stopped**. Where the Bot said what the work should achieve when it
+  stands. Work that has ended says how beside its title: **Done**, **Stopped** or **Couldn't
+  finish**. Where the Bot said what the work should achieve when it
   handed it out, a line starting **Goal:** says it. Work OpenBot holds to a limit shows it beside its
   title, and on that line: **Draft only** work may read and draft, but never sends, shares,
   publishes or pays, and **Read only** work changes nothing. Press the title to open its subthread.
@@ -865,7 +879,8 @@ latest message**) above the message box to return to the newest reply.
   of work) and it shows one card with every piece of work in this chat it will stop, each with
   where it stands now. **Allow** stops them all at once; you're asked once, for the whole set. What
   each had already done stays done. Work that finished while the card waited is left as it is.
-  Afterwards the card in your chat lists each piece of work as **Stopped** (or **Already
+  Afterwards the card in your chat lists each piece of work where it stands now, read from the
+  work itself: still working until the stop reaches it, then **Stopped** (or **Already
   finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
   later, other Bots' work, and routines aren't touched.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
@@ -887,9 +902,10 @@ latest message**) above the message box to return to the newest reply.
   uploading. Anything you typed and haven't sent stays in the message box.
 - **Requests above the message box.** When you answer one, the next takes its place, ready for the
   keyboard. After the last, the keyboard goes back to the message box. If you type just "yes" while
-  a request waits, the words stay in the box and the request comes forward. A longer message goes
-  to the Bot and leaves the decision open. Use the approval's own buttons to allow or deny it.
-  If OpenBot couldn't load the list, it says "Couldn't load
+  a request waits, the words stay in the box and the request comes forward. A line at the top of the
+  box tells you to use the request above; it goes once you change your words or the request is
+  answered. A longer message goes to the Bot and leaves the decision open. Use the approval's own
+  buttons to allow or deny it. If OpenBot couldn't load the list, it says "Couldn't load
   all requests", keeps the ones it already had, and offers **Retry**. An answer you give in Inbox
   closes the same request in the Bot's chat too.
 
@@ -3156,8 +3172,11 @@ number of days before ("+18% vs the 30 days before"):
 - **Routine and trigger runs**: the runs its routines, proactive checks and goals started, and the
   events that reached it but didn't meet their condition ("4 skipped by their condition").
 - **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
-  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ, and a model
-  with no known price adds nothing to it. If your company
+  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ. Every model
+  Anthropic, OpenAI, Google and xAI sell is priced; one newer than OpenBot's price list counts at the
+  dearest price of its family. Your organization's own and self-hosted models have no known price:
+  their cost is your host's, so they add nothing to the estimate or to a spend limit, and where they
+  are all the Bot ran on, spend reads **Not priced**, never $0.00. If your company
   [pays for OpenBot by the month](#when-your-company-pays-for-openbot-by-the-month), OpenBot's own
   bill uses Claude Opus list prices where a model has no known price.
 
@@ -3182,8 +3201,9 @@ own, never one other people read.
 Where Bot Admin is on, a Bot's **Overview** shows **Spend this month**: what the Bot has spent since
 the first of the month, against its monthly limit ("$44.20 of $50.00"), with a bar. The bar turns
 amber past 85% of the limit, and red at the limit. Spend is estimated the same way as on the Activity
-tab, at each model's list price. Months are calendar months in UTC, and the spend counts from nothing
-again at 00:00 UTC on the first.
+tab, at each model's list price. Your organization's own and self-hosted models don't count toward the
+limit; a month only on them reads "Not priced · $50.00 limit". Months are calendar months in UTC, and
+the spend counts from nothing again at 00:00 UTC on the first.
 
 At the limit, the Bot starts nothing new until the first of next month, or until an admin raises the
 limit: no new conversation or message, and none of its routines, proactive checks, goals or triggers.

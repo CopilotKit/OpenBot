@@ -2,12 +2,15 @@ import { router } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useState } from "react";
 import { View } from "react-native";
+import { ORGANIZATION_ID } from "./api";
+import { deleteCheckInPause } from "./api/generated/check-ins/check-ins";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
-import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { BotOrb, Notice, Row, Rows, Section, Text, Toggle } from "./components";
 import { statusFill } from "./components/status-tint";
 import { IconHierarchy2, IconRoute, type TablerIcon } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  briefPause,
   coversLine,
   offLine,
   routeLabel,
@@ -17,7 +20,9 @@ import {
   scheduleLabel,
   usedLine,
 } from "./proactivity";
-import { queries } from "./queries";
+import { KINDS, queries } from "./queries";
+import { readAgain } from "./query-client";
+import { useAction } from "./use-action";
 import {
   deviceTimeZone,
   deviceZoneDiffers,
@@ -144,6 +149,52 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
         </Button>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The Chief of Staff's own pause, when nothing it raised got an answer for 14 days (`briefPause`), or null: while it
+ * is paused no morning brief comes, whatever the brief's own switch says. Read from its check-in among the person's
+ * checks, as the web app's brief rows read it.
+ */
+export function useBriefPause() {
+  const state = useLoad(queries.chiefOfStaff());
+  const checks = useLoad(queries.proactiveChecks());
+  return briefPause(state.data, checks.data);
+}
+
+/**
+ * The morning brief, paused with its Chief of Staff: why, in the server's sentence, and Turn back on, the same write as
+ * a Bot's Proactivity screen. Nothing while it isn't paused, or while the brief is off.
+ */
+export function BriefPausedNotice({ enabled }: { enabled: boolean }) {
+  const paused = useBriefPause();
+  const action = useAction();
+  if (!enabled || !paused) return null;
+  const turnBackOn = () =>
+    void action.run("resume", async () => {
+      await deleteCheckInPause(ORGANIZATION_ID, paused.botId);
+      readAgain(KINDS.needsYou);
+    });
+  return (
+    <>
+      <Notice
+        tone="warning"
+        message={`Morning brief is paused. ${paused.pause.why}`}
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            isDisabled={Boolean(action.busy)}
+            onPress={turnBackOn}
+          >
+            {action.busy === "resume" ? "Turning on…" : "Turn back on"}
+          </Button>
+        }
+      />
+      <Notice message={action.error} />
+    </>
   );
 }
 

@@ -40,6 +40,7 @@ import {
 } from "@/components/main-chat/main-chat-heading";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
+import { GroupOptions } from "@/components/shared-conversation/group-options";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
@@ -287,6 +288,10 @@ function GroupBody({
                 <HereNow channelId={channelId} enabled={shared} />
                 {filesButton}
                 <HeadSearchButton />
+                {/* Subthread options, last in the head as the design puts them (its `#chatMore`). */}
+                {redesign && inNewFrame && channel ? (
+                  <GroupOptions channel={channel} shared={shared} />
+                ) : null}
               </div>
             </>
           )}

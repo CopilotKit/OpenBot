@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useCSSVariable } from "uniwind";
+import { boxHintOf } from "../dock/held-hint";
 import { sendWaitsOn } from "../held-files";
 import {
   IconArrowUp,
@@ -154,6 +155,7 @@ export function Composer({
   autoFocus,
   look,
   scope,
+  hint,
   inPlace,
   tags,
   menu,
@@ -162,6 +164,11 @@ export function Composer({
   look?: ComposerLook;
   /** The line at the top that says what Send will do, while Bots are tagged. */
   scope?: ReactNode;
+  /**
+   * Why nothing happened, in a line at the top drawn as the scope line is: a held "yes" (../dock/held-hint.ts). The
+   * box says it as its accessibility hint. New design only.
+   */
+  hint?: string | null;
   /** Drawn in place of the text and its buttons: the driver bar in a subthread a Bot drives. */
   inPlace?: ReactNode;
   tags?: ComposerTags;
@@ -220,6 +227,7 @@ export function Composer({
         autoFocus={autoFocus}
         canSend={canSend}
         scope={scope}
+        hint={hint ?? null}
         inPlace={inPlace}
         tags={tags}
         menu={menu}
@@ -386,6 +394,7 @@ function NewComposer({
   autoFocus,
   canSend,
   scope,
+  hint,
   inPlace,
   tags,
   menu,
@@ -411,6 +420,7 @@ function NewComposer({
   autoFocus?: boolean;
   canSend: boolean;
   scope?: ReactNode;
+  hint: string | null;
   inPlace?: ReactNode;
   tags?: ComposerTags;
   menu?: readonly ComposerMenuRow[];
@@ -458,6 +468,15 @@ function NewComposer({
       )}
     >
       {scope}
+      {hint && !inPlace ? (
+        // The scope line's place and type (../main-chat/scope-line.tsx), wrapping rather than cut short. Read as the
+        // box's hint, so it is no live region, and on its own it is plain text.
+        <View className="px-2.5 pt-0.5 pb-1.5" testID="composer-hint">
+          <Text className="min-h-6 py-px text-[12px] leading-[21px] text-muted">
+            {hint}
+          </Text>
+        </View>
+      ) : null}
       {inPlace ?? (
         <>
           <DraftChips
@@ -469,6 +488,7 @@ function NewComposer({
           <TextInput
             ref={input}
             accessibilityLabel={reply?.label ?? label}
+            {...boxHintOf(reply ? null : hint)}
             multiline
             maxLength={16000}
             autoFocus={autoFocus}
