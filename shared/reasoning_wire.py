@@ -892,6 +892,16 @@ class _Stream:
             placed.add(id(step))
             self.given.add(message_id)
             events.append(rc.encrypted_value_event(message_id, step.value))
+        # A framework that names each call afresh on AG-UI (ag-ui-langroid gives every call a new id)
+        # leaves steps with calls that no message holds: each goes, in order, to the next message
+        # that made calls and holds no value, when they pair one for one. The next request sends the
+        # call under the name the thread gave it, and the step is found by that name.
+        steps = [s for s in self.ledger.new if s.calls and id(s) not in placed]
+        owners = [m for m in self.order if self.calls.get(m) and m not in self.given]
+        if steps and len(steps) == len(owners):
+            for step, message_id in zip(steps, owners, strict=True):
+                self.given.add(message_id)
+                events.append(rc.encrypted_value_event(message_id, step.value))
         return events
 
 

@@ -86,8 +86,40 @@ def said(events: list[dict[str, Any]], kind: str) -> str:
     )
 
 
+def words(before: list[dict[str, Any]], events: list[dict[str, Any]]) -> str:
+    """The Bot's words a run added to the thread, as the person sees them: by its text events or by
+    its snapshots (CrewAI's conversational flow speaks only in snapshots)."""
+    known = {m.get("id") for m in before}
+    return "".join(
+        m.get("content") or ""
+        for m in thread_after(before, events)
+        if m.get("role") == "assistant" and m.get("id") not in known and isinstance(m.get("content"), str)
+    )
+
+
 def _at(events: list[dict[str, Any]], *kinds: str) -> int:
-    return next(index for index, event in enumerate(events) if event["type"] in kinds)
+    at = next((index for index, event in enumerate(events) if event["type"] in kinds), None)
+    assert at is not None, f"no {kinds} in {events}"
+    return at
+
+
+def _call_at(events: list[dict[str, Any]]) -> int:
+    """Where the run first shows its call: its own events, or a snapshot holding it (CrewAI's
+    conversational flow shows a step's calls only in its snapshot)."""
+    at = next(
+        (
+            index
+            for index, event in enumerate(events)
+            if event["type"] in ("TOOL_CALL_START", "TOOL_CALL_CHUNK")
+            or (
+                event["type"] == "MESSAGES_SNAPSHOT"
+                and any(m.get("toolCalls") for m in event.get("messages") or [] if isinstance(m, dict))
+            )
+        ),
+        None,
+    )
+    assert at is not None, f"no call in {events}"
+    return at
 
 
 def _answered(thread: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -155,17 +187,17 @@ def check_working_lines(app_for, *, path: str = "/", token: str = "contract-toke
 
     # Live: a status line on the reasoning channel, whole, before the call it introduces; none of it
     # is the Bot's words.
-    assert said(first, "TEXT") == "", first
+    assert said(first, "TEXT") == words(ask, first) == "", first
     assert said(first, "REASONING") == COMMENTARY, first
-    assert _at(first, "REASONING_END") < _at(first, "TOOL_CALL_START", "TOOL_CALL_CHUNK"), first
+    assert _at(first, "REASONING_END") < _call_at(first), first
     _line_before_its_step(thread, "the step's thread")
-    assert said(second, "TEXT") == ANSWER, second
+    assert words(answered, second) == ANSWER, second
     assert COMMENTARY not in said(second, "REASONING")
     # After a reload: where it was shown live, in the thread as saved, and still there after the
     # next turn from a fresh process.
     _line_before_its_step(saved, "the thread as saved")
     _line_before_its_step(reloaded, "the thread after the next turn")
-    assert said(third, "TEXT") == TOMORROW, third
+    assert words(follow_up, third) == TOMORROW, third
 
     # The model: its line back as it wrote it, right before its call, once, on the next step and on
     # the next turn.
@@ -181,5 +213,5 @@ def check_working_lines(app_for, *, path: str = "/", token: str = "contract-toke
         _fresh_clients()
         with TestClient(app_for(environment)) as client:
             only = _run(client, path, headers, "only", ask)
-    assert said(only, "TEXT") == COMMENTARY, only
+    assert words(ask, only) == COMMENTARY, only
     assert said(only, "REASONING") == "", only
