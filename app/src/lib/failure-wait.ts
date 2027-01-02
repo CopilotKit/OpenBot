@@ -53,7 +53,7 @@ export function passingFailure(error: unknown): boolean {
  * between (an HTML sign-in page, a bare JSON `message`) carries neither, and says nothing about the
  * read itself.
  */
-export function openBotsOwnRefusal(error: ClientError): boolean {
+function openBotsOwnRefusal(error: ClientError): boolean {
   return error.code !== undefined || error.said !== undefined;
 }
 
