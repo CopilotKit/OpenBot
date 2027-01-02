@@ -5,24 +5,15 @@
  * Held on many orders built the way people build them.
  */
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+/*
+ * The web app's rail rules, imported outright: if they move or go, this file fails to load and says which, rather than
+ * skipping and letting the phone's copy drift unseen.
+ */
+import * as webDrag from "../../app/src/lib/sidebar-layout/drag-maths";
+import * as web from "../../app/src/lib/sidebar-layout/rail-order";
 import type { BotOrder, BotOrderEntry } from "../src/api/generated/model";
 import * as phoneDrag from "../src/personal-order/drag-maths";
 import * as phone from "../src/personal-order/rail-order";
-
-/*
- * The web app's rail rules live on its own branch until it lands; where they are in this tree, the phone's answers
- * are held to theirs. Until then these tests skip rather than fail.
- */
-const WEB_DIR = join(import.meta.dir, "../../app/src/lib/sidebar-layout");
-const WEB_PRESENT =
-  existsSync(join(WEB_DIR, "rail-order.ts")) &&
-  existsSync(join(WEB_DIR, "drag-maths.ts"));
-const web = WEB_PRESENT ? await import(join(WEB_DIR, "rail-order.ts")) : null;
-const webDrag = WEB_PRESENT
-  ? await import(join(WEB_DIR, "drag-maths.ts"))
-  : null;
 
 /** A small seeded random, so a failure names the order it failed on. */
 function random(seed: number) {
@@ -73,7 +64,7 @@ function orderFor(seed: number): BotOrder {
 const ORDERS = Array.from({ length: 160 }, (_, seed) => orderFor(seed + 1));
 const names = (id: string) => `Bot ${id.slice(-3)}`;
 
-test.skipIf(!WEB_PRESENT)(
+test(
   "every move, its shown result and its announcement match the web app's rail",
   () => {
     for (const order of ORDERS) {
@@ -160,7 +151,7 @@ test.skipIf(!WEB_PRESENT)(
   },
 );
 
-test.skipIf(!WEB_PRESENT)(
+test(
   "a drag on the phone lands where a phone-sized web rail lands it, with the same numbers",
   () => {
     expect(phoneDrag.LIFT_TOUCH).toBe(webDrag.LIFT.railTouch);
