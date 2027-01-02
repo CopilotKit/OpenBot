@@ -291,24 +291,53 @@ function mcpToolAnswer(json: unknown): unknown {
 
 type Reader<T> = { is: (record: Json) => boolean; read: (record: Json) => T };
 
-/** Google Calendar (`start.dateTime` or `start.date`) and Outlook (`start.dateTime`, `isAllDay`). */
+/** A date alone, as a calendar writes a whole-day entry's start: "2027-01-02". */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** An event's start or end as the answer gave it: the vendor's object, or a connector's flat text. */
+function eventTime(value: unknown): string | undefined {
+  if (isRecord(value)) return first(value.dateTime, value.date);
+  const text = str(value);
+  return text !== undefined && moment(text) !== undefined ? text : undefined;
+}
+
+/**
+ * Google Calendar (`start.dateTime` or `start.date`), Outlook (`start.dateTime`, `isAllDay`), and a
+ * connector's own compact listing, whose start is flat text beside a title (Composio's "all
+ * calendars" `summary_view`: `start: "2026-12-21"`, `is_all_day`, `title`, `display_url`).
+ *
+ * SEEN IN REAL USE: asked "is Saturday free?", a helper read every calendar with Composio's
+ * `GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS`. It answers the events twice, neither in Google's own
+ * record: each wrapped with the calendar it came from (`{event, source_calendar_summary}`), and in the
+ * compact view with flat text times. This reader took only Google's record, so no card was drawn.
+ */
 const EVENT: Reader<EventItem> = {
   is: (record) => {
     const start = record.start;
     if (isRecord(start)) return Boolean(str(start.dateTime) ?? str(start.date));
-    return false;
+    // Flat text: only beside a title, so any record with a `start` moment is not an event.
+    return (
+      eventTime(start ?? record.start_time) !== undefined &&
+      first(record.summary, record.subject, record.title) !== undefined
+    );
   },
   read: (record) => {
-    const start = record.start as Json;
-    const end = isRecord(record.end) ? record.end : {};
+    const startValue = record.start ?? record.start_time;
+    const endValue = record.end ?? record.end_time;
+    const start = eventTime(startValue) ?? "";
     const allDay =
       record.isAllDay === true ||
-      (str(start.dateTime) === undefined && str(start.date) !== undefined);
+      record.is_all_day === true ||
+      record.all_day === true ||
+      (isRecord(startValue)
+        ? str(startValue.dateTime) === undefined &&
+          str(startValue.date) !== undefined
+        : DATE_ONLY.test(start));
     const location = record.location;
     return {
       title: first(record.summary, record.subject, record.title) ?? "",
-      start: (first(start.dateTime, start.date) as string) ?? "",
-      ...optional("end", first(end.dateTime, end.date)),
+      start,
+      ...optional("end", eventTime(endValue)),
       allDay,
       ...optional(
         "location",
@@ -323,9 +352,13 @@ const EVENT: Reader<EventItem> = {
           record.calendar_summary,
           record.calendarName,
           record.calendar,
+          record.source_calendar_summary,
         ),
       ),
-      ...optional("link", web(record.htmlLink, record.webLink, record.url)),
+      ...optional(
+        "link",
+        web(record.htmlLink, record.webLink, record.url, record.display_url),
+      ),
       ...(record.status === "cancelled" || record.isCancelled === true
         ? { cancelled: true }
         : {}),
@@ -653,6 +686,9 @@ const FILE: Reader<FileItem> = {
     if (str(record.name) === undefined) return false;
     return (
       str(record.mimeType) !== undefined ||
+      // Google Drive's own link to a file, the one field Composio's trimmed file listing keeps
+      // beside the name (`GOOGLEDRIVE_LIST_FILES`: name, id, webViewLink, display_url).
+      web(record.webViewLink) !== undefined ||
       isRecord(record.file) ||
       isRecord(record.folder) ||
       record[".tag"] === "file" ||
@@ -806,14 +842,51 @@ const READERS: readonly {
   { kind: "contacts", readers: [CONTACT] },
 ];
 
-/** The first reader of the first kind a record is, or undefined. */
-function readerOf(
+/** The first reader of the first kind a record itself is, or undefined. */
+function ownReaderOf(
   record: Json,
 ): { kind: ConnectorResultKind; reader: Reader<unknown> } | undefined {
   for (const { kind, readers } of READERS)
     for (const reader of readers)
       if (reader.is(record)) return { kind, reader };
   return undefined;
+}
+
+type Found = {
+  kind: ConnectorResultKind;
+  reader: Reader<unknown>;
+  /** The record to read: the one given, or the vendor's record it wraps, with the wrapper's words. */
+  record: Json;
+};
+
+/**
+ * The kind a record is, and the record to read it from.
+ *
+ * A RECORD A CONNECTOR WRAPPED IS READ AS WHAT IT WRAPS. A connector that gathers records from
+ * several places keeps each vendor record whole under a field of its own, with where it came from
+ * beside it (Composio's all-calendars listing: `{event: {...}, source_calendar_summary}`). So a
+ * record of no kind is read as the one field holding a record of a kind, the wrapper's own words
+ * (its plain values) kept as the fallbacks a reader may use. Never as a contact: a list of anything
+ * names people inside its records (an owner, an author), and those are not what it lists.
+ */
+function readerOf(record: Json): Found | undefined {
+  const own = ownReaderOf(record);
+  if (own) return { ...own, record };
+  let wrapped: Found | undefined;
+  for (const value of Object.values(record)) {
+    if (!isRecord(value)) continue;
+    const inner = ownReaderOf(value);
+    if (!inner || inner.kind === "contacts") continue;
+    // Two records of a kind in one wrapper: which is the one it lists is not known.
+    if (wrapped) return undefined;
+    const words = Object.fromEntries(
+      Object.entries(record).filter(
+        ([, field]) => field === null || typeof field !== "object",
+      ),
+    );
+    wrapped = { ...inner, record: { ...words, ...value } };
+  }
+  return wrapped;
 }
 
 /** `[key]: value` where there is a value, so an item carries no empty fields. */
@@ -887,7 +960,13 @@ function readAll(
   for (const record of records) {
     if (items.length >= MOST_CARD_ITEMS) break;
     const reader = readers.find((candidate) => candidate.is(record));
-    if (reader) items.push(reader.read(record));
+    if (reader) {
+      items.push(reader.read(record));
+      continue;
+    }
+    // A record the connector wrapped round the vendor's (`readerOf`).
+    const found = readerOf(record);
+    if (found?.kind === kind) items.push(found.reader.read(found.record));
   }
   return { kind, items, changed } as ConnectorResult;
 }
@@ -938,7 +1017,7 @@ export function connectorResultOf(result: unknown): ConnectorResult | null {
     return read.items.length > 0 ? read : null;
   }
   for (const record of singlesIn(json)) {
-    const found = readerOf(record);
+    const found = ownReaderOf(record);
     if (found) {
       return SINGLE_KINDS.has(found.kind)
         ? readAll(found.kind, [record], changed)
@@ -946,6 +1025,102 @@ export function connectorResultOf(result: unknown): ConnectorResult | null {
     }
   }
   return null;
+}
+
+/**
+ * When a calendar read asked its events from, in the call's own arguments (Google's `timeMin`,
+ * Composio's `time_min`, Outlook's `startDateTime`), or undefined.
+ *
+ * SEEN IN REAL USE: asked "is Saturday free?", the read answered three leave entries that began the
+ * week before and ran through Saturday. Laid out by the day each began, the card named three December
+ * days and never Saturday. A calendar's own agenda shows an entry on every day it covers in the view,
+ * so the card lays an entry that began before the read's window on the window's first day.
+ */
+export function eventsAskedFrom(args: unknown): string | undefined {
+  let value = args;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isRecord(value)) return undefined;
+  const from = first(
+    value.timeMin,
+    value.time_min,
+    value.startDateTime,
+    value.start_datetime,
+  );
+  return from !== undefined && moment(from) !== undefined ? from : undefined;
+}
+
+/** The words of a tool's name that say it reads records of a kind a card is drawn for. */
+const KIND_WORDS = new Set([
+  "event",
+  "events",
+  "email",
+  "emails",
+  "mail",
+  "mails",
+  "message",
+  "messages",
+  "thread",
+  "threads",
+  "history",
+  "inbox",
+  "file",
+  "files",
+  "folder",
+  "folders",
+  "document",
+  "documents",
+  "doc",
+  "docs",
+  "page",
+  "pages",
+  "issue",
+  "issues",
+  "task",
+  "tasks",
+  "ticket",
+  "tickets",
+  "contact",
+  "contacts",
+  "people",
+  "person",
+  "persons",
+]);
+
+/**
+ * AN APP'S ANSWER NO READER KNOWS, SAID, NEVER PASSED OVER IN SILENCE: the answer's own top-level
+ * keys, or null when it is not one.
+ *
+ * It is one when the tool's name names records of a card's kind (`GOOGLECALENDAR_EVENTS_LIST_ALL_
+ * CALENDARS`, `GMAIL_FETCH_EMAILS`), it was a read (OpenBot's outcome line says it changed nothing),
+ * its answer holds a list with records in it, and no kind is read from it. A list of calendars, a
+ * free/busy answer, an empty list, a change, a refusal or words are not.
+ *
+ * SEEN IN REAL USE: a calendar read answered in a shape this reader didn't know, and the card was
+ * simply not drawn; nothing said so, and it surfaced only when a person looked. The app reports each
+ * such answer (by the keys alone, never its content) so a new vendor shape is read the day it lands.
+ */
+export function unreadAppAnswer(
+  tool: string,
+  result: unknown,
+): string[] | null {
+  if (typeof result !== "string" || result.length === 0) return null;
+  const words = tool
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (!words.some((word) => KIND_WORDS.has(word))) return null;
+  const { json, changed } = answerJson(result);
+  if (json === undefined || changed) return null;
+  if (isRecord(json) && json.successful === false) return null;
+  if (!listsIn(json).some(({ records }) => records.length > 0)) return null;
+  if (connectorResultOf(result) !== null) return null;
+  return isRecord(json) ? Object.keys(json).sort() : ["(list)"];
 }
 
 /**

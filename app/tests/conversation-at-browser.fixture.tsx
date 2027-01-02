@@ -127,7 +127,16 @@ function Conversation() {
       conversationId="long"
       messages={[...held, ...added]}
       restoring={false}
-      {...(more ? { older: { reading, failed: false, load } } : {})}
+      {...(more
+        ? {
+            older: {
+              reading,
+              failed: false,
+              before: held[0]?.id ?? "",
+              load,
+            },
+          }
+        : {})}
     />
   );
 }

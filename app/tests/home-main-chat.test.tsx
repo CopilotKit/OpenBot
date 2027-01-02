@@ -68,18 +68,17 @@ import {
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { signedInForEachTest } from "./signed-in";
 
-/*
- * Ann is signed in, for every test: what the page keeps of hers is kept as hers (tests/signed-in.ts).
- * One person for the whole file: OpenBot answering another person as signed in forgets the page and
- * reads everything again as theirs (lib/auth/person-change.ts), which would drop what a test seeded.
+/**
+ * The one person signed in, in every organization: what the page keeps of theirs is kept as theirs
+ * (tests/signed-in.ts). A switch of organization answers who is signed in again, as the same person; an
+ * answer naming someone else would be another person here, who forgets the page
+ * (lib/auth/person-change.ts).
  */
-const ANN: AuthenticatedUser = {
+const ANN = {
   id: "ann",
   email: "ann@example.com",
   name: "Ann",
-  role: "member",
-  onboarding: null,
-};
+} as AuthenticatedUser;
 signedInForEachTest(ANN);
 
 await drawHomeWithoutSidebarToggle();
