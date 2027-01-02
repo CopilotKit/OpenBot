@@ -1,11 +1,16 @@
 import { recordDesktopInstallation } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
-import { ClientError, tryClient } from "@/lib/client";
+import { ClientError, retryAfterOf, tryClient } from "@/lib/client";
 import {
   tellDesktopSignedIn,
   type WindowSignInFailure,
 } from "@/lib/desktop/window-sign-in";
+import { waitAfterFailure, waitOut } from "@/lib/failure-wait";
+import { BUSY, TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import { signInReturnPath } from "./resume";
+
+/** How long a window's code refused 429 is sent again for: a one-time code is short-lived. */
+const SEND_AGAIN_WITHIN_MS = 30_000;
 
 /**
  * OpenBot Desktop's window swapping a one-time code for its session cookie, at `/desktop/signed-in`.
@@ -130,8 +135,27 @@ export async function redeemWindowSignIn(
       body: { code, code_verifier: codeVerifier },
     });
   try {
+    const started = Date.now();
     let response = await send();
     if (response.status === 403) response = await send();
+    /*
+     * Refused 429 ("try again shortly"), the code is not spent: it is sent again on the app's one
+     * rule for asking again (doubled, jittered, never sooner than Retry-After, lib/failure-wait.ts),
+     * while the code is young. It was taken as a refusal, and the window stayed signed out.
+     */
+    for (let refused = 1; response.status === TOO_MANY_REQUESTS; refused++) {
+      const busy = new ClientError(
+        BUSY,
+        TOO_MANY_REQUESTS,
+        undefined,
+        undefined,
+        retryAfterOf(response),
+      );
+      const wait = waitAfterFailure(busy, refused, 1_000) ?? 1_000;
+      if (Date.now() + wait > started + SEND_AGAIN_WITHIN_MS) break;
+      await waitOut(wait);
+      response = await send();
+    }
     if (response.ok) return { signedIn: true };
     return {
       signedIn: false,

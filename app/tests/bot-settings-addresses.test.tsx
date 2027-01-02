@@ -48,6 +48,7 @@ import {
   type World,
   writesIn,
 } from "./inbox-scene";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -312,6 +313,8 @@ test("a page's address opens the Bot's chat with Bot settings on that page, Back
       );
       expect(where(router).search.botSettings).toBeUndefined();
     }, LONG);
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of backTo) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);
@@ -364,6 +367,8 @@ test("Routines and Proactivity open the Bot's plan in the panel from their addre
         ),
       LONG,
     );
+    // Back opens Bot settings, another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     fireEvent.click(within(plan).getByRole("button", { name: "Back" }));
     await panelTitled(view, "Bot settings");
     cleanup();
@@ -550,6 +555,8 @@ test("a skill's file has an address: it opens the file, Back walks to its skill,
         ).not.toBeNull(),
       LONG,
     );
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of [SKILL.title, "Setup", "Bot settings"]) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);
@@ -676,6 +683,8 @@ test("a link to one run's trace opens its Agent trace in Bot settings with the n
       expect(where(router).path).toBe(`/channel/${MAIN_CHAT}`);
       expect(panelIn(router)).toEqual(botSettingsAt("trace", RUN));
     }, LONG);
+    // Back may open another panel view: every view loaded first, as on a person's page.
+    await panelViewsLoaded();
     for (const next of ["Activity", "Bot settings"]) {
       fireEvent.click(within(panel).getByRole("button", { name: "Back" }));
       panel = await panelTitled(view, next);

@@ -1,4 +1,4 @@
-"""A Claude model's progress updates, asked for and shown as the Bot's own lines.
+"""A Claude model's progress updates, asked for and shown as progress lines in the turn's fold.
 
 Claude Opus 5.5, Sonnet 5.5 and the Fable and Mythos 5.x models write a short progress update
 before a tool call, as a `thinking` block of its own with its own signature. Under the default
@@ -235,7 +235,7 @@ async def test_any_other_claude_model_is_sent_what_it_was_before(monkeypatch, mo
 
 
 @pytest.mark.asyncio
-async def test_a_progress_update_is_the_bots_line_and_its_signed_block_goes_back_unchanged(
+async def test_a_progress_update_is_a_progress_line_and_its_signed_block_goes_back_unchanged(
     monkeypatch,
 ):
     with claude(monkeypatch, [FIRST_STEP, ANSWER_STEP]) as requests:
@@ -243,29 +243,32 @@ async def test_a_progress_update_is_the_bots_line_and_its_signed_block_goes_back
 
     kinds = [event["type"] for event in events]
     assert kinds[0] == "RUN_STARTED" and kinds[-1] == "RUN_FINISHED", kinds
-    # One line for the progress update, nothing for the empty reasoning block, then the answer.
-    assert said(events) == [LINE, "The three crates weigh 42 kg."]
-    # No reasoning is shown: each step's signed blocks leave only as its message's sealed value,
-    # which the next run sends back (reasoning.py).
-    shown = [event for event in events if event["type"].startswith("REASONING")]
-    assert {(event["type"], event.get("subtype")) for event in shown} <= {
-        ("REASONING_ENCRYPTED_VALUE", "message")
-    }, shown
-    first_line = next(
-        index for index, event in enumerate(events) if event["type"] == "TEXT_MESSAGE_START"
+    # The progress update is a status line on the reasoning channel, nothing for the empty
+    # reasoning block; only the answer is the Bot's words (working_lines.py).
+    assert said(events) == ["The three crates weigh 42 kg."]
+    lines = "".join(
+        event["delta"] for event in events if event["type"] == "REASONING_MESSAGE_CONTENT"
     )
-    call = next(
-        index for index, event in enumerate(events) if event["type"] == "TOOL_CALL_START"
-    )
-    assert first_line < call, "the line is shown before the call it introduces"
-    # The snapshot the conversation is kept as says the line too, under the id it streamed with.
+    assert lines == LINE
+    line_end = kinds.index("REASONING_END")
+    call = kinds.index("TOOL_CALL_START")
+    assert line_end < call, "the line is shown before the call it introduces"
+    # The snapshot the conversation is kept as: the line as a reasoning row, then the step's
+    # message, with no words of its own and its call.
     snapshot = [event for event in events if event["type"] == "MESSAGES_SNAPSHOT"][-1]
-    line_id = events[first_line]["messageId"]
-    [kept] = [message for message in snapshot["messages"] if message["id"] == line_id]
-    assert kept["content"] == LINE
+    line_id = events[kinds.index("REASONING_START")]["messageId"]
+    ids = [message["id"] for message in snapshot["messages"]]
+    [row] = [message for message in snapshot["messages"] if message["id"] == line_id]
+    assert row["role"] == "reasoning" and row["content"] == LINE
+    kept = snapshot["messages"][ids.index(line_id) + 1]
+    assert kept["role"] == "assistant" and not kept.get("content"), kept
     assert [call["function"]["name"] for call in kept["toolCalls"]] == ["weigh"]
     # And the step's sealed value, on that message, both thinking blocks in it.
-    [sealed] = [event for event in shown if event["entityId"] == line_id]
+    [sealed] = [
+        event
+        for event in events
+        if event["type"] == "REASONING_ENCRYPTED_VALUE" and event["entityId"] == kept["id"]
+    ]
     assert kept["encryptedValue"] == sealed["encryptedValue"]
     assert EMPTY_SIGNATURE in sealed["encryptedValue"] and SIGNATURE in sealed["encryptedValue"]
 

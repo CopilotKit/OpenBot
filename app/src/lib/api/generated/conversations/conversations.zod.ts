@@ -526,7 +526,7 @@ export const ListConversationsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+            "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
           ),
         lastReadAt: zod.iso
           .datetime({ offset: true })
@@ -1059,7 +1059,7 @@ export const CreateConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
         ),
       tookOver: zod
         .boolean()
@@ -1404,7 +1404,7 @@ export const GetConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
         ),
       tookOver: zod
         .boolean()
@@ -1893,7 +1893,7 @@ export const OpenMainConversationResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
         ),
       tookOver: zod
         .boolean()
@@ -2187,7 +2187,7 @@ export const CreateSubthreadResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+          "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
         ),
       tookOver: zod
         .boolean()
@@ -2225,7 +2225,7 @@ export const CreateSubthreadResponse = zod.object({
 });
 
 /**
- * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, until somebody takes it over). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot's turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, from its first message until somebody takes it over; before anything is said in it, nobody). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot's turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).
  * @summary Take over a subthread or a shared conversation
  */
 export const takeOverConversationPathOrganizationIdMin = 1;
@@ -2284,7 +2284,7 @@ export const TakeOverConversationResponse = zod
       .string()
       .optional()
       .describe(
-        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
       ),
     tookOver: zod
       .boolean()
@@ -2373,7 +2373,7 @@ export const HandBackConversationResponse = zod
       .string()
       .optional()
       .describe(
-        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
+        "For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.",
       ),
     tookOver: zod
       .boolean()

@@ -36,11 +36,15 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 /** The control state a call answered, or nothing when it failed or answered something else. */
 async function controlFrom(
   call: Promise<unknown>,
+  onFailure?: (error: unknown) => void,
 ): Promise<ControlState | null> {
   const value: unknown = await call.catch((error: unknown) => {
     // A stopped read is the caller's to see; any other failure is no answer.
     if (error instanceof DOMException && error.name === "AbortError")
       throw error;
+    // Told why, so a poll waits on the app's one rule for it (lib/failure-wait.ts): a 429 is
+    // asked again after its Retry-After, not on the poll's usual beat, and never taken as final.
+    onFailure?.(error);
     return null;
   });
   if (!value || typeof value !== "object" || !("holder" in value)) return null;
@@ -89,10 +93,15 @@ export function waitingReason(
   return reason ? `${reason} ${PASSKEY_NOTICE}` : PASSKEY_NOTICE;
 }
 
+/**
+ * Who has the wheel, or null when there is no answer. `onFailure` is told why a read got none (the
+ * refusal, kept whole), so a caller that asks again waits on the app's one rule for it.
+ */
 export function readControl(
   computerId: string,
   requestId?: string,
   signal?: AbortSignal,
+  onFailure?: (error: unknown) => void,
 ) {
   return controlFrom(
     getComputerControl(
@@ -101,6 +110,7 @@ export function readControl(
       requestId ? { requestId } : undefined,
       signal ? { signal } : {},
     ),
+    onFailure,
   );
 }
 
