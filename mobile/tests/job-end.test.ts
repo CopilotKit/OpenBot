@@ -16,7 +16,7 @@ import type { ConversationMessage, Task } from "../src/api/generated/model";
 import { placeEndings, readSubthreadJob } from "../src/main-chat/job-end-rows";
 import { stoppedLabel } from "../src/routines";
 import { NO_CALLS, stepLines } from "../src/run-steps";
-import { jobHeld } from "../src/shared-copy/job-end";
+import { jobHeld, stoppedByYouNow } from "../src/shared-copy/job-end";
 import {
   JOB_COULD_NOT_FINISH_WORD,
   JOB_DONE_WORD,
@@ -328,4 +328,51 @@ test("a step its run was cut off under reads cut off: stopped where the person's
     stepLines([message("s", "tool", "Done.", SAID_AT)], NO_CALLS, "stopped")[0]
       ?.outcome,
   ).toBeUndefined();
+});
+
+/*
+ * A RUN A TAKE OVER ENDED IS NEVER SAID AS STOPPED, WITH THE JOB HELD OR HANDED BACK (`runStopSaid`). SEEN ON STAGING
+ * (1.5): a held job's subthread said "The Bot was stopped before it finished" under its Held card. A take over ends the
+ * run through the same stop as the person's Stop, so the thread's last run is kept `cancelled` either way.
+ */
+test("a subthread taken over says no stop for the run the take over ended, held or handed back; a job stopped since does", () => {
+  const held = task({ jobState: "held" });
+  const handedBack = task({ jobState: "accepted" });
+  // Held: whatever the server counts of take overs.
+  expect(readSubthreadJob([held], SUBTHREAD, HOME_FOLDER, LEAD, true).runStopSaid).toBe(false);
+  // Handed back: run 2, and nothing stopped it since.
+  expect(readSubthreadJob([handedBack], SUBTHREAD, HOME_FOLDER, LEAD, true).runStopSaid).toBe(false);
+  // Stopped by the person after it was handed back: their stop is said.
+  expect(readSubthreadJob([task(STOPPED)], SUBTHREAD, HOME_FOLDER, LEAD, true).runStopSaid).toBe(true);
+  // Never taken over: a stopped run is said, as before.
+  expect(readSubthreadJob([handedBack], SUBTHREAD, HOME_FOLDER, LEAD, false).runStopSaid).toBe(true);
+  // The job not read yet, in a subthread taken over: nothing said until it is, so a held job never flashes it.
+  expect(readSubthreadJob(undefined, SUBTHREAD, HOME_FOLDER, LEAD, true).runStopSaid).toBe(false);
+  expect(readSubthreadJob(undefined, SUBTHREAD, HOME_FOLDER, LEAD, false).runStopSaid).toBe(true);
+});
+
+/*
+ * A JOB STOPPED HERE READS STOPPED THE MOMENT STOP IS PRESSED (`stoppedByYouNow`), as the server reads it from when the
+ * Stop lands. SEEN ON STAGING (1.5, both Bot kinds): a subthread opened 0.1 s after the Stop said "{Bot} is driving"
+ * with the message box taken away until the Stop's answer came back.
+ */
+test("a job stopped here reads stopped at once: its Bot no longer drives, and the person stopped it", () => {
+  const atWork = task({ status: "working", jobState: "at_work" });
+  expect(readSubthreadJob([atWork], SUBTHREAD, HOME_FOLDER, LEAD).driving).toBe(true);
+  const pressed = stoppedByYouNow(atWork, STOPPED_AT);
+  const job = readSubthreadJob([pressed], SUBTHREAD, HOME_FOLDER, LEAD);
+  expect({ driving: job.driving, stoppedByYou: job.stoppedByYou }).toEqual({
+    driving: false,
+    stoppedByYou: true,
+  });
+  // As the server answers a person's Stop, for the apps already out: failed with stoppedAt.
+  expect(pressed).toMatchObject({
+    status: "failed",
+    jobState: "stopped",
+    stoppedAt: STOPPED_AT,
+    stoppedBy: "person",
+  });
+  // A job already ended is left as it is.
+  const done = task({ status: "ready_for_review", jobState: "succeeded" });
+  expect(stoppedByYouNow(done, STOPPED_AT)).toBe(done);
 });

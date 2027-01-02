@@ -1,3 +1,4 @@
+import { stoppedByYouNow } from "@openbot/shared/job-end";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   redirectTask,
@@ -89,6 +90,36 @@ export const stopTaskMutationOptions = (queryClient: QueryClient) =>
           })
         ).task,
       ),
+    /*
+     * STOPPED HERE THE MOMENT IT IS PRESSED (`stoppedByYouNow`), as the server reads it from when the
+     * Stop lands, and put back as it was if the server refuses it: TanStack Query's optimistic update
+     * (tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates). A read under way is let
+     * go first, so it can't lay the job at work again over it.
+     */
+    onMutate: async (id: string) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: taskKeys.one(id), exact: true }),
+        queryClient.cancelQueries({ queryKey: taskKeys.list, exact: true }),
+      ]);
+      const at = new Date().toISOString();
+      const before = {
+        one: queryClient.getQueryData<BotTask | null>(taskKeys.one(id)),
+        list: queryClient.getQueryData<BotTask[]>(taskKeys.list),
+      };
+      queryClient.setQueryData<BotTask | null>(taskKeys.one(id), (task) =>
+        task ? stoppedByYouNow(task, at) : task,
+      );
+      queryClient.setQueryData<BotTask[]>(taskKeys.list, (tasks) =>
+        tasks?.map((one) => (one.id === id ? stoppedByYouNow(one, at) : one)),
+      );
+      return before;
+    },
+    onError: (_error, id, before) => {
+      if (!before) return;
+      queryClient.setQueryData(taskKeys.one(id), before.one);
+      queryClient.setQueryData(taskKeys.list, before.list);
+      inBackground(queryClient.invalidateQueries({ queryKey: taskKeys.all }));
+    },
     onSuccess: (task) => putTask(queryClient, task),
   });
 

@@ -20,7 +20,7 @@ import {
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
-import { taskListQueryOptions } from "@/lib/tasks/queries";
+import { taskListQueryOptions, taskQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 import { conversationPath, problem, TASKS_PATH, taskPath } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -31,11 +31,12 @@ import { settleReactWork } from "./settle-react-work";
  * SEEN ON STAGING (1.5, both a built-in Bot and a stock AG-UI one): the person pressed Stop on a job's
  * row in the chat that handed it out and opened its thread at once. For a second or more the thread
  * said "{Bot} is driving" with Take over in place of the message box, and only then read Stopped. The
- * server reads the job stopped from the moment the Stop lands (tasks/stop.ts writes when first), but
- * it answers the Stop only once the job's run has ended; until then this tab held the job as it last
- * read it, at work, and the thread drew its Bot driving from that. A Stop the person pressed is their
- * word that the job is over here at once, as TanStack Query's optimistic updates write a change the
- * moment it is asked for and put it back if the server refuses it.
+ * server reads the job stopped from the moment the Stop lands (tasks/stop.ts writes it first), but
+ * until the Stop's answer came back this tab held the job as it last read it, at work, and the thread
+ * drew its Bot driving from that: for as long as the answer took, on the server and in the app's own
+ * queue of requests. A Stop the person pressed is their word that the job is over here at once, as
+ * TanStack Query's optimistic updates write a change the moment it is asked for and put it back if the
+ * server refuses it (tanstack.com/query/v5/docs/framework/react/guides/optimistic-updates).
  *
  * Everything below `fetch` is real: the Stop's own mutation, the job's reads, the thread's view.
  */
@@ -48,8 +49,8 @@ const STOPPED_AT = "2027-01-02T10:00:00.000Z";
 
 /** The job as the server reads it now: stopped from the moment the Stop lands. */
 let stopped = false;
-/** The Stop's answer, held until the job's run has ended (`endRun`). */
-let endRun: (() => void) | null = null;
+/** How long the Stop takes to be answered: on staging the thread read it at 2 to 3 s. */
+const ANSWERED_AFTER_MS = 800;
 let stopAsked = 0;
 let refuseStop = false;
 let originalFetch: typeof fetch;
@@ -104,11 +105,13 @@ beforeAll(() => {
         stopAsked += 1;
         if (refuseStop)
           return problem(409, "This task has already finished.", "CONFLICT");
-        // Written first, answered once the run has ended (tasks/stop.ts).
+        /*
+         * Written first (tasks/stop.ts `markStopped`), then answered once its other writes are done
+         * (its helpers stopped, the waiting jobs woken, the chat told, Needs you announced): a short
+         * while on a quiet server, longer under load or behind the app's own queue of reads.
+         */
         stopped = true;
-        await new Promise<void>((resolve) => {
-          endRun = resolve;
-        });
+        await new Promise((resolve) => setTimeout(resolve, ANSWERED_AFTER_MS));
         return NativeResponse.json({ task: task() });
       }
       if (url.pathname === conversationPath(THREAD) && method === "GET")
@@ -120,8 +123,6 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  endRun?.();
-  endRun = null;
   stopped = false;
   stopAsked = 0;
   refuseStop = false;
@@ -181,6 +182,8 @@ function Thread() {
 /** The chat that handed the job out: its row, with Stop, and the thread opened from it. */
 function Chat() {
   const tasks = useQuery(taskListQueryOptions()).data;
+  // The job's card in the chat, read on its own as a card is (`taskQueryOptions`).
+  useQuery(taskQueryOptions(TASK));
   const stop = useMutation(stopTaskMutationOptions(queryClient));
   const [opened, setOpened] = useState(false);
   const job = tasks?.find((one) => one.id === TASK);
@@ -224,23 +227,32 @@ test("a job's thread opened 0.1 s after its Stop never says its Bot is driving, 
   const stop = await view.findByRole("button", {
     name: "Stop Find a venue in Lisbon",
   });
+  // The card has read the job at work, as the chat's row had before the person pressed Stop.
+  await waitFor(() =>
+    expect(queryClient.getQueryData(taskQueryOptions(TASK).queryKey)).toMatchObject({
+      jobState: "at_work",
+    }),
+  );
   await user.click(stop);
   await waitFor(() => expect(stopAsked).toBe(1));
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   await user.click(view.getByRole("button", { name: `Open ${THREAD}` }));
-  await view.findByRole("textbox", { name: "Message" }).catch(() => undefined);
 
-  // Read every 100 ms while the Stop is on its way, as staging's looks were: never driving.
-  const seen: ReturnType<typeof reads>[] = [];
-  for (let at = 0; at < 10; at += 1) {
-    seen.push(reads(view));
+  /*
+   * Read every 100 ms for 1.5 s from the moment it opens, through the Stop's answer and after: once
+   * the thread is drawn, never driving and the box theirs. Before its conversation is read nothing
+   * is drawn (no box, no bar), which is not a look at it.
+   */
+  const seen: (ReturnType<typeof reads> & { at: number })[] = [];
+  for (let at = 0; at < 15; at += 1) {
+    seen.push({ at: at * 100, ...reads(view) });
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   }
-  expect(seen.filter((one) => one.driving || one.box !== "enabled")).toEqual([]);
-
-  // The run ends and the Stop is answered: still the person's box.
-  await act(async () => endRun?.());
-  await waitFor(() => expect(reads(view)).toEqual({ driving: false, box: "enabled" }));
+  const drawn = seen.filter((one) => one.driving || one.box !== "none");
+  expect(drawn.length).toBeGreaterThan(10);
+  expect(drawn.filter((one) => one.driving || one.box !== "enabled")).toEqual(
+    [],
+  );
 });
 
 test("a Stop the server refuses puts the job back as it was: its Bot drives again", async () => {

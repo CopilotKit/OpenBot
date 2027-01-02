@@ -1492,56 +1492,89 @@ function takenOverRun() {
   ]);
 }
 
-test.each([
-  ["held", 1, true, { status: "working", jobState: "held", stoppedAt: null }],
-  [
-    "handed back",
-    2,
-    false,
-    { status: "working", jobState: "accepted", stoppedAt: null },
-  ],
-] as const)(
-  "a job's run a take over ended is never said as stopped, with the job %s, from the replay and from the server's record",
-  async (_how, run, tookOver, job) => {
-    jobNow = { ...job, updatedAt: TAKEN_OVER_AT };
-    takenOverRun();
-    const opened = open(jobChannel(run, tookOver));
-    await settled(opened, "Checking the venue list");
-    // The job is read, and the replay's end is in, before its silence means anything.
-    await waitFor(() => expect(tasksRead).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(opened.queryByTestId("transcript-stopped")).toBeNull();
-    expect(opened.queryByText(TURN_STOPPED)).toBeNull();
+const HELD = { status: "working", jobState: "held", stoppedAt: null };
+const HANDED_BACK = { status: "working", jobState: "accepted", stoppedAt: null };
+const STOPPED_SINCE = {
+  status: "failed",
+  jobState: "stopped",
+  stoppedAt: TAKEN_OVER_AT,
+};
 
-    // The join never answers: the server's record of the last run, `cancelled`, is all there is.
-    cleanup();
-    queryClient.clear();
+/**
+ * The job's thread opened cold: from the replay of its runs, or, where the join never answers, from
+ * the server's record of its last run (`cancelled`), asked once the join has run past its deadline.
+ */
+async function openedCold(
+  from: "the replay" | "the server's record",
+  run: number,
+  tookOver: boolean,
+) {
+  takenOverRun();
+  if (from === "the server's record") {
     joinGoes = "hangs";
     keptCancelled = "run-cut";
-    const reloaded = open(jobChannel(run, tookOver));
-    await waitFor(() => expect(tasksRead).toBeGreaterThan(1));
-    await waitFor(() => expect(runStatusReads).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(reloaded.queryByTestId("transcript-stopped")).toBeNull();
-    expect(reloaded.queryByText(TURN_STOPPED)).toBeNull();
+  }
+  const opened = open(jobChannel(run, tookOver));
+  await opened.findByText("Checking the venue list");
+  await waitFor(() => expect(tasksRead).toBeGreaterThan(0));
+  if (from === "the server's record")
+    await waitFor(() => expect(runStatusReads).toBeGreaterThan(0), {
+      timeout: 8_000,
+    });
+  return opened;
+}
+
+test.each([
+  ["the job held, read from the replay", 1, true, HELD, "the replay"],
+  [
+    "the job held, read from the server's record",
+    1,
+    true,
+    HELD,
+    "the server's record",
+  ],
+  [
+    "the job handed back, read from the replay",
+    2,
+    false,
+    HANDED_BACK,
+    "the replay",
+  ],
+  [
+    "the job handed back, read from the server's record",
+    2,
+    false,
+    HANDED_BACK,
+    "the server's record",
+  ],
+] as const)(
+  "a job's run a take over ended is never said as stopped: %s",
+  async (_how, run, tookOver, job, from) => {
+    jobNow = { ...job, updatedAt: TAKEN_OVER_AT };
+    const opened = await openedCold(from, run, tookOver);
+    // The job is read, and how the run ended is in, before its silence means anything: as long as
+    // the same thread takes to say a stop the person made (below).
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(opened.queryByTestId("transcript-stopped")).toBeNull();
+    expect(opened.queryByText(TURN_STOPPED)).toBeNull();
   },
+  20_000,
 );
 
-test("a job the person stopped after taking it over still says its run stopped, after a reload", async () => {
-  jobNow = {
-    status: "failed",
-    jobState: "stopped",
-    stoppedAt: TAKEN_OVER_AT,
-    updatedAt: TAKEN_OVER_AT,
-  };
-  takenOverRun();
-  const opened = open(jobChannel(2, false));
-  await settled(opened, "Checking the venue list");
-  const said = await opened.findByRole("group", {
-    name: "How the turn ended",
-  });
-  expect(said.getAttribute("data-ending")).toBe("stopped");
-});
+test.each(["the replay", "the server's record"] as const)(
+  "a job the person stopped after taking it over still says its run stopped, read from %s",
+  async (from) => {
+    jobNow = { ...STOPPED_SINCE, updatedAt: TAKEN_OVER_AT };
+    const opened = await openedCold(from, 2, false);
+    const said = await opened.findByRole(
+      "group",
+      { name: "How the turn ended" },
+      { timeout: 1_500 },
+    );
+    expect(said.getAttribute("data-ending")).toBe("stopped");
+  },
+  20_000,
+);
 
 /** Everything the transcript draws as still under way: a shimmering line, or one that says so. */
 function stillGoing(view: ReturnType<typeof open>): string[] {

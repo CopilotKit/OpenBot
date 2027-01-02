@@ -174,6 +174,32 @@ export function jobKeepsItsBotDriving(
 }
 
 /**
+ * A JOB AS THE SERVER READS IT FROM THE MOMENT THE PERSON'S STOP LANDS (the API's `Task`, tasks/stop.ts
+ * writes the stop before anything else): stopped by them, its status failed with `stoppedAt` as the
+ * apps already out read a person's Stop. Laid on a job the moment its Stop is pressed, before the
+ * server answers, so nothing that reads the job (its thread's driver bar and message box, its row, its
+ * strip) draws it at work meanwhile; put back if the server refuses the Stop.
+ *
+ * SEEN ON STAGING (1.5, a built-in Bot and a stock AG-UI one): a job's thread opened 0.1 s after its
+ * Stop said "{Bot} is driving" with the message box taken away until the Stop's answer came back, 2 to
+ * 3 s later, as the server already read the job stopped.
+ */
+export function stoppedByYouNow<Job extends JobLike>(
+  task: Job,
+  at: string,
+): Job {
+  if (!jobUnderWay(task)) return task;
+  return {
+    ...task,
+    status: "failed",
+    jobState: "stopped",
+    stoppedAt: at,
+    stoppedBy: "person",
+    stopReason: null,
+  };
+}
+
+/**
  * WHETHER A STOPPED RUN IN A JOB'S CONVERSATION IS SAID AS A STOP ("The Bot was stopped before it
  * finished", shared/turn-stopped.ts), where nobody pressed Stop on this screen. A take over ends the
  * run under way through the same stop as the person's Stop, so the thread's last run is kept as

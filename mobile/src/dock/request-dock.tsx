@@ -41,7 +41,7 @@ import {
   stopConversationRun,
 } from "../api/generated/conversations/conversations";
 import type { BotRequest, ConversationResponse } from "../api/generated/model";
-import { stopTask } from "../api/generated/tasks/tasks";
+import { stopTaskNow } from "../stop-task";
 import { finishOf, finishPaint } from "../bot-finish";
 import { BotMarkdown } from "../components/bot-markdown";
 import { cn } from "../components/cn";
@@ -588,7 +588,7 @@ export function RequestDockShown({
     setStopping(request.id);
     setProblem(null);
     try {
-      if (job.taskId) await stopTask(ORGANIZATION_ID, job.taskId);
+      if (job.taskId) await stopTaskNow(client, job.taskId);
       else if (job.runId && request.conversationId)
         await stopConversationRun(
           ORGANIZATION_ID,

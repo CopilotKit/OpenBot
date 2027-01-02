@@ -1,11 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { ORGANIZATION_ID } from "../src/api";
 import { stopBotHandoff } from "../src/api/generated/bots/bots";
 import { cancelFollowUp } from "../src/api/generated/follow-ups/follow-ups";
 import type { BotActivityItem, Task } from "../src/api/generated/model";
-import { stopTask } from "../src/api/generated/tasks/tasks";
 import { authClient } from "../src/auth";
+import { stopTaskNow } from "../src/stop-task";
 import {
   type ActivityGroupId,
   canStopTask,
@@ -38,6 +39,7 @@ export default function BotActivityScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
+  const client = useQueryClient();
   const read = useBotActivity(botId, Boolean(session && botId));
   const pull = usePull(read.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
@@ -77,7 +79,7 @@ export default function BotActivityScreen() {
       trailing={
         group !== "done" && canStopTask(task)
           ? stopButton(`task:${task.id}`, () =>
-              stopTask(ORGANIZATION_ID, task.id),
+              stopTaskNow(client, task.id),
             )
           : undefined
       }
