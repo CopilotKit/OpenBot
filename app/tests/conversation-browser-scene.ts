@@ -99,6 +99,15 @@ export type ConversationServer = {
    */
   elsewhere: (text: string) => { finish: () => void };
   /**
+   * A run the server starts on its own, as it runs a job's turn on the job's queue: nothing on the
+   * page asked for it, and the conversation's work doesn't list it. Under way at once, its `events`
+   * (a step, say) streamed to whoever joins, and kept so until `finish`, which streams `last` and
+   * ends it.
+   */
+  serverRun: (events: Record<string, unknown>[]) => {
+    finish: (last?: Record<string, unknown>[]) => void;
+  };
+  /**
    * From here on, the thread's gateway holds what a join replays (the replay and its end), as a slow
    * replay on a long thread does, until the function handed back is called.
    */
@@ -157,6 +166,8 @@ export async function startConversationServer({
   let origin = "";
   let minted = 0;
   let seq = 0;
+  /** Runs the server started on its own (`serverRun`), for their ids. */
+  let served = 0;
   const replay = latch();
 
   /** A fresh join token, as the runtime hands one out on every run and connect. */
@@ -564,6 +575,25 @@ export async function startConversationServer({
           emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${runId}` });
           emit(run, { type: "RUN_FINISHED" });
           run.over = true;
+          for (const send of scene.listeners)
+            send("stream_idle", { latestEventId: `event-${seq}` });
+          scene.listeners.clear();
+        },
+      };
+    },
+    serverRun: (events) => {
+      served += 1;
+      const run: Run = { id: `server-run-${served}`, events: [], over: false };
+      scene.current = run;
+      emit(run, { type: "RUN_STARTED" });
+      for (const event of events) emit(run, event);
+      return {
+        finish: (last = []) => {
+          if (run.over) return;
+          for (const event of last) emit(run, event);
+          emit(run, { type: "RUN_FINISHED" });
+          run.over = true;
+          if (scene.current !== run) return;
           for (const send of scene.listeners)
             send("stream_idle", { latestEventId: `event-${seq}` });
           scene.listeners.clear();
