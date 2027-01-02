@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts, shared/desktop-step.ts, shared/approval-body.ts and shared/file-words.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -6587,6 +6587,10 @@ function mimeTypesOf(kind) {
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
 var ACCEPTED_DOCUMENT_MIME = mimeTypesOf("document");
+function acceptedFileTypeOf(mimeType) {
+  const mediaType = mediaTypeOf(mimeType);
+  return ACCEPTED_FILE_TYPES.find((type) => type.mimeType === mediaType);
+}
 var UNSHOWABLE_PICTURE_EXTENSIONS = {
   avif: "image/avif",
   bmp: "image/x-ms-bmp",
@@ -6630,12 +6634,34 @@ function eitherOf(words) {
 function acceptedImagesInWords() {
   return eitherOf(ACCEPTED_FILE_TYPES.filter((type) => type.kind === "image").map((type) => type.name));
 }
+function mediaTypeOf(mimeType) {
+  const mediaType = mimeType.toLowerCase().split(";")[0].trim();
+  return Object.hasOwn(MEDIA_TYPE_ALIASES, mediaType) ? MEDIA_TYPE_ALIASES[mediaType] ?? mediaType : mediaType;
+}
+var MEDIA_TYPE_ALIASES = {
+  "text/x-patch": "text/x-diff"
+};
 var MIME_NAMES_NOTHING = new Set([
   "application/octet-stream",
   "binary/octet-stream",
   "application/unknown",
   "application/force-download"
 ]);
+function classifyAttachment(mimeType) {
+  const mediaType = mediaTypeOf(mimeType);
+  if (ACCEPTED_IMAGE_MIME.includes(mediaType)) {
+    return "image";
+  }
+  if (UNSHOWABLE_PICTURE_TYPES.has(mediaType))
+    return "unsupported-image";
+  if (ACCEPTED_TEXT_MIME.includes(mediaType)) {
+    return "text";
+  }
+  if (ACCEPTED_DOCUMENT_MIME.includes(mediaType)) {
+    return "document";
+  }
+  return "file";
+}
 function attachmentUrl(attachmentId) {
   return `/api/attachments/${attachmentId}`;
 }
@@ -7998,6 +8024,33 @@ var INTERNAL_ARGS = new Set([
   "signal",
   "contentDigest"
 ]);
+function internalArg(key) {
+  return INTERNAL_ARGS.has(key) || key.startsWith("__");
+}
+function placeholderArg(key, value) {
+  if (typeof value !== "string")
+    return false;
+  const said = value.trim().toLowerCase();
+  const words = keyWords(key).toLowerCase().split(" ");
+  if (said === "me" || said === "self" || said === "@me")
+    return words.some((word) => ["user", "owner", "account", "person", "sender", "author", "id"].includes(word));
+  return said === "primary" && words.includes("calendar");
+}
+function messageTime(key, value) {
+  if (typeof value !== "string" || !/^\d{9,11}\.\d{1,9}$/.test(value.trim()))
+    return;
+  const last = wordsOf2(key).at(-1);
+  if (last !== "ts" && last !== "timestamp")
+    return;
+  return formatDateTime(Number.parseFloat(value) * 1000, MESSAGE_TIME, "en-US") || undefined;
+}
+var MESSAGE_TIME = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit"
+};
 var PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 var HANDOFF_TOOL_REF = "bot/message_bot";
 function anotherPersonsBot(scope, label) {
@@ -8024,7 +8077,179 @@ function shareWords(action) {
   const caption = typeof share.handOff === "string" && share.handOff.trim() ? `This hands the work to ${bot.said}. ${read}` : `This asks that Bot to do part of the work for you. ${read}`;
   return { caption, text, forBot: true };
 }
+function approvalDetails(args) {
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return [];
+  return Object.entries(args).flatMap(([key, value]) => {
+    if (internalArg(key) || value === undefined || value === null || placeholderArg(key, value))
+      return [];
+    const text = messageTime(key, value) ?? readableValue(value);
+    if (!text)
+      return [];
+    const words = keyWords(key);
+    const label = words ? upperFirst(words) : key;
+    return [{ label, value: text }];
+  });
+}
+function keyWords(key) {
+  return wordsOf2(key).map((word) => ACRONYMS[word] ?? word).join(" ");
+}
+function upperFirst(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 var STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+function readableValue(value, depth = 0) {
+  if (value === undefined || value === null || depth > 6)
+    return "";
+  if (typeof value === "string")
+    return value === CUT ? "" : value;
+  if (typeof value === "boolean")
+    return value ? "Yes" : "No";
+  if (typeof value === "number")
+    return String(value);
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(operationOf))
+      return operationLines(value, depth).join(`
+`);
+    const flat = value.every((entry) => typeof entry !== "object" || entry === null);
+    return value.map((entry) => readableValue(entry, depth + 1)).filter(Boolean).join(flat ? ", " : `
+`);
+  }
+  if (typeof value === "object") {
+    if (!carriesWords(value, undefined, depth))
+      return settingLines(value, depth).join(`
+`);
+    return Object.entries(value).filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key)).map(([, entry]) => readableValue(entry, depth + 1)).filter(Boolean).join(`
+`);
+  }
+  return "";
+}
+var CUT = "…";
+function carriesWords(value, key, depth) {
+  if (depth > 6)
+    return false;
+  if (typeof value === "string")
+    return /\s/.test(value.trim()) || key !== undefined && value !== CUT && wordsOf2(key).some((word) => MESSAGE_WORDS.has(word) || TITLE_WORDS.has(word));
+  if (Array.isArray(value))
+    return value.some((entry) => carriesWords(entry, key, depth + 1));
+  if (value && typeof value === "object")
+    return Object.entries(value).some(([name, entry]) => !STRUCTURE_KEYS.has(name) && !internalArg(name) && carriesWords(entry, name, depth + 1));
+  return false;
+}
+function known(value, depth = 0) {
+  if (value === undefined || value === null || depth > 6)
+    return false;
+  if (typeof value === "string")
+    return value !== CUT && value !== "";
+  if (Array.isArray(value))
+    return value.some((entry) => known(entry, depth + 1));
+  if (typeof value === "object")
+    return Object.entries(value).some(([key, entry]) => !internalArg(key) && known(entry, depth + 1));
+  return true;
+}
+function codeWords(text) {
+  return /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/.test(text) ? wordsOf2(text).join(" ") : text;
+}
+function namesFields(key) {
+  return wordsOf2(key).some((word) => word === "fields" || word === "mask");
+}
+function fieldNames(text) {
+  let flat = text.replace(/\s+/g, "");
+  for (let pass = 0;pass < 4 && flat.includes("("); pass++)
+    flat = flat.replace(/[\w.]+\(([^()]*)\)/g, "$1");
+  if (!/^[A-Za-z*][\w.*]*(?:,[A-Za-z*][\w.*]*)*$/.test(flat))
+    return text;
+  const names = flat.split(",").map((path) => path.split(".").pop() ?? "").map((leaf) => leaf === "*" ? "everything" : wordsOf2(leaf).join(" ")).filter(Boolean);
+  return [...new Set(names)].join(", ");
+}
+function settingOf(key, value, depth, keepUnknown) {
+  if (internalArg(key) || value === undefined || value === null)
+    return;
+  if (key === "type")
+    return typeof value === "string" && known(value) ? { label: codeWords(value), detail: "", nested: false } : undefined;
+  if (STRUCTURE_KEYS.has(key))
+    return;
+  const label = keyWords(key);
+  if (!known(value) && !keepUnknown)
+    return;
+  const leaves = typeof value !== "object" || Object.values(value).every((entry) => typeof entry !== "object" || entry === null);
+  if (depth > 6 || leaves && !known(value))
+    return { label, detail: "", nested: false };
+  if (typeof value === "string")
+    return {
+      label,
+      detail: namesFields(key) ? fieldNames(value) : /\s/.test(value.trim()) ? `“${value.trim()}”` : codeWords(value),
+      nested: false
+    };
+  if (typeof value === "boolean")
+    return { label, detail: value ? "yes" : "no", nested: false };
+  if (typeof value === "number")
+    return { label, detail: String(value), nested: false };
+  return {
+    label,
+    detail: settingsPhrase(value, depth, keepUnknown),
+    nested: true
+  };
+}
+function phraseOf(setting) {
+  if (!setting)
+    return "";
+  if (!setting.detail)
+    return setting.label;
+  if (!setting.label)
+    return setting.detail;
+  return setting.nested ? `${setting.label} (${setting.detail})` : `${setting.label} ${setting.detail}`;
+}
+function settingsPhrase(value, depth, keepUnknown) {
+  if (depth > 6)
+    return "";
+  if (Array.isArray(value))
+    return value.map((entry) => settingsPhrase(entry, depth + 1, keepUnknown)).filter(Boolean).join("; ");
+  if (value && typeof value === "object")
+    return Object.entries(value).map(([key, entry]) => phraseOf(settingOf(key, entry, depth + 1, keepUnknown))).filter(Boolean).join(", ");
+  if (!known(value))
+    return "";
+  if (typeof value === "string")
+    return codeWords(value);
+  if (typeof value === "boolean")
+    return value ? "yes" : "no";
+  return String(value);
+}
+function settingLines(value, depth) {
+  return Object.entries(value).flatMap(([key, entry]) => {
+    const setting = settingOf(key, entry, depth + 1, true);
+    if (!setting)
+      return [];
+    const label = upperFirst(setting.label);
+    return [setting.detail ? `${label}: ${setting.detail}` : label];
+  });
+}
+function operationOf(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry))
+    return;
+  const keys = Object.keys(entry);
+  if (keys.length !== 1)
+    return;
+  const name = keys[0] ?? "";
+  const body = entry[name];
+  if (wordsOf2(name).length < 2 || !body || typeof body !== "object" || Array.isArray(body))
+    return;
+  return [name, body];
+}
+function operationLines(value, depth) {
+  const counted = new Map;
+  for (const entry of value) {
+    const operation = operationOf(entry);
+    if (!operation)
+      continue;
+    const [name, body] = operation;
+    const fields = Object.entries(body).find(([key, field]) => namesFields(key) && typeof field === "string");
+    const detail = typeof fields?.[1] === "string" ? fieldNames(fields[1]) : settingsPhrase(body, depth + 2, false);
+    const line = detail ? `${humanise(name)}: ${detail}` : humanise(name);
+    counted.set(line, (counted.get(line) ?? 0) + 1);
+  }
+  return [...counted].map(([line, times]) => times > 1 ? `${line} (${times} times)` : line);
+}
 var WHERE_WORDS = new Set([
   "to",
   "cc",
@@ -8075,6 +8300,60 @@ var MESSAGE_WORDS = new Set([
   "blocks"
 ]);
 var TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
+function actionSummary(args) {
+  const where = [];
+  const title = [];
+  const rest = [];
+  const messages = [];
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return { where, title, message: undefined, rest };
+  for (const [key, value] of Object.entries(args)) {
+    const [line] = approvalDetails({ [key]: value });
+    if (!line)
+      continue;
+    const words = wordsOf2(key);
+    const which = words.at(-1) === "ts" || words.at(-1) === "timestamp";
+    if (!which && words.some((word) => MESSAGE_WORDS.has(word)))
+      messages.push(plainText(line.value));
+    else if (words.some((word) => WHERE_WORDS.has(word)))
+      where.push(line);
+    else if (words.some((word) => TITLE_WORDS.has(word)))
+      title.push(line);
+    else
+      rest.push(line);
+  }
+  return {
+    where,
+    title,
+    message: messages.filter(Boolean).join(`
+
+`) || undefined,
+    rest
+  };
+}
+function plainText(text) {
+  if (!/<\/?[a-z][^>]*>/i.test(text))
+    return text;
+  return text.replace(/<(br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, `
+`).replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\n{3,}/g, `
+
+`).trim();
+}
+function isAppToolAction(action) {
+  const slash = action.toolRef.indexOf("/");
+  return slash > 0 && action.toolRef.slice(0, slash) === action.scope && action.toolRef !== PRIVATE_SHARE_TOOL_REF && !action.toolRef.startsWith(`${SETTINGS_APP}/`);
+}
+function approvalItemOf(target) {
+  if (!target || typeof target !== "object" || Array.isArray(target))
+    return;
+  const item = target.item;
+  return item && typeof item === "object" && !Array.isArray(item) ? item : undefined;
+}
+var ACRONYMS = {
+  url: "URL",
+  id: "ID",
+  ts: "message"
+};
 var BROWSER_ACTIONS = {
   computer_navigate: "open a page",
   computer_click: "click",
@@ -11345,7 +11624,252 @@ function activityLookRun(look) {
     pausedRunId: look.outcome.pausedRunId ?? null
   };
 }
+function fileSize(bytes) {
+  if (bytes < 1024)
+    return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  const kilobytes = bytes / 1024;
+  if (kilobytes < 1024)
+    return `${Math.round(kilobytes)} KB`;
+  const megabytes = kilobytes / 1024;
+  return `${megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`;
+}
+function kindLabel(mimeType, name) {
+  const type = acceptedFileTypeOf(mimeType);
+  if (type?.kind === "image")
+    return `${type.name} image`;
+  if (type && type.mimeType !== "text/plain")
+    return type.name.charAt(0).toUpperCase() + type.name.slice(1);
+  const dot = name.lastIndexOf(".");
+  const extension = dot === -1 ? "" : name.slice(dot + 1);
+  if (/^[A-Za-z0-9+_-]{1,32}$/.test(extension))
+    return `${extension.toUpperCase()} file`;
+  return classifyAttachment(mimeType) === "text" ? "Text file" : "File";
+}
+function fileWords(file) {
+  return `${kindLabel(file.mimeType, file.name)} · ${fileSize(file.sizeBytes)}`;
+}
+
+var WORD = /[\p{L}\p{N}]+/gu;
+function wordsOf3(text) {
+  return [...text.matchAll(WORD)].map((match) => ({
+    text: match[0].toLocaleLowerCase(),
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length
+  }));
+}
+var SAID = /[.!?:;—–]/;
+function withoutTitle(title, line) {
+  const heading = wordsOf3(title);
+  if (heading.length === 0)
+    return line;
+  const words = wordsOf3(line);
+  if (words.length < heading.length)
+    return line;
+  for (let at = 0;at < heading.length; at++)
+    if (words[at]?.text !== heading[at]?.text)
+      return line;
+  const last = words[heading.length - 1];
+  if (!last)
+    return line;
+  const next = words[heading.length];
+  if (!next)
+    return "";
+  const between = line.slice(last.end, next.start);
+  if (!SAID.test(between))
+    return line;
+  const opener = /[“"'‘([]\s*$/u.exec(between)?.[0].trim() ?? "";
+  const kept = `${opener}${line.slice(next.start).trim()}`;
+  return kept.charAt(0).toLocaleUpperCase() + kept.slice(1);
+}
+
+var AFFECTED_EFFECTS = {
+  gains: "Gains",
+  loses: "Loses",
+  changes: "Changes",
+  joins: "Joins",
+  leaves: "Leaves"
+};
+var RUN_ROUTINE_REF = "routines/run_routine";
+function affectedOf(value) {
+  if (typeof value === "string")
+    return value;
+  if (!value || typeof value !== "object")
+    return;
+  const { summary, count, people } = value;
+  if (typeof summary !== "string")
+    return;
+  const listed = Array.isArray(people) ? people.flatMap((person) => {
+    if (!person || typeof person !== "object")
+      return [];
+    const { name, email, effect } = person;
+    if (typeof name !== "string")
+      return [];
+    return [
+      {
+        name,
+        email: typeof email === "string" ? email : "",
+        ...typeof effect === "string" && effect in AFFECTED_EFFECTS ? { effect } : {}
+      }
+    ];
+  }) : [];
+  return {
+    summary,
+    count: typeof count === "number" ? count : listed.length,
+    people: listed
+  };
+}
+function settingsChangeOf(value) {
+  if (!value || typeof value !== "object")
+    return null;
+  const change = value;
+  if (typeof change.summary !== "string")
+    return null;
+  const rows = Array.isArray(change.changes) ? change.changes.flatMap((row) => {
+    if (!row || typeof row !== "object")
+      return [];
+    const { label, before, after } = row;
+    if (typeof label !== "string")
+      return [];
+    return [
+      {
+        label,
+        before: typeof before === "string" ? before : null,
+        after: typeof after === "string" ? after : null
+      }
+    ];
+  }) : undefined;
+  const affected = affectedOf(change.affected);
+  return {
+    summary: change.summary,
+    before: change.before,
+    after: change.after,
+    ...rows ? { changes: rows } : {},
+    ...affected ? { affected } : {},
+    ...change.protection !== undefined ? { protection: change.protection } : {}
+  };
+}
+function approvalChangeOf(action) {
+  const change = settingsChangeOf(action.target && typeof action.target === "object" ? action.target.change : undefined);
+  if (!change)
+    return null;
+  return {
+    ...change,
+    summary: withoutTitle(approvalPhrase(action), change.summary)
+  };
+}
+function labelOf(key) {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+function inWords(value) {
+  if (value === null || value === undefined || value === "")
+    return null;
+  if (typeof value === "boolean")
+    return value ? "On" : "Off";
+  if (typeof value === "string" || typeof value === "number")
+    return String(value);
+  if (Array.isArray(value))
+    return value.length === 0 ? null : value.map(inWords).join(", ");
+  return JSON.stringify(value);
+}
+function changeRows(change) {
+  if (change.changes && change.changes.length > 0)
+    return change.changes;
+  const before = change.before && typeof change.before === "object" ? change.before : {};
+  const after = change.after && typeof change.after === "object" ? change.after : {};
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => inWords(before[key]) !== inWords(after[key])).map((key) => ({
+    label: labelOf(key),
+    before: inWords(before[key]),
+    after: inWords(after[key])
+  }));
+}
+function commandOf(action) {
+  if (!/^(computer_|host[/_])/.test(action.toolRef))
+    return null;
+  const command = action.args && typeof action.args === "object" ? action.args.command : undefined;
+  return typeof command === "string" && command.trim() ? command : null;
+}
+function shareFilesOf(args) {
+  const value = args && typeof args === "object" ? args.files : undefined;
+  if (!Array.isArray(value))
+    return [];
+  return value.flatMap((file) => {
+    const { id, name, mimeType, sizeBytes } = file ?? {};
+    return typeof id === "string" && id && typeof name === "string" && typeof mimeType === "string" && typeof sizeBytes === "number" ? [{ id, name, mimeType, sizeBytes, said: fileWords({ name, mimeType, sizeBytes }) }] : [];
+  });
+}
+function withoutPictureNames(lines, pictures) {
+  if (!pictures?.length)
+    return [...lines];
+  return lines.filter((line) => {
+    let left = line.value;
+    for (const { id } of pictures)
+      left = left.replaceAll(id, "");
+    return left === line.value || /[\p{L}\p{N}]/u.test(left);
+  });
+}
+function once(lines) {
+  return lines.filter((line, index, all) => all.findIndex((other) => other.label === line.label) === index);
+}
+function actionBody(action) {
+  const described = actionSummary(approvalItemOf(action.target));
+  const called = actionSummary(action.args);
+  const lines = once(withoutPictureNames([
+    ...described.where,
+    ...described.title,
+    ...described.rest,
+    ...called.where,
+    ...called.title,
+    ...called.rest
+  ], action.pictures));
+  const message = called.message ?? described.message;
+  if (lines.length === 0 && !message)
+    return { kind: "none" };
+  return {
+    kind: "action",
+    lines,
+    message,
+    preview: !called.message && Boolean(message)
+  };
+}
+function approvalBodyOf(action) {
+  const change = approvalChangeOf(action);
+  if (change) {
+    if (action.toolRef === RUN_ROUTINE_REF)
+      return {
+        kind: "change",
+        change,
+        rows: (change.changes ?? []).filter((row) => row.after?.trim()),
+        values: true
+      };
+    return { kind: "change", change, rows: changeRows(change), values: false };
+  }
+  const share = shareWords(action);
+  if (share) {
+    const files = shareFilesOf(action.args);
+    if (!share.text && files.length === 0)
+      return { kind: "none" };
+    return {
+      kind: "share",
+      item: approvalDetails(approvalItemOf(action.target)),
+      text: share.text,
+      forBot: share.forBot,
+      files
+    };
+  }
+  const command = commandOf(action);
+  if (command)
+    return { kind: "command", command };
+  if (isAppToolAction(action))
+    return actionBody(action);
+  const lines = once(withoutPictureNames([
+    ...approvalDetails(approvalItemOf(action.target)),
+    ...approvalDetails(action.args)
+  ], action.pictures));
+  return lines.length ? { kind: "details", lines } : { kind: "none" };
+}
 export {
+  AFFECTED_EFFECTS,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
   CHIEF_OF_STAFF_SCHEDULES,
@@ -11354,6 +11878,7 @@ export {
   TOLD_IT,
   activityLookRun,
   appName,
+  approvalBodyOf,
   approvalPhrase,
   botLookingBadge,
   botLookingState,
