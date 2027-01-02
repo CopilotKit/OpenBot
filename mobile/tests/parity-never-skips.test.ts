@@ -23,10 +23,7 @@ const NOT_PARITY = new Set(["parity-never-skips.test.ts", "web-rule-copies.test.
  * Parity tests that still skip, each with why and what ends it. The list only shrinks: an entry whose file no longer
  * skips fails, so it is taken off.
  */
-const STILL_SKIPS: Readonly<Record<string, string>> = {
-  "dock-order.test.ts":
-    "Its web scenarios run only where the web's dock-order file is; the change that makes the phone's dock order the generated copy takes the skip out",
-};
+const STILL_SKIPS: Readonly<Record<string, string>> = {};
 
 /** A test that loads a file from the web app or shared/ by a path written out in it. */
 const LOADS_WEB = /["'`](?:\.\.\/)+(?:app|shared)\//;
