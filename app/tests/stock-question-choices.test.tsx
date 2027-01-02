@@ -308,13 +308,19 @@ test("with no dock listing it, the conversation's card offers the answers itself
       .getAllByRole("button")
       .map((button) => button.textContent),
   ).toEqual(["Lisbon", "Porto", "Madrid"]);
-  expect(view.queryByRole("button", { name: "Continue without it" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: "Continue without it" }),
+  ).toBeNull();
   await userEvent
     .setup({ document })
     .click(within(answers).getByRole("button", { name: "Madrid" }));
   await waitFor(() => expect(agent.inputs.length).toBe(1));
   expect((agent.inputs[0] as RunAgentInput).resume).toEqual([
-    { interruptId: "int-venue", status: "resolved", payload: { venue: "Madrid" } },
+    {
+      interruptId: "int-venue",
+      status: "resolved",
+      payload: { venue: "Madrid" },
+    },
   ]);
   await act(() => settleReactWork());
 });
@@ -350,7 +356,11 @@ test("two questions in one step are sent together, once each has its answer", as
   await user.click(view.getByRole("button", { name: "Two rooms" }));
   await waitFor(() => expect(agent.inputs.length).toBe(1));
   expect((agent.inputs[0] as RunAgentInput).resume).toEqual([
-    { interruptId: "int-venue", status: "resolved", payload: { venue: "Lisbon" } },
+    {
+      interruptId: "int-venue",
+      status: "resolved",
+      payload: { venue: "Lisbon" },
+    },
     { interruptId: "int-size", status: "resolved", payload: 2 },
   ]);
 });
