@@ -18,15 +18,18 @@ test("every number above 0 is said, and nothing when there is none", () => {
 });
 
 test("recordings and Bot tests in Platform are named only where there are some", () => {
+  const recordings =
+    "Recordings in Platform don't move. A copy of their records is saved on this computer. Everything else of them is deleted when your earlier OpenBot is removed.";
+  const tests =
+    "Tests of your Bots in Platform don't move. They're deleted when your earlier OpenBot is removed.";
   expect(of({ platformRecordings: 4, platformBotTests: 1 })).toEqual([
-    "Recordings in Platform and tests of your Bots there don't move. They're deleted when your earlier OpenBot is removed.",
+    recordings,
+    tests,
   ]);
   expect(of({ platformRecordings: 4, platformBotTests: 0 })).toEqual([
-    "Recordings in Platform don't move. They're deleted when your earlier OpenBot is removed.",
+    recordings,
   ]);
-  expect(of({ platformBotTests: 2 })).toEqual([
-    "Tests of your Bots in Platform don't move. They're deleted when your earlier OpenBot is removed.",
-  ]);
+  expect(of({ platformBotTests: 2 })).toEqual([tests]);
 });
 
 test("a kind this version doesn't know is still said, with its number", () => {

@@ -3330,6 +3330,30 @@ pub(crate) const ALREADY_ASKING: &str =
 pub(crate) const KEPT_BUSY: &str =
     "OpenBot is already opening or removing the earlier OpenBot. Try again once it is done.";
 
+/// Said when the records only the earlier OpenBot holds couldn't be copied to this computer before
+/// Remove takes it: nothing of it went.
+const RECORDS_KEEP_IT: &str =
+    "OpenBot couldn't save a copy of your earlier OpenBot's activity log and \
+     history on this computer, so nothing was removed. Check there's room on the disk, then choose \
+     Remove again.";
+
+/// Whether the copy of the records of Regular at `source`, kept after its move into native, is on
+/// this computer: on record in `dir`, else taken now (`desktop_scv1_move::save_records_now`). A
+/// test starts nothing on this computer.
+fn regular_records_saved<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    dir: &Path,
+    source: &Path,
+) -> bool {
+    #[cfg(test)]
+    {
+        let _ = (app, dir, source);
+        true
+    }
+    #[cfg(not(test))]
+    crate::desktop_scv1_move::save_records_now(app, dir, source)
+}
+
 /// Said when the move's record changed between Remove's question and the removal (it was opened,
 /// say): nothing of it stopped or went.
 pub(crate) const KEPT_CHANGED: &str =
@@ -3512,6 +3536,12 @@ fn remove_kept_at<R: tauri::Runtime>(
             let after = after.or_else(|| {
                 answering.and_then(|(kind, address)| holds_none_of_it(app, kind, &address, source))
             });
+            // What no move carried goes with its databases: copied here first. An engine that is
+            // gone, or holds nothing of it, has none this removal could delete.
+            if native && !gone.get() && after.is_none() && !regular_records_saved(app, dir, source)
+            {
+                return Err(RECORDS_KEEP_IT);
+            }
             // Last before anything stops: the record as the person answered on it.
             if answered.is_some_and(|answered| kept_in_after(dir, into).as_ref() != Some(answered))
             {

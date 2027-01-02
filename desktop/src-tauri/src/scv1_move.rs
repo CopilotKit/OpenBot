@@ -131,6 +131,10 @@ pub struct Journal {
     /// resumed at a later launch asks what scv1 ran since then before it begins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_started: Option<String>,
+    /// The finished copy of the records no move carries (`scv1_records`), on record before the
+    /// removal begins: the earlier OpenBot is removed only with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records_kept: Option<crate::scv1_records::RecordsKept>,
     /// How the earlier OpenBot (Regular) was before this move changed anything, recorded before
     /// the move starts it and kept until a failed move put it back so (`regular_before` stays
     /// when that put-back failed, and the next launch tries again). None: nothing on record, and
@@ -548,7 +552,7 @@ fn clear_partials(folder: &Path) {
 
 /// The folder's entries flushed to disk, so a rename in it lasts. Windows flushes a rename with the
 /// file, and can't open a folder for this.
-fn sync_folder(folder: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_folder(folder: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         std::fs::File::open(folder)?.sync_all()?;

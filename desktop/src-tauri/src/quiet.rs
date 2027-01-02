@@ -155,6 +155,23 @@ pub fn output_within_input(
     wait_for(command, limit, None, &|| false, Some(input))
 }
 
+/// `output_within`, with what the command prints on its standard output written straight to `file`:
+/// for an answer of any size, byte for byte, never held in memory. `Output::stdout` is empty.
+pub fn output_to_file_within(
+    command: &mut Command,
+    file: std::fs::File,
+    limit: Duration,
+) -> std::io::Result<Output> {
+    wait_for_into(
+        command,
+        limit,
+        None,
+        &|| false,
+        None,
+        Some(Stdio::from(file)),
+    )
+}
+
 /// `output_within`, also asking `stopped` while it waits: once it says yes, the command is stopped
 /// as at its limit, and the answer is `ErrorKind::Interrupted`.
 pub fn output_until(
@@ -178,16 +195,28 @@ pub fn output_watching(
 fn wait_for(
     command: &mut Command,
     limit: Duration,
+    slow: Option<(Duration, &dyn Fn())>,
+    stopped: &dyn Fn() -> bool,
+    input: Option<Vec<u8>>,
+) -> std::io::Result<Output> {
+    wait_for_into(command, limit, slow, stopped, input, None)
+}
+
+/// `wait_for`, with the command's standard output going to `into` where given, else read here.
+fn wait_for_into(
+    command: &mut Command,
+    limit: Duration,
     mut slow: Option<(Duration, &dyn Fn())>,
     stopped: &dyn Fn() -> bool,
     input: Option<Vec<u8>>,
+    into: Option<Stdio>,
 ) -> std::io::Result<Output> {
     command
         .stdin(match input {
             Some(_) => Stdio::piped(),
             None => Stdio::null(),
         })
-        .stdout(Stdio::piped())
+        .stdout(into.unwrap_or_else(Stdio::piped))
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
     // Written on a thread of its own, then closed, so the command reads to its end. A command that

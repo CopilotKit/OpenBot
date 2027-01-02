@@ -95,6 +95,7 @@ pub mod scv1_export;
 pub mod scv1_learning;
 pub mod scv1_move;
 pub mod scv1_profiles;
+pub mod scv1_records;
 pub mod scv1_secrets;
 pub mod scv1_set_aside;
 pub mod scv1_tables;
