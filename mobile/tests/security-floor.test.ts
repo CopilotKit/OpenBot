@@ -10,8 +10,11 @@ import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import cases from "../../shared/fixtures/security-floor/cases.json";
+import * as shared from "../../shared/security-floor";
 import {
+  belowFloor,
   type FloorStore,
+  floorApplies,
   verifySecurityFloor,
   webCryptoVerify,
 } from "../src/security-floor";
@@ -72,6 +75,49 @@ test("OpenBot Mobile's copies of the floor rule and its keys are the shared ones
     const copy = readFileSync(join(REPO, "mobile", "src", name));
     const original = readFileSync(join(REPO, "shared", name));
     expect({ name, same: copy.equals(original) }).toEqual({ name, same: true });
+  }
+});
+
+test("the copy decides every signed document as shared/ does: what verifies, and who it stops", async () => {
+  for (const c of cases.cases) {
+    const mine = await verifySecurityFloor(c.document, keys, webCryptoVerify);
+    const theirs = await shared.verifySecurityFloor(
+      c.document,
+      keys,
+      shared.webCryptoVerify,
+    );
+    expect({ name: c.name, verified: mine }).toEqual({
+      name: c.name,
+      verified: theirs,
+    });
+    if (!mine.ok || !theirs.ok) continue;
+    for (const version of [
+      "0.0.1",
+      "1.1.1",
+      "1.1.2",
+      "1.1.2-rc.1",
+      "v1.3.0",
+      "not a version",
+    ])
+      expect({
+        name: c.name,
+        version,
+        update: belowFloor(mine.floor, "mobile", version),
+      }).toEqual({
+        name: c.name,
+        version,
+        update: shared.belowFloor(theirs.floor, "mobile", version),
+      });
+    for (const origin of [CLOUD, COMPANY, `${CLOUD}/`, "not an address"])
+      expect({
+        name: c.name,
+        origin,
+        applies: floorApplies(mine.floor, { origin }),
+      }).toEqual({
+        name: c.name,
+        origin,
+        applies: shared.floorApplies(theirs.floor, { origin }),
+      });
   }
 });
 

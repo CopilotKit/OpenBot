@@ -5,8 +5,8 @@
  * must agree.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
+import * as web from "../../app/src/lib/requests/dock-room";
 import { CHROME, cardRoom, dockRoom, SAID_LEAST } from "../src/dock/dock-room";
 
 /** An iPhone SE's window, and an iPhone 17's. */
@@ -91,28 +91,31 @@ describe("a dock card's room", () => {
   });
 });
 
-/** The web app's copy, where this tree has it. */
-const WEB = join(import.meta.dir, "../../app/src/lib/requests/dock-room.ts");
+/*
+ * The web app's rule, loaded outright: never skipped, so a move of the web's file fails here and names it rather than
+ * hiding a phone copy that fell behind.
+ */
 const WEB_CSS = join(
   import.meta.dir,
   "../../app/src/components/channels/requests/request-dock.css",
 );
 
-describe.skipIf(!existsSync(WEB))("the phone's room is the web app's", () => {
+describe("the phone's room is the web app's", () => {
   for (const [name, given] of Object.entries(CASES))
-    test(name, async () => {
-      const web = (await import(WEB)) as {
-        cardRoom: typeof cardRoom;
-        SAID_LEAST: number;
-        CHROME: number;
-      };
+    test(name, () => {
       expect([web.SAID_LEAST, web.CHROME]).toEqual([SAID_LEAST, CHROME]);
       expect(cardRoom(given)).toBe(web.cardRoom(given));
     });
 
   // The dock's own room is the web app's clamp, at a finger's 44-point target.
   test("the dock's own room is the web app's clamp", async () => {
-    const css = await Bun.file(WEB_CSS).text();
+    const css = await Bun.file(WEB_CSS)
+      .text()
+      .catch(() => {
+        throw new Error(
+          `${WEB_CSS} is missing. The web dock's room moved: point this test at its new file.`,
+        );
+      });
     expect(css).toContain(
       "max-height: min(370px, calc(var(--rd-room) * 0.42 - var(--rd-hit)));",
     );

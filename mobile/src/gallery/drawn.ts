@@ -15,6 +15,7 @@ import type {
   DrawnComponent,
 } from "../api/generated/model";
 import { withoutOpenBotNotes } from "../shared-copy/tool-name";
+import { webLink } from "../web-link";
 import { partialArguments } from "./partial-json";
 
 /** Components drawn as cards that only show something. */
@@ -334,6 +335,10 @@ export function answersIn(
 export function byPosition<T>(items: readonly T[]): { item: T; key: string }[] {
   return items.map((item, at) => ({ item, key: `at-${at}` }));
 }
+
+/** Whether a Bot gave a web address a card may open (http or https), as the web app's cards read it. */
+export const isWebAddress = (href: unknown): href is string =>
+  typeof href === "string" && webLink(href) !== null;
 
 /** A list the Bot sent, or none. */
 export const list = (value: unknown): unknown[] =>

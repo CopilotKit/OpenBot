@@ -47,6 +47,7 @@ import {
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
 import {
+  isReachabilityCheck,
   noteAnswer,
   noteNoAnswer,
   noteUnreachable,
@@ -487,7 +488,9 @@ async function attempt(
      * in its lane; a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
      */
     const go = () => {
-      watch = watchRequest(path, init.method);
+      // OpenBot's own check is not a failed request of the person's (`checkSignal`).
+      if (!isReachabilityCheck(init.signal))
+        watch = watchRequest(path, init.method);
       return onUploadProgress
         ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
         : fetch(apiUrl(path), sent);

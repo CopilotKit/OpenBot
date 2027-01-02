@@ -30,7 +30,82 @@ export type NeverLeft =
   /** A step of the send threw in this browser before any request of it was answered (its class named). */
   | "threw_before_sending"
   /** A request of the send had no answer from OpenBot: nothing answered, or only a gateway in front. */
-  | "unreached";
+  | "unreached"
+  /** Drawn as sent, and still not heard starting on the server a while on: the step it stood at named. */
+  | "stalled";
+
+/**
+ * Where a send stands, from the press to the server starting its run, for a send that stalls
+ * (`watchSendStall`): waiting for the runtime's agent, waiting for the conversation's join, reading
+ * what the run carries (call history, stored answers), the run asked of the runtime client, the run
+ * being built in this browser (its Bot's offer read, its parts), or its request gone with nothing
+ * heard back.
+ */
+export type SendStep =
+  | "waiting_runtime"
+  | "waiting_join"
+  | "reading_history"
+  | "run_requested"
+  | "run_building"
+  | "run_sent";
+
+/** By thread, the send going there now, for the run request to say it has gone (`runLeaving`). */
+const watched = new Map<string, { at: (step: SendStep) => void }>();
+
+/**
+ * A run request for `threadId` is going to the network now (lib/copilot/run-parts.ts): the send in
+ * that thread, if one is watched, stands at `run_sent`. Before this, the run was still being built.
+ */
+export function runLeaving(threadId: string): void {
+  watched.get(threadId)?.at("run_sent");
+}
+
+/**
+ * How long a send may go without its run starting on the server before it is recorded as stalled:
+ * half the join's own bound (`SEND_WAITS_FOR_JOIN_MS`), so a send stuck anywhere is recorded before
+ * that bound or a person's reload ends it. An object, so a test can shorten it.
+ */
+export const sendStallPeriod = { ms: 10_000 };
+
+/**
+ * A SEND THAT HANGS BEFORE ITS RUN STARTS IS RECORDED WHILE IT HANGS, BY THE STEP IT STANDS AT.
+ *
+ * SEEN IN REAL USE: a subthread's message was drawn as sent, its run request never left,
+ * and nothing failed: the page waited until the person reloaded, and the next page could only say the
+ * message had been lost, not where the first one stood. So each send is watched from the press: if
+ * the server has not started its run `ms` on, one record is sent with the step (`SendStep`), once,
+ * while the page is still there. `at` moves the step; `over` ends the watch (the run started, or the
+ * send ended either way, said and recorded by its own reason). `threadId`: the conversation's thread,
+ * whose run request says when it has gone (`runLeaving`).
+ */
+export function watchSendStall(
+  threadId: string,
+  ms = sendStallPeriod.ms,
+): {
+  at: (step: SendStep) => void;
+  over: () => void;
+} {
+  let step: SendStep = "waiting_runtime";
+  let done = false;
+  const watch = {
+    at: (next: SendStep) => {
+      if (!done) step = next;
+    },
+    over: () => {
+      done = true;
+      clearTimeout(timer);
+      if (watched.get(threadId) === watch) watched.delete(threadId);
+    },
+  };
+  const timer = setTimeout(() => {
+    if (done) return;
+    done = true;
+    if (watched.get(threadId) === watch) watched.delete(threadId);
+    recordNeverLeft("stalled", step);
+  }, ms);
+  watched.set(threadId, watch);
+  return watch;
+}
 
 /** How recent the runtime client's own error must be to be this send's cause. */
 const CAUSE_WITHIN_MS = 5_000;

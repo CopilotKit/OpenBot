@@ -189,6 +189,7 @@ import {
 import {
   recordNeverLeft,
   recordUnsentError,
+  watchSendStall,
 } from "@/lib/channels/unsent-record";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -1546,6 +1547,8 @@ export function ChannelChat({
   );
   /** The person's message the turn going here sent: where a refusal of it is drawn. */
   const turnMessageId = useRef<string | null>(null);
+  /** The watch on the send going here until its run starts on the server (`watchSendStall`). */
+  const sendStall = useRef<ReturnType<typeof watchSendStall> | null>(null);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -3698,6 +3701,9 @@ export function ChannelChat({
     const onboardingRead = firstTaskRun
       ? sharesOnboardingData()
       : Promise.resolve(false);
+    // Where this send stands, should it stall before its run starts (`watchSendStall`).
+    const stall = sendStall.current;
+    stall?.at("waiting_runtime");
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
       await Promise.race([
@@ -3721,6 +3727,7 @@ export function ChannelChat({
        * goes once the turn is over; otherwise it is said as not sent and its words go back in the box.
        */
       let joinedInTime = false;
+      stall?.at("waiting_join");
       // The join's replay ends for this message now (`sendWaiting`), unless it carries a turn.
       sendsWaitingForJoin.current += 1;
       cutJoinForSend.current();
@@ -3745,6 +3752,7 @@ export function ChannelChat({
     // Sent while a long history is still on its way (`pull`): the turn shows rather than waiting
     // behind the placeholder, and the history is read again once the turn is over.
     setRestoring(false);
+    stall?.at("reading_history");
 
     // Every wait is behind us, so this is the agent the screen is actually rendering. Read once and
     // used throughout, so the message, the repair and the run cannot land on two different agents.
@@ -3882,9 +3890,13 @@ export function ChannelChat({
     let began = false;
     // The runs whose end reached this browser, down a run's own stream or a join that followed it.
     const endsHeard = new Set<string>();
+    stall?.at("run_requested");
     const watching = target.subscribe({
       onRunInitialized: () => {
         started = true;
+        // Built from here in this browser (its Bot's offer, its parts), until its request goes
+        // (`runLeaving`, lib/copilot/run-parts.ts).
+        stall?.at("run_building");
       },
       onEvent: ({ event }) => {
         if (event.type !== EventType.RUN_FINISHED) return;
@@ -3894,6 +3906,7 @@ export function ChannelChat({
       // Live on the thread now: if this chat has closed, the one open for this conversation joins the run.
       onRunStartedEvent: () => {
         began = true;
+        stall?.over();
         // The server has the conversation's first message: no page needs to put it back now.
         if (first) forgetFirstMessage(channel.id);
         // Nor any other message this turn sent (`keepUnsent`).
@@ -4678,6 +4691,9 @@ export function ChannelChat({
     };
     return duringTurn(async () => {
       let reply: string;
+      // Watched from the press until its run starts on the server (`watchSendStall`).
+      const stall = watchSendStall(channel.threadId);
+      sendStall.current = stall;
       try {
         reply = await deliver(
           trimmed,
@@ -4687,6 +4703,7 @@ export function ChannelChat({
           replyTo,
         );
       } catch (error) {
+        stall.over();
         /*
          * ITS COPY STAYS ON ITS WAY UNTIL SOMETHING ELSE HAS SAVED THE WORDS. The queue or the box
          * takes them back a moment later, by this id (`recordPutBack`), and that is what lets go of the
@@ -4702,7 +4719,10 @@ export function ChannelChat({
         if (!onScreen.current && !(error instanceof StillWorkingError))
           offThisPage();
         throw error;
+      } finally {
+        if (sendStall.current === stall) sendStall.current = null;
       }
+      stall.over();
       /*
        * The turn ran: the server has the message. Not known once this screen has closed: what hears a
        * run fail (`turnFailure`) went with it, so a run that never began ends here as one that ran. One
