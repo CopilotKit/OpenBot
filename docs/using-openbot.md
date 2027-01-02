@@ -1664,8 +1664,9 @@ An artifact opened from a Bot's **Artifacts** opens in the panel beside the conv
   version, what changed.
 - On an older version, **Restore** saves it as a new version, after asking, and **View latest** goes
   back to the newest.
-- Under it, **Show in conversation** opens the conversation it was made in, and **Download** saves
-  it as a file.
+- Under it, **Show in conversation** opens the conversation it was made in. The link uses the
+  name in the sidebar, **Chat with** the Bot for its main chat or the title of the subthread.
+  **Download** saves the artifact as a file.
 - In **Comments**, **Add a comment** writes one on the whole artifact, or on the words you selected
   in the preview. **Resolved** shows the resolved ones, and **Show open** goes back.
 
