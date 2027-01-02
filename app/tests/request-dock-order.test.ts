@@ -126,6 +126,25 @@ describe("the dock's order", () => {
     ).toBe("size");
   });
 
+  // Two questions of one step share its moment; their ids sort the other way, as random ids do half
+  // the time. The dock opened on question 2 reading "1 / 2" in one browser (staging, 2 Jan 2027).
+  test("two questions of one step, ids reversed: the dock opens on question 1 as 1 / 2, and pages to question 2", () => {
+    const at = Date.parse("2027-01-02T10:00:00.000Z");
+    const asked = [
+      { ...item("rq_00zz-question-1", at), here: true },
+      { ...item("rq_00aa-question-2", at), here: true },
+    ];
+    const opened = run(EMPTY_DOCK, sync(asked));
+    expect(opened.order).toEqual(["rq_00zz-question-1", "rq_00aa-question-2"]);
+    expect(opened.selectedId).toBe("rq_00zz-question-1");
+    expect(dockPaging(opened)).toMatchObject({ position: 1, total: 2 });
+    const paged = run(opened, { type: "page", step: 1 });
+    expect(paged.selectedId).toBe("rq_00aa-question-2");
+    expect(dockPaging(paged)).toMatchObject({ position: 2, total: 2 });
+    // A reload reads them again in the server's order and opens on question 1 again.
+    expect(run(EMPTY_DOCK, sync(asked)).selectedId).toBe("rq_00zz-question-1");
+  });
+
   test("what the chat you're in asks comes first, then the Bot's work, then the rest", () => {
     const state = run(
       EMPTY_DOCK,

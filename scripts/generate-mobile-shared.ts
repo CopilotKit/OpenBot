@@ -58,6 +58,9 @@
  *   ai-providers-copy.test.ts fails a copy that imports a file that isn't copied).
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
+ * - asked-order.ts: shared/asked-order.ts, word for word: the one order of what a person's Bots ask them, so the
+ *   phone's dock and Inbox list a step's requests in the order the Bot asked them, as the web app's do. dock-order.ts
+ *   imports it, copied beside it.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
  *   Show button read on the phone as on the web app's phone Bots list.
  * - bot-templates.ts and bot-templates/*.ts: shared/bot-templates.ts and its folder, word for word, so New Bot's
@@ -183,6 +186,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "asked-order.ts",
   "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",

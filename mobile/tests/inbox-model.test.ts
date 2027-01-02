@@ -77,6 +77,20 @@ describe("where an entry goes", () => {
       bySpeed(entriesIn(list, "review")).map((group) => group.speed),
     ).toEqual(["now", "today"]);
   });
+
+  // Needs you listed a step's two questions reversed: they share the step's moment, and their entry ids are hashes,
+  // as likely to sort one way as the other (staging, 2 Jan 2027). The server's rank says which the Bot asked first.
+  test("two questions of one step, raised at one moment, ids reversed: the first asked is listed first", () => {
+    const at = "2027-01-02T10:00:00.000Z";
+    const list = [
+      entry({ id: "question:ffff-first", kind: "question", rank: 1, raisedAt: at }),
+      entry({ id: "question:0000-second", kind: "question", rank: 2, raisedAt: at }),
+    ];
+    expect(entriesIn([...list].reverse(), "review").map((one) => one.id)).toEqual([
+      "question:ffff-first",
+      "question:0000-second",
+    ]);
+  });
 });
 
 describe("the count For review shows", () => {

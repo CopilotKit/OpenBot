@@ -19,6 +19,7 @@
  */
 
 import type { TaskListEntry, TaskListPage } from "./api/generated/model";
+import { askedOrder } from "./shared-copy/asked-order";
 import { INBOX_WORDS } from "./shared-copy/inbox-words";
 import { WAITS_ON_YOU } from "./tasks";
 
@@ -132,7 +133,15 @@ const KIND_ORDER: readonly TaskEntry["kind"][] = [
   "listed",
 ];
 
-const newestFirst = (a: string, b: string) => Date.parse(b) - Date.parse(a);
+/** Newest first, then where it was read, by the one rule every surface keeps (shared/asked-order.ts). */
+const newestFirst = (
+  a: { key: string; at: string; place: number },
+  b: { key: string; at: string; place: number },
+) =>
+  askedOrder(
+    { id: a.key, at: Date.parse(a.at) || 0, place: a.place },
+    { id: b.key, at: Date.parse(b.at) || 0, place: b.place },
+  );
 
 /**
  * The list, from the records the phone holds and, where the server has it, its merged list.
@@ -244,7 +253,8 @@ export function buildTaskList(
       rank: said.rank,
     });
 
-  const order = (a: (typeof placed)[number], b: (typeof placed)[number]) => {
+  const read = placed.map((one, place) => ({ ...one, place }));
+  const order = (a: (typeof read)[number], b: (typeof read)[number]) => {
     // Now first, in every part.
     if (a.entry.speed !== b.entry.speed)
       return a.entry.speed === "now" ? -1 : 1;
@@ -261,7 +271,10 @@ export function buildTaskList(
       const statuses = status(a.entry.record) - status(b.entry.record);
       if (statuses !== 0) return statuses;
     }
-    return newestFirst(a.at, b.at);
+    return newestFirst(
+      { key: a.entry.key, at: a.at, place: a.place },
+      { key: b.entry.key, at: b.at, place: b.place },
+    );
   };
   const list: TaskList = {
     needs_you: [],
@@ -269,7 +282,7 @@ export function buildTaskList(
     done: [],
     ...(server?.counts ? { counts: server.counts } : {}),
   };
-  for (const one of placed.sort(order)) list[one.section].push(one.entry);
+  for (const one of read.sort(order)) list[one.section].push(one.entry);
   return list;
 }
 

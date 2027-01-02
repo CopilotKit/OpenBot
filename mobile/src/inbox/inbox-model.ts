@@ -19,6 +19,7 @@ import type {
   TaskListDay,
   TaskListEntry,
 } from "../api/generated/model";
+import { rankedOrder } from "../shared-copy/asked-order";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { jobHeld } from "../shared-copy/job-end";
 import { JOB_HELD_LABEL } from "../shared-copy/job-end-words";
@@ -97,11 +98,11 @@ export function entriesIn<T extends InboxEntry>(
   return entries
     .map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => placeOf(entry) === place)
-    .sort(
-      (a, b) =>
-        (Number.isFinite(a.entry.rank) ? a.entry.rank : a.index + 1) -
-          (Number.isFinite(b.entry.rank) ? b.entry.rank : b.index + 1) ||
-        a.index - b.index,
+    .sort((a, b) =>
+      rankedOrder(
+        { id: a.entry.id, rank: a.entry.rank, index: a.index },
+        { id: b.entry.id, rank: b.entry.rank, index: b.index },
+      ),
     )
     .map(({ entry }) => entry);
 }

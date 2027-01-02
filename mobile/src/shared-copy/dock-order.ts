@@ -12,7 +12,7 @@
  * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.
  * Requests raised at one moment keep the order the server listed them in, which is the order the
  * model made its calls in: the server raises a step's requests together and lists them so. The dock
- * never orders them any other way of its own.
+ * orders them by the one rule every surface keeps (./asked-order.ts), never by one of its own.
  *
  * A request that arrives never takes the selection (the orchestrator design's R46): it joins after
  * what is shown, before Later, and the count goes up once; what the person is on, and their words,
@@ -25,6 +25,8 @@
  * (`folded`), and a reply being written to one request (`reply`). A reply in progress is never
  * folded away, by the phone's keyboard or by a short window.
  */
+
+import { askedOrder } from "./asked-order";
 
 /** One waiting request, as the dock orders it. */
 export type DockItem = {
@@ -152,10 +154,19 @@ function sync(
   const restored = state.order.length === 0 ? action.rememberedOrder : null;
   const known = new Set(restored ?? state.order);
   const shown = [...known].filter((id) => items.has(id));
-  // Stable: requests raised at one moment stay in the server's order, the model's.
+  // Requests raised at one moment stay in the server's order, the model's (`askedOrder`).
   const arrivals = action.items
-    .filter((item) => !known.has(item.id))
-    .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+    .map((item, place) => ({ item, place }))
+    .filter(({ item }) => !known.has(item.id))
+    .sort(
+      (a, b) =>
+        rank(a.item) - rank(b.item) ||
+        askedOrder(
+          { id: a.item.id, at: a.item.at, place: a.place },
+          { id: b.item.id, at: b.item.at, place: b.place },
+        ),
+    )
+    .map(({ item }) => item);
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
