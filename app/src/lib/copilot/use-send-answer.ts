@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
+import { ClientError, NoAnswerError } from "@/lib/client";
 import { NothingWaiting } from "@/lib/copilot/person-waits";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 import { type Failure, failureInstead } from "@/lib/load-failure";
@@ -18,7 +20,6 @@ import { noteAnsweredHere } from "@/lib/requests/answered-here";
  */
 export function useSendAnswer<Answer>(
   respond: ((answer: Answer) => Promise<void>) | undefined,
-  otherwise = "Couldn't send your answer. Try again.",
 ) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
@@ -34,15 +35,28 @@ export function useSendAnswer<Answer>(
       return true;
     } catch (thrown) {
       setError(
-        thrown instanceof NothingWaiting
-          ? thrown
-          : failureInstead(thrown, otherwise),
+        thrown instanceof NothingWaiting ? thrown : answerFailure(thrown),
       );
       setSending(false);
       return false;
     }
   };
   return { sending, error, send };
+}
+
+/**
+ * What a card's answer that didn't go says: what OpenBot answered, or nothing answering, by the rule
+ * every answer box says it by (`answerLine`), a hold drawn calmly, and anything else as an answer
+ * OpenBot failed to take ({@link ANSWER_NOT_SENT}). One sentence for each kind of failure.
+ *
+ * SEEN IN REAL USE: a question's card said "Couldn't send your answer. Try again." for a server
+ * error, where the dock and the Inbox said "Your answer wasn't sent. Try again.", and the card said
+ * it for a refusal with the server's own sentence too.
+ */
+export function answerFailure(thrown: unknown): Failure {
+  if (thrown instanceof ClientError || thrown instanceof NoAnswerError)
+    return answerLine(thrown);
+  return failureInstead(thrown, ANSWER_NOT_SENT);
 }
 
 /**

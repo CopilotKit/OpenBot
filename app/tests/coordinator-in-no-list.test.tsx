@@ -10,7 +10,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
@@ -402,7 +402,11 @@ const LISTS: List[] = [
     list: "Cmd+K, before anything is typed: recent conversations and Bots",
     path: "/",
     draw: () => <CommandMenu />,
-    open: () => act(() => openCommandMenu()),
+    // An awaited async act: the menu's body may still be loading, and a sync act drops its render.
+    open: () =>
+      act(async () => {
+        openCommandMenu();
+      }),
     shows: "Check the latest news in my industry",
   },
   {
@@ -410,13 +414,12 @@ const LISTS: List[] = [
     path: "/",
     draw: () => <CommandMenu />,
     open: async () => {
-      act(() => openCommandMenu());
-      const box = await waitFor(() => {
-        const found = document.body.querySelector<HTMLInputElement>(
-          'input[aria-label="Search pages, Bots and conversations"]',
-        );
-        if (!found) throw new Error("no search box yet");
-        return found;
+      await act(async () => {
+        openCommandMenu();
+      });
+      // The new design's search menu (search-menu.tsx), as this list is drawn with the design on.
+      const box = await within(document.body).findByRole("combobox", {
+        name: "Search OpenBot",
       });
       // Typed as a person does, key by key, as command-menu.test.tsx types.
       await userEvent.setup({ document }).type(box, "check");

@@ -188,8 +188,9 @@ test("a failed answer preserves values and retries without duplicate submissions
   await fillForm(view);
   await user.click(view.getByRole("button", { name: "Submit answers" }));
   await waitFor(() =>
+    // Said as every answer box says an answer that didn't go (lib/channels/unsent.ts).
     expect(view.getByRole("alert").textContent).toContain(
-      "Couldn't send your answers",
+      "your answer wasn't sent",
     ),
   );
   const team = view.getByRole("textbox", { name: "Team" });
