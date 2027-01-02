@@ -741,8 +741,9 @@ start. Choose the first to send it as your first message, **Work with another Bo
 A subthread opens on its name at the top, with **Back to** the Bot beside it, and then its messages.
 It never opens on the Bot's introduction, a subthread a Bot started for you included. One you
 started that has nothing in it yet opens as its draft does (see **Start a subthread** below).
-In your main chat, messages appear in bubbles. In a subthread, messages and charts share the
-width of the page. When you're reading older messages, press the down arrow (**Jump to the
+In your main chat, messages appear in bubbles. In a subthread, messages to the Bot keep their
+colored bubbles, even when another Bot sent them. Replies and charts use the width of the
+page. When you're reading older messages, press the down arrow (**Jump to the
 latest message**) above the message box to return to the newest reply.
 
 - **Send from Home.** Home's message box shows who your message goes to, in the box, with the Bot's
