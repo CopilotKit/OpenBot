@@ -80,7 +80,6 @@ export const sharedKeys = {
     [...KINDS.conversations, channelId, "waits"] as const,
 };
 
-
 /** A conversation's request answered not found: the person was taken out of it, or it went away. */
 export function goneFor(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;

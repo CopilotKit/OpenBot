@@ -84,7 +84,13 @@ const server = Bun.serve({
     if (url.pathname === "/api/v2/people/me/organizations")
       return Response.json({
         organizations: [
-          { id: "org_work", slug: "work", name: "Work", role: "member", active: true },
+          {
+            id: "org_work",
+            slug: "work",
+            name: "Work",
+            role: "member",
+            active: true,
+          },
         ],
         canCreate: false,
         nextCursor: null,
@@ -178,8 +184,7 @@ beforeEach(() => {
 });
 
 async function members() {
-  return (await listConversationMembers(ORGANIZATION_ID, "c_team", {}))
-    .members;
+  return (await listConversationMembers(ORGANIZATION_ID, "c_team", {})).members;
 }
 
 /** Each person's line headed, and each Bot's reply's "asked by", as the screen says them. */
@@ -222,14 +227,25 @@ const departures: Record<string, () => void> = {
 
 for (const [kind, depart] of Object.entries(departures))
   test(`somebody who ${kind} is named alike on the open screen and after a reload`, async () => {
-    const opened = await readSharedLines("c_team", 100, undefined, await members());
+    const opened = await readSharedLines(
+      "c_team",
+      100,
+      undefined,
+      await members(),
+    );
     depart();
     // The open screen reads its members again, then its lines, as the conversation's events read them.
     const live = await readSharedLines("c_team", 100, opened, await members());
-    const reloaded = await readSharedLines("c_team", 100, undefined, await members());
+    const reloaded = await readSharedLines(
+      "c_team",
+      100,
+      undefined,
+      await members(),
+    );
 
     expect(await labels(live)).toEqual(await labels(reloaded));
-    const gone = kind === "deleted their account" ? "Deleted user" : "Ines Ruiz";
+    const gone =
+      kind === "deleted their account" ? "Deleted user" : "Ines Ruiz";
     expect(await labels(reloaded)).toEqual([
       `Before: ${gone}`,
       `An answer: asked by ${gone}`,

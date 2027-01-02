@@ -50,7 +50,12 @@ type Person = { kind: "person"; id: string; name: string; email: string };
 
 const PEOPLE: Record<string, Person> = {
   [ME]: { kind: "person", id: ME, name: "Me", email: "me@example.test" },
-  [GONE]: { kind: "person", id: GONE, name: "Ines", email: "ines@example.test" },
+  [GONE]: {
+    kind: "person",
+    id: GONE,
+    name: "Ines",
+    email: "ines@example.test",
+  },
 };
 
 let lines: Line[] = [];
@@ -90,8 +95,7 @@ function namedBy(line: Line): string[] {
 
 /** A line as the server answers it now: a deleted account's lines keep no sender. */
 function asServed(line: Line): Line {
-  const gone = (id: string | undefined) =>
-    id !== undefined && deleted.has(id);
+  const gone = (id: string | undefined) => id !== undefined && deleted.has(id);
   return {
     ...line,
     personId:
@@ -112,9 +116,7 @@ function listed(url: URL): Response {
   const page = newestFirst.slice(0, Number(url.searchParams.get("limit")));
   const former = [
     ...new Set(
-      page
-        .flatMap(namedBy)
-        .filter((id) => !inIt.has(id) && !deleted.has(id)),
+      page.flatMap(namedBy).filter((id) => !inIt.has(id) && !deleted.has(id)),
     ),
   ].map((id) => PEOPLE[id]);
   return Response.json({
@@ -231,8 +233,7 @@ for (const [kind, depart] of Object.entries(departures))
 
       expect(live).toEqual(reloaded);
       // A deleted account is "Deleted user" both ways; anyone else keeps their name.
-      const gone =
-        kind === "deleted their account" ? "Deleted user" : "Ines";
+      const gone = kind === "deleted their account" ? "Deleted user" : "Ines";
       expect(reloaded).toEqual([
         `Before: ${gone}`,
         `An answer: asked by ${gone}`,
