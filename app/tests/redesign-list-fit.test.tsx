@@ -219,16 +219,13 @@ describe.skipIf(!asked)(
                 `${ATLAS}&served=1`,
                 theme,
                 width,
-                "#topicList button[data-topic]",
+                "#topicList a[data-topic]",
               );
           try {
             const list = phone ? "#phoneTopics" : "#topicList";
             if (phone) {
               await page.locator("#open-subthreads").click();
-              await page
-                .locator(`${list} button[data-topic]`)
-                .first()
-                .waitFor();
+              await page.locator(`${list} a[data-topic]`).first().waitFor();
               await style(page);
             }
             const filter = page.locator(`${list} [data-driver-filter]`);
@@ -326,7 +323,7 @@ describe.skipIf(!asked)(
               ATLAS,
               theme,
               width,
-              "#topicList button[data-topic]",
+              "#topicList a[data-topic]",
             );
             try {
               const row = page
@@ -634,7 +631,7 @@ describe.skipIf(!asked)(
               // Opened as the Subthreads tab opens it: the shell's Home at its head, the tab bar at its foot.
               await page.locator("#open-phone-tab").click();
               await page
-                .locator("#phoneTopics button[data-topic]")
+                .locator("#phoneTopics a[data-topic]")
                 .first()
                 .waitFor();
               await style(page);

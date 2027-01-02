@@ -24,6 +24,7 @@ import {
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
+import { ConversationListRows } from "@/components/settings/message-list-preference";
 import { ThemeRow } from "@/components/settings/theme-row";
 import {
   Item,
@@ -34,12 +35,15 @@ import {
 } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { useConnectElsewhereOffered } from "@/lib/desktop/queries";
 import { embedConfig } from "@/lib/embed/config";
 import {
   useCurrentOrganizationName,
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
+import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
+import { SkinPicker } from "@/skins/skin-picker";
 import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
@@ -115,7 +119,8 @@ export function ProfileRow() {
 }
 
 /**
- * GENERAL'S LISTS in the new design: the person's own row, Preferences (Appearance, Account access, Import, Help), then on a
+ * GENERAL'S LISTS in the new design: the person's own row, Preferences (Appearance, Skin, Conversation list, Account access,
+ * Import, Help), then on a
  * phone what the navigation holds on a desktop (Notifications; Your Bots; the organization's own),
  * then, under the organization's name, Explore Bots, Artifacts and Inbox. Each row goes to the page
  * that already does it; a row whose page this app doesn't have is left out.
@@ -234,7 +239,19 @@ export function GeneralRows() {
         </PageRows>
       </PageSection>
       <PageSection title="Preferences">
-        {draw(preferences, <ThemeRow />)}
+        {draw(
+          preferences,
+          /*
+           * How OpenBot looks for the person, first, where the design puts Appearance: light or
+           * dark, the skin, and how the conversation list reads. Every one of them is a preference
+           * today's General offers, so each keeps its row here (settings-keeps-every-preference.test.tsx).
+           */
+          <>
+            <ThemeRow />
+            <SkinPicker />
+            <ConversationListRows />
+          </>,
+        )}
       </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">
@@ -254,14 +271,17 @@ export function GeneralRows() {
  * Sign out, the design's last rows (`organizations` and `rail-signout`). Switch organization opens
  * its own page of the person's organizations (switch-organization-page.tsx); it is left out
  * where there is no list to switch in (embedded, or while it loads). Sign out is left out where there
- * is no sign-in to end (`useSignOutOffered`). Nothing at all when neither is there.
+ * is no sign-in to end (`useSignOutOffered`); in OpenBot Desktop with nobody signed in, Connect to an
+ * OpenBot takes its place, as in the account menu (`useConnectElsewhereOffered`). Nothing at all
+ * when none is there.
  */
 function AccountEnd() {
   const choices = useOrganizationChoices();
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
+  const connectElsewhere = useConnectElsewhereOffered(signOutOffered);
   const canSwitch = choices !== undefined && embedConfig() === undefined;
-  if (!canSwitch && !signOutOffered) return null;
+  if (!canSwitch && !signOutOffered && !connectElsewhere) return null;
   return (
     <PageSection className="hidden phone:block">
       <PageRows>
@@ -295,6 +315,26 @@ function AccountEnd() {
                 {signOut.pending ? "Signing out…" : "Sign out"}
               </ItemTitle>
             </ItemContent>
+          </Item>
+        ) : connectElsewhere ? (
+          <Item
+            data-pref="connect-elsewhere"
+            render={(props) => (
+              <Link
+                {...props}
+                hash={COMPUTER_SECTION.connection}
+                to="/settings/computer"
+              />
+            )}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconArrowsExchange />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Connect to an OpenBot</ItemTitle>
+            </ItemContent>
+            <IconChevronRight className="icon-chevron-right" />
           </Item>
         ) : null}
       </PageRows>

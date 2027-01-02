@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AddEventScreen } from "@/components/bot-proactivity/add-event-screen";
+import { PROACTIVITY_PAGE_WORDS } from "@/components/bot-proactivity/page-words";
 import { ProactivityScreen } from "@/components/bot-proactivity/proactivity-screen";
 import { toBotSettings } from "./-bot-settings-address";
 
@@ -10,7 +11,7 @@ import { toBotSettings } from "./-bot-settings-address";
 export const Route = createFileRoute(
   "/_authed/_app/bots/$agentId/proactivity_/events/new",
 )({
-  // In the new design: the Bot's Proactivity, in its plan panel beside its chat.
+  // In the new design: this page of the Bot's Proactivity, in its plan panel beside its chat.
   beforeLoad: ({ context, params }) =>
     toBotSettings(
       context.queryClient,
@@ -23,11 +24,7 @@ export const Route = createFileRoute(
 function AddEventPage() {
   const { agentId } = Route.useParams();
   return (
-    <ProactivityScreen
-      agentId={agentId}
-      description="Choose an event from a connector to wake this Bot between its scheduled checks."
-      title="Add event"
-    >
+    <ProactivityScreen agentId={agentId} {...PROACTIVITY_PAGE_WORDS.addEvent}>
       {(agent) => <AddEventScreen agent={agent} />}
     </ProactivityScreen>
   );

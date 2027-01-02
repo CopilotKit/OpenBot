@@ -441,9 +441,10 @@ describe("the primitives keep the look", () => {
    * One exception, agreed with David on 2026-12-10 (docs/design-system.md, "Status fills"): a
    * destructive or warning fill is 20% in dark, 25% under the pointer, as shadcn's dark fills are.
    * At 10% over the dark blue-gray surfaces a red came out gray, and no red whose words still read
-   * could fix that alone. Only the fill's strength: never another color, never a screen.
+   * could fix that alone. Only the fill's strength: never another color, never a screen. A menu's
+   * destructive row fills with `alert`, which is `destructive` outside the new design.
    */
-  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning)\/(?:20|25)$/;
+  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning|alert)\/(?:20|25)$/;
 
   test("no primitive overrides a color in dark: the token carries both", () => {
     const found = FILES.flatMap((file) =>

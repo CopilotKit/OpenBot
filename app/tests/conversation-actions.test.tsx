@@ -276,6 +276,7 @@ test("in the team edition, Delete says others in the conversation keep it", asyn
       "This deletes the conversation and all its messages. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.",
     ),
   );
+  expect(dialog.textContent).not.toContain("for everyone");
 });
 
 /*

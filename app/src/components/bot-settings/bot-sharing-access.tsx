@@ -39,8 +39,8 @@ import {
   botAccessQueryOptions,
   checkBotAccessQueryOptions,
 } from "@/lib/bot-access/queries";
-import { accessCheckWords } from "@/lib/bot-admin/viewer-words";
 import { useViewerId } from "@/lib/bot-admin/use-viewer-id";
+import { accessCheckWords } from "@/lib/bot-admin/viewer-words";
 import { failureSaid } from "@/lib/load-failure";
 import { personLabel } from "@/lib/people/deleted-user";
 import {
@@ -53,6 +53,7 @@ import {
   teamPickerPagesQueryOptions,
   teamValue,
 } from "@/lib/teams/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { ButtonRow, InfoRow, type RowChoice, SelectRow } from "./rows";
 
@@ -136,7 +137,15 @@ function SharedWith({
   return (
     <div className="bot-settings-group" data-shared-with="">
       <h3 className="bot-settings-subhead">Shared with</h3>
-      {access.isPending ? null : access.error ? (
+      {access.isPending ? (
+        <NotReadYet
+          className="bot-settings-refused"
+          loading="Loading who this Bot is shared with"
+          read={access}
+          rows={2}
+          said="Couldn't load who this Bot is shared with. Try again in a moment."
+        />
+      ) : access.error ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(access.error)}
         </p>
@@ -421,7 +430,16 @@ function Checked({
 }) {
   const check = useQuery(checkBotAccessQueryOptions(botId, person.id));
   const said = accessCheckWords(person, useViewerId());
-  if (check.isPending) return null;
+  if (check.isPending)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading="Checking their access"
+        read={check}
+        rows={2}
+        said="Couldn't check their access. Try again in a moment."
+      />
+    );
   if (check.error)
     return (
       <p className="bot-settings-refused" role="alert">

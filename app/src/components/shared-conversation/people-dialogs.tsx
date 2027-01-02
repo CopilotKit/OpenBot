@@ -349,6 +349,7 @@ export function AddBotDialog({
   pending,
   error,
   onAdd,
+  shared = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -357,6 +358,8 @@ export function AddBotDialog({
   pending: boolean;
   error?: ReactNode;
   onAdd: (bots: OfferedBot[]) => void;
+  /** A shared conversation; false for a plain group, where each person asks the Bots they may use. */
+  shared?: boolean;
 }) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -376,7 +379,11 @@ export function AddBotDialog({
           Add
         </Button>
       }
-      description="Everyone in this conversation can ask this Bot."
+      description={
+        shared
+          ? "Everyone in this conversation can ask this Bot."
+          : "Everyone in this group who can use this Bot can ask it."
+      }
       onOpenChange={onOpenChange}
       open={open}
       title="Add a Bot"

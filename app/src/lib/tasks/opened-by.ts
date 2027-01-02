@@ -9,9 +9,9 @@ import type { BotTask } from "./queries";
  * routine's.
  *
  * - A helper (a task a Bot handed out of its conversation with the person): sent by that Bot, done by
- *   that same Bot, in a conversation of its own with it (tasks/runner.ts `delegate`). Which of the
- *   Bot's agents runs the work (`task.agent`, the engine it picked, often the built-in one named
- *   OpenBot) is not a Bot and not whom the request went to, so no line names it as the receiver.
+ *   that same Bot, in a conversation of its own with it (the server's hand-off). Which of the Bot's
+ *   agents runs the work (`task.agent`, the engine it picked, often the built-in one named OpenBot)
+ *   is not a Bot and not whom the request went to, so no line names it as the receiver.
  * - Work on it: the design's `fix` scene opens the subthread with the Bot's own ask, in the finding's
  *   words, sent by the Bot that works on it (the finding's reply Bot, else the Bot that found it); a
  *   reply the person wrote on the finding's page is their own message.
