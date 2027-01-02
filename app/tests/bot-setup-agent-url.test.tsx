@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -12,6 +19,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,7 +32,11 @@ import {
 } from "@/lib/api/generated/bots/bots.msw";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
-import { botSetupRoutes } from "./bot-setup-route";
+import {
+  botSetupRoutes,
+  loadSetupDeployment,
+  setupDeployment,
+} from "./bot-setup-route";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
@@ -85,6 +97,7 @@ function isPrivate(endpoint: string): boolean {
 }
 
 const server = setupServer(
+  setupDeployment("full"),
   /*
    * The server's refusal, as the API answers one: problem details carrying its sentence. The
    * generated handler below only answers 200, so a refused body is answered here first, and any
@@ -132,6 +145,7 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
 });
+beforeEach(loadSetupDeployment);
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -211,6 +225,7 @@ test("whoever manages a Bot changes its Agent URL on a screen of its own, and Se
   expect(field.getAttribute("type")).toBe("url");
 
   await replaceAndSave(field, "https://agents.example.com/v2/ag-ui");
+  await waitFor(() => expect(router.state.location.pathname).toBe(SETUP));
 
   // One write, to the Bot's own address, carrying the new endpoint and leaving its key alone.
   expect(patches).toHaveLength(1);
@@ -220,7 +235,6 @@ test("whoever manages a Bot changes its Agent URL on a screen of its own, and Se
   });
   expect(patches[0]?.auth).toBeUndefined();
   // Back on Setup, which reads the server's answer.
-  expect(router.state.location.pathname).toBe(SETUP);
   expect(
     await (await connection(view)).findByText(
       "https://agents.example.com/v2/ag-ui",
@@ -237,7 +251,8 @@ test("an address the server refuses is shown under the field, and nothing change
 
   await replaceAndSave(field, "http://10.0.0.7:8000/ag-ui");
 
-  const alert = view.getByRole("alert");
+  const alert = await view.findByRole("alert");
+  expect(patches).toHaveLength(1);
   expect(alert.textContent).toBe(PRIVATE_REFUSAL);
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(field.getAttribute("aria-describedby")).toBe(alert.id);
@@ -283,6 +298,7 @@ test("the Agent URL is read-only to anyone who can't manage the Bot, and a Bot t
   expect(section.queryByRole("link", { name: /Agent URL/ })).toBeNull();
   cleanup();
   queryClient.clear();
+  await loadSetupDeployment();
 
   // Nothing to connect, and what runs it is not the person's concern: no section, no "Built in".
   const builtIn = draw({ ...BOT, endpoint: null, builtIn: true });
@@ -298,8 +314,8 @@ test("renaming a Bot whose stored address the rules now refuse does not send tha
   // Name is a field on Setup itself, saved with the form's one Save.
   await replaceAndSave(await view.findByLabelText("Name"), "Sales Desk");
 
+  await waitFor(() => expect(patches).toHaveLength(1));
   expect(within(view.baseElement).queryByRole("alert")).toBeNull();
-  expect(patches).toHaveLength(1);
   // No address at all: absent leaves the stored one where it is (api/openapi.yaml, BotEndpoint).
   expect(patches[0]).toMatchObject({ name: "Sales Desk" });
   expect(patches[0]?.endpoint).toBeUndefined();
