@@ -12,6 +12,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * Organization settings for Acme Freight, which has two owners, as a page of its own for
@@ -34,22 +35,20 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   localEvaluation: false,
   edition: "team",
 });
-const MINE = {
-  organizations: [
+const ORGANIZATIONS = new OrganizationsServed(
+  [
     {
       id: "default",
       slug: "acme",
       name: "Acme Freight",
       role: viewerRole,
       personal: false,
-      active: true,
     },
   ],
-  canCreate: true,
-  nextCursor: null,
-};
+  { canCreate: true },
+);
 queryClient.setQueryData(organizationKeys.mine(), {
-  ...MINE,
+  ...ORGANIZATIONS.page(),
   currentId: "default",
 });
 
@@ -90,8 +89,10 @@ const MEMBERS = [
   listed("sam", "Sam Ortiz", "member", 4),
 ];
 
-window.fetch = (async (input: RequestInfo | URL) => {
+window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = new URL(String(input), location.origin).pathname;
+  const mine = ORGANIZATIONS.answer(input, init);
+  if (mine) return Response.json(mine);
   if (path === ME_PATH)
     return meResponse({
       user: {
@@ -101,7 +102,6 @@ window.fetch = (async (input: RequestInfo | URL) => {
         role: viewerRole,
       },
     });
-  if (path === "/api/v2/people/me/organizations") return Response.json(MINE);
   if (path === "/api/v2/organizations/default/members")
     return Response.json({ members: MEMBERS, nextCursor: null });
   if (path === "/api/v2/organizations/default/invitations")

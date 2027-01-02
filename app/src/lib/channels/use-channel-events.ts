@@ -51,7 +51,12 @@ import {
   channelKeys,
   holdsRosterTop,
 } from "./queries";
-import { liftToTop, refreshRoster, rosterPatched } from "./roster-head";
+import {
+  liftToTop,
+  neverOnRoster,
+  refreshRoster,
+  rosterPatched,
+} from "./roster-head";
 import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
 import { noteUnreadChange, rowUnread } from "./unread";
 
@@ -661,10 +666,45 @@ export function applyToRoster(
    * conversation that was just spoken in now is (`refreshRoster`). Not every page it holds. With the
    * top of the roster let go of (scrolled far down), there is nothing to read: the conversation is
    * at the top, which is read fresh as the person scrolls back up to it.
+   *
+   * Nor for a conversation the roster never lists (`neverOnRoster`): a subthread or a task's thread,
+   * which the first page read since somebody spoke in it still didn't hold. Each of its events used
+   * to read the first page again, several times a turn.
    */
-  if (top) void refreshRoster(queryClient);
+  if (
+    top &&
+    !heldAsSubthread(queryClient, activity.channelId) &&
+    !neverOnRoster(queryClient, activity.channelId)
+  )
+    void refreshRoster(
+      queryClient,
+      saidSomething(activity) ? { lookFor: activity.channelId } : {},
+    );
   const line = botLineOf(activity);
   if (line) botSaidOffTheList(activity.channelId, line);
+}
+
+/**
+ * Whether this tab holds the conversation as one started from another (`originConversationId`): a
+ * subthread or a task's thread, which the roster never lists, whatever is said in it.
+ */
+function heldAsSubthread(queryClient: QueryClient, channelId: string): boolean {
+  const detail = queryClient.getQueryData<AgentChannel>(
+    channelKeys.detail(channelId),
+  );
+  if (detail?.originConversationId) return true;
+  for (const [, data] of queryClient.getQueriesData<ChannelCache>({
+    queryKey: channelKeys.subthreadLists(),
+  }))
+    if (
+      data?.pages?.some((page) =>
+        page.channels.some(
+          (row) => row.id === channelId && Boolean(row.originConversationId),
+        ),
+      )
+    )
+      return true;
+  return false;
 }
 
 /**

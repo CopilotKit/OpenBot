@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import type { BotRequest, TaskListEntry } from "@/lib/api/generated/model";
 import { listRequests } from "@/lib/api/generated/requests/requests";
 import { organizationId } from "@/lib/api/request";
-import { readDeployment } from "@/lib/deployment/queries";
+import { askDeployment } from "@/lib/deployment/queries";
 import { hinted } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { closedRequestsQueryOptions } from "@/lib/requests/queries";
@@ -46,11 +46,13 @@ export function inboxOffersQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
-    queryFn: async ({ signal }): Promise<InboxOffers> => {
-      const deployment = await readDeployment({
-        signal,
-        fallback: "Couldn't load what OpenBot offers you.",
-      });
+    // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
+    retry: false,
+    queryFn: async ({ client }): Promise<InboxOffers> => {
+      const deployment = await askDeployment(
+        client,
+        "Couldn't load what OpenBot offers you.",
+      );
       const inbox = deployment.inbox === true;
       return {
         inbox,

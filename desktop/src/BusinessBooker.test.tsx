@@ -1,13 +1,14 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render } from "@testing-library/react";
 import {
   BOOKING_CALENDAR_ORIGIN,
   BUSINESS_URL,
 } from "../../shared/openbot-for-business";
+import { mockModuleForThisFile } from "./moduleMock";
 
 // Keep the shared marks component real: replacing it would leak into later window tests.
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   ButtonMark: () => null,
   MarkImage: ({ id, name }: { id: string; name: string }) => (

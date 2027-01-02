@@ -42,6 +42,10 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 import { ORGANIZATION_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 await drawHomeWithoutSidebarToggle();
 

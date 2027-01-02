@@ -430,6 +430,9 @@ export async function startConversationServer({
       return json({ sessions: [], nextCursor: null });
     if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
       return json({ refusedTurns: [], nextCursor: null });
+    // Which model wrote each reply (listConversationReplyModels): no run here names one.
+    if (/\/conversations\/[^/]+\/reply-models$/.test(path))
+      return json({ replyModels: [], nextCursor: null });
     if (
       request.method === "GET" &&
       path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`

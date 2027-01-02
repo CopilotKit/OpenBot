@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -16,7 +17,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { dateTimeFormat } from "@openbot/shared/time-text";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { ApiKeysPage } from "@/components/settings/api-keys";
@@ -40,6 +40,7 @@ import {
 import { getListOrganizationsMockHandler } from "@/lib/api/generated/organizations/organizations.msw";
 import { queryClient as appQueryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -451,30 +452,23 @@ function inSeveralOrganizations() {
       ...getGetDeploymentResponseMock(),
       edition: "team",
     }),
-    getListOrganizationsMockHandler({
-      organizations: [
-        {
-          id: "default",
-          slug: "acme",
-          name: "Acme",
-          role: "owner",
-          active: true,
-          personal: false,
-        },
-        {
-          id: "org_research",
-          slug: "acme-research",
-          name: "Acme Research",
-          role: "member",
-          active: false,
-          personal: false,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    }),
+    getListOrganizationsMockHandler(() => SEVERAL.page()),
   );
 }
+
+/** Acme and Acme Research, working in Acme, as the server lists them (organizations-served.ts). */
+const SEVERAL = new OrganizationsServed(
+  [
+    { id: "default", slug: "acme", name: "Acme", role: "owner" },
+    {
+      id: "org_research",
+      slug: "acme-research",
+      name: "Acme Research",
+      role: "member",
+    },
+  ],
+  { canCreate: true, active: () => "default" },
+);
 
 test("in several organizations each key's row names the organization it acts in, a key from before binding as default's", async () => {
   inSeveralOrganizations();

@@ -85,7 +85,7 @@ for (const [name, page] of [
     expect(back.searchParams.get(RENEWED_MARKER)).toBe("1");
 
     comeBackTo(returnTo);
-    expect(finishRenewal()).toBe(true);
+    expect(finishRenewal()).toBe("page");
     const here = new URL(window.location.href);
     const was = new URL(page);
     expect(`${here.pathname}${here.hash}`).toBe(`${was.pathname}${was.hash}`);

@@ -63,6 +63,15 @@ export const SHARED_CONVERSATIONS = "shared-conversations";
  */
 export const BROWSER_TICKET = "browser-ticket";
 
+/**
+ * A message that only agrees ("yes", shared/affirmation-words.ts), sent where a request waits on the
+ * person, is held: not posted, no run started, nothing closed, and the send is answered with the
+ * request's id (sendConversationMessage's `heldFor`; a run, with the problem REQUEST_WAITING), so the
+ * app brings that request's card forward and keeps the words in the box. Without it, such a message
+ * is sent as any other, since an app with no card to bring forward would lose the words.
+ */
+export const REQUEST_HELD = "request-held";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -71,6 +80,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
   ARTIFACT_ACTIVITY,
   SHARED_CONVERSATIONS,
   BROWSER_TICKET,
+  REQUEST_HELD,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */

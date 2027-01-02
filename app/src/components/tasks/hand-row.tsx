@@ -9,6 +9,7 @@ import { type ReactNode, useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
+import { ComputerRequestCard } from "@/components/computer/redesign-computer";
 import { IconChevronRight } from "@/components/icons";
 import {
   type CardState,
@@ -30,6 +31,8 @@ import {
   type ArtifactItem,
   conversationFilesQueryOptions,
 } from "@/lib/channels/conversation-files";
+import { jobComputerWait } from "@/lib/computers/browser-wait";
+import { useComputerControl } from "@/lib/computers/use-control";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
@@ -363,8 +366,30 @@ export function HandRow({
           <WorkItemMenu channelId={to} taskId={taskId} title={title} />
         ) : null}
       </div>
+      {live && state === "needs" && data ? (
+        <JobComputerWait botId={data.agentId} />
+      ) : null}
       {children}
     </div>
+  );
+}
+
+/**
+ * A JOB WAITING ON THE PERSON AT ITS BOT'S COMPUTER, WHERE THE MAIN CHAT SHOWS THE JOB: the computer's card, as the
+ * job's own conversation draws it (`ComputerRequestCard`), so the person can hand the computer back, or take it, from
+ * where they asked for the work. Nothing while the computer has no request open. FOUND ON STAGING (1 Jan 2027): a
+ * job's step waited for the person to hand the computer back, and the main chat said only "Needs you".
+ */
+function JobComputerWait({ botId }: { botId: string }) {
+  const { control } = useComputerControl(botId);
+  const wait = jobComputerWait(control?.request);
+  if (!wait) return null;
+  return (
+    <ComputerRequestCard
+      botId={botId}
+      reason={wait.reason}
+      toolCallId={wait.toolCallId}
+    />
   );
 }
 

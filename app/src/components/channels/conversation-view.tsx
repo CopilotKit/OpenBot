@@ -18,7 +18,6 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
-import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -31,7 +30,10 @@ import {
   type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
-import { StillWorkingError } from "@/components/channels/composer/queue";
+import {
+  isKeptForTheNextPage,
+  StillWorkingError,
+} from "@/components/channels/composer/queue";
 import {
   onQueuedInChanged,
   queuedIn,
@@ -40,11 +42,13 @@ import {
   showingQueue,
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
+import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
@@ -165,7 +169,13 @@ export function ConversationView({
   onTaggedChange,
   finish,
   transcriptLabel,
+  jobStoppedByYou,
 }: {
+  /**
+   * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
+   * (`JobStoppedByYou`). Redesign only.
+   */
+  jobStoppedByYou?: boolean;
   /**
    * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
    * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
@@ -630,6 +640,20 @@ export function ConversationView({
       if (messages.length === 0) {
         return;
       }
+      /*
+       * A PAGE THAT IS GOING PUTS NOTHING BACK IN THE QUEUE THAT IT KEPT FOR THE NEXT PAGE: THE KEPT
+       * COPY IS THE MESSAGE'S ONE OWNER. Leaving a page stops the requests it has out, and a send
+       * stopped so can read as refused (`StillWorkingError`) or as failed. Its message is kept in
+       * this browser until the server has it, and a page going never lets go of that copy
+       * (`forgetUnsent`, kept-first-message.ts): the next page reads the thread and puts the words
+       * back in the box only if the server never got them. Parked here as well, the queue (kept in
+       * the tab, `queue-store.ts`) held the same words too, and the next page sent them by itself
+       * from the queue while its box offered them again: one message with two owners, sent twice or
+       * shown twice. So a run whose message was kept so (`isKeptForTheNextPage`, noted by `say` in
+       * channel-chat.tsx) is not restored here, whatever it failed with. One refused before it was
+       * kept (the Bot still had the turn) is parked as before: the queue is its only owner.
+       */
+      if (isKeptForTheNextPage(error)) return;
       const stillWorking = error instanceof StillWorkingError;
       // Before the restore, not after: the effect reads both off refs, and the guard has to be
       // true by the moment the queue is non-empty again rather than one statement later.
@@ -1133,63 +1157,65 @@ export function ConversationView({
          * conversation to change nothing.
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
-          <BotMentionable>
-            <ChatTranscript
-              {...(hiddenMessages ? { hiddenMessages } : {})}
-              {...(divider ? { divider } : {})}
-              {...(onFollowing ? { onFollowing } : {})}
-              {...(transcriptLabel ? { label: transcriptLabel } : {})}
-              threadId={threadId}
-              {...(channelId ? { conversationId: channelId } : {})}
-              busy={busy}
-              commandLabels={skillLabels(commands ?? [])}
-              {...(firstView
-                ? { intro: firstView }
-                : orbs && intro
-                  ? { intro }
+          <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
+            <BotMentionable>
+              <ChatTranscript
+                {...(hiddenMessages ? { hiddenMessages } : {})}
+                {...(divider ? { divider } : {})}
+                {...(onFollowing ? { onFollowing } : {})}
+                {...(transcriptLabel ? { label: transcriptLabel } : {})}
+                threadId={threadId}
+                {...(channelId ? { conversationId: channelId } : {})}
+                busy={busy}
+                commandLabels={skillLabels(commands ?? [])}
+                {...(firstView
+                  ? { intro: firstView }
+                  : orbs && intro
+                    ? { intro }
+                    : {})}
+                messages={messages}
+                onRemoveQueued={removeQueued}
+                onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+                queued={queued}
+                restoring={restoring}
+                unreadOnOpen={unreadOnOpen}
+                readThroughOnOpen={readThroughOnOpen}
+                onReadThrough={onReadThrough}
+                readOnly={readOnly}
+                kept={kept}
+                {...(carriedCalls ? { carriedCalls } : {})}
+                older={older}
+                {...(newer ? { newer } : {})}
+                {...(stopped ? { stopped } : {})}
+                {...(refusals ? { refusals } : {})}
+                {...((stopped || refusals) && stoppedNotice
+                  ? { stoppedNotice }
                   : {})}
-              messages={messages}
-              onRemoveQueued={removeQueued}
-              onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-              queued={queued}
-              restoring={restoring}
-              unreadOnOpen={unreadOnOpen}
-              readThroughOnOpen={readThroughOnOpen}
-              onReadThrough={onReadThrough}
-              readOnly={readOnly}
-              kept={kept}
-              {...(carriedCalls ? { carriedCalls } : {})}
-              older={older}
-              {...(newer ? { newer } : {})}
-              {...(stopped ? { stopped } : {})}
-              {...(refusals ? { refusals } : {})}
-              {...((stopped || refusals) && stoppedNotice
-                ? { stoppedNotice }
-                : {})}
-              {...(stopped && pressCarryOn && !disabled
-                ? { onCarryOn: pressCarryOn }
-                : {})}
-              {...(stopped && onSendUnsent && !disabled && !readOnly
-                ? { onSendUnsent }
-                : {})}
-              {...(stopped && stoppedWay && !disabled && !readOnly
-                ? { stoppedWay }
-                : {})}
-              {...(pressContinueStopped && !disabled && !readOnly
-                ? { onContinueStopped: pressContinueStopped }
-                : {})}
-              {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-              {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-              {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-              {...(stopped && onStopResume && !readOnly
-                ? { onStopResume }
-                : {})}
-              working={working}
-              reconnecting={reconnecting}
-              {...(modelFallbacks ? { modelFallbacks } : {})}
-              {...(partsNotLoaded ? { partsNotLoaded } : {})}
-            />
-          </BotMentionable>
+                {...(stopped && pressCarryOn && !disabled
+                  ? { onCarryOn: pressCarryOn }
+                  : {})}
+                {...(stopped && onSendUnsent && !disabled && !readOnly
+                  ? { onSendUnsent }
+                  : {})}
+                {...(stopped && stoppedWay && !disabled && !readOnly
+                  ? { stoppedWay }
+                  : {})}
+                {...(pressContinueStopped && !disabled && !readOnly
+                  ? { onContinueStopped: pressContinueStopped }
+                  : {})}
+                {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+                {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+                {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+                {...(stopped && onStopResume && !readOnly
+                  ? { onStopResume }
+                  : {})}
+                working={working}
+                reconnecting={reconnecting}
+                {...(modelFallbacks ? { modelFallbacks } : {})}
+                {...(partsNotLoaded ? { partsNotLoaded } : {})}
+              />
+            </BotMentionable>
+          </JobStoppedByYou.Provider>
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
