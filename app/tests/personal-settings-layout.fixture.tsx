@@ -32,6 +32,8 @@ import { Route as AccountAccess } from "@/routes/_authed/settings/account-access
 import { Route as Approvals } from "@/routes/_authed/settings/approvals";
 import { Route as EveryBot } from "@/routes/_authed/settings/every-bot";
 import { Route as Notifications } from "@/routes/_authed/settings/notifications";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The personal group's Settings pages in the new design, for personal-settings-layout.test.tsx to
@@ -154,9 +156,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => React.ReactNode;
-
 function Progress() {
   return (
     <PageShell
@@ -169,6 +168,7 @@ function Progress() {
 }
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
+// The other sections' addresses the frame links to, as blank pages inside the same frame.
 const frame = createRoute({
   getParentRoute: () => rootRoute,
   id: "frame",
@@ -176,30 +176,34 @@ const frame = createRoute({
 });
 const page = (path: string, view: () => React.ReactNode = () => null) =>
   createRoute({ getParentRoute: () => frame, path, component: view });
+// A Settings page of the test's own, inside Settings' real frame.
+const setting = (path: string, view: () => React.ReactNode = () => null) =>
+  under(SettingsRoute, { path, component: view });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
       component: () => null,
     }),
+    real(SettingsRoute, { take: [], component: SettingsFrame }),
+    real(EveryBot),
+    real(AccountAccess),
+    real(Notifications),
+    setting("/notifications/progress", Progress),
+    real(Approvals),
+    setting("/"),
+    setting("/providers"),
+    setting("/computer"),
+    setting("/activity"),
+    setting("/vault"),
+    setting("/sessions"),
+    setting("/api-keys"),
+    setting("/organization"),
+    setting("/usage"),
+    setting("/import"),
     frame.addChildren([
-      page("/settings/every-bot", component(EveryBot)),
-      page("/settings/account-access", component(AccountAccess)),
-      page("/settings/notifications", component(Notifications)),
-      page("/settings/notifications/progress", Progress),
-      page("/settings/approvals", component(Approvals)),
-      page("/settings"),
-      page("/settings/providers"),
-      page("/settings/computer"),
-      page("/settings/activity"),
-      page("/settings/vault"),
-      page("/settings/sessions"),
-      page("/settings/api-keys"),
-      page("/settings/organization"),
-      page("/settings/usage"),
-      page("/settings/import"),
       page("/routines"),
       page("/memory"),
       page("/skills"),

@@ -34,14 +34,18 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
+import { Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as Connector } from "@/routes/_authed/_app/connections.$key";
 import { Route as CodingAgents } from "@/routes/_authed/settings/computer_.coding-agents";
 import { Route as Import } from "@/routes/_authed/settings/import";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 import { Route as Vault } from "@/routes/_authed/settings/vault";
 import {
   answerConnectorPagesKeeping,
   CONNECTOR_BOTS,
 } from "./connector-pages-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The personal group's connector pages in the new design, for connector-pages-layout.test.tsx to load
@@ -181,9 +185,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   );
 }) as typeof fetch;
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => React.ReactNode;
-
 /** Opens Bot settings for the Bot, as its card in a conversation does. */
 function OpensBotSettings() {
   const panel = useSidePanel();
@@ -202,29 +203,8 @@ function OpensBotSettings() {
 
 // The connector's page at its real id ("/_authed/_app/connections/$key"), in Settings' frame.
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-const authed = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  component: SettingsFrame,
-});
-const app = createRoute({
-  getParentRoute: () => authed,
-  id: "_app",
-  component: Outlet,
-});
-const connections = createRoute({
-  getParentRoute: () => app,
-  path: "connections",
-  component: Outlet,
-});
-const under = (
-  parent: typeof authed | typeof connections,
-  path: string,
-  view: () => React.ReactNode = () => null,
-) => createRoute({ getParentRoute: () => parent, path, component: view });
-const connector = (
-  Connector as unknown as { update: (options: unknown) => typeof Connector }
-).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
+const page = (parent: unknown, path: string, view: () => React.ReactNode) =>
+  under(parent, { path, component: view });
 const botFrame = createRoute({
   getParentRoute: () => rootRoute,
   id: "bot",
@@ -233,51 +213,45 @@ const botFrame = createRoute({
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    authed.addChildren([
-      app.addChildren([
-        connections.addChildren([
-          under(connections, "/", () => null),
-          under(connections, "/new", AddServerPage),
-          connector,
-          under(connections, "/$key/bots", () => (
-            <ConnectorBotsPage appKey="notion" />
-          )),
-          under(connections, "/$key/tools", () => (
-            <ConnectorToolsPage appKey="notion" />
-          )),
-        ]),
-      ]),
-      under(authed, "/settings/import", component(Import)),
-      under(authed, "/settings/vault", component(Vault)),
-      under(
-        authed,
-        "/settings/computer/coding-agents",
-        component(CodingAgents),
-      ),
-      ...[
-        "/settings",
-        "/settings/every-bot",
-        "/settings/providers",
-        "/settings/computer",
-        "/settings/activity",
-        "/settings/account-access",
-        "/settings/notifications",
-        "/settings/approvals",
-        "/settings/sessions",
-        "/settings/api-keys",
-        "/settings/organization",
-        "/settings/usage",
-        "/reconnect",
-        "/routines",
-        "/memory",
-        "/skills",
-        "/chief-of-staff/settings",
-        "/bots",
-        "/artifacts",
-        "/admin",
-      ].map((path) => under(authed, path)),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AuthedRoute, { take: [], component: SettingsFrame }),
+    page(AppRoute, "/connections/", () => null),
+    page(AppRoute, "/connections/new", AddServerPage),
+    real(Connector, { take: "all" }),
+    page(AppRoute, "/connections/$key/bots", () => (
+      <ConnectorBotsPage appKey="notion" />
+    )),
+    page(AppRoute, "/connections/$key/tools", () => (
+      <ConnectorToolsPage appKey="notion" />
+    )),
+    real(Import),
+    real(Vault),
+    real(CodingAgents),
+    // Stand-ins for the other pages Settings' frame links to, under Settings' own layout.
+    ...[
+      "/",
+      "/every-bot",
+      "/providers",
+      "/computer",
+      "/activity",
+      "/account-access",
+      "/notifications",
+      "/approvals",
+      "/sessions",
+      "/api-keys",
+      "/organization",
+      "/usage",
+    ].map((path) => page(SettingsRoute, path, () => null)),
+    ...[
+      "/reconnect",
+      "/routines",
+      "/memory",
+      "/skills",
+      "/chief-of-staff/settings",
+      "/bots",
+      "/artifacts",
+      "/admin",
+    ].map((path) => page(AuthedRoute, path, () => null)),
     botFrame.addChildren([
       createRoute({
         getParentRoute: () => botFrame,

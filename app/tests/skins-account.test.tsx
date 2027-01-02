@@ -12,7 +12,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -43,6 +42,7 @@ import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { BOT_ATTENTION_PATH, BOTS_PATH } from "./bots-api";
 import { CONVERSATIONS_PATH } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -335,8 +335,8 @@ test("a sign-out the server refused keeps the skin", async () => {
 
 /*
  * `_authed/_app` and `/s/$screen` exactly as the app registers them: the active skin's Frame around
- * the page, and its own screen at `/s/<key>`. The route ids match the file routes', so the screen
- * route's own `Route.useParams()` resolves here as it does in the app.
+ * the page, and its own screen at `/s/<key>`, under their real ids (tests/real-route-ids.ts), so the
+ * screen route's own `Route.useParams()` resolves here as it does in the app.
  */
 function renderApp(path: string) {
   const root = createRootRoute({
@@ -347,29 +347,11 @@ function renderApp(path: string) {
       </>
     ),
   });
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "_app",
-    getParentRoute: () => authed,
-    component: AppRoute.options.component,
-  });
-  const home = createRoute({
-    path: "/",
-    getParentRoute: () => app,
-    component: HomeRoute.options.component,
-  });
-  const screen = createRoute({
-    path: "s/$screen",
-    getParentRoute: () => app,
-    component: ScreenRoute.options.component,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([app.addChildren([home, screen])]),
+    routeTree: routeTreeWith(root, [
+      real(AppRoute),
+      real(HomeRoute),
+      real(ScreenRoute),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });

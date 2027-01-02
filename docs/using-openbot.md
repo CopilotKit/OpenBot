@@ -91,8 +91,10 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
 Bot it goes to (see **Send from Home** in [Your chat with a Bot, and its
-subthreads](#your-chat-with-a-bot-and-its-subthreads)). If you have no Bots yet, **Explore Bots**
-under the box opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that
+subthreads](#your-chat-with-a-bot-and-its-subthreads)). Home shows no Bots under the box: to find
+one, press **Workspace** at the top right, then **Explore Bots** (see [Workspace, and Explore Bots
+from anywhere](#workspace-and-explore-bots-from-anywhere)). If you have no Bots yet, **Explore Bots**
+under the box opens it too. The greeting and a Bot's starter tasks are in your chat with that
 Bot while it is empty. **OpenBot for Business** is in your account menu, at the bottom of the left
 edge, and what is working now shows as a dot on the Bot's button at the left edge and in the Inbox.
 
@@ -174,7 +176,19 @@ settings**, and that Bot's tasks and routines. Type two characters or more and i
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name, or another word for them,
 matches: **brief**, **morning brief**, **needs you** or **to-dos** finds **Inbox**, where your morning
-brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more.
+
+Typing also finds the other places Settings and Bot settings hold, each under its name and the words
+people use for it, and only where you can open it: **Home**, **Workspace**, **Billing** ("payment
+methods"), **Usage** ("run usage"), **Connectors** ("global connectors"), **Add a card** (an admin
+whose Bots wait for a card), **Import** ("chatgpt", "history"), **Help**, **Notifications**,
+**Approvals**, **AI providers** ("model connections"), **Where you're signed in** ("signed-in
+devices"), **Invitations**, **Every Bot**, and for an admin **Monthly spend** ("budget"), **Support
+access** and **Admin settings**. For the Bot you're looking at: its **Proactivity** ("proactive
+checks"), its settings, its **Plugins** and its **Computer**; in a conversation, its **Files and
+links**. **Enter focus mode** (or **Exit focus mode**) hides the sidebars as Shift+⌘B or
+Shift+Ctrl+B does, **Keyboard shortcuts** opens them in Help, and **New Bot** ("create bot") starts
+a new Bot. A conversation found by its first
 message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
 and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
 usual.
@@ -3691,10 +3705,12 @@ folds away on its own, without a line.
 hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
 under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
-for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
+for work a Bot took on, the name of that work. Until it has one, it shows your first words, or, for a conversation
+you share with others, who else is in it and you ("Jordan Rivera, General Assistant, and you"), or **New subthread**,
 never a message a Bot sent. Swipe a row left to
-show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**. On your phone, the search at the top of **Subthreads** (**Search Bots
+show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds.
+Open search to see **Show only**: tick **Shared** for the conversations you share with other people or other Bots,
+and **Archived** for the ones you archived. On your phone, the search at the top of **Subthreads** (**Search Bots
 and subthreads**) finds the same things as Search on the web: the Bots whose name matches, then, under
 **Conversations**, your chat with a Bot as well as your subthreads. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an

@@ -16,7 +16,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { GALLERY as ACTIVITY } from "@/components/gallery/activity";
 import { GALLERY as TABLE } from "@/components/gallery/table";
 import { agentKeys } from "@/lib/agents/queries";
@@ -24,6 +23,7 @@ import * as gallery from "@/lib/copilot/gallery-registry";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -208,11 +208,14 @@ async function renderPage(
     { id: BOT, name: "Personal Assistant" },
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
-  const Page = (edition === "personal" ? ActivityRoute : AdminAuditRoute)
-    .options.component as ComponentType;
+  const personal = edition === "personal";
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [
+      real(personal ? ActivityRoute : AdminAuditRoute),
+    ]),
+    history: createMemoryHistory({
+      initialEntries: [personal ? "/settings/activity" : "/admin/audit"],
+    }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

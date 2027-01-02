@@ -1,9 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Link,
   Outlet,
@@ -23,6 +21,7 @@ import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in app in its real frame (LiveUpdates holds the conversation events socket, as on every
@@ -34,15 +33,15 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
 
-const gate = AuthedRoute.options;
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  beforeLoad: gate.beforeLoad,
-  pendingComponent: gate.pendingComponent,
-  errorComponent: gate.errorComponent,
-  pendingMs: gate.pendingMs,
-  pendingMinMs: gate.pendingMinMs,
+/** The app's sign-in gate (`_authed`, under its real id), around the frame of this page's own. */
+const authedRoute = real(AuthedRoute, {
+  take: [
+    "beforeLoad",
+    "pendingComponent",
+    "errorComponent",
+    "pendingMs",
+    "pendingMinMs",
+  ],
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <LiveUpdates />
@@ -67,7 +66,7 @@ const authedRoute = createRoute({
       </SidebarInset>
     </SidebarShell>
   ),
-} as never) as unknown as AnyRoute;
+});
 
 function Home() {
   return <h1 className="font-medium text-2xl">Home</h1>;
@@ -86,19 +85,13 @@ const router = createRouter({
   context: { queryClient },
   parseSearch: parseSearchText,
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: Home,
-      } as never) as unknown as AnyRoute,
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/channel/$channelId",
-        component: Conversation,
-      } as never) as unknown as AnyRoute,
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    authedRoute,
+    under(AuthedRoute, { path: "/", component: Home }),
+    under(AuthedRoute, {
+      path: "/channel/$channelId",
+      component: Conversation,
+    }),
   ]),
 });
 

@@ -21,6 +21,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { BOT_GRANTS_READ_PATH } from "./bot-grants-api";
 import { CONVERSATIONS_PATH, problem, ROUTE_PATH } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 
 await drawHomeWithoutSidebarToggle();
 
@@ -97,13 +98,8 @@ function renderHome(queryClient: QueryClient, entry = "/") {
   // Home and the placeholder it opens on send, so a start that fails behind the placeholder comes
   // back to a freshly mounted home page, as it does in the app.
   const rootRoute = createRootRoute({ component: Outlet });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",

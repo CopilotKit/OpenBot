@@ -4,19 +4,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { Route as ArcadeRoute } from "@/routes/_authed/admin/plugins/arcade";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import {
   APP_SETUP_PATH,
   answerAppsApi,
   type TodayDirectoryApp,
 } from "./apps-api";
 import fixture from "./fixtures/arcade-catalogue.json";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * THE MEASURED LINES, ON A SCREEN SOMEBODY CAN REACH.
@@ -75,44 +76,14 @@ function airtableFromFixture(): TodayDirectoryApp {
   };
 }
 
-/*
- * Capture and restore of the exported `Route` singleton, verbatim from
- * `composio-route-plugins-error.test.tsx` and for the reason recorded there: `.update()` merges into
- * the live object and nothing re-runs `init()` on a replay.
- */
-const originalOptions = { ...ArcadeRoute.options };
-afterEach(() => {
-  Object.assign(ArcadeRoute.options, originalOptions);
-});
-
 function renderDirectory() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => <p>the plugins index</p>,
-  });
-  const wired = (
-    ArcadeRoute as unknown as {
-      update: (options: unknown) => typeof ArcadeRoute;
-    }
-  ).update({
-    id: "/plugins/arcade",
-    path: "/plugins/arcade",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([adminRoute.addChildren([pluginsRoute, wired])]),
+  const tree = routeTreeWith(rootRoute, [
+    under(AdminRoute, {
+      path: "/plugins/",
+      component: () => <p>the plugins index</p>,
+    }),
+    real(ArcadeRoute, { take: "all" }),
   ]);
   const router = createRouter({
     routeTree: tree,

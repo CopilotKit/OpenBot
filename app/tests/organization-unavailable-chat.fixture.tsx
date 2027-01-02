@@ -8,7 +8,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BotsPanel } from "@/components/app-sidebar/bots-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -30,6 +29,8 @@ import { queryClient } from "@/query-client";
 import { Route as BotRoute } from "@/routes/_authed/_app/bot";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The app as organization-unavailable-chat.test.tsx loads it in a browser: a conversation with a
@@ -148,27 +149,12 @@ const rootRoute = createRootRoute({
 
 /*
  * The Bot's page reads its search through its own route (`Route.useSearch()`), by the id the app's
- * route tree gives it, so it sits under the same two pathless layouts here: `/_authed/_app/bot`.
+ * route tree gives it, so it and Home sit at their real ids (real-route-ids.ts).
  */
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-});
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-});
-const Audit = AuditRoute.options.component as () => ReactNode;
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  routeTree: routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",
@@ -190,30 +176,16 @@ const router = createRouter({
         />
       ),
     }),
-    authedRoute.addChildren([
-      appRoute.addChildren([
-        createRoute({
-          getParentRoute: () => appRoute,
-          path: "bot",
-          validateSearch: (search: Record<string, unknown>) =>
-            (
-              BotRoute.options.validateSearch as (
-                search: Record<string, unknown>,
-              ) => { agent?: string; watch?: boolean }
-            )(search),
-          component: BotRoute.options.component as () => ReactNode,
-        }),
-      ]),
-    ]),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/admin/audit",
+    real(BotRoute, { take: ["validateSearch", "component"] }),
+    // Admin's frame here is the scrolling column the audit log sits in.
+    real(AdminRoute, {
       component: () => (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <Audit />
+          <Outlet />
         </div>
       ),
     }),
+    real(AuditRoute),
   ]),
 });
 

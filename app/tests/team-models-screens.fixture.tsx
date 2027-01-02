@@ -8,7 +8,6 @@ import {
   RouterProvider,
   useParams,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
@@ -19,7 +18,9 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ProvidersRoute } from "@/routes/_authed/admin/providers";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as AdminTeamsRoute } from "@/routes/_authed/admin/teams";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * A team's page with its Models row, Admin, AI providers with the teams that have a list of their
@@ -33,9 +34,6 @@ import { Route as AdminTeamsRoute } from "@/routes/_authed/admin/teams";
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 function AdminTeamDetail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };
   return <TeamDetailPage key={teamId} shell="admin" teamId={teamId} />;
@@ -47,21 +45,6 @@ function TeamDetail() {
 }
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
 
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -78,14 +61,23 @@ const appRoute = createRoute({
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin/providers", component(ProvidersRoute)),
-      // Admin's own Activity, with its recording controls under the log.
-      admin("/admin/audit", component(AuditRoute)),
-      admin("/admin/teams", component(AdminTeamsRoute)),
-      admin("/admin/teams/$teamId", AdminTeamDetail),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // Admin's frame, as `admin/route.tsx` draws it.
+    real(AdminRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(ProvidersRoute),
+    // Admin's own Activity, with its recording controls under the log.
+    real(AuditRoute),
+    real(AdminTeamsRoute),
+    under(AdminRoute, { path: "/teams/$teamId", component: AdminTeamDetail }),
     appRoute.addChildren([
       createRoute({
         getParentRoute: () => appRoute,
