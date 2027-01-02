@@ -24,7 +24,7 @@ const style = styler({ settle: "still" });
  * and it opens no live connection beyond what the frame opens in the default skin. In a Bot's main
  * chat and in a subthread, each skin has one head: the screen is named once, by the skin's own bar
  * where that names it or else by the conversation's head, which is one row under the bar. Settings
- * offers Appearance without controls for the old frame and its Conversations list.
+ * offers Appearance, the Skin picker and the conversation list's choices in every skin.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/skins-redesign.test.tsx
  *
@@ -1034,7 +1034,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
     }, 60_000);
 
   for (const engine of engines)
-    test(`${engine}: General offers Appearance without controls for the old sidebar or skin`, async () => {
+    test(`${engine}: General offers Appearance, Skin and the conversation list in every skin`, async () => {
       for (const id of SKIN_IDS) {
         const page = await open(
           engine,
@@ -1067,14 +1067,22 @@ describe.skipIf(!asked)("skins in the new design", () => {
               }),
             ).toBe("pointer");
           }
-          for (const name of [
-            "Skin",
-            "Conversation list",
-            "Message list emphasis",
-          ])
-            await expectSettled(() =>
-              page.getByRole("combobox", { name }).count(),
-            ).toBe(0);
+          // Every skin keeps the way back out of it, and the list's choices, beside Appearance.
+          await expectSettled(() =>
+            page.getByRole("combobox", { name: "Skin" }).count(),
+          ).toBe(1);
+          await expectSettled(() =>
+            page
+              .getByRole("group", { name: "Conversation list" })
+              .getByRole("button", { pressed: true })
+              .count(),
+          ).toBe(1);
+          // Compact, where everybody starts, asks no emphasis; today's preview of the old row isn't drawn.
+          await expectSettled(() =>
+            page
+              .getByRole("combobox", { name: "Message list emphasis" })
+              .count(),
+          ).toBe(0);
           await expectSettled(() =>
             page.locator('[aria-label="Message list preview"]').count(),
           ).toBe(0);
