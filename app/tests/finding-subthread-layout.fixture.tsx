@@ -32,16 +32,16 @@ const ITEM = "item_trial";
 const TITLE = "Fix the trial length in the launch analysis";
 
 /**
- * `?scene=failed`: the same subthread whose turn never named the finding and couldn't finish (staging,
- * E2E 277): nothing said in it, headed by the finding from its task's link, with Try again.
- * `?scene=refused`: the turn named the finding, then couldn't finish (the AI provider's 400, staging
- * E2E 297): the finding heads it as usual, and Couldn't finish, with Try again, sits over the box.
+ * `?scene=failed`: the same subthread whose turn never named the finding and couldn't finish (seen in
+ * real use): nothing said in it, headed by the finding from its task's link, with Try again.
+ * `?scene=refused`: the turn named the finding, then couldn't finish (the AI provider's 400, seen in
+ * real use): the finding heads it as usual, and Couldn't finish, with Try again, sits over the box.
  */
 const scene = new URLSearchParams(location.search).get("scene");
 const failedScene = scene === "failed";
 const refusedScene = scene === "refused";
 /**
- * `?scene=itemfailed`: where the item became no task (task threads off, staging E2E 302): the turn
+ * `?scene=itemfailed`: where the item became no task (task threads off): the turn
  * Work on it started named the finding and couldn't finish, and the server put the item back on the
  * lists with why (`workFailure`). Couldn't finish, with Try again, sits over the box, read from the
  * item.
@@ -49,7 +49,7 @@ const refusedScene = scene === "refused";
 const itemFailedScene = scene === "itemfailed";
 
 /**
- * `?scene=helper`: a helper's thread, as staging drew it (candidate 290): a task General Assistant
+ * `?scene=helper`: a helper's thread, as it was drawn in real use: a task General Assistant
  * handed out of its main chat, run by its built-in agent, named OpenBot. It opens with the app's own
  * line for the task, drawn as the Bot's request "sent by General Assistant", then the Bot's answer.
  */

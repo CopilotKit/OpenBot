@@ -33,6 +33,7 @@ import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
+import { answerLine } from "@/lib/channels/unsent";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { isPlainClick } from "@/lib/link-clicks";
@@ -647,7 +648,7 @@ function ReplyBox({
       </div>
       {send.error ? (
         <p className="plan-reason" role="alert">
-          {failureSaid(send.error)}
+          {failureSaid(answerLine(send.error))}
         </p>
       ) : null}
     </>

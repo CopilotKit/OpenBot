@@ -74,7 +74,7 @@ const BOT = {
   framework: "LangChain",
 };
 
-const CHANNEL = {
+export const CHANNEL = {
   id: CHANNEL_ID,
   name: "Cycle Scout",
   agentIds: [BOT_ID],
@@ -179,12 +179,27 @@ function replayed(): unknown[] {
   ];
 }
 
-export function coldLoadScene({ eventsSocket }: { eventsSocket: boolean }) {
+export function coldLoadScene({
+  eventsSocket,
+  answer,
+  offers,
+}: {
+  eventsSocket: boolean;
+  /** More the deployment offers, by getDeployment's own field (`mainConversations`...). */
+  offers?: Record<string, boolean>;
+  /** Reads a test answers itself, before the scene's own: undefined for the scene's. */
+  answer?: (method: string, url: URL) => Response | undefined;
+}) {
   let asked: Asked[] = [];
   let opened = 0;
   let gateway: ReturnType<typeof Bun.serve>;
   const originalFetch = globalThis.fetch;
-  const world: World = { scene: "inbox", usedUp: false, redesign: true };
+  const world: World = {
+    scene: "inbox",
+    usedUp: false,
+    redesign: true,
+    ...(offers ? { offers } : {}),
+  };
   const fromSpec = specAnswers();
 
   /** What the Bot's chat reads that the frame's world doesn't answer. */
@@ -258,14 +273,15 @@ export function coldLoadScene({ eventsSocket }: { eventsSocket: boolean }) {
       await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
       return json({ messages: STORED });
     }
-    const answer =
+    const answered =
+      answer?.(method, url) ??
       answerChat(method, url) ??
       answerFrame(world, method, url, init) ??
       fromSpec(method, url) ??
       json({ type: "about:blank", status: 404, code: "NOT_FOUND" }, 404);
-    if (trace && answer.status >= 400)
-      console.log(`unanswered ${answer.status} ${method} ${url.pathname}`);
-    return answer;
+    if (trace && answered.status >= 400)
+      console.log(`unanswered ${answered.status} ${method} ${url.pathname}`);
+    return answered;
   }
 
   /** Every socket the page opens reaches the stand-in, the app's own moved from the page's address. */
@@ -353,6 +369,8 @@ export function coldLoadScene({ eventsSocket }: { eventsSocket: boolean }) {
   return {
     /** Every request the page sent since it was opened, in order. */
     asked: (): readonly Asked[] => asked,
+    /** Now, on the clock each request's `at` is on: since the page was opened. */
+    since: () => performance.now() - opened,
     sleep,
     /** The app as it ships, opened cold at the Bot's chat, once its last reply is on screen. */
     async openCold() {

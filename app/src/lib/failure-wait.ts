@@ -8,7 +8,7 @@ import { askAgainAfterMs } from "@/lib/load-failure";
  * again by itself outside TanStack Query (a store with a timer of its own), as the query client's
  * retry rule is for every query (`query-client.ts`).
  *
- * FOUND ON STAGING (build 333, 1 Jan 2027): the Bot's computer's "who has control" read answered
+ * SEEN IN REAL USE (1 Jan 2027): the Bot's computer's "who has control" read answered
  * every failure by asking again a second later, for as long as the conversation stayed open. A
  * computer that could not be reached was asked 60 times a minute from one tab, and a 429 ("You're
  * sending more requests than OpenBot can take at once. Try again in a second.") was asked again

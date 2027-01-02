@@ -14,7 +14,7 @@ setDefaultTimeout(15_000);
  * UI envelope (`forwardedProps.copilotkit.ui`, from which the runtime offers `render_ui` and
  * `read_ui_guide`). In AG-UI the tools a client offers go on the run it sends (`RunAgentInput.tools`).
  *
- * FOUND IN THE 1.5 END-TO-END TEST (candidate 256): the redesign sent New Subthread's first message,
+ * SEEN IN REAL USE: the redesign sent New Subthread's first message,
  * and Home's message into a main chat, by that send, so in a subthread a Bot was offered 36 tools to
  * the main chat's 42, and couldn't draw in the canvas or the chat, show an approval card, or ask with
  * choices or a form, for built-in Bots and Bots connected over AG-UI alike.

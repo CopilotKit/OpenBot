@@ -108,7 +108,7 @@ test("a task's opening says which Bot sent it and leads back to the conversation
     conversationId: "channel_main",
   });
   /*
-   * Run by one of its agents, as staging's helper was (candidate 290, "sent by General Assistant to
+   * Run by one of its agents, as a helper was in real use ("sent by General Assistant to
    * OpenBot"): the Bot sent the work to itself, so the line names only that Bot, never the agent as
    * if another Bot had been sent it.
    */

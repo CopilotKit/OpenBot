@@ -141,6 +141,11 @@ export type SubthreadMenuInput = {
   routine: boolean;
   /** The server keeps the person's own order, so it archives. */
   archive: boolean;
+  /**
+   * A shared conversation or a group: no Move to… and no Schedule a routine, as the web app's group options leave them
+   * out (a routine runs into a conversation with one Bot, and a shared one is never moved).
+   */
+  group?: boolean;
 };
 
 /** The subthread's own rows of the design's bar menu (`conversationMenu`), after Back to {Bot} and Add people. */
@@ -156,7 +161,9 @@ export function subthreadMenu(
       task: input.task,
       // A subthread is never a Bot's main chat.
       main: false,
-    }) && !input.botDrives;
+    }) &&
+    !input.botDrives &&
+    input.group !== true;
   const items: (MenuItem<SubthreadMenuId> | false)[] = [
     starter && { id: "rename", title: "Rename", image: "pencil", group: 1 },
     input.pinned !== undefined && {
@@ -171,7 +178,7 @@ export function subthreadMenu(
       image: "arrow.right",
       group: 1,
     },
-    {
+    input.group !== true && {
       id: "schedule",
       title: input.routine ? "Edit routine" : "Schedule a routine",
       image: "repeat",

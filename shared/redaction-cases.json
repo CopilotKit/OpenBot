@@ -350,9 +350,14 @@
     "keepingIds": "Error: Couldn't start a conversation."
   },
   {
-    "input": "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
-    "redacted": "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
-    "keepingIds": "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot."
+    "input": "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    "redacted": "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+    "keepingIds": "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again."
+  },
+  {
+    "input": "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+    "redacted": "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+    "keepingIds": "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot."
   },
   {
     "input": "Set-Cookie: better-auth.session_token=abc123.def456; Path=/; HttpOnly",
