@@ -71,7 +71,6 @@ import {
   serverSearch,
   TRAIT_LABEL,
 } from "@/lib/search/queries";
-import { readSettled } from "@/lib/settled-read";
 import { SearchBotFilter } from "./search-bot-filter";
 import { searchMenuEscape } from "./search-menu-escape";
 import { usePlanOpeners } from "./search-menu-openers";
@@ -678,7 +677,7 @@ export function SearchMenuBody({
 
   const searchPending =
     listsConversations &&
-    (settling || !readSettled(conversations) || conversations.isFetching);
+    (settling || conversations.isPending || conversations.isFetching);
   const searchFailed = listsConversations && !settling && conversations.isError;
   const answered =
     !settling &&

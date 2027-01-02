@@ -1809,7 +1809,7 @@ export function useOffersSkillsNarrowingPreview(): boolean | undefined {
  */
 export function useOffersAppsNarrowingPreviewFirstTeams(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.appsNarrowingPreviewFirstTeams === true;
 }
 

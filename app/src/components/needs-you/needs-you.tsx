@@ -20,7 +20,6 @@ import {
   proactiveSuggestionsQueryOptions,
 } from "@/lib/proactive";
 import { readFailure } from "@/lib/read-failure";
-import { readSettled } from "@/lib/settled-read";
 import { type ListedTask, onTheBoard, orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 
@@ -69,7 +68,7 @@ export function useNeedsYou(agentId?: string) {
     Date.now(),
   );
   return {
-    pending: !readSettled(suggestions) || !readSettled(taskList),
+    pending: suggestions.isPending || taskList.isPending,
     error: suggestions.error ?? taskList.error,
     /** Each source's own failure, so a board can say which part may be missing and retry only it. */
     failures: {

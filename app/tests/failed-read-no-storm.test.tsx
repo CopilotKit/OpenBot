@@ -191,7 +191,8 @@ function serve(failure: Failure, fails: (path: string) => boolean) {
   queryClient.setQueryData(redesignQueryOptions().queryKey, true);
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://127.0.0.1:53114");
-    const failing = fails(url.pathname);    const key = `${(init?.method ?? "GET").toUpperCase()} ${url.pathname}${url.search}`;
+    const failing = fails(url.pathname);
+    const key = `${(init?.method ?? "GET").toUpperCase()} ${url.pathname}${url.search}`;
     const served =
       url.pathname === DEPLOYMENT
         ? NativeResponse.json({ ...deploymentBody(), redesign: true })

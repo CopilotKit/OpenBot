@@ -31,7 +31,6 @@ import {
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
-import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { connectorBack } from "./connector-access";
 
@@ -51,7 +50,7 @@ function useConnector(appKey: string) {
     connections.data?.connections ?? [],
   ).find((row) => row.serverId === appKey);
   return {
-    pending: !readSettled(apps) || !readSettled(connections),
+    pending: apps.isPending || connections.isPending,
     error: apps.error ?? connections.error,
     server,
     connection,

@@ -126,12 +126,14 @@ function OpenBotSettingsAt({
     enabled: connector !== undefined,
   });
   const done = useRef(false);
+  const folderRead = readSettled(folder);
+  const appRead = readSettled(app);
 
   useEffect(() => {
     if (done.current) return;
     if (needsName && name === undefined && !bot.error) return;
-    if (skillSlug && !readSettled(folder)) return;
-    if (connector && !readSettled(app)) return;
+    if (skillSlug && !folderRead) return;
+    if (connector && !appRead) return;
     done.current = true;
     reopen(() => {
       const underSetup = skillSlug !== null || newSkill === true;
@@ -183,12 +185,12 @@ function OpenBotSettingsAt({
     item,
     newSkill,
     connector,
-    app.isPending,
+    appRead,
     app.data?.displayName,
     skillFile,
     skillSlug,
     skillTitle,
-    folder.isPending,
+    folderRead,
     panel,
     plan,
     at,

@@ -33,7 +33,6 @@ import {
 } from "@/lib/organizations/queries";
 import { receivedInvitationLine } from "@/lib/organizations/words";
 import { searchTextEntry } from "@/lib/search-text";
-import { readSettled } from "@/lib/settled-read";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -143,7 +142,8 @@ function AcceptInviteScreen() {
     (person === null || !organizationId || accepted)
       ? hostedSignInAddress(window.location.origin, carried.invitation)
       : null;
-  const decided = readSettled(signIn) && readSettled(me);
+  // not a gate: the page below draws its own failure from `.error`.
+  const decided = !signIn.isPending && !me.isPending;
 
   useEffect(() => {
     if (decided && leaveFor) window.location.replace(leaveFor);
@@ -274,7 +274,7 @@ function SignedInInvitation({
       </AcceptInviteFrame>
     );
 
-  if (!readSettled(invitations) || !readSettled(mine)) return null;
+  if (invitations.isPending || mine.isPending) return null;
 
   /*
    * Either read refused, with nothing to go on: said in the server's own sentence (a hold or a busy

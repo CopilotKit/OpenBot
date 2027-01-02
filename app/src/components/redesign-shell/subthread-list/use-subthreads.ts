@@ -16,7 +16,6 @@ import {
   subthreadListQueryOptions,
   useMainChats,
 } from "@/lib/deployment/queries";
-import { readSettled } from "@/lib/settled-read";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 import {
   DRIVER_FILTERS,
@@ -231,8 +230,8 @@ export function useSubthreads(
     pending:
       !known ||
       !shown.ready ||
-      !readSettled(query) ||
-      (addsShared && !readSettled(plain)),
+      query.isPending ||
+      (addsShared && plain.isPending),
     error: query.error ?? (addsShared ? plain.error : null),
     rows,
     hasMore: query.hasNextPage || moreShared,

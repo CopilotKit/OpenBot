@@ -22,18 +22,22 @@ setDefaultTimeout(30_000);
  * (lib/settled-read.ts): once answered or failed it stays so while the read is asked again. Two
  * rules, over app/src and mobile/src:
  *
- * 1. A readiness value (a variable or property named ready, settled, loaded, decided, answered,
- *    known or pending, or ending so) or an early return of nothing (`if (…) return;`,
- *    `return undefined`, or `return null` inside a `use…` hook) never reads `.isPending` or compares
- *    `.status` with "pending" on a read the file binds from `useQuery` / `useInfiniteQuery` (and
- *    their Suspense kin). A mutation's `isPending` is "saving", not readiness, and isn't read.
+ * 1. A gate's answer (a variable or property named ready, settled, loaded, decided, answered or
+ *    known, or ending so) or a hook's "not yet" (`if (…) return`, `return undefined` or
+ *    `return null` inside a `use…` function) never reads `.isPending` or compares `.status` with
+ *    "pending" on a read the file binds from `useQuery` / `useInfiniteQuery` (and their Suspense
+ *    kin). A mutation's `isPending` is "saving", not readiness, and isn't read. A page's own
+ *    placeholder, which shows its failure from `.error` (TanStack clears `error` while it asks a
+ *    failed read again, so on `readSettled` such a page would draw neither placeholder nor failure
+ *    for that moment), says so beside it: `// not a gate: <why>`.
  * 2. An effect that asks the server again (`refetch`, `refetchQueries`, `invalidateQueries`,
  *    `fetchQuery`, `prefetchQuery`, `ensureQueryData`, `resetQueries`) never runs on a read's
  *    readiness (`isPending`, `status`, `isError`, `error`, `ready`, `settled` …) unless it is the
  *    read's own planned retry, said beside it: `// planned retry: <why>`.
  *
- * WHAT IT CAN'T CATCH. A component's own render branch (`if (read.isPending) return <Skeleton/>`,
- * the pattern TanStack's docs show, which at worst blinks while a failed read is asked again); a
+ * WHAT IT CAN'T CATCH. A component's own render branch or `pending` placeholder
+ * (`if (read.isPending) return <Skeleton/>`, the pattern TanStack's docs show, which at worst blinks
+ * while a failed read is asked again, and which the shared `retryOnMount` rule keeps from looping); a
  * read handed through a parameter, a `useQueries` list or another hook, or kept under another name
  * (`{ pending: q.isPending }` under a name outside the list); readiness worked out in another file
  * and passed in; a gate that reads `fetchStatus` or `isLoading` alone; and an effect whose deps
@@ -53,8 +57,14 @@ const IS_SOURCE = /\.tsx?$/;
 const IS_TEST = /\.(test|spec|probe)\.tsx?$/;
 const MARKER = "planned retry:";
 
+/*
+ * A gate's answer: whether what it guards may be drawn or acted on. Not `pending`: that is a page's
+ * placeholder, drawn until its read is in, beside its own failure from `.error` (see the note on
+ * render branches below).
+ */
 const READINESS_NAME =
-  /^(is)?(ready|settled|loaded|decided|answered|known|pending)$|(Ready|Settled|Loaded|Decided|Answered|Known|Pending)$/;
+  /^(ready|settled|loaded|decided|answered|known)$|(Ready|Settled|Loaded|Decided|Answered|Known)$/;
+const NOT_A_GATE = "not a gate:";
 /*
  * What turns over as a failed read is asked again. Not `isFetching` (an effect that waits while a
  * request is in flight is not asking because of it) and not `known` (often "the organization is
@@ -86,7 +96,11 @@ function* sourceFiles(path: string): Generator<string> {
   }
 }
 
-export type Finding = { file: string; line: number; rule: "pending" | "effect" };
+export type Finding = {
+  file: string;
+  line: number;
+  rule: "pending" | "effect";
+};
 
 /** The name of the function a node sits in, if it has one. */
 function enclosingFunctionName(node: ts.Node): string | undefined {
@@ -108,8 +122,7 @@ function readinessHolder(node: ts.Node): boolean {
   for (let at: ts.Node = node; at.parent; at = at.parent) {
     const parent = at.parent;
     if (
-      (ts.isVariableDeclaration(parent) ||
-        ts.isPropertyAssignment(parent)) &&
+      (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent)) &&
       parent.initializer === at
     )
       return (
@@ -136,11 +149,14 @@ function notYetReturn(node: ts.Node): boolean {
         ? parent.thenStatement.statements[0]
         : parent.thenStatement;
       if (!then || !ts.isReturnStatement(then)) return false;
+      // A hook that answers "not yet": nothing, undefined or null.
+      if (!/^use[A-Z]/.test(enclosingFunctionName(parent) ?? "")) return false;
       const value = then.expression;
-      if (!value || (ts.isIdentifier(value) && value.text === "undefined"))
-        return true;
-      const hook = /^use[A-Z]/.test(enclosingFunctionName(parent) ?? "");
-      return hook && value.kind === ts.SyntaxKind.NullKeyword;
+      return (
+        !value ||
+        (ts.isIdentifier(value) && value.text === "undefined") ||
+        value.kind === ts.SyntaxKind.NullKeyword
+      );
     }
     if (ts.isBlock(parent) || ts.isSourceFile(parent)) return false;
   }
@@ -183,10 +199,10 @@ export function gateFindings(file: string, text: string): Finding[] {
   const lines = text.split("\n");
   const lineOf = (node: ts.Node) =>
     source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-  const markedAt = (node: ts.Node): boolean => {
+  const markedAt = (node: ts.Node, marker = MARKER): boolean => {
     const start = lineOf(node) - 1;
     const near = lines.slice(Math.max(0, start - 3), start + 1).join("\n");
-    return near.includes(MARKER);
+    return near.includes(marker);
   };
   const queries = queryNames(source);
   const findings: Finding[] = [];
@@ -258,7 +274,11 @@ export function gateFindings(file: string, text: string): Finding[] {
   };
 
   const visit = (node: ts.Node) => {
-    if (pendingRead(node) && (readinessHolder(node) || notYetReturn(node)))
+    if (
+      pendingRead(node) &&
+      (readinessHolder(node) || notYetReturn(node)) &&
+      !markedAt(node, NOT_A_GATE)
+    )
       findings.push({ file, line: lineOf(node), rule: "pending" });
     if (
       ts.isCallExpression(node) &&
@@ -318,7 +338,7 @@ test("the scan tells a settled gate from one that reads isPending", () => {
       // 3: the same through readSettled.
       "const settled = readSettled(read);",
       // 4: a mutation's isPending is saving, not readiness.
-      "const save = useMutation(options); const pending = save.isPending;",
+      "const save = useMutation(options); const loaded = save.isPending;",
       // 5-7: a hook that says "not yet" from status.
       "function useThing() {",
       '  if (read.status === "pending") return null;',
@@ -332,21 +352,22 @@ test("the scan tells a settled gate from one that reads isPending", () => {
       "useEffect(() => { void read.refetch(); }, [status]);",
       // 12: an effect on something else.
       "useEffect(() => { void read.refetch(); }, [agentId]);",
-      // 13: a property of a returned object.
+      // 13: a gate's answer, returned.
+      "return { ready: !others.isPending };",
+      // 14: a page's placeholder is not a gate.
       "return { pending: others.isPending };",
-      // 14: an effect that waits for the read, then acts once.
-      "useEffect(() => { if (read.isPending) return; go(); }, [read.isPending]);",
       // 15: a status that is not a read's.
-      'const pending = person.status === "pending";',
+      'const decided = person.status === "pending";',
+      // 16-17: a page's own, said beside it.
+      "// not a gate: the page shows its failure from `.error`.",
+      "const loaded = !read.isPending;",
+      // 18-20: a hook whose effect waits for the read says "not yet" from isPending.
+      "function useOnce() {",
+      "  if (read.isPending) return;",
+      "}",
     ].join("\n"),
   );
-  expect(
-    findings.map((finding) => `${finding.line}: ${finding.rule}`),
-  ).toEqual([
-    "2: pending",
-    "6: pending",
-    "9: effect",
-    "13: pending",
-    "14: pending",
-  ]);
+  expect(findings.map((finding) => `${finding.line}: ${finding.rule}`)).toEqual(
+    ["2: pending", "6: pending", "9: effect", "13: pending", "19: pending"],
+  );
 });

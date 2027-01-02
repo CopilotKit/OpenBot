@@ -13,7 +13,6 @@ import {
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import type { ListBotsScope } from "@/lib/api/generated/model";
 import { loadFailure } from "@/lib/load-failure";
-import { readSettled } from "@/lib/settled-read";
 import { cn } from "@/lib/utils";
 
 /**
@@ -76,7 +75,7 @@ export function useRosterGlance(scope: ListBotsScope): RosterGlance {
     !shown.hasNextPage &&
     !hidden.hasNextPage;
   return {
-    pending: !readSettled(shown) || !readSettled(hidden),
+    pending: shown.isPending || hidden.isPending,
     error: shown.error ?? hidden.error,
     any: shownBots.length > 0 || hiddenBots.length > 0,
     whole: complete ? { shown: shownBots, hidden: hiddenBots } : null,

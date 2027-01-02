@@ -126,11 +126,12 @@ export function DeleteAccountSection() {
 
   // Back from signing in again to delete the account: the dialog opens where they left it.
   // Taken once it is answered either way, so a failed read never sends them back here again.
+  const answered = readSettled(deletion);
   useEffect(() => {
-    if (!readSettled(deletion) || !deletionToResume()) return;
+    if (!answered || !deletionToResume()) return;
     deletionResumed();
     if (deletion.data?.blockers.length === 0) setOpen(true);
-  }, [deletion.isPending, deletion.data]);
+  }, [answered, deletion.data]);
 
   if (!offered || deletion.isPending) return null;
   if (deletion.error && olderOpenBot(deletion.error)) return null;

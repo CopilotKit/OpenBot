@@ -65,8 +65,7 @@ export function useOnboardingFacts(): {
       : support === "supported"
         ? permission !== "denied" && browser.data?.on === false
         : permission === "default";
-  const notificationsPending =
-    support === "supported" && !readSettled(browser);
+  const notificationsPending = support === "supported" && !readSettled(browser);
 
   const reads = [
     me,

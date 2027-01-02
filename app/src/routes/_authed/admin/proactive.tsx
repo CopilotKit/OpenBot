@@ -62,7 +62,6 @@ import {
   enterpriseOverviewQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
-import { readSettled } from "@/lib/settled-read";
 import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
@@ -323,7 +322,7 @@ function Activity({
     ),
     enabled: (metrics.data?.bots.length ?? 0) > 0,
   });
-  const roster = { isPending: !readSettled(counted), data: counted.data };
+  const roster = { isPending: counted.isPending, data: counted.data };
 
   return (
     <PageSection

@@ -22,7 +22,6 @@ import { appPageReads } from "@/lib/connections/open-app-page";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { cloudAppFor } from "@/lib/moves/moved-apps";
 import { markReconnectReturn, useMovedApps } from "@/lib/moves/use-moved-apps";
-import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { ReconnectList } from "./reconnect";
 
@@ -108,7 +107,7 @@ function ReconnectPressed({ appId }: { appId: string }) {
   const catalogue = useQuery({ ...catalogueQueryOptions(), enabled: lookUp });
 
   React.useEffect(() => {
-    if (started.current || !readSettled(apps) || !readSettled(user)) return;
+    if (started.current || apps.isPending || user.isPending) return;
     // Back to the list, whose row says why: the server's own words where it gave them.
     const back = (said?: unknown) =>
       void navigate({
@@ -181,7 +180,7 @@ function ReconnectPressed({ appId }: { appId: string }) {
         },
       );
     }
-    if (!readSettled(directory) || !readSettled(catalogue)) return;
+    if (directory.isPending || catalogue.isPending) return;
     started.current = true;
     if (directory.error || catalogue.error) return back();
     const listed = directory.data.find(

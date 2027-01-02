@@ -19,6 +19,12 @@ import type { QueryStatus } from "@tanstack/react-query";
  * again, until it is answered. When a failed read is asked again at all is the query client's one
  * rule (query-client.ts `retryOnMount`, `retry`), never a gate's: a gate never asks for a read
  * because it is not ready.
+ *
+ * FOR A GATE, NOT A PAGE'S PLACEHOLDER. A gate decides from the data, with a default for a read that
+ * failed. A page that draws its placeholder until a read is in, and its failure from `.error`, keeps
+ * `isPending`: while a failed read is asked again TanStack clears `error`, so on `readSettled` that
+ * page would draw neither for the moment. A gate that tells failure apart reads `readFailed`, never
+ * `.error`, for the same reason.
  */
 export type GateRead = {
   status: QueryStatus;
@@ -37,5 +43,7 @@ export function readSettled(read: GateRead): boolean {
  * is asked again, until an answer comes.
  */
 export function readFailed(read: GateRead): boolean {
-  return readSettled(read) && read.status !== "success" && read.data === undefined;
+  return (
+    readSettled(read) && read.status !== "success" && read.data === undefined
+  );
 }
