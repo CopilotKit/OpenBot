@@ -60,6 +60,20 @@ const cases = [
     value: (answer: unknown) =>
       (answer as { task: { status: string } }).task.status,
   },
+  /*
+   * A job the person took over reads "held" (1.5). No release reads a task's job state (1.4.7 has no
+   * such field: an unknown field, dropped), and the field is an open enum from the start, so a value
+   * this app doesn't know is read as sent and means nothing to say (`jobStateOf`).
+   */
+  {
+    name: "a task's job state",
+    address: `${ORG}/tasks/t_1`,
+    body: newer(getGetTaskResponseMock(), ["task", "jobState"], "paused"),
+    read: () => getTask("default", "t_1"),
+    contract: GetTaskResponse,
+    value: (answer: unknown) =>
+      (answer as { task: { jobState: string } }).task.jobState,
+  },
   {
     name: "a person's role",
     address: `${ORG}/people/me`,
