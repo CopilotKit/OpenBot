@@ -22,14 +22,12 @@ test("an admin's connector requests have the web app's address", () => {
   expect(phone.kindNamed(web.CONNECTOR_REQUESTS)).toBeNull();
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("each kind of update is called what the web app calls it", () => {
+test("each kind of update is called what the web app calls it", () => {
   for (const kind of web.UPDATE_KINDS)
     expect(phone.kindNamed(kind)?.title).toBe(web.KIND_LABEL[kind].title);
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("today's design lists the kinds in the web app's order", () => {
+test("today's design lists the kinds in the web app's order", () => {
   expect(phone.UPDATE_KINDS.map((each) => each.kind)).toEqual([
     ...web.UPDATE_KINDS,
   ]);

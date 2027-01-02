@@ -8,13 +8,13 @@
  * difference is reported to be fixed on the phone.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/react-query";
 import * as webCompose from "../../app/src/components/channels/compose-state";
 import { answersQuestion as webAnswersQuestion } from "../../app/src/components/channels/group-chat";
 import * as webInviteField from "../../app/src/components/channels/invite-field";
 import * as webTurnStreams from "../../app/src/components/channels/use-shared-turn-streams";
 import * as webTyping from "../../app/src/components/channels/use-typing";
 import * as webLeave from "../../app/src/components/shared-conversation/leave-conversation";
+import { subthreadTitle as webSubthreadTitle } from "../../app/src/lib/channels/label";
 import { ClientError } from "../../app/src/lib/client";
 import { deploymentKeys } from "../../app/src/lib/deployment/queries";
 import * as webGroups from "../../app/src/lib/groups";
@@ -38,6 +38,18 @@ import * as phonePeopleWords from "../src/shared-conversation/people-words";
 import * as phoneReply from "../src/shared-conversation/run-reply";
 import * as phoneReads from "../src/shared-conversation/shared-reads";
 import * as phoneWords from "../src/shared-conversation/words";
+
+/*
+ * The web app's own query cache, from the web app's packages: the root's `bun test` runs this file without the phone's
+ * packages installed (mobile/tests/with-packages/run.ts runs the files that need them), so a bare import of the package
+ * from here isn't found.
+ */
+const { QueryClient } = (await import(
+  Bun.resolveSync(
+    "@tanstack/react-query",
+    new URL("../../app/", import.meta.url).pathname,
+  )
+)) as typeof import("@tanstack/react-query");
 
 /** The web app's people, as its groups read them from the same member list. */
 function webPeople(members: readonly ConversationMember[]): GroupPerson[] {
@@ -327,18 +339,38 @@ describe("who is in it, and what each row offers", () => {
   test("leaving a conversation with no name says what the web app says", () => {
     expect(
       phonePeopleWords.leaveConfirmation(
-        phonePeopleWords.conversationCalled(undefined, []),
+        phonePeopleWords.conversationCalled(undefined),
       ).body,
     ).toBe(webLeave.leaveConversationOutcome(undefined));
   });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("leaving a named conversation quotes its name, as the web app does", () => {
+  test("leaving a named conversation quotes its name, as the web app does", () => {
     expect(
       phonePeopleWords.leaveConfirmation(
-        phonePeopleWords.conversationCalled("Q4 planning", ["Grace"]),
+        phonePeopleWords.conversationCalled({
+          summary: "Q4 planning",
+          others: { names: ["Grace"], more: 0 },
+        }),
       ).body,
     ).toBe(webLeave.leaveConversationOutcome("Q4 planning"));
+  });
+
+  test("leaving names the conversation by the title the web app's Leave names it by", () => {
+    // The web app's Leave dialog names it by subthreadTitle (app/src/lib/channels/label.ts), never by its Bots.
+    for (const conversation of [
+      { summary: "  Q4 planning ", others: { names: ["Grace"], more: 0 } },
+      { summary: null, opening: "Plan the offsite", others: undefined },
+      { summary: "", others: { names: ["Grace", "Research"], more: 0 } },
+      { summary: null, others: { names: ["A", "B", "C", "D", "E"], more: 3 } },
+      { summary: null, opening: null },
+    ])
+      expect(
+        phonePeopleWords.leaveConfirmation(
+          phonePeopleWords.conversationCalled(conversation),
+        ).body,
+      ).toBe(
+        webLeave.leaveConversationOutcome(webSubthreadTitle(conversation)),
+      );
   });
 });
 
@@ -565,21 +597,18 @@ describe("what a shared conversation says and sends", () => {
       expect(phoneWords.sharedRefusalRereads(code)).toEqual(webRereads(code));
   });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("a read-only member's refusal reads the conversation's people again", () => {
+  test("a read-only member's refusal reads the conversation's people again", () => {
     expect(
       phoneWords.sharedRefusalRereads(webGroups.CONVERSATION_READ_ONLY),
     ).toEqual(webRereads(webGroups.CONVERSATION_READ_ONLY));
   });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("a read-only member's refusal in the person's words", () => {
+  test("a read-only member's refusal in the person's words", () => {
     const { phone, web } = saidOnBoth(webGroups.CONVERSATION_READ_ONLY);
     expect(phone).toBe(web);
   });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("a full conversation's refusal in the person's words", () => {
+  test("a full conversation's refusal in the person's words", () => {
     const { phone, web } = saidOnBoth(webGroups.CONVERSATION_PEOPLE_LIMIT);
     expect(phone).toBe(web);
   });

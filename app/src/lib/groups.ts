@@ -1,10 +1,15 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { FIRST_RUN_WAITS_MS, threadReady } from "@openbot/shared/live-join";
+import { peopleNamed } from "@openbot/shared/conversation-names";
 import {
   type PersonInConversation,
   type RowOffers,
   rowOffers,
 } from "@openbot/shared/people-actions";
+import {
+  sharedRefusalRereads,
+  sharedRefusalWords,
+} from "@openbot/shared/shared-conversation-refusals";
 import {
   mutationOptions,
   type QueryClient,
@@ -456,19 +461,21 @@ export function withFormer(
 
 /**
  * Every person a transcript can name, by id: who left it first, then who is in it now, who win (one
- * who left and came back is a member again). The names the transcript and its membership lines read.
+ * who left and came back is a member again). The names the transcript and its membership lines read,
+ * by the rule the phone reads them by too (shared/conversation-names.ts `peopleNamed`).
  */
 export function namedPeople(
   group: Pick<GroupConversation, "people" | "former"> | undefined,
 ): Map<string, string> {
-  return new Map([
-    ...(group?.former?.people ?? []).map(
-      (person) => [person.userId, person.name || person.email] as const,
+  return peopleNamed(
+    [...(group?.former?.people ?? []), ...(group?.people ?? [])].map(
+      (person) => ({
+        id: person.userId,
+        name: person.name,
+        email: person.email,
+      }),
     ),
-    ...(group?.people ?? []).map(
-      (person) => [person.userId, person.name || person.email] as const,
-    ),
-  ]);
+  );
 }
 
 /** Every Bot a transcript can name, by id: those taken out first, then those in it now. */
@@ -1022,9 +1029,6 @@ export function addGroupMemberMutationOptions(
 /** What the server answered for a person added: their id, and whether they join at first sign-in. */
 export type AddedPerson = { personId: string; pending: boolean };
 
-/** At most this many people are in one shared conversation, pending people included. */
-export const SHARED_PEOPLE_MAX = 50;
-
 /**
  * Make somebody else in a shared conversation its owner: they take others out and stay while others
  * are in it, and the person who owned it may leave. Only the owner may; everyone in it then reads a
@@ -1161,20 +1165,18 @@ export function createSharedConversationMutationOptions(
   });
 }
 
-/** The server refuses a shared conversation's operation to a person it isn't offered to. */
-export const SHARED_CONVERSATIONS_OFF = "SHARED_CONVERSATIONS_OFF";
-/** The server refuses to start with, or add, a person it doesn't offer shared conversations to. */
-export const SHARED_CONVERSATION_PERSON_UNAVAILABLE =
-  "SHARED_CONVERSATION_PERSON_UNAVAILABLE";
-/** Only the person who asked a Bot may stop that turn, answer its question or approve its action. */
-export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
-/**
- * Bot Admin: someone who may only read a shared conversation (its Bot's sharing gives them Read)
- * asked to post, reply, add someone or answer a Bot in it.
+/*
+ * A shared conversation's refusal codes and its most people, said once for the web app and the phone
+ * (shared/shared-conversation-refusals.ts).
  */
-export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
-/** A shared conversation already holds {@link SHARED_PEOPLE_MAX} people, pending ones included. */
-export const CONVERSATION_PEOPLE_LIMIT = "CONVERSATION_PEOPLE_LIMIT";
+export {
+  CONVERSATION_ONLY_ASKER,
+  CONVERSATION_PEOPLE_LIMIT,
+  CONVERSATION_READ_ONLY,
+  SHARED_CONVERSATION_PERSON_UNAVAILABLE,
+  SHARED_CONVERSATIONS_OFF,
+  SHARED_PEOPLE_MAX,
+} from "@openbot/shared/shared-conversation-refusals";
 
 /** Whether a member's access lets them only read: anything but `read_reply` that is set. */
 export function readOnlyMember(
@@ -1238,20 +1240,11 @@ export function sharedFailureSaid(
 /**
  * A shared conversation's own sentence for a refusal of its own, by the server's code; undefined for
  * anything else. A send's failure says these where the send-refusal table has none (`unsentSaid`).
+ * The words are the phone's too (shared/shared-conversation-refusals.ts).
  */
 export function sharedRefusalSaid(error: unknown): string | undefined {
   if (!(error instanceof ClientError)) return undefined;
-  if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
-    return "Shared conversations aren't available to that person yet.";
-  if (error.code === SHARED_CONVERSATIONS_OFF)
-    return "Shared conversations aren't available to you right now.";
-  if (error.code === CONVERSATION_ONLY_ASKER)
-    return "Only the person who asked that Bot can do this.";
-  if (error.code === CONVERSATION_READ_ONLY)
-    return "You can read this conversation, but not post in it.";
-  if (error.code === CONVERSATION_PEOPLE_LIMIT)
-    return `A conversation holds at most ${SHARED_PEOPLE_MAX} people. Nobody was added.`;
-  return undefined;
+  return sharedRefusalWords(error.code);
 }
 
 /** A conversation's request answered not found: the person was taken out of it, or it went away. */
@@ -1288,16 +1281,19 @@ export function readAgainIfGone(
  * person's level was lowered while it was open, so the box gives way to the read-only line at
  * once, for every write that can be refused so (a message, an answer, a Stop, adding someone),
  * rather than each refusal being a fresh error under a box that keeps offering to send.
+ *
+ * Which refusal reads what again is the phone's rule too (shared/shared-conversation-refusals.ts).
  */
 export function noteSharedRefusal(queryClient: QueryClient, error: unknown) {
   if (!(error instanceof ClientError)) return;
-  if (error.code === SHARED_CONVERSATIONS_OFF)
+  const rereads = sharedRefusalRereads(error.code);
+  if (rereads.offer)
     inBackground(
       queryClient.invalidateQueries({
         queryKey: [...deploymentKeys.all, "shared-conversations"],
       }),
     );
-  if (error.code === CONVERSATION_READ_ONLY) {
+  if (rereads.people) {
     queryClient.setQueriesData<GroupConversation>(
       { queryKey: ["groups"] },
       (now) =>

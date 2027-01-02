@@ -134,8 +134,10 @@ export function followRun(
         return;
       }
       if (event === "ag_ui_event") {
-        const live = payload as RunEvent | null;
-        if (over || !live || typeof live.type !== "string") return;
+        // Any object is handed on, as the web app's follower hands it on (app/src/lib/live/run-stream.ts): the fold
+        // (./run-reply.ts) reads what it knows by its type and leaves the rest, so this never decides for it.
+        if (over || !payload || typeof payload !== "object") return;
+        const live = payload as RunEvent;
         input.onEvent(live);
         if (live.type === "RUN_FINISHED" || live.type === "RUN_ERROR")
           end("finished");

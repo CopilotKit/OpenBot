@@ -149,16 +149,14 @@ describe("the name each one is said by", () => {
       ]).toEqual([...web.namedBots(group)]);
     });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("a name with spaces around it is said as the web app says it", () => {
+  test("a name with spaces around it is said as the web app says it", () => {
     const members = [person("ada", "  Ada  ")];
     expect([...phone.namedPeople(members, undefined)]).toEqual([
       ...web.namedPeople(webGroup(members, undefined)),
     ]);
   });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("somebody with neither a name nor an address is listed as the web app lists them", () => {
+  test("somebody with neither a name nor an address is listed as the web app lists them", () => {
     const members = [person("new", null, "")];
     const former = [left(person("new", "Was named"))];
     expect([...phone.namedPeople(members, former)]).toEqual([

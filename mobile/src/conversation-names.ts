@@ -18,7 +18,10 @@ import type {
   ConversationMember,
   FormerConversationMember,
 } from "./api/generated/model";
-import { BOT_NO_LONGER_HERE } from "./shared-copy/conversation-names";
+import {
+  BOT_NO_LONGER_HERE,
+  peopleNamed,
+} from "./shared-copy/conversation-names";
 
 /** A page of lines as far as names go: who it names that is no longer in the conversation. */
 type NamingPage = { formerMembers?: readonly FormerConversationMember[] };
@@ -50,27 +53,20 @@ export function withFormer<P extends NamingPage>(
   return { ...page, formerMembers: [...former] };
 }
 
-/** A person as the lines name them: their name, else their address; empty when neither (the fallback says them). */
-function personName(member: { name?: string | null; email?: string }) {
-  return member.name?.trim() || member.email?.trim() || "";
-}
-
 /**
- * Every person the lines can name, by id: those who left first, then those in it now, who win. A person with neither
- * a name nor an address isn't listed, so the shared fallback says them.
+ * Every person the lines can name, by id: those who left first, then those in it now, who win. Each by the web app's
+ * one rule (shared-copy/conversation-names.ts `peopleNamed`): their name, else their address; one with neither is held
+ * as "", which the shared words say as someone who left.
  */
 export function namedPeople(
   members: readonly ConversationMember[] | undefined,
   former: readonly FormerConversationMember[] | undefined,
 ): Map<string, string> {
-  const named = new Map<string, string>();
-  for (const member of [...(former ?? []), ...(members ?? [])]) {
-    if (member.kind !== "person") continue;
-    const name = personName(member);
-    if (name) named.set(member.id, name);
-    else named.delete(member.id);
-  }
-  return named;
+  return peopleNamed(
+    [...(former ?? []), ...(members ?? [])].flatMap((member) =>
+      member.kind === "person" ? [member] : [],
+    ),
+  );
 }
 
 /** A Bot as the lines name and draw it. */

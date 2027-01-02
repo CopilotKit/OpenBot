@@ -229,8 +229,7 @@ describe("following a Bot's run", () => {
       expect(await phonePlays(script)).toEqual(webPlays(script));
     });
 
-  // Known difference: the web is the reference; see the phonecopies report
-  test.failing("an event with no type is handed on, as the web app hands it on", async () => {
+  test("an event with no type is handed on, as the web app hands it on", async () => {
     const script: Step[] = [{ kind: "event", payload: { delta: "no type" } }];
     expect(await phonePlays(script)).toEqual(webPlays(script));
   });

@@ -81,7 +81,8 @@
  *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
  * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
  *   name ("Deleted user", "Someone who left", "A Bot no longer here") and who a line is from read on the phone as
- *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
+ *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left. Also
+ *   `peopleNamed`, the name each person the lines name is said by, which the phone had trimmed where the web doesn't.
  * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
  *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
  * - dock-order.ts: shared/dock-order.ts, word for word, so the decision dock on the phone shows the requests waiting,
@@ -135,7 +136,8 @@
  *   with Mention a Bot or Take over after the list. It imports only mention-words.ts, copied beside it.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
  *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
- *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
+ *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026). Leave's sentence too,
+ *   which the phone said without the web's quotes.
  * - plan-meter-words.ts: shared/plan-meter-words.ts, word for word, so the phone's plan chip on Home counts the free
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - plan-trial.ts: shared/plan-trial.ts, word for word, so the phone's plan chip says the trial is ending, or ended,
@@ -154,6 +156,9 @@
  *   is called what the web app's search calls it: a main chat "Chat with {Bot}", any other its name.
  * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
+ * - shared-conversation-refusals.ts: shared/shared-conversation-refusals.ts, word for word, so a shared conversation's
+ *   refusals say on the phone what they say in the web app, and read again what the web app reads again. The phone kept
+ *   its own, which had no words for a read-only member or a full conversation and never read the people again.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
  * - title-once.ts: shared/title-once.ts, word for word, so the line under an approval's title on the phone leaves out
@@ -247,6 +252,7 @@ export const COPIED = [
   "scroll-edges.ts",
   "search-covers.ts",
   "search-words.ts",
+  "shared-conversation-refusals.ts",
   "sign-in-wait.ts",
   "swap-press.ts",
   "template-skills.ts",
