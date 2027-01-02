@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render } from "@testing-library/react";
+import { AppRailSidebar } from "@/components/layout/rail-sidebar";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 
 /**
@@ -77,4 +78,42 @@ test("another letter, or the B key without its modifier, still does nothing", ()
 
   expect(press("т", "KeyN", { ctrlKey: true })).toBe("open");
   expect(press("и", "KeyB", {})).toBe("open");
+});
+
+test("the rail shortcut hides and restores sections without changing the panel state", () => {
+  const view = render(
+    <SidebarProvider defaultOpen={false}>
+      <AppRailSidebar rail={<nav aria-label="Sections">Sections</nav>}>
+        <SidebarState />
+      </AppRailSidebar>
+    </SidebarProvider>,
+  );
+  const modifier = /Mac|iPhone|iPad/.test(navigator.platform)
+    ? { metaKey: true }
+    : { ctrlKey: true };
+  const press = (altKey: boolean) => {
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "b",
+          code: "KeyB",
+          ...modifier,
+          altKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  };
+
+  expect(view.getByRole("navigation", { name: "Sections" })).toBeTruthy();
+  press(true);
+  expect(view.queryByRole("navigation", { name: "Sections" })).toBeNull();
+  expect(view.container.querySelector("output")?.textContent).toBe("closed");
+  press(false);
+  expect(view.container.querySelector("output")?.textContent).toBe("open");
+  expect(view.queryByRole("navigation", { name: "Sections" })).toBeNull();
+  press(true);
+  expect(view.getByRole("navigation", { name: "Sections" })).toBeTruthy();
+  expect(view.container.querySelector("output")?.textContent).toBe("open");
 });

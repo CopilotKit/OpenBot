@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
+import { SIDEBAR_MIN_WIDTH } from "@/lib/sidebar";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
@@ -306,4 +307,85 @@ describe.skipIf(!asked)("every section's name on the strip", () => {
               await page.close();
             }
           }, 30_000);
+});
+
+describe.skipIf(!asked)("the main navigation rail can be hidden", () => {
+  for (const engine of engines)
+    test(`hides and restores the rail independently of the sidebar in ${engine}`, async () => {
+      const page = await open(engine, WIDE, "light", 1);
+      try {
+        const sidebar = page.locator('[data-slot="sidebar"][data-state]');
+        const gap = sidebar.locator('[data-slot="sidebar-gap"]');
+        const sidebarKey = await page.evaluate(() =>
+          /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control",
+        );
+        await page.keyboard.press(`${sidebarKey}+b`);
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await style(page);
+        const before = await gap.evaluate(
+          (element) => element.getBoundingClientRect().width,
+        );
+        expect(before).toBeGreaterThan(0);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `rail-${engine}-before.png`),
+          });
+        }
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(0);
+        // The shortcut does not reopen the panel; the gap really disappears.
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await style(page);
+        await expectSettled(() =>
+          gap.evaluate((element) => element.getBoundingClientRect().width),
+        ).toBe(0);
+        if (shots) {
+          await page.screenshot({
+            path: join(shots, `rail-${engine}-hidden.png`),
+          });
+        }
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await expectSettled(() => sidebar.getAttribute("data-state")).toBe(
+          "collapsed",
+        );
+        await style(page);
+        await expectSettled(() =>
+          gap.evaluate((element) => element.getBoundingClientRect().width),
+        ).toBe(before);
+
+        // With just the panel showing, its edge can reach the panel's own minimum.
+        await page.keyboard.press(`${sidebarKey}+b`);
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(0);
+        await style(page);
+        const edge = await sidebar
+          .locator('[data-slot="sidebar-rail"]')
+          .boundingBox();
+        if (!edge) throw new Error("the sidebar has no resize handle");
+        await page.mouse.move(
+          edge.x + edge.width / 4,
+          edge.y + edge.height / 2,
+        );
+        await page.mouse.down();
+        await page.mouse.move(20, edge.y + edge.height / 2, { steps: 6 });
+        await page.mouse.up();
+        await still(page);
+        const width = () =>
+          gap.evaluate((element) => element.getBoundingClientRect().width);
+        expect(await width()).toBe(SIDEBAR_MIN_WIDTH);
+        await page.keyboard.press(`${sidebarKey}+Alt+b`);
+        await expectSettled(() => sections(page).count()).toBe(1);
+        await style(page);
+        expect(await width()).toBe(SIDEBAR_MIN_WIDTH + before);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 });
