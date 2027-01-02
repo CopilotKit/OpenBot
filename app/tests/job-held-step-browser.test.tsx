@@ -1,10 +1,9 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import {
   DELEGATE_TOOL,
   shapedReportOnce,
   taskReportMessageId,
 } from "@openbot/shared/orchestration";
-import { NOT_DRAWN } from "@openbot/shared/tool-steps";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -33,12 +32,12 @@ setDefaultTimeout(120_000);
  * and that its Bot was driving this subthread; and the main chat still said the person had taken the
  * job over, above the job's result.
  *
- * Served here as the server now keeps it: the Bot's call for the browser answered, when the person
- * hands the job back, with what the hand back did, and the table (asked for in the same step, so not
- * drawn then) drawn once by the Bot in the turn carried on from it. Drawn once, live as the carried-on
- * turn comes in and after a reload; once the job has ended, nothing says a browser task is paused or
- * that the Bot is driving this subthread; and in the main chat the take over's word gives way to the
- * job's result.
+ * Served here as the server now keeps it: the table drawn where the step drew it (a request for the
+ * person's help beside it reads nothing it is made from, `shared/tool-steps.ts`), and the Bot's call
+ * for the browser answered, when the person hands the job back, with what the hand back did. The
+ * table is there once while the person holds the job, once as the carried-on turn comes in, and once
+ * after a reload; once the job has ended, nothing says a browser task is paused or that the Bot is
+ * driving this subthread; and in the main chat the take over's word gives way to the job's result.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/job-held-step-browser.test.tsx
  *
@@ -98,7 +97,10 @@ const call = (id: string, name: string, args: unknown) => ({
   function: { name, arguments: JSON.stringify(args) },
 });
 
-/** The job's subthread while the person holds the job: the step, the table not drawn, the call open. */
+/**
+ * The job's subthread while the person holds the job: the step, its table drawn (a request for the
+ * person's help beside it reads nothing the table is made from), the call for help open.
+ */
 const heldMessages = () => [
   { id: "asked", role: "user", content: TITLE },
   {
@@ -106,34 +108,22 @@ const heldMessages = () => [
     role: "assistant",
     content: "",
     toolCalls: [
-      call("table-early", "showTable", TABLE),
+      call("table-seats", "showTable", TABLE),
       call("help", "computer_request_help", { reason: REASON }),
     ],
   },
   {
-    id: "table-early-answer",
+    id: "table-seats-answer",
     role: "tool",
-    toolCallId: "table-early",
-    content: NOT_DRAWN,
+    toolCallId: "table-seats",
+    content: "The sortable table is now on screen for the person.",
   },
 ];
 
-/** The same, once handed back: the call answered, and the turn carried on from it drawing the table. */
+/** The same, once handed back: the call answered, and the turn carried on from it to its result. */
 const carriedMessages = () => [
   ...heldMessages(),
   { id: "help-answer", role: "tool", toolCallId: "help", content: HANDED_BACK },
-  {
-    id: "redraw",
-    role: "assistant",
-    content: "",
-    toolCalls: [call("table-late", "showTable", TABLE)],
-  },
-  {
-    id: "table-late-answer",
-    role: "tool",
-    toolCallId: "table-late",
-    content: "The sortable table is now on screen for the person.",
-  },
   { id: "said", role: "assistant", content: RESULT },
 ];
 
@@ -493,14 +483,15 @@ describe.skipIf(!asked)(
             const name = (step: string) =>
               `job-held-step-${step}-${size}-${theme}-${engine}`;
             fresh(true);
-            // Held: the person drives; the table asked for beside the call is not drawn.
+            // Held: the person drives; the table the step drew beside its call for help is there.
             let page = await open(engine, window, theme, JOB);
             await page
               .getByRole("button", { name: "Message options" })
               .waitFor({ timeout: 20_000 });
+            await page.getByRole("table").first().waitFor({ timeout: 20_000 });
             await styleConversation(page);
             await shoot(page, shots, name("1-held"));
-            expect(await page.getByRole("table").count()).toBe(0);
+            await expectSettled(() => page.getByRole("table").count()).toBe(1);
 
             // Live: handed back, the turn carried on from the call comes in, and the job ends.
             await handBack(page, phone);
@@ -511,7 +502,6 @@ describe.skipIf(!asked)(
               LEAD.id,
             );
             await page.getByText(RESULT).first().waitFor({ timeout: 20_000 });
-            await page.getByRole("table").first().waitFor({ timeout: 20_000 });
             await expectSettled(() => endedShows(page)).toEqual(ENDED);
             await styleConversation(page);
             await shoot(page, shots, name("2-handed-back"));
