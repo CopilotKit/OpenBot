@@ -783,7 +783,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
-  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  above the message box, everything its work is waiting on you for, its subthreads' included. A
+  question from a Bot it handed part of the work to (shown as "Research via Ledger") is answered
+  there and in Inbox, never in the subthread's own list, which holds only what the subthread's Bot
+  asks. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread

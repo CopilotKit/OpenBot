@@ -143,6 +143,13 @@ export type RequestDockOptions = {
    */
   allWork?: boolean;
   /**
+   * List only what this conversation's own Bot asks, never a request a Bot it handed work to raised
+   * through it (`handedOn`): a subthread, as the design has it ("keep this out of Subthreads"). Those
+   * are answered in the main chat's dock and the Inbox, where they are listed with every other request
+   * of the Bot's work; the subthread's own Bot's questions stay in its dock.
+   */
+  ownAsksOnly?: boolean;
+  /**
    * A reply written to an approval, or to work that isn't a question: a message to the work's
    * conversation, never an answer. The request stays waiting.
    */
@@ -305,7 +312,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * read is shown, with what was known, and Retry reads every page again.
    */
   const loadFailed = on && (open.isError || open.data?.complete === false);
-  const requests = useMemo(() => open.data?.requests ?? [], [open.data]);
+  /*
+   * A HELPER'S QUESTION IS NOT THE SUBTHREAD'S (R72). Raised through the subthread's Bot by a Bot it
+   * handed work to, it is answered in the main chat's dock and the Inbox, and left out here: of the
+   * dock, of what the driver bar says waits, and of what the transcript leads to (`WorkDock`).
+   */
+  const ownAsksOnly = options.ownAsksOnly === true;
+  const requests = useMemo(() => {
+    const listed = open.data?.requests ?? [];
+    return ownAsksOnly
+      ? listed.filter((request) => !handedOn(request))
+      : listed;
+  }, [open.data, ownAsksOnly]);
   /*
    * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
    * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
