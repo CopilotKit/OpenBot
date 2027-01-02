@@ -28,6 +28,7 @@ import {
   rowTitle,
   runChoices,
 } from "../src/dock/dock-words";
+import { clearOf, NO_EDGES, scrollEdges } from "../src/dock/scroll-edges";
 
 /** Requests as listRequests answers them for a Bot's main chat, trimmed to what the dock orders by. */
 const item = (
@@ -45,6 +46,8 @@ const renewals = item("req_renewals", "2026-12-31T09:12:04Z");
 const slackPost = item("req_slack_post", "2026-12-31T09:14:40Z");
 const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
+const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
+const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
 
 /** Every scenario: the steps the person and the server take, from an empty dock. */
 const SCENARIOS: Record<string, DockAction[]> = {
@@ -198,6 +201,14 @@ const SCENARIOS: Record<string, DockAction[]> = {
     { type: "sync", items: [renewals] },
     { type: "sync", items: [] },
   ],
+  // A Bot asked two questions in one step: both wait, raised a moment apart.
+  "two questions of one step: 1 of 2, each answered brings the next into its place":
+    [
+      { type: "sync", items: [offsiteCity, offsiteDay] },
+      // The one shown (the newer) is answered.
+      { type: "sync", items: [offsiteCity] },
+      { type: "sync", items: [] },
+    ],
 };
 
 const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
@@ -303,6 +314,26 @@ describe("the dock's order", () => {
       ] ?? [],
     );
     expect(opened?.selectedId).toBe("req_budget_limit");
+  });
+
+  // The dock draws its counter ("1 / 2, show all requests") while more than one waits.
+  test("two questions of one step read 1 of 2; answered, the other takes its place and the counter goes", () => {
+    const [both, one, none] = run(
+      dockReducer,
+      SCENARIOS[
+        "two questions of one step: 1 of 2, each answered brings the next into its place"
+      ] ?? [],
+    );
+    expect(both?.order).toEqual(["req_offsite_day", "req_offsite_city"]);
+    expect(both?.selectedId).toBe("req_offsite_day");
+    expect(both && dockPaging(both)).toMatchObject({ position: 1, total: 2 });
+    expect(one?.order).toEqual(["req_offsite_city"]);
+    expect(one?.selectedId).toBe("req_offsite_city");
+    expect(one && dockPaging(one)).toMatchObject({ position: 1, total: 1 });
+    expect(none?.order).toEqual([]);
+    expect(countNews(0, 2, "Which day should the offsite start?")).toBe(
+      "2 requests pending. Which day should the offsite start?",
+    );
   });
 
   test("what is shown keeps its place; a new request joins after, never taking the selection", () => {
@@ -464,6 +495,28 @@ test("a reply begun to one version is never the reply to the next", () => {
   memory.forgetAll();
   expect(memory.replyText(v1)).toBe("");
   expect(memory.rememberedSelection("c_launch")).toBeNull();
+});
+
+// A stop-all card's list of jobs, 412 tall, in a dock giving it 236 on a 390-wide phone.
+test("a card's body fades at an edge with more beyond it, and not once it fits or is scrolled to its end", () => {
+  expect(scrollEdges({ offset: 0, viewport: 236, content: 412 })).toEqual({
+    above: false,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 90, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 176, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: false,
+  });
+  // A card that fits, to the pixel or with a fraction of one to spare, has no fade.
+  expect(scrollEdges({ offset: 0, viewport: 120, content: 120.5 })).toEqual(
+    NO_EDGES,
+  );
+  expect(clearOf("#242426")).toBe("#24242600");
+  expect(clearOf("rgb(36, 36, 38)")).toBe("transparent");
 });
 
 test("a change in how many wait is said once, with what is selected", () => {
