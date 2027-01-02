@@ -17,7 +17,10 @@ setDefaultTimeout(15_000);
 const TESTS = join(import.meta.dir);
 
 /** Files under mobile/tests that read the source tree for rules of their own, rather than holding a copy to the web's. */
-const NOT_PARITY = new Set(["parity-never-skips.test.ts", "web-rule-copies.test.ts"]);
+const NOT_PARITY = new Set([
+  "parity-never-skips.test.ts",
+  "web-rule-copies.test.ts",
+]);
 
 /**
  * Parity tests that still skip, each with why and what ends it. The list only shrinks: an entry whose file no longer
@@ -36,11 +39,16 @@ const SKIPS: ReadonlyArray<readonly [RegExp, string]> = [
     /\bif\s*\(\s*!?\s*existsSync\b|\bexistsSync\s*\([^)]*\)\s*(?:\?|&&|\|\|)|(?:&&|\|\||!)\s*existsSync\b/,
     "decides by existsSync whether to load or run",
   ],
-  [/\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:return\b[^}]*)?\}/, "has a catch that gives up quietly"],
+  [
+    /\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:return\b[^}]*)?\}/,
+    "has a catch that gives up quietly",
+  ],
 ];
 
 function skipsIn(text: string): string[] {
-  return SKIPS.filter(([pattern]) => pattern.test(text)).map(([, said]) => said);
+  return SKIPS.filter(([pattern]) => pattern.test(text)).map(
+    ([, said]) => said,
+  );
 }
 
 function parityTests(): Map<string, string> {
@@ -71,9 +79,11 @@ test("every test still let skip does skip, with a reason", () => {
   const tests = parityTests();
   const stale: string[] = [];
   for (const [file, reason] of Object.entries(STILL_SKIPS)) {
-    if (reason.trim().split(/\s+/).length < 4) stale.push(`${file}: say why in a sentence`);
+    if (reason.trim().split(/\s+/).length < 4)
+      stale.push(`${file}: say why in a sentence`);
     const text = tests.get(file);
-    if (!text || skipsIn(text).length === 0) stale.push(`${file} no longer skips, so take it off STILL_SKIPS`);
+    if (!text || skipsIn(text).length === 0)
+      stale.push(`${file} no longer skips, so take it off STILL_SKIPS`);
   }
   expect(stale).toEqual([]);
 });

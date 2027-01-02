@@ -212,7 +212,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
 };
 
 /** An exported function or value's name, at the start of a line. */
-const EXPORTED = /^export (?:async )?(?:function\*? ?|const |let )([A-Za-z_$][\w$]*)/gm;
+const EXPORTED =
+  /^export (?:async )?(?:function\*? ?|const |let )([A-Za-z_$][\w$]*)/gm;
 
 /** A component (drawn, never a rule) or a hook (the app's own wiring). */
 const NOT_LOGIC = /^(?:[A-Z][a-z]|use[A-Z])/;
@@ -235,7 +236,10 @@ function exportedNames(file: string): string[] {
 function webExports(): Map<string, string[]> {
   const owners = new Map<string, string[]>();
   const web = [
-    ...files("app/src", /(\/lib\/api\/generated\/|\.test\.tsx?$|routeTree\.gen\.ts$)/),
+    ...files(
+      "app/src",
+      /(\/lib\/api\/generated\/|\.test\.tsx?$|routeTree\.gen\.ts$)/,
+    ),
     ...files("shared", /(\/tests\/|\.test\.ts$|\/fixtures\/)/),
   ];
   for (const file of web) {
@@ -287,7 +291,10 @@ type Owed = { sources: Map<string, string[]>; namesWeb: boolean };
 function owed(): Map<string, Owed> {
   const owners = webExports();
   const out = new Map<string, Owed>();
-  for (const file of files(PHONE, /^mobile\/src\/(shared-copy|api\/generated)\//)) {
+  for (const file of files(
+    PHONE,
+    /^mobile\/src\/(shared-copy|api\/generated)\//,
+  )) {
     const sources = new Map<string, string[]>();
     for (const name of exportedNames(file)) {
       for (const source of owners.get(name) ?? []) {
@@ -295,14 +302,20 @@ function owed(): Map<string, Owed> {
         sources.set(source, [...(sources.get(source) ?? []), name]);
       }
     }
-    const namesWeb = readFileSync(join(ROOT, file), "utf8").includes("app/src/");
+    const namesWeb = readFileSync(join(ROOT, file), "utf8").includes(
+      "app/src/",
+    );
     if (sources.size > 0 || namesWeb) out.set(file, { sources, namesWeb });
   }
   return out;
 }
 
 /** What is still owed once the tests are counted: a line per web file no test holds the phone's file to. */
-function unheld(file: string, debt: Owed, imports: Map<string, Set<string>>): string[] {
+function unheld(
+  file: string,
+  debt: Owed,
+  imports: Map<string, Set<string>>,
+): string[] {
   const tests = [...imports.values()].filter((set) => set.has(file));
   const lines: string[] = [];
   for (const [source, names] of debt.sources) {
@@ -311,7 +324,9 @@ function unheld(file: string, debt: Owed, imports: Map<string, Set<string>>): st
     }
   }
   const held = tests.some((set) =>
-    [...set].some((target) => target.startsWith("app/") || target.startsWith("shared/")),
+    [...set].some(
+      (target) => target.startsWith("app/") || target.startsWith("shared/"),
+    ),
   );
   if (debt.namesWeb && debt.sources.size === 0 && !held) {
     lines.push("the web file it names (app/src/...)");
@@ -342,14 +357,19 @@ test("every allowed file and name still needs its place, with a reason", () => {
   for (const [key, reason] of Object.entries(SAME_NAME_ONLY)) {
     const [file = "", rest = ""] = key.split("#");
     const [name = "", source = ""] = rest.split("@");
-    if (reason.trim().split(/\s+/).length < 4) stale.push(`${key}: say why in a sentence`);
-    const exported = existsSync(join(ROOT, file)) && exportedNames(file).includes(name);
+    if (reason.trim().split(/\s+/).length < 4)
+      stale.push(`${key}: say why in a sentence`);
+    const exported =
+      existsSync(join(ROOT, file)) && exportedNames(file).includes(name);
     if (!exported || !(owners.get(name) ?? []).includes(source)) {
-      stale.push(`${key}: the two no longer share the name, so take it off SAME_NAME_ONLY`);
+      stale.push(
+        `${key}: the two no longer share the name, so take it off SAME_NAME_ONLY`,
+      );
     }
   }
   for (const [file, reason] of Object.entries(ALLOWED)) {
-    if (reason.trim().split(/\s+/).length < 4) stale.push(`${file}: say why in a sentence`);
+    if (reason.trim().split(/\s+/).length < 4)
+      stale.push(`${file}: say why in a sentence`);
     const debt = debts.get(file);
     if (!debt || unheld(file, debt, imports).length === 0) {
       stale.push(`${file}: nothing is owed any more, so take it off ALLOWED`);

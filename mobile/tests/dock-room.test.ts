@@ -112,7 +112,9 @@ describe("the phone's room is the web app's", () => {
     const css = await Bun.file(WEB_CSS)
       .text()
       .catch(() => {
-        throw new Error(`${WEB_CSS} is missing. The web dock's room moved: point this test at its new file.`);
+        throw new Error(
+          `${WEB_CSS} is missing. The web dock's room moved: point this test at its new file.`,
+        );
       });
     expect(css).toContain(
       "max-height: min(370px, calc(var(--rd-room) * 0.42 - var(--rd-hit)));",

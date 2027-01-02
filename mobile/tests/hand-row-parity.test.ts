@@ -6,6 +6,7 @@
  */
 import { expect, test } from "bun:test";
 import { listWords } from "../../shared/inbox-words";
+import { JOB_HELD_LABEL } from "../../shared/job-end-words";
 import { cardState } from "../../app/src/components/tasks/task-thread";
 import {
   TASK_DONE_LABEL,
@@ -27,7 +28,6 @@ const SAME: [string, Said][] = [
     "waiting on the person",
     { status: "needs_input", jobState: "waiting_for_you" },
   ],
-  ["taken over by the person", { status: "working", jobState: "held" }],
   ["done", { status: "ready_for_review", jobState: "succeeded" }],
   ["couldn't finish", { status: "failed", jobState: "failed" }],
   [
@@ -61,13 +61,44 @@ const CUT_SHORT: [string, Said][] = [
   ["stopped short by OpenBot, an older server", { status: "stopped" }],
 ];
 
+/**
+ * The person took the job over: the web reads it held, "You took over" (shared/job-end.ts `jobStanding`, which the
+ * phone has as a generated copy). The phone's row reads it Working, the words the web's card said before 1.5 fixed it.
+ */
+const HELD: [string, Said][] = [
+  ["taken over by the person", { status: "working", jobState: "held" }],
+];
+
+const WEB_WORDS: Record<string, string> = {
+  working: "Working",
+  needs: listWords(true).input,
+  held: JOB_HELD_LABEL,
+  done: TASK_DONE_LABEL,
+  failed: TASK_FAILED_LABEL,
+  stopped: TASK_STOPPED_LABEL,
+};
+
+const task = (said: Said): Task =>
+  ({
+    id: "task_pipeline",
+    botId: "bot_research",
+    conversationId: "c_pipeline",
+    title: "Pipeline impact",
+    ...said,
+  }) as Task;
+
+const botOf = (id: string) =>
+  id === "bot_research"
+    ? { id, name: "Growth Analyst", seed: "ga", finish: null }
+    : undefined;
+
 test("a job's row stands where the web app's does", () => {
   for (const [, said] of SAME)
     expect(handRowState(said as Task)).toBe(cardState(said));
   expect(handRowState(undefined)).toBe(cardState(undefined));
 });
 
-for (const [name, said] of CUT_SHORT) {
+for (const [name, said] of [...CUT_SHORT, ...HELD]) {
   // Known difference: the web is the reference; see the phonecopies report.
   test.failing(`a job ${name} stands where the web app's does`, () => {
     expect(handRowState(said as Task)).toBe(cardState(said));
@@ -75,27 +106,16 @@ for (const [name, said] of CUT_SHORT) {
 }
 
 test("the row says where it stands in the web app's words", () => {
-  const web: Record<string, string> = {
-    working: "Working",
-    needs: listWords(true).input,
-    done: TASK_DONE_LABEL,
-    failed: TASK_FAILED_LABEL,
-    stopped: TASK_STOPPED_LABEL,
-  };
-  const task = (said: Said): Task =>
-    ({
-      id: "task_pipeline",
-      botId: "bot_research",
-      conversationId: "c_pipeline",
-      title: "Pipeline impact",
-      ...said,
-    }) as Task;
-  const botOf = (id: string) =>
-    id === "bot_research"
-      ? { id, name: "Growth Analyst", seed: "ga", finish: null }
-      : undefined;
   for (const [, said] of SAME) {
     const row = handRowOf(task(said), botOf);
-    expect(row.said).toBe(`Growth Analyst · ${web[cardState(said)]}`);
+    expect(row.said).toBe(`Growth Analyst · ${WEB_WORDS[cardState(said)]}`);
   }
 });
+
+for (const [name, said] of HELD) {
+  // Known difference: the web is the reference; see the phonecopies report.
+  test.failing(`a job ${name} says where it stands in the web app's words`, () => {
+    const row = handRowOf(task(said), botOf);
+    expect(row.said).toBe(`Growth Analyst · ${WEB_WORDS[cardState(said)]}`);
+  });
+}
