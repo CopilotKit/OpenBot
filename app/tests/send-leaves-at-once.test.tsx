@@ -16,6 +16,9 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+signedInForEachTest();
 
 /**
  * A MESSAGE SENT INTO A CONVERSATION WITH A HISTORY LEAVES AT ONCE, NOT AFTER THE JOIN.
@@ -104,7 +107,6 @@ const voiceCall = {
 /** The run requests that left, as sent, and how many store reads had been asked for by then. */
 let runs: { body: string; readsBefore: number }[] = [];
 let storeReads = 0;
-let joins = 0;
 let originalFetch: typeof fetch;
 
 function sse(events: unknown[]) {
@@ -162,7 +164,6 @@ beforeAll(() => {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) {
-        joins += 1;
         return replayStillComing(signal);
       }
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
@@ -212,7 +213,6 @@ afterEach(() => {
   forgetAgents();
   runs = [];
   storeReads = 0;
-  joins = 0;
   deadline = "never";
 });
 
