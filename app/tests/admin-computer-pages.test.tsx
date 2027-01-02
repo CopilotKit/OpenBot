@@ -41,8 +41,9 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * Admin's Computers in the new design: each computer is a row that opens its own page, and every
  * change to it (Stop browser, Clear browser data, Reset, Update) is confirmed on a page of its own
- * that says what it really does. A computer in use offers no change, and the server's refusal of
- * one (409 COMPUTER_IN_USE) is said plainly with the page kept as it was. On a server that doesn't
+ * that says what it really does. A computer in use shows its changes disabled, with why, and still
+ * says an update is waiting; the server's refusal of one (409 COMPUTER_IN_USE) is said plainly with
+ * the page kept as it was. On a server that doesn't
  * say whether a computer is in use (no `activity`), Clear browser data for a Bot isn't offered.
  *
  * Drawn under the real addresses, against a server stand-in at the API's paths that answers as the
@@ -292,26 +293,63 @@ describe("Admin's Computers in the new design", () => {
     expect(server.writes.length).toBe(1);
   });
 
-  test("a computer in use offers no change, and links its conversation", async () => {
-    serve({
-      computer: seat({
-        activity: {
-          state: "working",
-          since: "2026-12-06T10:00:00.000Z",
-          conversation: { id: "conv-1", threadId: "t-1", title: "Q4 report" },
-        },
-      }),
+  /** Sam's seat while a Bot works on it, with a newer computer image waiting. */
+  const busyWithUpdate = () =>
+    seat({
+      updateAvailable: true,
+      activity: {
+        state: "working",
+        since: "2026-12-06T10:00:00.000Z",
+        conversation: { id: "conv-1", threadId: "t-1", title: "Q4 report" },
+      },
     });
-    const { view } = renderAt(PAGE);
+
+  test("a computer in use still says an update is waiting, in the list and on its page", async () => {
+    serve({ computer: busyWithUpdate() });
+    const { view, user } = renderAt("/admin/computers");
+    // The list's row names the waiting update beside "In use".
+    const row = await view.findByRole("link", {
+      name: /Sam Lee · Ada.*In use.*Update available/,
+    });
+    await user.click(row);
+
     const conversation = await view.findByRole("link", {
       name: /Current conversation/,
     });
     expect(conversation.getAttribute("href")).toBe("/channel/conv-1");
-    expect(view.getAllByRole("status").map((one) => one.textContent)).toContain(
+    // Every change the computer has is still shown, held until the session finishes, and each
+    // row points at the one line that says why.
+    const why = view
+      .getAllByRole("status")
+      .find(
+        (one) =>
+          one.textContent ===
+          "Finish the current session before changing this computer.",
+      );
+    expect(why).toBeTruthy();
+    for (const name of [
+      /Stop browser/,
+      /Clear browser data/,
+      /Reset computer/,
+      /Update computer/,
+    ]) {
+      expect(view.queryByRole("link", { name })).toBeNull();
+      const change = view.getByRole("button", { name });
+      expect((change as HTMLButtonElement).disabled).toBe(true);
+      expect(change.getAttribute("aria-describedby")).toBe(why?.id ?? "");
+    }
+  });
+
+  test("the update's confirm page for a computer in use says it must wait, and offers nothing to press", async () => {
+    const server = serve({ computer: busyWithUpdate() });
+    const { view } = renderAt("/admin/computers/person:sam/update?bot=bot-ada");
+    const refusal = await view.findByRole("alert");
+    expect(refusal.textContent).toBe(
       "Finish the current session before changing this computer.",
     );
-    for (const name of [/Stop browser/, /Clear browser data/, /Reset computer/])
-      expect(view.queryByRole("link", { name })).toBeNull();
+    expect(view.queryByRole("button", { name: "Update computer" })).toBeNull();
+    expect(view.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(server.writes).toEqual([]);
   });
 
   test("on a server that doesn't say whether a computer is in use, a Bot's browser can't be cleared", async () => {

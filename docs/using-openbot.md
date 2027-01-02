@@ -1884,7 +1884,8 @@ what it does. Every change to a computer (Stop browser, Clear browser data, Rese
 confirmed on a page of its own like this. Only that Bot's browser is
 cleared. The computer's files, the other Bots' browsers, saved logins and conversations stay. It
 can't be cleared while the computer is in use: wait for the Bot to finish, or for the person holding
-control to hand it back.
+control to hand it back. Until then, the computer's page still lists each change, greyed out, under
+the line that says why, and the list still says **Update available** when an update is waiting.
 
 You can also ask a Bot to do it, as an admin. It shows you the computer and the Bot whose browser
 goes, and waits for you to allow it, every time. A Bot never clears a browser on its own in a

@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import type { ReactElement } from "react";
+import { type ReactElement, useId } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   IconChevronRight,
@@ -158,16 +158,20 @@ export function useComputerWords(isolation: ComputerIsolation | null) {
       : "Isolated: a computer of its own, shared by everyone who uses it";
   };
 
-  /** Whether it is in use, else whether its browser runs, and that it is behind the current image. */
+  /**
+   * Whether it is in use, else whether its browser runs, and, either way, that it is behind the
+   * current image: a waiting update is never hidden by the computer being busy.
+   */
   const stateOf = (computer: ComputerProfile): string => {
-    if (inUse(computer)) {
-      const since = computer.activity?.since;
-      return since ? `In use since ${formatTime(since)}` : "In use";
-    }
-    const running = computer.running
-      ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
-      : "No browser running";
-    return computer.updateAvailable ? `${running} · Update available` : running;
+    const since = computer.activity?.since;
+    const now = inUse(computer)
+      ? since
+        ? `In use since ${formatTime(since)}`
+        : "In use"
+      : computer.running
+        ? `Browser running since ${formatTime(computer.startedAt ?? "")}`
+        : "No browser running";
+    return computer.updateAvailable ? `${now} · Update available` : now;
   };
 
   return { titleOf, scopeOf, stateOf };
@@ -327,17 +331,29 @@ const DONE: Record<ComputerChange, string> = {
   update: "Computer updated.",
 };
 
+/**
+ * A change the computer's page offers. While the computer is in use it is still shown, disabled and
+ * pointing at the line that says why (`heldBy`), so no change vanishes without a word.
+ */
 function ChangeRow({
   change,
   computer,
+  heldBy,
 }: {
   change: ComputerChange;
   computer: ComputerProfile;
+  heldBy?: string;
 }) {
   const paths = useManagePaths();
   return (
     <Item
-      render={<Link {...paths.computerChange(computer, change)} />}
+      render={
+        heldBy ? (
+          <button aria-describedby={heldBy} disabled type="button" />
+        ) : (
+          <Link {...paths.computerChange(computer, change)} />
+        )
+      }
       size="sm"
     >
       <ItemContent>
@@ -348,9 +364,11 @@ function ChangeRow({
             : OFFER[change].description}
         </ItemDescription>
       </ItemContent>
-      <ItemActions>
-        <IconChevronRight className="size-4 text-muted-foreground" />
-      </ItemActions>
+      {heldBy ? null : (
+        <ItemActions>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </ItemActions>
+      )}
     </Item>
   );
 }
@@ -383,6 +401,9 @@ export function ComputerPage({
   const paths = useManagePaths();
   const { fleet, found: computer, isolation } = useComputer(id, bot);
   const clearable = useClearable(computer);
+  const reasonId = useId();
+  // While in use, the id of the line that says why every change waits.
+  const held = computer && inUse(computer) ? reasonId : undefined;
   const changed = useLocation({
     select: (location) => location.state.computerChanged,
   });
@@ -434,42 +455,61 @@ export function ComputerPage({
               </PageRows>
             </PageSection>
           ) : null}
-          {inUse(computer) ? (
-            // Nothing is changed while it is in use: the server refuses it, so nothing is offered.
-            <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {held ? (
+            // Nothing is changed while it is in use: the server refuses it. Each change is still
+            // shown, disabled, and points here for why.
+            <p
+              className="mt-4 text-muted-foreground text-sm"
+              id={held}
+              role="status"
+            >
               {IN_USE}
             </p>
           ) : null}
-          {inUse(computer) ? null : computer.running || clearable ? (
+          {computer.running || clearable ? (
             <PageSection title="Browser">
               <Rows>
                 {[
                   computer.running ? (
-                    <ChangeRow change="stop" computer={computer} key="stop" />
+                    <ChangeRow
+                      change="stop"
+                      computer={computer}
+                      heldBy={held}
+                      key="stop"
+                    />
                   ) : null,
                   clearable ? (
-                    <ChangeRow change="clear" computer={computer} key="clear" />
-                  ) : null,
-                ]}
-              </Rows>
-            </PageSection>
-          ) : null}
-          {inUse(computer) ? null : (
-            <PageSection>
-              <Rows>
-                {[
-                  <ChangeRow change="reset" computer={computer} key="reset" />,
-                  computer.updateAvailable ? (
                     <ChangeRow
-                      change="update"
+                      change="clear"
                       computer={computer}
-                      key="update"
+                      heldBy={held}
+                      key="clear"
                     />
                   ) : null,
                 ]}
               </Rows>
             </PageSection>
-          )}
+          ) : null}
+          <PageSection>
+            <Rows>
+              {[
+                <ChangeRow
+                  change="reset"
+                  computer={computer}
+                  heldBy={held}
+                  key="reset"
+                />,
+                computer.updateAvailable ? (
+                  <ChangeRow
+                    change="update"
+                    computer={computer}
+                    heldBy={held}
+                    key="update"
+                  />
+                ) : null,
+              ]}
+            </Rows>
+          </PageSection>
           <p className="mt-4 text-muted-foreground text-sm">
             Each change shows in{" "}
             <Link className="underline" {...paths.audit()}>
