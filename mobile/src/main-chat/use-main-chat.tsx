@@ -43,9 +43,9 @@ import {
   type Waiting,
 } from "./driver";
 import { DriverBar } from "./driver-bar";
+import { handRowsUnder } from "./hand-row";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { type ChatPaint, useChatPaint } from "./paint";
-import { handRowsUnder } from "./hand-row";
 import { chatPlaceOf, drivenChat } from "./place";
 import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
 import { type ScopeBot, ScopeLine } from "./scope-line";

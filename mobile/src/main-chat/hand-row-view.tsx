@@ -53,7 +53,9 @@ function HandRow({ taskId }: { taskId: string }) {
       accessibilityRole="link"
       accessibilityLabel={row.title}
       accessibilityHint={row.said}
-      onPress={() => router.push({ pathname: "/conversation", params: row.opens })}
+      onPress={() =>
+        router.push({ pathname: "/conversation", params: row.opens })
+      }
       className="min-h-11 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
     >
       <View className="shrink-0 flex-row" testID="hand-row-orbs">

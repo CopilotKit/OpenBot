@@ -186,7 +186,7 @@ test("where the work stands: the job's state first, its status otherwise, as the
   expect(handRowState({ status: "failed", stoppedAt: AT })).toBe("stopped");
   expect(handRowState({ status: "failed" })).toBe("failed");
   expect(handRowState({ status: "stopped" })).toBe("stopped");
-  expect(
-    handRowOf({ ...TASK, status: "needs_input" }, botOf).said,
-  ).toBe("General Assistant · Needs your input");
+  expect(handRowOf({ ...TASK, status: "needs_input" }, botOf).said).toBe(
+    "General Assistant · Needs your input",
+  );
 });
