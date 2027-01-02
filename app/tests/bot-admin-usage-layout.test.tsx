@@ -250,7 +250,7 @@ describe.skipIf(!asked)("Bot Admin's usage", () => {
               ["Bots", "Conversations", "Estimated spend", "People using bots"],
             );
             expect(parts["call-bot-usage-bot"]?.bars).toBe(7);
-            expect(parts["call-bot-usage-organization"]?.rows).toHaveLength(2);
+            expect(parts["call-bot-usage-organization"]?.rows).toHaveLength(3);
           } finally {
             await page.close();
           }

@@ -203,6 +203,7 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
   ).toEqual([
     ["deal-desk", expect.stringContaining("$96.46")],
     ["research-assistant", expect.stringContaining("$61.10")],
+    ["payroll", expect.stringContaining("Not priced")],
   ]);
   expect(all.querySelector("[data-more]")).toBeTruthy();
 
