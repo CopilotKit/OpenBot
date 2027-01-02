@@ -16,7 +16,6 @@ import {
 } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { sendWaitsOn } from "../held-files";
-import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import {
   IconArrowUp,
   IconFile,
@@ -26,6 +25,7 @@ import {
   IconPlus,
   IconX,
 } from "../icons";
+import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import type { SkipApprovals } from "../skip-approvals";
 import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";

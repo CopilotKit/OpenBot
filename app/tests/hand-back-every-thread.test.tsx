@@ -228,7 +228,11 @@ function Thread({ id }: { id: string }) {
             rows={[
               ...(view.composerMenuRows ?? []),
               // The box's own row beside it, as the message box adds one: it never names itself.
-              { id: "mention", label: "Mention a Bot", onSelect: () => undefined },
+              {
+                id: "mention",
+                label: "Mention a Bot",
+                onSelect: () => undefined,
+              },
             ]}
           />
         </fieldset>
@@ -275,7 +279,10 @@ for (const [kind, id] of [
     await userEvent.setup({ document }).click(takeOver);
     await expectHandBack(view);
     expect(asked).toEqual([
-      { path: conversationPath(id, "/take-over"), body: { expectedRun: before } },
+      {
+        path: conversationPath(id, "/take-over"),
+        body: { expectedRun: before },
+      },
     ]);
 
     // A reload: nothing held but what the server says.

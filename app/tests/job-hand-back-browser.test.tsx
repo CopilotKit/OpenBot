@@ -369,7 +369,11 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
           const takeOver = bar.getByRole("button", { name: "Take over" });
           await takeOver.waitFor({ timeout: 20_000 });
           await styleConversation(page);
-          await shoot(page, shots, `job-hand-back-before-${size}-${theme}-${engine}`);
+          await shoot(
+            page,
+            shots,
+            `job-hand-back-before-${size}-${theme}-${engine}`,
+          );
 
           await takeOver.click();
           // Live: the person drives, and the + offers Hand back and says so.
@@ -381,7 +385,11 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
             .getByRole("heading", { name: QUESTION })
             .waitFor({ timeout: 20_000 });
           await styleConversation(page);
-          await shoot(page, shots, `job-hand-back-menu-${size}-${theme}-${engine}`);
+          await shoot(
+            page,
+            shots,
+            `job-hand-back-menu-${size}-${theme}-${engine}`,
+          );
           await page.keyboard.press("Escape");
           // Answered while the person drives: the server's to carry to the Bot on Hand back.
           await page
@@ -406,7 +414,11 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
           });
           await dialog.waitFor({ timeout: 20_000 });
           await styleConversation(page);
-          await shoot(page, shots, `job-hand-back-dialog-${size}-${theme}-${engine}`);
+          await shoot(
+            page,
+            shots,
+            `job-hand-back-dialog-${size}-${theme}-${engine}`,
+          );
           await dialog
             .getByRole("button", { name: "Hand back", exact: true })
             .click();
@@ -426,7 +438,11 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
             page.getByRole("button", { name: "Message options" }).count(),
           ).toBe(0);
           await styleConversation(page);
-          await shoot(page, shots, `job-hand-back-after-${size}-${theme}-${engine}`);
+          await shoot(
+            page,
+            shots,
+            `job-hand-back-after-${size}-${theme}-${engine}`,
+          );
           await page.close();
         }
       });

@@ -12,11 +12,9 @@ import * as webScope from "../../app/src/lib/main-chat/send-scope";
 import * as webShown from "../../app/src/lib/main-chat/shown-work";
 import * as webDivider from "../../app/src/lib/main-chat/unread-divider";
 import * as webTags from "../../app/src/lib/main-chat/work-tags";
-import type { ConversationMessage } from "../src/api";
 import { plusOffersHandBack as webPlusOffersHandBack } from "../../shared/hand-back-words";
+import type { ConversationMessage } from "../src/api";
 import * as driver from "../src/main-chat/driver";
-import { CHECKS_SAID } from "../src/shared-copy/coordinator";
-import { plusOffersHandBack } from "../src/shared-copy/hand-back-words";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { chatPlaceOf, drivenChat } from "../src/main-chat/place";
 import * as scope from "../src/main-chat/send-scope";
@@ -24,6 +22,8 @@ import * as shown from "../src/main-chat/shown-work";
 import * as divider from "../src/main-chat/unread-divider";
 import { heardTag, mergedTags, readTags } from "../src/main-chat/work-history";
 import * as tags from "../src/main-chat/work-tags";
+import { CHECKS_SAID } from "../src/shared-copy/coordinator";
+import { plusOffersHandBack } from "../src/shared-copy/hand-back-words";
 
 const at = (id: string, role: "person" | "bot", work?: object) =>
   ({
@@ -335,15 +335,31 @@ test("Hand back after a take over, in every kind of thread, read from the server
   const base = { botIds: ["research"] };
   const threads = {
     main: { ...base, main: true, driver: "person" as const },
-    subthread: { ...base, originConversationId: "main-1", driver: "bot" as const, tookOver: false, run: 3 },
-    job: { ...base, originConversationId: "main-1", driver: "bot" as const, run: 0 },
+    subthread: {
+      ...base,
+      originConversationId: "main-1",
+      driver: "bot" as const,
+      tookOver: false,
+      run: 3,
+    },
+    job: {
+      ...base,
+      originConversationId: "main-1",
+      driver: "bot" as const,
+      run: 0,
+    },
   };
   for (const [kind, thread] of Object.entries(threads)) {
     // Before a take over, nowhere.
     expect(driver.canHandBack(drivenChat(thread))).toBe(false);
     if (kind === "main") continue;
     // After it, as the server answers the thread (a reload, or the app brought back).
-    const taken = { ...thread, driver: "person" as const, tookOver: true, run: (thread.run ?? 0) + 1 };
+    const taken = {
+      ...thread,
+      driver: "person" as const,
+      tookOver: true,
+      run: (thread.run ?? 0) + 1,
+    };
     expect(driver.canHandBack(drivenChat(taken))).toBe(true);
     expect(driver.canHandBack(drivenChat(taken))).toBe(
       webDriver.canHandBack(drivenChat(taken)),

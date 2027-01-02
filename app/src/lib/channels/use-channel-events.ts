@@ -7,13 +7,13 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   deliverArtifactActivity,
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { getConversation } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
