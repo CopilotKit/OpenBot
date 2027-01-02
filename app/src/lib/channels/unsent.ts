@@ -5,6 +5,7 @@ import {
 } from "@openbot/shared/unsent-words";
 import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
 import { ClientError, NoAnswerError } from "@/lib/client";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import type { RunFailure } from "@/lib/copilot/stopped-turn";
 import { isHeld } from "@/lib/load-failure";
 
