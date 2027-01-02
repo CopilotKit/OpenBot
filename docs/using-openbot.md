@@ -583,7 +583,8 @@ and **Cancel** keeps it.
   your routines with it, and the like) and keeps conversations shared with other people.
   **Delete and reset** deletes them, for you only. Anybody who can use the Bot can reset it.
 - **Delete Bot** is there for whoever may manage the Bot. **Delete** deletes it, for everybody it
-  is shared with, and closes the panel.
+  is shared with, and closes the panel. Its routines, check-ins and goals go with it: none of them
+  runs again, and none is listed any more, on Check-ins or anywhere else.
 
 **Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
 at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
@@ -1006,11 +1007,15 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   the bar, and on the narrowest phones **Start voice call** is too.
 - Wherever the bar is too narrow for everything in it, such as beside a side panel, what doesn't
   fit moves into the options, never on top of anything else: first the Chief of Staff's **All
-  tasks**, **Made** and **Chief of Staff settings**, then **Files and links**, **Open canvas**,
+  tasks**, **Made** and **Chief of Staff settings**, then **Keep private** or **Share again** (for
+  the person who started a conversation, where Bot Admin is on), **Files and links**, **Open canvas**,
   **Computer**, **Start a group** (Add people), **Bot settings**, **Task details**, the Bot's
-  **Tasks**, **Routines**
-  and **Goals** (Work), **Look now**, and **Start voice call** last. The chat's name keeps room to
-  be read. Widen the window or close the side panel and they come back to the bar.
+  **Tasks**, **Routines** and **Goals** (Work), **Look now**, and **Start voice call** last. A
+  group conversation's bar does the same: its **Keep private** or **Share again**, then its **Files
+  and links**, move into its Subthread options. Who it reaches (**Private**, or **Shared with people
+  who use** its Bot) stays, as its icon alone.
+  The chat's name keeps room to be read. Widen the window or close the side panel and they come back
+  to the bar.
 
 ### Call a Bot from the top of a chat
 
@@ -1116,13 +1121,16 @@ The task asks again if it still needs your approval.
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.
-This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a new
-conversation's or a new subthread's first message, and a message in a group or a shared conversation.
+This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a message in a
+Bot's main chat or a subthread, a reply in the dock, a new conversation's or a new subthread's first
+message, and a message in a group or a shared conversation. OpenBot Mobile says it the same way.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it; when OpenBot is busy, it says so calmly and when to try again.
+  reason, the notice says it, wherever you sent the message. When nothing answered, every screen says
+  "Couldn't reach OpenBot, so your message wasn't sent." When OpenBot is busy, it says so calmly and
+  when to try again.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -3705,8 +3713,12 @@ and **Files and links**; then **Tasks** (opens Inbox), **Routines** and **Goals*
 settings** (opens Account) and **OpenBot home**. Files and links and Goals open the page in OpenBot in your browser,
 since the phone has no screen for them; Files and links shows only where your OpenBot lists a conversation's files. In
 a subthread the bar shows the way back to the Bot, the subthread's name on up to two lines, then **...**: **Back to**
-the Bot, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot settings** and
-**Global settings**. On a decision waiting on you, **...** at the end of
+the Bot, **Participants**, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot
+settings** and **Global settings**. **Participants** opens a sheet with the Bots in the subthread, as on a computer: in
+one you're driving, tap a Bot (**Mention in this subthread**) and it is tagged in your message box, and **Mention a
+Bot** lists your other Bots, to tag one and bring it into this subthread only. In one a Bot is driving, tap a Bot to
+open its chat, or **Take over** to write in it yourself, keeping every message, file and Bot. A Bot you can no longer
+use isn't listed. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 

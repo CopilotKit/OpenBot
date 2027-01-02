@@ -25,8 +25,8 @@ export function useUnsentNotice(sendAgainKey: string) {
   } | null>(null);
   /**
    * Says `error`. `words` is the screen's own sentence for it, kept for anything the send-refusal
-   * table doesn't name (a file the server refused, a start that didn't reach OpenBot): the one the
-   * screen always said. `again` sends the same message once more, for words that never were in the
+   * table doesn't name (a file the server refused, a server that said nothing): the one the screen
+   * always said. A start that didn't reach OpenBot says what every send says (`UNREACHED_NOT_SENT`). `again` sends the same message once more, for words that never were in the
    * box (a suggestion pressed): Try again then sends them, not the box.
    */
   const say = useCallback(
@@ -34,7 +34,8 @@ export function useUnsentNotice(sendAgainKey: string) {
       const said = unsentSaid(error);
       const named = !said.sendsAgain && said.ending.message !== CANT_SEND_HERE;
       setUnsent({
-        reason: named ? said.ending : words,
+        // Nothing answered: said as every screen that sends says it, never in the screen's own words.
+        reason: named || said.unreached ? said.ending : words,
         sendsAgain: said.sendsAgain,
         ...(again ? { again } : {}),
       });

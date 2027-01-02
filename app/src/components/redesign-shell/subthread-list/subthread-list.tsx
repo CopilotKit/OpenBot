@@ -71,6 +71,7 @@ import {
   restoreEntriesMutationOptions,
 } from "@/lib/inbox/mutations";
 import { INBOX_WORDS } from "@/lib/inbox/words";
+import { keepsPlace } from "@/lib/list-place";
 import {
   failureToastType,
   loadFailure,
@@ -892,6 +893,7 @@ export function ScopedList({
           id="phoneTopics"
           ref={list}
           {...SCROLL_ROOT}
+          {...keepsPlace("subthreads")}
         >
           {botTools ? (
             <PhoneBotTools

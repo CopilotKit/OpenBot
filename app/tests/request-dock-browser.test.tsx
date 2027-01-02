@@ -890,6 +890,170 @@ describe.skipIf(!asked)("the decision dock", () => {
       );
     }, 120_000);
 
+    /*
+     * A card's body cut short by the dock's room says so: its bottom edge fades while more lies below,
+     * its top once scrolled, and neither when it fits or is scrolled to its end (lib/edge-fades.ts).
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`a card's body cut short fades at the edge with more, and not once it fits, ${theme}, in ${engine}`, async () => {
+        const jobs = Array.from(
+          { length: 30 },
+          (_, index) =>
+            `- Job ${index + 1}: weekly report for region ${index + 1}`,
+        ).join("\n");
+        api.requests = [
+          request({
+            id: "stop-all",
+            subject: "Stop all 30 running jobs?",
+            message: `These jobs are running now:\n${jobs}`,
+            options: ["Stop all", "Keep them"],
+          }),
+        ];
+        const page = await open(engine, PHONE, theme, true);
+        await docked(page);
+        const said = dock(page).locator(".rd-said");
+        const flags = () =>
+          said.evaluate((box) => [
+            box.hasAttribute("data-more-above"),
+            box.hasAttribute("data-more-below"),
+          ]);
+        // Cut short: more below, nothing above, and the mask is drawn.
+        await expectSettled(flags).toEqual([false, true]);
+        expect(
+          await said.evaluate(
+            (box) =>
+              getComputedStyle(box).maskImage ||
+              getComputedStyle(box).getPropertyValue("-webkit-mask-image"),
+          ),
+        ).toContain("gradient");
+        await shoot(page, shots, `dock-fade-below-${engine}-${theme}-390`);
+        // Scrolled part way: more both ways.
+        await said.evaluate((box) => {
+          box.scrollTop = 40;
+        });
+        await expectSettled(flags).toEqual([true, true]);
+        // Scrolled to its end: only the top fades.
+        await said.evaluate((box) => {
+          box.scrollTop = box.scrollHeight;
+        });
+        await expectSettled(flags).toEqual([true, false]);
+        await shoot(page, shots, `dock-fade-above-${engine}-${theme}-390`);
+        await page.close();
+
+        // A card that fits is drawn as before: no flag, no mask.
+        api.requests = [
+          request({
+            id: "short",
+            subject: "Include drafts?",
+            options: ["Yes", "No"],
+          }),
+        ];
+        const fits = await open(engine, PHONE, theme, true);
+        await docked(fits);
+        const box = dock(fits).locator(".rd-said");
+        await expectSettled(() =>
+          box.evaluate((one) => [
+            one.hasAttribute("data-more-above"),
+            one.hasAttribute("data-more-below"),
+            getComputedStyle(one).maskImage || "none",
+          ]),
+        ).toEqual([false, false, "none"]);
+        await fits.close();
+      }, 120_000);
+
+    /*
+     * A Bot that asks two questions in one step has both waiting together: the dock shows one at a
+     * time (R45), with its counter, never one with a count of 1 while two wait.
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`two questions asked in one step read 1 of 2, and each answered brings the next into its place, ${theme}, in ${engine}`, async () => {
+        const CITY = "Which city should the offsite be in?";
+        const DAY = "Which day should the offsite start?";
+        const answerTo = (question: string) =>
+          question === CITY ? "Lisbon" : "Monday";
+        const step = {
+          taskId: null,
+          runId: "run-offsite",
+          title: null,
+          state: "waiting",
+          canStop: false,
+        };
+        for (const window of [WIDE, PHONE]) {
+          api.answers = [];
+          api.requests = [
+            request({
+              id: "offsite-city",
+              subject: CITY,
+              options: ["Lisbon", "Porto"],
+              toolCallId: "call-city",
+              job: step,
+            }),
+            request({
+              id: "offsite-day",
+              subject: DAY,
+              options: ["Monday", "Friday"],
+              toolCallId: "call-day",
+              job: step,
+            }),
+          ];
+          const phone = window === PHONE;
+          const page = await open(engine, window, theme, phone);
+          await docked(page);
+          const count = () =>
+            dock(page).evaluate((element) =>
+              element.getAttribute("data-count"),
+            );
+          // The counter that pages the dock, by what it controls: the list of every request.
+          const counter = dock(page).locator(
+            'button[aria-controls="request-rows"]',
+          );
+          // Both wait, one shown at a time, with its counter.
+          await expectSettled(count).toBe("2");
+          await expectSettled(() => counter.getAttribute("aria-label")).toBe(
+            "1 / 2, show all requests",
+          );
+          await expectSettled(() => counter.getAttribute("aria-expanded")).toBe(
+            "false",
+          );
+          const shown = (await heading(page).textContent()) ?? "";
+          expect([CITY, DAY]).toContain(shown);
+          const next = shown === CITY ? DAY : CITY;
+          await shoot(
+            page,
+            shots,
+            `dock-two-questions-${engine}-${theme}-${window.width}`,
+          );
+
+          // The first answered: the other takes its place, and the counter is gone.
+          await dock(page)
+            .getByRole("button", { name: answerTo(shown), exact: true })
+            .click();
+          await expectSettled(() => api.answers.length).toBe(1);
+          await expectSettled(count).toBe("1");
+          await expectSettled(() => counter.count()).toBe(0);
+          await expectSettled(() => heading(page).textContent()).toBe(next);
+          await shoot(
+            page,
+            shots,
+            `dock-two-questions-second-${engine}-${theme}-${window.width}`,
+          );
+
+          // The second answered: nothing waits, and the dock takes no room.
+          await dock(page)
+            .getByRole("button", { name: answerTo(next), exact: true })
+            .click();
+          await expectSettled(() => api.answers.length).toBe(2);
+          await expectSettled(() =>
+            page.locator('[data-slot="request-dock"]').count(),
+          ).toBe(0);
+          expect(api.answers.map((one) => one.body)).toEqual([
+            { version: 1, response: answerTo(shown) },
+            { version: 1, response: answerTo(next) },
+          ]);
+          await page.close();
+        }
+      }, 150_000);
+
     test(`an approval shows its tool's own body, as the conversation's card does, light and dark, in ${engine}`, async () => {
       // A settings change asked of the person carries its preview in the approval's target, as the
       // server writes it; the dock draws the same body the conversation's card draws for that tool.

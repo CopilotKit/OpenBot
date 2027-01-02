@@ -1,3 +1,4 @@
+import { PARTICIPANTS_WORDS, participants } from "@openbot/shared/participants";
 import { useQuery } from "@tanstack/react-query";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconAt, WorkIcon } from "@/components/icons";
@@ -10,9 +11,8 @@ import {
   ROW_TEXT,
 } from "@/components/shared-conversation/people-look";
 import { toast } from "@/components/ui/toast";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { mentionLabel } from "@/lib/channels/message-box-words";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import {
   mentionInMessageBox,
   useMessageBoxTakesMentions,
@@ -25,25 +25,8 @@ import { useOpenMainChat, useTakeOver } from "@/lib/main-chat/mutations";
 /** The panel's name in the address (lib/sidebar-layout/panel-address.ts). */
 export const PARTICIPANTS_PANEL = "participants";
 
-/**
- * The design's words for a subthread's Participants (prototype `teamContent`, P:10000-10008): its
- * title, what each Bot's row does, and the rows after the list.
- */
-export const PARTICIPANTS_WORDS = {
-  title: "Participants",
-  /** A Bot in it, in a subthread the person drives: its row puts it in the message box. */
-  mention: "Mention in this subthread",
-  /** After the list: the box's @, to bring in another of the person's Bots. */
-  bringIn: mentionLabel("other"),
-  bringInNote: "Only this subthread is shared.",
-  /** In a subthread its Bot drives, the Bot leading it, and any other Bot in it. */
-  leading: "Leading this subthread",
-  lead: "Lead Bot",
-  openChat: "Open chat",
-  /** After the list, where its Bot drives. */
-  takeOver: "Take over",
-  takeOverNote: "Keep all messages, files and Bots.",
-} as const;
+// The design's words and rows, one rule with the phone's sheet (shared/participants.ts).
+export { PARTICIPANTS_WORDS };
 
 /**
  * Opens a subthread's Participants in the side panel: the one way in, from its Subthread options
@@ -95,41 +78,34 @@ function ParticipantsPanel({
   close: () => void;
 }) {
   const channel = useQuery(channelQueryOptions(channelId)).data;
-  const mine = useQuery(agentListQueryOptions()).data;
+  // Each Bot named by the one rule: the coordinator's is the checks across Bots, never "Chief of Staff".
+  const mine = useNamedBotList().data;
   const composes = useMessageBoxTakesMentions();
   const takeOver = useTakeOver(channelId);
   const openMainChat = useOpenMainChat();
   if (!channel || !mine) return null;
-  const lead = channel.agentIds[0];
-  const botDrives = driverOf(channel.driver) === "bot";
-  // The Bots in it that the person can use, in its order, its lead first.
-  const members = [...new Set(channel.agentIds)].flatMap((id) => {
-    const bot = mine.find((one) => one.id === id);
-    return bot ? [bot] : [];
+  // The Bots in it that the person can use, in its order, its lead first (shared/participants.ts).
+  const { rows, after } = participants({
+    members: channel.agentIds,
+    usable: mine,
+    botDrives: driverOf(channel.driver) === "bot",
+    composes,
   });
   // The panel goes first, then the box takes the caret: a panel over the page keeps the page inert.
   const thenInBox = (act: () => void) => {
     close();
     requestAnimationFrame(act);
   };
-  const note = (bot: AgentProfile) =>
-    composes
-      ? PARTICIPANTS_WORDS.mention
-      : bot.id === lead
-        ? botDrives
-          ? PARTICIPANTS_WORDS.leading
-          : PARTICIPANTS_WORDS.lead
-        : PARTICIPANTS_WORDS.openChat;
   return (
     <div data-conversation={channelId} data-slot="participants">
-      {members.map((bot) => (
+      {rows.map(({ bot, note, does }) => (
         <button
           className={ROW}
           data-bot-id={bot.id}
-          disabled={!composes && openMainChat.pending}
+          disabled={does === "open" && openMainChat.pending}
           key={bot.id}
           onClick={() =>
-            composes
+            does === "mention"
               ? thenInBox(() =>
                   mentionInMessageBox({ id: bot.id, name: bot.name }),
                 )
@@ -148,11 +124,11 @@ function ParticipantsPanel({
           </span>
           <span className={ROW_TEXT}>
             <b className={ROW_LABEL}>{bot.name}</b>
-            <em className={ROW_NOTE}>{note(bot)}</em>
+            <em className={ROW_NOTE}>{note}</em>
           </span>
         </button>
       ))}
-      {composes ? (
+      {after === "mention" ? (
         <AfterList>
           <button
             className={ROW}
@@ -167,7 +143,7 @@ function ParticipantsPanel({
             </span>
           </button>
         </AfterList>
-      ) : botDrives ? (
+      ) : after === "take-over" ? (
         <AfterList>
           <button
             className={ROW}
