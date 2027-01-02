@@ -2711,6 +2711,7 @@ export * from "./taskSuccessLimit";
 export * from "./taskSuccessRecord";
 export * from "./taskTurn";
 export * from "./taskTurnPage";
+export * from "./taskWith";
 export * from "./team";
 export * from "./teamBot";
 export * from "./teamBotAudience";
