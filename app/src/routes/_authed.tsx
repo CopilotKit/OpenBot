@@ -64,9 +64,17 @@ import {
 import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import {
+  letGoOfEarlySocket,
+  openEventsSocketEarly,
+  waitForEventsSocket,
+} from "../lib/channels/early-socket";
 import { keepPressAcross } from "../lib/connections/connect-press";
 import { CopilotProvider } from "../lib/copilot/provider";
-import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import {
+  connectionLost,
+  whenConnectionBack,
+} from "../lib/desktop/connection-lost";
 import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
@@ -273,6 +281,8 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!user) throw refused(EMBED_NO_SESSION, location.href);
   }
   if (!user) {
+    // A socket opened for the last person (lib/channels/early-socket.ts) goes: nobody is signed in now.
+    if (!preload) letGoOfEarlySocket();
     /*
      * A support session ends with its cookie: turned off, run out, or left. A tab that was in one is
      * shown that it ended, never OpenBot's sign-in screen, which isn't the support staff member's.
@@ -346,6 +356,13 @@ async function guard({ context, location, preload }: GuardArgs) {
   // The design answers this browser keeps are theirs from here (lib/deployment/remembered-design.ts).
   designMemoryFor(user.id);
   /*
+   * THE CONVERSATION EVENTS SOCKET OPENS NOW, while the questions below are out, so it is live before
+   * the page's first read (lib/channels/early-socket.ts): not on a hover, and not while onboarding
+   * is open, where the app keeps no socket (`LiveUpdates`).
+   */
+  if (!preload && !needsOnboarding(user))
+    openEventsSocketEarly(user.id, context.queryClient);
+  /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
    * (lib/persisted-reads.ts). Read from this browser's own storage: it never waits on the server.
@@ -415,6 +432,8 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!preload) {
       forgetSignedIn();
       showBeingDeleted();
+      // The page that says so keeps nothing live: the socket opened above goes.
+      letGoOfEarlySocket();
     }
     return;
   }
@@ -484,6 +503,16 @@ async function guard({ context, location, preload }: GuardArgs) {
    * reads it too, into the cache, and marks nothing. Taking the mark off stays RedesignRoot's.
    */
   if ((await design) && !preload) markRedesign(true);
+  /*
+   * SUBSCRIBE, THEN READ. The conversation events socket opened above is let go live before the
+   * page's first read, so nothing said between a read's answer and the socket going live is missed
+   * (lib/channels/early-socket.ts). Opened while the questions above were out, it is live by now on
+   * a load, and this waits for nothing. Never long: at most a moment (`EVENTS_SOCKET_WAIT_MS`), and
+   * not at all when it was refused or closed, or the connection is lost. The page draws anyway, and
+   * the socket's first opening reads again what was asked before it was live (lib/live/resync.ts).
+   */
+  if (!preload && !connectionLost(context.queryClient))
+    await waitForEventsSocket();
   /*
    * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
    * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the
