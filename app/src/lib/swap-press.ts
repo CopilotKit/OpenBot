@@ -6,6 +6,7 @@ import {
   swapRefuses,
   swapSettlesIn,
   swapShows,
+  swapTurned,
 } from "@openbot/shared/swap-press";
 import { useEffect, useMemo, useReducer, useRef } from "react";
 
@@ -44,7 +45,12 @@ export type SwapPress = {
 
 export function useSwapPress(
   action: string | undefined,
-  options: { pending?: boolean; disabled?: boolean } = {},
+  options: {
+    pending?: boolean;
+    disabled?: boolean;
+    /** When a press made elsewhere last turned what this control stands for (the wheel's `turnedAt`). */
+    turnedAt?: number | null;
+  } = {},
 ): SwapPress {
   const gate = useRef<SwapGate>(swapGate(action));
   // A press going elsewhere when last drawn: what it turned the control into settles too.
@@ -52,12 +58,18 @@ export function useSwapPress(
   /*
    * What the control shows is settled here, as it is drawn: the press that lands next reads it where
    * it lands, never a render later. The same action again changes nothing, so drawing twice is safe.
+   * A control drawn only now, in a screen the press opened, settles from the turn as well.
    */
-  gate.current = swapShows(
-    gate.current,
-    action,
-    Date.now(),
-    pendingBefore.current || options.pending === true,
+  const now = Date.now();
+  gate.current = swapTurned(
+    swapShows(
+      gate.current,
+      action,
+      now,
+      pendingBefore.current || options.pending === true,
+    ),
+    options.turnedAt ?? null,
+    now,
   );
   pendingBefore.current = options.pending === true;
   const [, redraw] = useReducer((count: number) => count + 1, 0);

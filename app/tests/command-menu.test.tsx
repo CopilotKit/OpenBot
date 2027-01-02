@@ -166,6 +166,9 @@ async function draw({
   if (redesign) {
     setCurrentOrganization("default");
     client.setQueryData(deploymentKeys.redesign("default"), true);
+    // The new design's search loads on its own, once the page has drawn (command-menu.tsx): in
+    // before the press here too, or a cold run's first press waits on the whole chunk.
+    await import("@/components/navigation/search-menu");
   }
   client.setQueryData(authKeys.currentUser(), {
     id: "me",
@@ -221,10 +224,16 @@ async function pressShortcut(target: Element | Window = window) {
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-  fireEvent.keyDown(target, { key: "k", code: "KeyK", ctrlKey: true });
+  // Each press an awaited async act: the new design's search loads on its own (command-menu.tsx), and
+  // a plain press's act would drop the render that waits on it (./dropped-suspense.ts).
+  await act(async () => {
+    fireEvent.keyDown(target, { key: "k", code: "KeyK", ctrlKey: true });
+  });
   await settle();
   if (within(document.body).queryByRole("dialog")) return;
-  fireEvent.keyDown(target, { key: "k", code: "KeyK", metaKey: true });
+  await act(async () => {
+    fireEvent.keyDown(target, { key: "k", code: "KeyK", metaKey: true });
+  });
   await settle();
 }
 

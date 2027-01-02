@@ -25,7 +25,7 @@ export function ComputerControlButton({
   /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
   prominent?: boolean;
 }) {
-  const { control, busy, changing, problem, change, someoneElse } =
+  const { control, busy, changing, turnedAt, problem, change, someoneElse } =
     useComputerControl(computerId);
   // Someone else's wheel is not the person's to hand back, and not theirs to take from under them either.
   const human = control?.holder === "human" && !someoneElse;
@@ -34,10 +34,12 @@ export function ComputerControlButton({
   /*
    * ONE BUTTON, TWO OPPOSITE ACTIONS, IN ONE PLACE. Busy from the press until the wheel answers (from here or any other
    * view of this computer), then the action it turned into ignores a press for a second: the second click of a double
-   * click on Hand back took the computer back from the Bot (shared/swap-press.ts).
+   * click on Hand back took the computer back from the Bot (shared/swap-press.ts). A Hand back drawn in the screen a
+   * take just opened waits out the same second.
    */
   const swap = useSwapPress(human ? "release" : "take", {
     pending: busy,
+    turnedAt,
     disabled: !control || control.transitioning || someoneElse,
   });
   return (
@@ -46,7 +48,9 @@ export function ComputerControlButton({
         size="sm"
         variant={human || prominent ? "default" : "outline"}
         {...swap.button}
-        aria-busy={swap.button["aria-busy"] ?? (control?.transitioning || undefined)}
+        aria-busy={
+          swap.button["aria-busy"] ?? (control?.transitioning || undefined)
+        }
         onClick={() =>
           swap.press(async () => {
             if (await change?.(human ? "release" : "take")) {
@@ -64,7 +68,9 @@ export function ComputerControlButton({
       >
         <SwapLabel
           busy={swap.busy}
-          busyWords={WHEEL_CHANGING_WORDS[changing ?? (human ? "release" : "take")]}
+          busyWords={
+            WHEEL_CHANGING_WORDS[changing ?? (human ? "release" : "take")]
+          }
         >
           {human ? (signIn ? "I've signed in" : "Hand back") : "Take control"}
         </SwapLabel>

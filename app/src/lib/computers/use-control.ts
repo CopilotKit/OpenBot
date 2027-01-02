@@ -32,6 +32,12 @@ type Snapshot = {
    * while another offered Take control was the wheel read two ways.
    */
   changing: Action | null;
+  /**
+   * When a press last turned the wheel (the server's answer to it), by the page's clock: every control on it, a
+   * Take control just under the pointer or a Hand back in the screen the take opened, lets that double click pass
+   * (lib/swap-press.ts).
+   */
+  turnedAt: number | null;
   problem: string | null;
   /**
    * The last read was refused because this person may not reach the Bot's computer (`BOT_GONE`): a teammate on a
@@ -44,6 +50,7 @@ const EMPTY: Snapshot = {
   control: null,
   busy: false,
   changing: null,
+  turnedAt: null,
   problem: null,
   refused: false,
 };
@@ -256,6 +263,7 @@ function createControlStore(computerId: string): ControlStore {
         control: next ?? control,
         busy: false,
         changing: null,
+        turnedAt: next ? Date.now() : snapshot.turnedAt,
         problem: next
           ? null
           : "Control could not be changed. Check the connection and retry.",

@@ -70,6 +70,22 @@ export function swapShows(
   return { ...gate, action, since: pressed ? now : null };
 }
 
+/**
+ * The gate once the thing the control stands for was turned `at`, by a press made somewhere else: the computer's wheel
+ * handed back from the full-size screen, or taken from the panel, which opens that screen with Hand back in it. What
+ * the control shows then is the press's doing wherever it is drawn, a control drawn only now included, so it settles
+ * for the rest of the second from the turn. `null`, or a turn over a second ago, changes nothing.
+ */
+export function swapTurned(
+  gate: SwapGate,
+  at: number | null,
+  now: number,
+): SwapGate {
+  if (at === null || now - at >= SWAP_SETTLE_MS) return gate;
+  if (gate.since !== null && gate.since >= at) return gate;
+  return { ...gate, since: at };
+}
+
 /** The gate once a press of the control went at `now`, and is going until its answer. */
 export function swapPressed(gate: SwapGate, now: number): SwapGate {
   return { ...gate, going: true, pressedAt: now };
