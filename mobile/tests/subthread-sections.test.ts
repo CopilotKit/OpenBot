@@ -5,18 +5,26 @@
  */
 
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { listRow as webListRow } from "../../app/src/components/redesign-shell/subthread-list/rows";
+import { channelSummaryOf } from "../../app/src/lib/channels/queries";
+import * as web from "../../app/src/lib/sidebar-layout/subthread-sections";
 import type { ConversationSummary } from "../src/api/generated/model";
 import {
+  ATTENTION_ORDER,
+  DRIVER_FILTER_EMPTY,
+  DRIVER_FILTER_LABEL,
   DRIVER_FILTERS,
   driverParam,
+  inReview,
   listRow,
+  matchesDriver,
   pinMoveRequest,
   pinPositionMessage,
   reorderShown,
   requestAttention,
   type SubthreadRow,
+  type SubthreadSections,
+  shownByFilter,
   sortPins,
   subthreadSections,
   subthreadsOf,
@@ -266,39 +274,129 @@ test("the server's state on a row puts it in For review: approval first, then in
 });
 
 /*
- * PARITY WITH THE WEB APP. The web app's list rules live on its own branch until it lands; where they are in this tree,
- * the phone's answers are held to theirs on every case above and every filter.
+ * PARITY WITH THE WEB APP. The phone's answers are held to the web app's list rules
+ * (app/src/lib/sidebar-layout/subthread-sections.ts) and its rows (app/src/components/redesign-shell/subthread-list/
+ * rows.ts) on every case above and every filter.
  */
-const WEB = join(
-  import.meta.dir,
-  "../../app/src/lib/sidebar-layout/subthread-sections.ts",
-);
-const web: typeof import("../src/subthreads/sections") | null = existsSync(WEB)
-  ? await import(WEB)
-  : null;
-
-test.skipIf(web === null)(
-  "the phone sorts, filters and moves pins exactly as the web app does",
-  () => {
-    if (!web) return;
-    for (const filter of DRIVER_FILTERS) {
-      expect(subthreadSections(rows, filter)).toEqual(
-        web.subthreadSections(rows, filter),
-      );
-      expect(driverParam(filter)).toEqual(web.driverParam(filter));
-    }
-    expect(sortPins(rows.filter((r) => r.pinned))).toEqual(
-      web.sortPins(rows.filter((r) => r.pinned)),
+test("the phone sorts, filters and moves pins exactly as the web app does", () => {
+  expect(ATTENTION_ORDER).toEqual(web.ATTENTION_ORDER);
+  expect(DRIVER_FILTERS).toEqual(web.DRIVER_FILTERS);
+  expect(DRIVER_FILTER_LABEL).toEqual(web.DRIVER_FILTER_LABEL);
+  for (const filter of DRIVER_FILTERS) {
+    expect(subthreadSections(rows, filter)).toEqual(
+      web.subthreadSections(rows, filter),
     );
-    const shown = ["a1", "a2", "a3", "a4"];
-    for (const id of shown)
-      for (let to = -1; to <= shown.length; to++) {
-        expect(pinMoveRequest(shown, id, to)).toEqual(
-          web.pinMoveRequest(shown, id, to),
-        );
-        expect(reorderShown(shown, id, to)).toEqual(
-          web.reorderShown(shown, id, to),
-        );
-      }
-  },
-);
+    expect(driverParam(filter)).toEqual(web.driverParam(filter));
+    for (const one of rows) {
+      expect({ filter, id: one.id, takes: matchesDriver(filter, one) }).toEqual(
+        { filter, id: one.id, takes: web.matchesDriver(filter, one) },
+      );
+      expect({ filter, id: one.id, shows: shownByFilter(filter, one) }).toEqual(
+        { filter, id: one.id, shows: web.shownByFilter(filter, one) },
+      );
+    }
+  }
+  for (const one of rows) expect(inReview(one)).toBe(web.inReview(one));
+  expect(sortPins(rows.filter((r) => r.pinned))).toEqual(
+    web.sortPins(rows.filter((r) => r.pinned)),
+  );
+  const shown = ["a1", "a2", "a3", "a4"];
+  for (const id of shown)
+    for (let to = -1; to <= shown.length; to++) {
+      expect(pinMoveRequest(shown, id, to)).toEqual(
+        web.pinMoveRequest(shown, id, to),
+      );
+      expect(reorderShown(shown, id, to)).toEqual(
+        web.reorderShown(shown, id, to),
+      );
+    }
+  for (const [title, index, count] of [
+    ["Weekly funnel report", 0, 3],
+    ["Renewals", 2, 3],
+  ] as const)
+    expect(pinPositionMessage(title, index, count)).toBe(
+      web.pinPositionMessage(title, index, count),
+    );
+});
+
+/** What a row's rules read of a conversation, on either app's row. */
+const rulesOf = (one: SubthreadRow) => ({
+  id: one.id,
+  updatedAt: one.updatedAt,
+  pinned: one.pinned,
+  pinRank: one.pinRank,
+  archived: one.archived,
+  driver: one.driver,
+  attention: one.attention,
+  // Not put off, said or not.
+  later: one.later === true,
+});
+
+/** Conversations as listConversations sends them for the list: every state, pins, archive, drivers, old servers. */
+const LISTED: ConversationSummary[] = [
+  summary("plain"),
+  summary("named", {
+    summary: "Quarterly pipeline review",
+    pinned: true,
+    pinRank: "m",
+  }),
+  summary("asks", { driver: "bot", state: "input", task: true }),
+  summary("approval", { state: "approval" }),
+  summary("working", { driver: "bot", state: "working" }),
+  summary("done", { state: "done" }),
+  summary("unknown-state", { state: "thinking" }),
+  summary("archived", { archivedAt: "2026-12-31T11:00:00.000Z" }),
+  summary("no-activity", { lastMessageAt: null }),
+  summary("bad-time", { lastMessageAt: "not a time" }),
+  summary("person", { driver: "person" }),
+];
+
+test("a conversation from the server is the same row to the list's rules on the phone as on the web", () => {
+  for (const conversation of LISTED) {
+    const phone = listRow(conversation);
+    const webRow = webListRow(channelSummaryOf(conversation));
+    expect(rulesOf(phone)).toEqual(rulesOf(webRow));
+    for (const filter of DRIVER_FILTERS)
+      expect({
+        id: phone.id,
+        filter,
+        shows: shownByFilter(filter, phone),
+      }).toEqual({
+        id: phone.id,
+        filter,
+        shows: web.shownByFilter(filter, webRow),
+      });
+  }
+  const phoneRows = LISTED.map((one) => listRow(one));
+  const webRows = LISTED.map((one) => webListRow(channelSummaryOf(one)));
+  for (const filter of DRIVER_FILTERS) {
+    const ids = (sections: SubthreadSections<SubthreadRow>) => ({
+      pinned: sections.pinned.map((one) => one.id),
+      review: sections.review.map((one) => one.id),
+      rest: sections.rest.map((one) => one.id),
+    });
+    expect(ids(subthreadSections(phoneRows, filter))).toEqual(
+      ids(web.subthreadSections(webRows, filter)),
+    );
+  }
+});
+
+// Known difference: the web is the reference; see the phonecopies report.
+test.failing("a filter that leaves nothing says what the web app's list says", () => {
+  for (const filter of DRIVER_FILTERS)
+    expect({ filter, said: DRIVER_FILTER_EMPTY[filter] }).toEqual({
+      filter,
+      said: web.listEmptyState({ shown: 0, filter, counts: null }).words,
+    });
+});
+
+// Known difference: the web is the reference; see the phonecopies report.
+test.failing("a shared conversation a Bot drives is under You're driving on the phone, as on the web", () => {
+  const shared = summary("group", { driver: "bot", shared: true });
+  const webRow = webListRow(channelSummaryOf(shared));
+  for (const filter of DRIVER_FILTERS)
+    expect({ filter, shows: shownByFilter(filter, listRow(shared)) }).toEqual({
+      filter,
+      shows: web.shownByFilter(filter, webRow),
+    });
+});

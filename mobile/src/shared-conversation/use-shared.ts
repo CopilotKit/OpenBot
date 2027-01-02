@@ -48,19 +48,28 @@ import {
 import { onSharedLive, type SharedPresent } from "./live";
 import { followRun, type RunEnd } from "./run-follow";
 import { applyRunEvent, EMPTY_REPLY, type RunReply } from "./run-reply";
+import {
+  MAX_LIVE_TURNS,
+  PRESENCE_MS,
+  SHARED_PAGE,
+  streamingReply,
+  TYPING_EVERY_MS,
+  TYPING_SHOWN_MS,
+} from "./shared-reads";
 
-/** How many lines a read brings, as the web app's group reads them. */
-export const SHARED_PAGE = 100;
-/** How long after a Bot's turn began it is still read while it streams: the server ends a turn at five minutes. */
-export const SHARED_STREAM_MS = 10 * 60_000;
-/** At most this many running turns are followed live; the rest grow by the reads. */
-export const MAX_LIVE_TURNS = 4;
-/** How often the phone says it still has the conversation open. The server lets it go after 60 seconds. */
-export const PRESENCE_MS = 20_000;
-/** At most one "typing" from this box this often. */
-export const TYPING_EVERY_MS = 3_000;
-/** How long a name stays after its last frame. */
-export const TYPING_SHOWN_MS = 6_000;
+/*
+ * The timings and the rule for a turn still owed an answer are the web app's, in ./shared-reads.ts, where a test holds
+ * them to the web app's own.
+ */
+export {
+  MAX_LIVE_TURNS,
+  PRESENCE_MS,
+  SHARED_PAGE,
+  SHARED_STREAM_MS,
+  streamingReply,
+  TYPING_EVERY_MS,
+  TYPING_SHOWN_MS,
+} from "./shared-reads";
 
 export const sharedKeys = {
   lines: (channelId: string) =>
@@ -73,31 +82,16 @@ export const sharedKeys = {
 
 type Page = Awaited<ReturnType<typeof readNewestPage>>;
 
-/**
- * Whether a turn is owed an answer now, so the lines are read again every second and a half: a Bot's turn queued, or
- * running and not followed live, begun within {@link SHARED_STREAM_MS}. A Bot answers in a shared conversation only
- * when named, and its line is queued with the message, so a person's last line owes nothing.
- */
-export function streamingReply(
-  lines: readonly ConversationMessage[] | undefined,
-  streamed: ReadonlySet<string>,
-  now = Date.now(),
-): boolean {
-  return (lines ?? []).some(
-    (line) =>
-      ((line.status === "running" && !streamed.has(line.id)) ||
-        line.status === "queued") &&
-      now - Date.parse(line.createdAt ?? "") < SHARED_STREAM_MS,
-  );
-}
-
 /** A conversation's request answered not found: the person was taken out of it, or it went away. */
 export function goneFor(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
-/** A background request answered not found: the lines are read again, which answers the same, and the screen says so. */
-export function readAgainIfGone(channelId: string, error: unknown): void {
+/**
+ * A background request answered not found: the lines are read again, which answers the same, and the screen says so.
+ * Only this file's hooks call it.
+ */
+function readAgainIfGone(channelId: string, error: unknown): void {
   if (goneFor(error))
     void queryClient.invalidateQueries({
       queryKey: sharedKeys.lines(channelId),

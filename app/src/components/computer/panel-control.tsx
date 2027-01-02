@@ -19,7 +19,7 @@ import {
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
-import { useSwapPress } from "@/lib/swap-press";
+import { PANEL_SPOT, useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
 
 /** Who the Bot is, by name, or "The Bot" when it can't be named. */
@@ -68,7 +68,8 @@ export function ComputerPanelControl({
    */
   const primary = useSwapPress(
     holding ? "release" : control?.requested ? "answer" : "take",
-    { pending: busy, turnedAt },
+    // The panel's spot: a control drawn there right after a press of this one (its Stop) waits out the second too.
+    { pending: busy, turnedAt, place: PANEL_SPOT },
   );
   // While a press is going, the status line says what is under way, as the button does.
   const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;

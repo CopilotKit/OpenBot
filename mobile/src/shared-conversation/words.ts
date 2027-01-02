@@ -172,12 +172,28 @@ export function emptyLine(alone: boolean, botName: string | undefined): string {
     : "Say something to everyone here. To ask a Bot, start with @ and its name.";
 }
 
-/** The refusals a shared conversation's operations can meet, by the server's code. */
+/**
+ * The refusals a shared conversation's operations can meet, by the server's code. SHARED_CONVERSATIONS_OFF: the person
+ * isn't offered them (./offered.ts reads their offer again).
+ */
+export const SHARED_CONVERSATIONS_OFF = "SHARED_CONVERSATIONS_OFF";
 export const SHARED_CONVERSATION_PERSON_UNAVAILABLE =
   "SHARED_CONVERSATION_PERSON_UNAVAILABLE";
 export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
 export const CONVERSATION_TURN_OVER = "CONVERSATION_TURN_OVER";
 export const CONVERSATION_WAIT_ANSWERED = "CONVERSATION_WAIT_ANSWERED";
+
+/**
+ * What a refused write says has changed since it was read, as the web app's `noteSharedRefusal` (app/src/lib/groups.ts)
+ * reads it again: the person's offer of shared conversations, for SHARED_CONVERSATIONS_OFF (./offered.ts reads it
+ * again). The web app also reads a conversation's people again for CONVERSATION_READ_ONLY; the phone doesn't yet.
+ */
+export function sharedRefusalRereads(code: string | undefined): {
+  offer: boolean;
+  people: boolean;
+} {
+  return { offer: code === SHARED_CONVERSATIONS_OFF, people: false };
+}
 
 /**
  * A shared conversation's failure in the person's words, by the server's code: the refusals that mean "not offered"
@@ -189,7 +205,7 @@ export function sharedFailureSaid(
 ): string {
   if (code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
     return "Shared conversations aren't available to that person yet.";
-  if (code === "SHARED_CONVERSATIONS_OFF")
+  if (code === SHARED_CONVERSATIONS_OFF)
     return "Shared conversations aren't available to you right now.";
   if (code === CONVERSATION_ONLY_ASKER)
     return "Only the person who asked that Bot can do this.";

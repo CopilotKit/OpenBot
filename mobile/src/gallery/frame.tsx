@@ -14,7 +14,7 @@ import { statusInk } from "../components/status-tint";
 import { Text } from "../components/text";
 import { scheme } from "../scheme";
 import { webLink } from "../web-link";
-import { byPosition, list, record } from "./drawn";
+import { byPosition, isWebAddress, list, record } from "./drawn";
 
 export { list, record };
 
@@ -71,9 +71,6 @@ export function openLink(href: unknown) {
   const link = webLink(typeof href === "string" ? href : null);
   if (link) void Linking.openURL(link.href).catch(() => {});
 }
-
-export const isWebAddress = (href: unknown): href is string =>
-  typeof href === "string" && webLink(href) !== null;
 
 /**
  * The colors a chart's series take, from the scheme's chart tokens (no color of a chart's own), in an

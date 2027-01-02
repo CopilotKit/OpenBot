@@ -6,13 +6,21 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CHATGPT_DATA_CONTROLS as WEB_CHATGPT_DATA_CONTROLS } from "../../app/src/components/imports/sources/chatgpt";
+import { CLAUDE_PRIVACY_SETTINGS as WEB_CLAUDE_PRIVACY_SETTINGS } from "../../app/src/components/imports/sources/claude";
+import { GROK_DATA_PAGE as WEB_GROK_DATA_PAGE } from "../../app/src/components/imports/sources/grok";
 import * as web from "../../app/src/lib/imports/words";
 import type {
   AssistantImport,
   ImportSummary,
 } from "../src/api/generated/model";
 import { partsToSend, unfinishedImportOf } from "../src/imports/resume";
-import { PHONE_IMPORT_SOURCES } from "../src/imports/sources";
+import {
+  CHATGPT_DATA_CONTROLS,
+  CLAUDE_PRIVACY_SETTINGS,
+  GROK_DATA_PAGE,
+  PHONE_IMPORT_SOURCES,
+} from "../src/imports/sources";
 import * as phone from "../src/imports/words";
 
 const count = (added: number, updated = 0, unchanged = 0, skipped = 0) => ({
@@ -113,6 +121,27 @@ test("a stopped upload sends only the parts that didn't arrive, and is found aga
       { ...stopped, status: "imported" },
     ]),
   ).toBe(undefined);
+});
+
+test("each assistant's export page opens where the web app's link opens it", () => {
+  expect([
+    CHATGPT_DATA_CONTROLS,
+    CLAUDE_PRIVACY_SETTINGS,
+    GROK_DATA_PAGE,
+  ]).toEqual([
+    WEB_CHATGPT_DATA_CONTROLS,
+    WEB_CLAUDE_PRIVACY_SETTINGS,
+    WEB_GROK_DATA_PAGE,
+  ]);
+  // Each step that opens a page opens the page the web app's step opens.
+  const opened = PHONE_IMPORT_SOURCES.flatMap((source) =>
+    source.steps.flatMap((step) => (step.link ? [step.link.url] : [])),
+  );
+  expect(opened).toEqual([
+    WEB_CHATGPT_DATA_CONTROLS,
+    WEB_CLAUDE_PRIVACY_SETTINGS,
+    WEB_GROK_DATA_PAGE,
+  ]);
 });
 
 test("each assistant's steps are the web app's words", () => {
