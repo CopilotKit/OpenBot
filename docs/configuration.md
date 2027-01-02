@@ -978,10 +978,12 @@ other than `/` is refused at start-up. Naming one settles sign-in by itself, ahe
 are.** Its connection ends after a week unused, as a session does, or, with
 `OPENBOT_ORGANIZATION_AUTH_URL`, when the organization session cookie it was connected with expires.
 It ends at once when the person signs out, when their sessions are ended any other way (signing out
-everywhere, the directory deactivating them, SSO-required being turned on, or their organization
-ending the session), and when they are removed. A sign-out that cannot end their Recorder connections
-does not happen: the person is told to try again, still signed in, and a `recorder.sign_out_failed`
-row goes on the audit trail.
+everywhere, the directory deactivating them where the deployment keeps one organization, SSO-required
+being turned on, or their organization ending the session), and when they are removed. Where the
+deployment may hold several, a browser connected in the organization a directory removed them from is
+refused from its next request. A sign-out that cannot end their Recorder connections does not happen:
+the person is told to try again, still signed in, and a `recorder.sign_out_failed` row goes on the
+audit trail.
 
 **Recordings cannot be deleted from OpenBot yet.** A recording goes from the person's browser to
 Intelligence, into their own Learning space (see [Automatic Learning](automatic-learning.md));
@@ -1151,8 +1153,10 @@ A person the directory creates gets the `user` role, or `admin` when their addre
 password. Their directory groups become their OpenBot groups, which per-group capability switches
 and network policies read. Deactivating or deleting someone in the directory ends their sessions,
 deny-lists the address, retires the connector credentials they granted and their linked accounts
-(see Linked accounts), and stops their Bots' computers. Reactivating them lifts a deny-list entry
-SCIM wrote, never one an administrator wrote.
+(see Linked accounts), and stops their Bots' computers. Where a deployment may hold several
+organizations, this instead removes the person from the directory's organization only, unless they
+own it: their sessions and address stay, for any other organization they belong to. Reactivating them
+lifts a deny-list entry SCIM wrote, never one an administrator wrote.
 
 ### Embedded sign-in
 
