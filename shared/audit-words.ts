@@ -524,6 +524,7 @@ export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   no_tasks: "This conversation hasn't started any tasks.",
   no_match: "No task in this conversation matched.",
   unknown_agent: "The Bot named an agent it doesn't have.",
+  unknown_model: "The Bot named a model that isn't connected.",
   several_match: "More than one task matched, so nothing changed.",
   words_fit_other:
     "The person's words fit a different task, so nothing was stopped.",
