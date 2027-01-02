@@ -8,7 +8,7 @@ import {
   yourConnectorRows,
   yoursSaid,
 } from "@/components/bot-profile/access";
-import { IconApps } from "@/components/icons";
+import { IconApps, IconChevronRight } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
