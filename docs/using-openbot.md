@@ -1239,6 +1239,11 @@ Bot asked:
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
 your answer. Either way, send a message with what you want instead.
 
+A question OpenBot turned away before it reached you says **Didn't run**, with why, and never **Not
+answered**: nobody was asked. It happens when a Bot asks something where it can't ask you, such as
+an approval in a task or a routine that runs without you watching. Steps that need your approval
+there wait for you under **Needs you** instead.
+
 ## See what a Bot is doing
 
 While a Bot works, the line under your message says what it's doing: the step it's on, or a short
