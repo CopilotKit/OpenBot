@@ -381,6 +381,7 @@ const CHANGE_STATE: Record<
   SettingsChangeState
 > = {
   running: "running",
+  waiting: "waiting",
   done: "done",
   refused: "refused",
   failed: "failed",
