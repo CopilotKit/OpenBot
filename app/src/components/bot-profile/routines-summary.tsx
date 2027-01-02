@@ -10,9 +10,13 @@ import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { sortedRows } from "@/lib/routines/by-bot";
 import { type MergedRoutine, mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 
 /** How many rows the Bot's page shows before All routines. */
 const SHOWN = 5;
+
+const ROUTINES_UNREAD =
+  "Couldn't load all of this Bot's routines. Try again in a moment.";
 
 /** A goal that is completed has nothing to switch back on, so the Bot's page leaves it out. */
 function completed(row: MergedRoutine): boolean {
@@ -30,7 +34,30 @@ function completed(row: MergedRoutine): boolean {
 export function BotRoutinesSummary({ agentId }: { agentId: string }) {
   const routines = useQuery(routinesQueryOptions());
   const goals = useQuery(responsibilitiesQueryOptions());
-  if (routines.isPending || goals.isPending) return null;
+  /*
+   * Not drawn for a Bot with none, so nothing while the reads are on their way; but one that can't
+   * be read (offline, or asked again after a failure) says so, or the section vanished unexplained.
+   */
+  if (routines.isPending || goals.isPending)
+    return valueUnknown(routines) || valueUnknown(goals) ? (
+      <PageSection title="Routines">
+        {valueUnknown(routines) ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading this Bot's routines"
+            read={routines}
+            said={ROUTINES_UNREAD}
+          />
+        ) : (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading this Bot's routines"
+            read={goals}
+            said={ROUTINES_UNREAD}
+          />
+        )}
+      </PageSection>
+    ) : null;
 
   const all = mergeRoutines({
     routines: routines.data?.routines ?? [],
@@ -59,10 +86,7 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
       {/* One read failing leaves the others listed, and says so. */}
       {failed ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            failed,
-            "Couldn't load all of this Bot's routines. Try again in a moment.",
-          )}
+          {loadFailure(failed, ROUTINES_UNREAD)}
         </p>
       ) : null}
       {shown.length > 0 ? (
