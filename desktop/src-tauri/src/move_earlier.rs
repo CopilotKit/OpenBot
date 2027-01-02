@@ -1266,6 +1266,7 @@ const HIDDEN_FIELDS: &[&str] = &[
     "avatarSeed",
     "baseUrl",
     "botAgentId",
+    "botAskListSetAt",
     "botConversationId",
     "botId",
     "botSentAt",

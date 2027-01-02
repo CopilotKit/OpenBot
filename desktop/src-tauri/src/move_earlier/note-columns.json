@@ -42,6 +42,7 @@
       "agentId",
       "allowedModels",
       "avatarSeed",
+      "botAskListSetAt",
       "callbackTokenHash",
       "callbackTokenIssuedAt",
       "computer",
