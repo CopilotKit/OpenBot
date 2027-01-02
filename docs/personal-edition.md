@@ -34,6 +34,9 @@ below into its deployment's `.env` on every Start (`desktop/src-tauri/src/env.rs
 PostgreSQL, the one computer and the server, and no supervisor and no bundled Bot
 containers.
 
+If you paste an API key into **Connect your AI** during local setup, OpenBot Desktop keeps it
+on your computer. A note under each API key field tells you this before you enter a key.
+
 The server's container is given the supervisor by name in `docker-compose.yml` unless
 `COMPUTER_SUPERVISOR_CONTAINER_URL` is set, so the desktop sets it empty as well as
 `COMPUTER_SUPERVISOR_URL`.

@@ -1109,6 +1109,9 @@ export function ProviderPicker({
                     <label htmlFor="key">{row.name} API key</label>
                     <KeyInput id="key" value={apiKey} onChange={setApiKey} />
                   </div>
+                  <p className="footnote">
+                    OpenBot keeps this key on this computer.
+                  </p>
                 </>
               )}
 
@@ -1241,6 +1244,9 @@ export function ProviderPicker({
                     </label>
                     <KeyInput id="ekey" value={apiKey} onChange={setApiKey} />
                   </div>
+                  <p className="footnote">
+                    OpenBot keeps this key on this computer.
+                  </p>
                   {preset && (
                     <p className="footnote">
                       <ExternalLink key={preset.keyUrl} href={preset.keyUrl}>
