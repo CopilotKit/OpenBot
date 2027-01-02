@@ -114,6 +114,9 @@
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
+ * - title-once.ts: shared/title-once.ts, word for word, so the line under an approval's title on the phone leaves out
+ *   a first sentence that says the title again, by the rule the web app's card, dock and Inbox use. The stop-all card
+ *   said "Stop 2 jobs in this conversation" twice, once as its title and again as its body's first line (1 Jan 2027).
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
  *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
  *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
@@ -184,6 +187,7 @@ export const COPIED = [
   "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
+  "title-once.ts",
   "transcript-head.ts",
   "unread.ts",
   "web-address.ts",
