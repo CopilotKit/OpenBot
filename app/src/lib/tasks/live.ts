@@ -45,11 +45,31 @@ function cards(queryClient: QueryClient): Query[] {
     .filter((query) => query.queryKey.length === taskKeys.ones.length + 1);
 }
 
+/** Whether a query is a card: one task read alone (`taskQueryOptions`). */
+export function isTaskCard(query: Pick<Query, "queryKey">): boolean {
+  const key = query.queryKey;
+  return (
+    key.length === taskKeys.ones.length + 1 &&
+    key[0] === taskKeys.ones[0] &&
+    key[1] === taskKeys.ones[1]
+  );
+}
+
+/** Whether a query is the task list, whose answer lays every card (`keepCardsWithList`). */
+export function isTaskList(query: Pick<Query, "queryKey">): boolean {
+  const key = query.queryKey;
+  return (
+    key.length === taskKeys.list.length &&
+    key[0] === taskKeys.list[0] &&
+    key[1] === taskKeys.list[1]
+  );
+}
+
 /** The clients whose task list lays every card from its answer (`keepCardsWithList`). */
 const listFollowed = new WeakSet<QueryClient>();
 
 /** Whether a read of the task list is on screen and lays the cards: then they need no reads of their own. */
-function listFeedsCards(queryClient: QueryClient): boolean {
+export function listFeedsCards(queryClient: QueryClient): boolean {
   if (!listFollowed.has(queryClient)) return false;
   return Boolean(
     queryClient

@@ -102,7 +102,14 @@ type RunPlan =
    */
   | { kind: "engineRefused"; message: string }
   /** The Bot works (it says what it found, and reads an app) and then the run fails. */
-  | { kind: "worksThenFails"; text: string; message: string }
+  | {
+      kind: "worksThenFails";
+      text: string;
+      message: string;
+      /** The RUN_ERROR's code and metadata where the server gives its own (a provider's refusal). */
+      code?: string;
+      metadata?: Record<string, unknown>;
+    }
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string }
   | { kind: "stalls"; text: string }
@@ -428,7 +435,12 @@ function run(input: RunAgentInput): Response {
         toolCallId: read,
         content: '{"deals":2}',
       },
-      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: plan.code ?? "agent_error",
+        ...(plan.metadata ? { metadata: plan.metadata } : {}),
+      },
     ];
     record(input.threadId, events);
     // What it said and read stays in the thread: the work the turn saved.
@@ -1925,6 +1937,145 @@ test("a turn that did some work and then failed is never run again from the star
   ).toBeNull();
 });
 
+/*
+ * A BOT THAT DID WORK ON SCREEN AND THEN FAILED MAY HAVE DONE THE TASK, SO ITS NOTICE NEVER SAYS TO
+ * SEND THE MESSAGE AGAIN. Seen in real use with a stock AG-UI Bot: it ran a step ("Look up order"),
+ * then failed, and the notice said the server's "... couldn't finish. Send your message again to try
+ * again.", with no line to check first, live and after a reload. The check-first line was said only
+ * where the person's message was the last thing on screen. Whichever Bot ran it: a connected one,
+ * whose failure the server words with "Send your message again", or OpenBot's own, whose failure is
+ * its model's words. (The notice reads the turn off the screen, the same whichever way the run
+ * travelled, so both are streamed here.)
+ */
+test.each([
+  [
+    "a Bot connected over AG-UI",
+    "Proof Bot ran into a problem on its side and couldn't finish. Send your message again to try again.",
+    undefined,
+  ],
+  ["OpenBot's own Bot", REJECTED, undefined],
+  /*
+   * Seen in real use with OpenBot's own Bot, in both engines, on a phone and a desktop: it searched
+   * its tools, then its provider refused the next call (400). The server words that refusal
+   * (`malformed_request`, agents/provider-refusal.ts), and the notice said it with no line to check.
+   */
+  [
+    "OpenBot's own Bot, whose provider refused after a tool step",
+    "OpenBot hit an error while sending this conversation to Anthropic. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.",
+    {
+      code: "OPENBOT_MODEL_REFUSED",
+      metadata: { refusalKind: "malformed_request" },
+    },
+  ],
+] as const)(
+  "a turn that did work on screen and then failed says to check, never to send again, live and after a reload (%s)",
+  async (_bot, failure, refusal) => {
+    plans = [
+      {
+        kind: "worksThenFails",
+        text: "Looking up the order.",
+        message: failure,
+        ...(refusal ?? {}),
+      },
+    ];
+    const live = open();
+    await send(live, "Where is order 1142?");
+    const stopped = await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    await live.findByText("Looking up the order.");
+    const said = (shown: HTMLElement) => ({
+      tryAgain: within(shown).queryAllByRole("button", { name: "Try again" })
+        .length,
+      checkFirst: shown.textContent?.includes(MAY_HAVE_STARTED) ?? false,
+      sendAgain: shown.textContent?.includes("Send your message again") ?? true,
+    });
+    expect(said(stopped)).toEqual({
+      tryAgain: 0,
+      checkFirst: true,
+      sendAgain: false,
+    });
+    expect(typed(live)).toBe("");
+
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Looking up the order.");
+    expect(said(await back.findByTestId("transcript-stopped"))).toEqual({
+      tryAgain: 0,
+      checkFirst: true,
+      sendAgain: false,
+    });
+  },
+);
+
+/*
+ * DECIDED BY THE RUN'S OWN EVENTS, NOT BY WHAT IS ON SCREEN. Several steps: two tool calls and
+ * reasoning, shown live; the thread keeps none of them, so after a reload the person's message is
+ * the last thing on screen, and the run's replay alone says it did work.
+ */
+test("a turn that ran several steps, shown and then gone, and then failed says to check, live and after a reload", async () => {
+  const BOT_FAILED =
+    "Proof Bot ran into a problem on its side and couldn't finish. Send your message again to try again.";
+  const tool = (id: string, name: string) => [
+    { type: "TOOL_CALL_START", toolCallId: id, toolCallName: name },
+    { type: "TOOL_CALL_ARGS", toolCallId: id, delta: "{}" },
+    { type: "TOOL_CALL_END", toolCallId: id },
+  ];
+  plans = [
+    {
+      kind: "fails",
+      message: BOT_FAILED,
+      before: [
+        { type: "REASONING_START", messageId: "thought-1" },
+        {
+          type: "REASONING_MESSAGE_START",
+          messageId: "thought-1",
+          role: "reasoning",
+        },
+        {
+          type: "REASONING_MESSAGE_CONTENT",
+          messageId: "thought-1",
+          delta: "Look up order",
+        },
+        { type: "REASONING_MESSAGE_END", messageId: "thought-1" },
+        { type: "REASONING_END", messageId: "thought-1" },
+        ...tool("call-order", "look_up_order"),
+        ...tool("call-ship", "look_up_shipment"),
+      ],
+    },
+  ];
+  const said = (shown: HTMLElement) => ({
+    tryAgain: within(shown).queryAllByRole("button", { name: "Try again" })
+      .length,
+    checkFirst: shown.textContent?.includes(MAY_HAVE_STARTED) ?? false,
+    sendAgain: shown.textContent?.includes("Send your message again") ?? true,
+  });
+  const live = open();
+  await send(live, "Where is order 1142?");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  expect(said(stopped)).toEqual({
+    tryAgain: 0,
+    checkFirst: true,
+    sendAgain: false,
+  });
+  expect(typed(live)).toBe("");
+
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, "Where is order 1142?");
+  expect(said(await back.findByTestId("transcript-stopped"))).toEqual({
+    tryAgain: 0,
+    checkFirst: true,
+    sendAgain: false,
+  });
+});
+
 test("a turn whose run never began hands the words back to send again", async () => {
   plans = [{ kind: "breaks" }];
   const live = open();
@@ -2133,8 +2284,9 @@ test("a run that failed on the server while this browser heard only its start sa
       {},
       { timeout: 15_000 },
     );
+    // It wrote an answer on the server before it failed, so it may have started: check, never resend.
     expect(within(shown).getByRole("alert").textContent).toBe(
-      "Model connection dropped.",
+      `Model connection dropped. ${MAY_HAVE_STARTED}`,
     );
     expect(
       within(shown).queryByRole("button", { name: "Continue" }),
