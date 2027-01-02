@@ -20,13 +20,14 @@ import {
   planQueryOptions,
 } from "@/lib/plan/queries";
 import { invoiceStatus, invoiceTotal, onDate } from "@/lib/plan/words";
-import { TO_ORGANIZATION } from "./to-organization";
+import { leavesWithNoCard, planHome } from "./to-organization";
 
 /**
  * What the organization has been billed for its plan, the latest first, a page at a time. Each opens
  * in a new tab on the payment company's own page, where it can be saved; a refunded one on its receipt. Only for an owner or an
  * admin the server sends the payment page (`billingUrl`); anybody else is told who can see them. Where no saved
- * card pays for the plan there is no such screen, and its address leads to the Organization page.
+ * card pays for the plan, today's design has no such screen and its address leads to the Organization
+ * page; the new design keeps it under Billing, with nothing billed yet.
  */
 export function PlanInvoicesPage() {
   const redesign = useRedesignAnswer();
@@ -41,16 +42,13 @@ export function PlanInvoicesPage() {
   const error = plan.error ?? invoices.error;
   // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
   if (plan.isPending || redesign === undefined) return null;
-  /*
-   * No card pays for the plan (no plan yet, or one paid another way): today's design has no such
-   * screen and goes to the Organization page. The new design keeps Invoices under Billing, as its
-   * design has it, with nothing billed here yet.
-   */
-  if (plan.data && !byCard && !redesign)
-    return <Navigate replace {...TO_ORGANIZATION.linkProps} />;
+  const home = planHome(redesign);
+  // No card pays for the plan: see `leavesWithNoCard`. The new design shows nothing billed yet.
+  if (leavesWithNoCard(plan.data, redesign))
+    return <Navigate replace {...home.linkProps} />;
   return (
     <PageShell
-      backButton={TO_ORGANIZATION}
+      backButton={home}
       description="Open an invoice to see it or save a copy."
       title="Invoices"
     >
