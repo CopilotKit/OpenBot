@@ -482,21 +482,30 @@ colors.
 
 **Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
 private copy of the Bot, with its instructions and color, without its conversations or keys. Its
-**Instructions** are what the Bot is told, from its INSTRUCTIONS.md where it has one; what you change
-there goes to the copy's. The everyday Bot's instructions come with the copy as they are, and show
-read-only. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+**Instructions** are what the Bot is told: its INSTRUCTIONS.md where it has one, else its own
+instructions, else what it does. You can change them before you create the copy, the everyday Bot's
+included, and what you change goes to the copy alone, never to the Bot you copied. The copy is made
+once its instructions have loaded. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
 connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
 **Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
-shows it), **Edit setup** for its name, title and instructions,
-its default model (or the agent it's connected to), who it's shared with, and, if you may change
+shows it, else its own instructions, else what it does), **Edit setup** for its name, title and
+instructions, its default model (or the agent it's connected to), who it's shared with, and, if you may change
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
 model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
 (OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+
+**Change what a Bot is told.** In Edit setup, **Instructions** is a field of its own, apart from
+**What it does**, for any Bot you may change, as a GPT's or a Claude project's instructions are. It
+starts with what the Bot is told now. Change one and the other stays as it was: **Save** sends only
+what you changed. A Bot that follows
+an INSTRUCTIONS.md has no Instructions field there; change the file instead (below). A Bot that keeps
+its instructions on a screen of its own, such as the Chief of Staff, says so on the field when you
+save.
 
 #### A Bot's files: INSTRUCTIONS.md and its skills
 

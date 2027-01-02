@@ -63,7 +63,12 @@ Where OpenBot shows its new design, New Bot is one small window rather than a si
 
 **Duplicate** on a Bot's page opens the same window, filled in from that Bot: its name with " copy"
 added (then " copy 2", " copy 3"…), its instructions, model, colour and computer. Its connectors all
-start off. Change anything before **Create Bot**; the copy is made and then given what you changed. A
+start off. **Instructions** are what the original is told: its INSTRUCTIONS.md where Bot admin gives it
+one, else its own instructions (the everyday Bot's among them), else what it does. They can be edited
+in every case, and an edit goes where the copy keeps them: its INSTRUCTIONS.md, its own instructions
+(`ownInstructions` on `updateBot`), or what it does; untouched, nothing is sent. The copy is made only
+once the original's instructions are known. Change anything before **Create Bot**; the copy is made
+and then given what you changed, and the original is never changed. A
 copy never carries the original's key, its access grants or its sharing. Bots connected from an agent
 you run are duplicated as before, without the window.
 
