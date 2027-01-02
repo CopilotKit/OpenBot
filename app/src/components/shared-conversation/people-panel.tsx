@@ -35,6 +35,7 @@ import {
   SHARED_PEOPLE_MAX,
   setConversationOwnerMutationOptions,
   sharedFailureSaid,
+  usableHere,
 } from "@/lib/groups";
 import { personName } from "@/lib/organizations/words";
 import { queryClient } from "@/query-client";
@@ -172,6 +173,14 @@ export function SharedPeoplePanel({
     bots.find((bot) => bot.id === botId);
   const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
+  /*
+   * EVERY BOT IN IT IS LISTED AND COUNTED, to everyone in it, as Slack, Teams and Google Chat list a
+   * channel's apps. Only a Bot the reader may ask offers Mention: anyone in a shared conversation may
+   * ask every Bot in it, and in a plain group only the Bots they may use (a private Bot another member
+   * brought in stays its owner's alone, the members list's `canUse`).
+   */
+  const mentions = (bot: GroupBot) =>
+    Boolean(onMention) && (shared || usableHere(bot));
   // The server's own rule: the owner or the Bot's owner, and one Bot always stays (two in a group).
   const mayRemoveBot = (botId: string) =>
     botsChange &&
@@ -326,11 +335,11 @@ export function SharedPeoplePanel({
       <ul aria-label="Bots" className={LIST}>
         {bots.map((bot) => (
           <li
-            className={onMention ? MEMBER_WITH_ROW : MEMBER}
+            className={mentions(bot) ? MEMBER_WITH_ROW : MEMBER}
             data-bot-id={bot.id}
             key={bot.id}
           >
-            {onMention ? (
+            {onMention && mentions(bot) ? (
               <button
                 className={ROW}
                 onClick={() => onMention(bot)}

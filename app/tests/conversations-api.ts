@@ -188,6 +188,11 @@ export type GroupFixture = {
     name: string;
     avatarSeed?: string;
     finish?: string;
+    /**
+     * Whether the reader may use it, as the server says it of every Bot it lists; absent as a server
+     * before it answers, listing a plain group only the Bots the reader may use.
+     */
+    canUse?: boolean;
   }[];
   /** Who the lines name that is no longer in it, as a page's `formerMembers` says it. */
   formerMembers?: readonly Record<string, unknown>[];
@@ -232,6 +237,7 @@ export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
       name: bot.name,
       ...(bot.avatarSeed ? { avatarSeed: bot.avatarSeed } : {}),
       ...(bot.finish ? { finish: bot.finish } : {}),
+      ...(bot.canUse === undefined ? {} : { canUse: bot.canUse }),
     })),
     ...group.people.map((person) => ({
       kind: "person",

@@ -259,7 +259,24 @@ export type GroupBot = {
    */
   avatarSeed?: string;
   finish?: string | null;
+  /**
+   * Whether the reader may use it themselves (the members list's `canUse`): false for a Bot another
+   * member brought in that only they may use. Listed and counted for everyone in it all the same;
+   * absent from a server before it, which listed a plain group only the Bots the reader may use.
+   * Read it through {@link usableHere}.
+   */
+  canUse?: boolean;
 };
+
+/**
+ * WHETHER THE READER MAY USE A BOT IN IT: pick it, mention it, open a conversation with it, open its
+ * settings. Every Bot in a conversation is listed to everyone in it, as Slack, Teams and Google Chat
+ * list a channel's apps, but using one stays its own audience's (a private Bot, its owner's alone).
+ * An older server says nothing, and lists only the Bots the reader may use, so every one it lists is.
+ */
+export function usableHere(bot: Pick<GroupBot, "canUse">): boolean {
+  return bot.canUse !== false;
+}
 /** Somebody the lines name who is no longer in the conversation. */
 export type FormerPerson = {
   userId: string;
@@ -344,6 +361,7 @@ function membersOf(members: ConversationMember[]) {
         name: member.name ?? "",
         ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
         ...(member.finish ? { finish: member.finish } : {}),
+        ...(member.canUse === undefined ? {} : { canUse: member.canUse }),
       })),
     people: members
       .filter((member) => member.kind === "person")

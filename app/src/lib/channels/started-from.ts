@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { PersonRecipient } from "@/components/channels/compose-state";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { channelQueryOptions } from "@/lib/channels/queries";
-import { groupQueryOptions } from "@/lib/groups";
+import { groupQueryOptions, usableHere } from "@/lib/groups";
 
 /** Who a shared conversation started from another one begins with. */
 export type StartedFrom = {
@@ -41,10 +41,20 @@ export function useStartedFrom(
   });
   if (!enabled || !from || !source.data) return undefined;
   if (group && !members.data) return undefined;
+  /*
+   * Only the Bots the person may bring: a group lists every Bot in it to everyone in it, a private Bot
+   * another member brought in too, which only its owner may use (the members list's `canUse`), so the
+   * new conversation would be refused with it in To:.
+   */
+  const notTheirs = new Set(
+    (members.data?.bots ?? [])
+      .filter((bot) => !usableHere(bot))
+      .map((bot) => bot.id),
+  );
   return {
     name: source.data.name,
     group,
-    botIds: [...source.data.agentIds],
+    botIds: source.data.agentIds.filter((id) => !notTheirs.has(id)),
     people: (members.data?.people ?? [])
       .filter((person) => person.userId !== meId)
       .map((person) => ({ email: person.email, name: person.name ?? null })),

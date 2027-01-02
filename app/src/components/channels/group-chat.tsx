@@ -126,6 +126,7 @@ import {
   sharedWaitsQueryOptions,
   sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
+  usableHere,
 } from "@/lib/groups";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import type { RunReply } from "@/lib/live/run-reply";
@@ -321,7 +322,10 @@ function GroupChatHere({
           ? input.agentIds
           : input.agentId
             ? [input.agentId]
-            : (group.data?.bots ?? []).map((bot) => bot.id),
+            : (group.data?.bots ?? [])
+                // A plain group's message goes to the Bots its sender may use (`askable`, below).
+                .filter((bot) => shared || usableHere(bot))
+                .map((bot) => bot.id),
       });
       // Thrown on to the box, which puts the words back.
       throw error;
@@ -369,6 +373,16 @@ function GroupChatHere({
           : bot;
       }),
     [inIt, listed],
+  );
+  /*
+   * THE BOTS THE READER MAY ASK. Every Bot in it is listed and drawn for everyone in it, but in a plain
+   * group a message goes only to the Bots its sender may use (a private Bot another member brought in
+   * is its owner's alone), so only those are picked, mentioned or named as who it goes to. Anyone in a
+   * shared conversation may ask every Bot in it.
+   */
+  const askable = useMemo(
+    () => (shared ? bots : bots.filter(usableHere)),
+    [shared, bots],
   );
   // Those taken out first, so a Bot in it now wins.
   const takenOut = group.data?.former?.bots;
@@ -452,7 +466,7 @@ function GroupChatHere({
         }).filter((id) => !inItIds.includes(id)),
       )
     : [];
-  const botOptions = [...toAgentOptions(bots), ...others];
+  const botOptions = [...toAgentOptions(askable), ...others];
   // The new design's mention list names the people first, then the Bots.
   const mentionable = shared
     ? newLook
@@ -1030,7 +1044,7 @@ function GroupChatHere({
                             ? `Say something to ${bots[0]?.name}. Once someone else is here, start with @ and its name to ask it.`
                             : shared
                               ? "Say something to everyone here. To ask a Bot, start with @ and its name."
-                              : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
+                              : `Say something to ${askable.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                         </p>
                       ) : null}
                     </>
@@ -1388,7 +1402,7 @@ function GroupChatHere({
               // + and @ at its start (the design's `team` and `multi` scenes).
               {...(redesign ? { glass: "conversation" as const } : {})}
               // A reply to a request answered elsewhere, or changed, stays to copy, never to send.
-              disabled={bots.length === 0 || dockReply?.sendable === false}
+              disabled={askable.length === 0 || dockReply?.sendable === false}
               // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
               pending={
                 send.isPending ||

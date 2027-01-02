@@ -12,13 +12,16 @@ import {
   Section,
   Text,
 } from "../src/components";
+import { groupBotsOf } from "../src/group-bots";
 import { queries } from "../src/queries";
 import { useSharedOffered } from "../src/shared-conversation/offered";
+import { membersQuery } from "../src/shared-conversation/people";
 import { useLoad } from "../src/use-load";
 
 /**
  * A group chat's details, pushed from its header as iMessage pushes a group's: the Bots in it, side by
- * side, and a row for each that opens its page.
+ * side, and a row for each, every Bot in it for everyone in it, that opens the page of one the person
+ * may use.
  */
 export default function ConversationInfo() {
   const { channelId = "" } = useLocalSearchParams<{ channelId: string }>();
@@ -29,16 +32,16 @@ export default function ConversationInfo() {
   );
   const bots = useLoad(queries.bots(), Boolean(session));
   const offered = useSharedOffered(Boolean(session));
-  const members = (conversation.data?.conversation.botIds ?? []).map((id) => {
-    const bot = bots.data?.find((item) => item.id === id);
-    return {
-      id,
-      name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed ?? null,
-      finish: bot?.finish,
-      title: bot?.title,
-    };
-  });
+  // Who is in it, as everyone in it reads them: a Bot only another member may use is named and drawn too.
+  const listed = useLoad(
+    membersQuery(channelId),
+    Boolean(session && channelId),
+  );
+  const members = groupBotsOf(
+    conversation.data?.conversation.botIds ?? [],
+    listed.data,
+    bots.data,
+  );
   const names = members.map((bot) => bot.name).join(", ");
   return (
     <ScrollScreen>
@@ -76,8 +79,15 @@ export default function ConversationInfo() {
               seed={bot.seed}
               finish={bot.finish}
               title={bot.title}
-              onPress={() =>
-                router.push({ pathname: "/bot", params: { botId: bot.id } })
+              // Only a Bot the person may use opens its page; one only another member may use is listed alone.
+              onPress={
+                bot.opens
+                  ? () =>
+                      router.push({
+                        pathname: "/bot",
+                        params: { botId: bot.id },
+                      })
+                  : undefined
               }
             />
           ))}
