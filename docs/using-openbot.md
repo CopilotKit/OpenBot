@@ -1198,8 +1198,20 @@ aren't among your approval rules. If your earlier OpenBot holds either, it isn't
 move's screen names what it holds. **Allow for this conversation** answers don't move, so a moved Bot
 asks again in that conversation.
 
-The learned skills that move come without the record, including recordings, of what each one was
-learned from. That record is deleted when your earlier OpenBot is removed. If a learned skill can't come
+Your earlier OpenBot's activity log, usage and run history and recorded Bot actions don't move into
+this OpenBot, and the learned skills that move come without the record, including recordings, of what
+each one was learned from. OpenBot saves a copy of these as files on this computer before it removes
+your earlier OpenBot, and the move's last screen says in which folder: on a Mac in your Library
+folder, under **Application Support → OpenBot → Migration**, and on Windows in your local app data
+folder, under **OpenBot → Migration**. Each `.csv` file is a table you can open in a spreadsheet app.
+The screenshots and voice notes of your recordings, and the other files behind these records, are in
+the folder `files`, and `files.csv` lists them. `README.txt` says what everything is. OpenBot doesn't
+show the copy anywhere, and only your account on this computer can open it. Columns for passwords,
+keys, codes and sign-ins are left out of the tables; the files are saved just as they were. If the
+copy can't be finished, for example because the disk is full, your earlier OpenBot stays, nothing is
+deleted, and the screen offers **Retry**.
+
+If a learned skill can't come
 along, your earlier OpenBot stays on this computer. The move's screen lists your own skills that
 didn't move by name, and gives only a number for any others. To remove your earlier OpenBot anyway,
 tick the box that removes it together with those skills, then choose **Remove earlier OpenBot**. This

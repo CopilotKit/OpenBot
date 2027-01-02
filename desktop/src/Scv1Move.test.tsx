@@ -193,7 +193,7 @@ test("the screen that asks for the removal says what of Learning isn't moved, be
   expect(
     view.getByText((text) =>
       text.includes(
-        "The learned skills that move come without the record, including recordings, of what each one was learned from. That record is deleted when your earlier OpenBot is removed. Your conversations themselves move.",
+        "The learned skills that move come without the record, including recordings, of what each one was learned from. A copy of all of these is saved on this computer before your earlier OpenBot is removed. Your conversations themselves move.",
       ),
     ),
   ).toBeTruthy();
@@ -307,7 +307,7 @@ test("the move's screen says what isn't moved before anything is removed", async
   );
   // Said from the first moment of the move, while nothing has been removed.
   await view.findByText(
-    "Your earlier OpenBot's activity log, usage history and recorded Bot actions aren't moved. They're deleted when your earlier OpenBot is removed. The learned skills that move come without the record, including recordings, of what each one was learned from. That record is deleted when your earlier OpenBot is removed. Your conversations themselves move. Bots ask again for anything you had allowed for one conversation only.",
+    "Your earlier OpenBot's activity log, usage history and recorded Bot actions aren't moved into this OpenBot. The learned skills that move come without the record, including recordings, of what each one was learned from. A copy of all of these is saved on this computer before your earlier OpenBot is removed. Your conversations themselves move. Bots ask again for anything you had allowed for one conversation only.",
   );
   // Only the move ran: its status is read beside it, and changes nothing.
   expect(invokeCalls.filter((call) => call !== "scv1_move_status")).toEqual([
@@ -349,7 +349,7 @@ test("the move's screen shows what is left out while it runs, then tells the she
   );
   await page.findByText(line);
   await page.findByText(
-    "Recordings in Platform don't move. They're deleted when your earlier OpenBot is removed.",
+    "Recordings in Platform don't move. A copy of them, with their screenshots and voice notes, is saved on this computer before your earlier OpenBot is removed.",
   );
   await waitFor(() => expect(reported).toEqual([{ shown: leftOut }]));
   expect(onPage).toEqual([true]);

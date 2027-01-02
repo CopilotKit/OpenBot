@@ -48,17 +48,14 @@ export function leftOutSaid(left: readonly LeftOut[]): string[] {
     );
   }
 
-  const recordings = some.some(({ kind }) => kind === RECORDINGS);
-  const tests = some.some(({ kind }) => kind === BOT_TESTS);
-  if (recordings || tests) {
-    const what =
-      recordings && tests
-        ? "Recordings in Platform and tests of your Bots there"
-        : recordings
-          ? "Recordings in Platform"
-          : "Tests of your Bots in Platform";
+  if (some.some(({ kind }) => kind === RECORDINGS)) {
     said.push(
-      `${what} don't move. They're deleted when your earlier OpenBot is removed.`,
+      "Recordings in Platform don't move. A copy of them, with their screenshots and voice notes, is saved on this computer before your earlier OpenBot is removed.",
+    );
+  }
+  if (some.some(({ kind }) => kind === BOT_TESTS)) {
+    said.push(
+      "Tests of your Bots in Platform don't move. They're deleted when your earlier OpenBot is removed.",
     );
   }
 

@@ -14,7 +14,8 @@
 
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// `CREATE_NO_WINDOW`: run the console application without giving it a console.
@@ -155,6 +156,96 @@ pub fn output_within_input(
     wait_for(command, limit, None, &|| false, Some(input))
 }
 
+/// `output_within`, with what the command prints on its standard output written straight to `file`:
+/// for an answer of any size, byte for byte, never held in memory. `Output::stdout` is empty.
+pub fn output_to_file_within(
+    command: &mut Command,
+    file: std::fs::File,
+    limit: Duration,
+) -> std::io::Result<Output> {
+    wait_for_into(
+        command,
+        limit,
+        None,
+        &|| false,
+        None,
+        Some(Stdio::from(file)),
+    )
+}
+
+/// What `output_read_within` gives its `read`: the command's standard output, noting when something
+/// last came.
+struct Watched {
+    from: std::io::PipeReader,
+    came: Arc<Mutex<Instant>>,
+}
+
+impl Read for Watched {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.from.read(into)?;
+        *self.came.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        Ok(count)
+    }
+}
+
+/// Reads what a command prints, to its end.
+pub type Take = Box<dyn FnOnce(&mut dyn Read) -> Result<(), String> + Send>;
+
+/**
+`command` run with `input` on its standard input, and what it prints given to `read` as it comes, on a
+thread of its own: for an answer of any size, never held in memory. It is stopped at `limit`, once
+nothing came for `silent`, or once `read` fails. Ok only when the command succeeded and `read` did.
+*/
+pub fn output_read_within(
+    mut command: Command,
+    input: Vec<u8>,
+    limit: Duration,
+    silent: Duration,
+    read: Take,
+) -> Result<(), String> {
+    let (from, into) = std::io::pipe().map_err(|error| error.to_string())?;
+    let came = Arc::new(Mutex::new(Instant::now()));
+    let failed = Arc::new(AtomicBool::new(false));
+    let (sender, received) = mpsc::channel();
+    let mut watched = Watched {
+        from,
+        came: came.clone(),
+    };
+    let fails = failed.clone();
+    std::thread::spawn(move || {
+        let said = read(&mut watched);
+        fails.store(said.is_err(), Ordering::Relaxed);
+        let _ = sender.send(said);
+    });
+    let stopped = || {
+        let last = *came.lock().unwrap_or_else(PoisonError::into_inner);
+        failed.load(Ordering::Relaxed) || last.elapsed() >= silent
+    };
+    let ended = wait_for_into(
+        &mut command,
+        limit,
+        None,
+        &stopped,
+        Some(input),
+        Some(Stdio::from(into)),
+    );
+    // It holds this side's end of the pipe, and `read` sees the end once every one is closed.
+    drop(command);
+    let read = received
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap_or_else(|_| Err("what it printed wasn't read to its end".to_owned()));
+    let ended = match ended {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(format!("{}: {}", output.status, said(&output.stderr))),
+        Err(error) => Err(error.to_string()),
+    };
+    match (read, ended) {
+        (Ok(()), ended) => ended,
+        (Err(read), Ok(())) => Err(read),
+        (Err(read), Err(ended)) => Err(format!("{read} ({ended})")),
+    }
+}
+
 /// `output_within`, also asking `stopped` while it waits: once it says yes, the command is stopped
 /// as at its limit, and the answer is `ErrorKind::Interrupted`.
 pub fn output_until(
@@ -178,16 +269,28 @@ pub fn output_watching(
 fn wait_for(
     command: &mut Command,
     limit: Duration,
+    slow: Option<(Duration, &dyn Fn())>,
+    stopped: &dyn Fn() -> bool,
+    input: Option<Vec<u8>>,
+) -> std::io::Result<Output> {
+    wait_for_into(command, limit, slow, stopped, input, None)
+}
+
+/// `wait_for`, with the command's standard output going to `into` where given, else read here.
+fn wait_for_into(
+    command: &mut Command,
+    limit: Duration,
     mut slow: Option<(Duration, &dyn Fn())>,
     stopped: &dyn Fn() -> bool,
     input: Option<Vec<u8>>,
+    into: Option<Stdio>,
 ) -> std::io::Result<Output> {
     command
         .stdin(match input {
             Some(_) => Stdio::piped(),
             None => Stdio::null(),
         })
-        .stdout(Stdio::piped())
+        .stdout(into.unwrap_or_else(Stdio::piped))
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
     // Written on a thread of its own, then closed, so the command reads to its end. A command that

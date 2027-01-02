@@ -38,7 +38,8 @@ use openbot_desktop_lib::{
 };
 use openbot_desktop_lib::{
     move_earlier, move_skills_left, move_waiting, scv1_computer_files, scv1_delivery,
-    scv1_learning, scv1_profiles, scv1_secrets, scv1_set_aside, scv1_tables,
+    scv1_learning, scv1_profiles, scv1_record_files, scv1_records, scv1_secrets, scv1_set_aside,
+    scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -1164,6 +1165,7 @@ pub(crate) async fn scv1_move_run(
     tauri::async_runtime::spawn_blocking(move || {
         let done = finish_removal(&folder, &scv1, || {
             remove_if_allowed(&folder, &scv1, || {
+                save_records_now(&putting, &folder, &scv1);
                 remove_scv1(
                     &scv1,
                     Some((&native, &folder)),
@@ -1507,7 +1509,8 @@ fn finish_removal(
             })
             .map_err(journal_problem)?;
             // The notes kept before the removal began, said now, then deleted: it is done.
-            let notes = kept_notes(folder, scv1);
+            let mut notes = kept_notes(folder, scv1);
+            notes.extend(records_note(folder, scv1));
             notes_done(folder);
             Ok(Done {
                 notes,
@@ -1828,6 +1831,7 @@ impl<H: RegularHere> move_waiting::Finish for NativeFinish<H> {
         let root = waiting.source.clone();
         let removed = remove_counted(waiting, || {
             confirmed_removal(&self.folder, &root, || {
+                save_records_now(&self.app, &self.folder, &root);
                 remove_scv1_confirmed(&root, &self.native, &self.folder, || {
                     uninstall_scv1(&root, Some(&self.folder))
                 })
@@ -2028,11 +2032,15 @@ fn finished_said(
         }
         // Only a move whose source was looked at again ends so, and this move has no such look.
         Finished::RanAfterCheck => Err(Problem::plain(move_waiting::RAN_AFTER_CHECK)),
-        Finished::Removed { notes, left } => Ok(Done {
-            notes: said(&notes),
-            left_behind: left,
-            ..Done::default()
-        }),
+        Finished::Removed { notes, left } => {
+            let mut notes: Vec<String> = said(&notes);
+            notes.extend(records_note(folder, scv1));
+            Ok(Done {
+                notes,
+                left_behind: left,
+                ..Done::default()
+            })
+        }
         // Kept after its routines went (`after_check_ran`), or by a move to OpenBot Cloud's
         // removal (`Finish::kept`): said as it is.
         // Kept after its move into this OpenBot: the move is finished. What it carried is this
@@ -2117,16 +2125,20 @@ fn remove_scv1_confirmed(
         };
     }
     let carried = ai_carried(folder, root, || scv1_move::carry_credentials(root, native));
-    remove_if_carried(carried, || match begin_removal(folder, root) {
-        Ok(()) => Removal::Removed(uninstall()),
-        Err(detail) => {
-            log::warn!("[scv1 move] the removal couldn't be put on record: {detail}");
-            Removal::Kept {
-                said: stays_said(&[scv1_tables::OTHER]).unwrap_or_default(),
-                holder: scv1_tables::OTHER,
-                why: KeptFor::Unread,
+    remove_if_carried(carried, || {
+        // A removal that had begun may have taken its databases already: it only finishes.
+        let saved = removal_on_record(folder, root) || records_on_record(folder, root);
+        remove_if_saved(saved, || match begin_removal(folder, root) {
+            Ok(()) => Removal::Removed(uninstall()),
+            Err(detail) => {
+                log::warn!("[scv1 move] the removal couldn't be put on record: {detail}");
+                Removal::Kept {
+                    said: stays_said(&[scv1_tables::OTHER]).unwrap_or_default(),
+                    holder: scv1_tables::OTHER,
+                    why: KeptFor::Unread,
+                }
             }
-        }
+        })
     })
 }
 
@@ -3178,6 +3190,7 @@ fn move_into_native(
         looks: Looks::default(),
         after_stop: None,
         computer_carried: false,
+        records_saved: false,
         mark: None,
         look_started: false,
     };
@@ -3223,6 +3236,7 @@ fn move_into_native(
     moved
         .notes
         .extend(before_start_notes(&names, &delivery.set_again, &triggers));
+    moved.notes.extend(records_note(&folder, scv1));
     // What this run's removal came to, as it ran: never read back from a journal whose last write
     // may have failed.
     let removal = match (here.removed.take(), &moved.to_confirm) {
@@ -3421,6 +3435,9 @@ struct Scv1Here {
     after_stop: Option<String>,
     /// That look read its Bots' computers too, and nothing on them stays (`compared`).
     computer_carried: bool,
+    /// The copy of its records was finished and is on record (`save_records`), taken at that look,
+    /// while only its databases ran.
+    records_saved: bool,
     /// The mark the end of the last stop took (`stop`), the look before the removal compares
     /// (`ran_since_look`). None until then.
     mark: Option<RegularMark>,
@@ -3484,24 +3501,7 @@ fn platform_answer(
     stack: &str,
     args: &[&str],
 ) -> Result<String, String> {
-    let node = format!("k3d-{stack}-server-0");
-    let mut command = engine.command();
-    command
-        .args([
-            "exec",
-            &node,
-            "kubectl",
-            "exec",
-            "-n",
-            "default",
-            platform_writers::DATABASE_POD,
-            "--",
-            "sh",
-            "-c",
-            platform_writers::PSQL,
-            "sh",
-        ])
-        .args(args);
+    let mut command = platform_writers::psql_command(engine, stack, args);
     let output = openbot_desktop_lib::quiet::output_within(&mut command, DATABASE_WITHIN)
         .map_err(|error| error.to_string())?;
     if output.status.success() {
@@ -4561,7 +4561,8 @@ impl moving::Here for Scv1Here {
         let others =
             scv1_tables::others(people.as_deref().map_err(String::as_str), person.as_deref())
                 .map(str::to_owned);
-        for kind in computer.chain(others) {
+        let unsaved = (!self.records_saved).then(|| RECORDS_NOT_SAVED.to_owned());
+        for kind in computer.chain(others).chain(unsaved) {
             if !kinds.contains(&kind) {
                 kinds.push(kind.clone());
             }
@@ -4618,7 +4619,9 @@ impl moving::Here for Scv1Here {
     Stopped as a failed move stops it (`stop_scv1_left`): `compose down`, nothing deleted. Before
     that it is looked at again (`Looks::at_stop`, `look_after_stop`): what it ran since its export
     began, and its databases' fingerprint against the one taken as the export began. What that
-    finds is `changed_while_stopping`.
+    finds is `changed_while_stopping`. Nothing found, the copy of its records is taken then
+    (`save_records`): nothing of it writes any more, and its databases still answer. One that
+    fails is `stays`'s to say, so what was stopped is put back as after any check.
     */
     fn stop(&mut self) -> Result<(), String> {
         let root = self.root.clone();
@@ -4628,6 +4631,7 @@ impl moving::Here for Scv1Here {
         let looks = &mut self.looks;
         let (reading, aside) = (&self.reading, &self.aside);
         let computer_carried = &mut self.computer_carried;
+        let (folder, records_saved) = (&self.waiting_dir, &mut self.records_saved);
         let changed = &mut self.changed;
         let mut after_stop = None;
         let stopped = stop_for_check(&mut self.computer, &self.engine, &self.root, |computer| {
@@ -4641,6 +4645,10 @@ impl moving::Here for Scv1Here {
                     );
                     *computer_carried = found.is_none()
                         && computer_carried_whole(engine, root, reading, computer, aside, changed);
+                    *records_saved = found.is_none()
+                        && since.as_deref().is_some_and(|since| {
+                            saved_or_logged(save_records(engine, root, folder, since))
+                        });
                     found
                 },
                 |since| regular_ran_since_now(root, since),
@@ -4759,6 +4767,9 @@ impl moving::Here for Scv1Here {
     fn compared(&mut self) -> Option<move_waiting::Compared> {
         if !self.computer_carried {
             log::warn!("[scv1 move] its Bots' computers weren't seen carried whole as it stopped");
+            return None;
+        }
+        if !self.records_saved {
             return None;
         }
         let rows = self.reading.lock().ok()?.carried().ok()?.rows;
@@ -5173,17 +5184,198 @@ fn remove_scv1(
             log::info!("[scv1 move] the removal had begun; finishing it");
             return Removal::Removed(uninstall());
         }
-        remove_if_alone(
-            people,
-            person,
-            new_work,
-            || match folder {
-                Some(folder) => begin_removal(folder, root),
-                None => Err("the move's journal has no folder".to_owned()),
-            },
-            uninstall,
+        let saved = folder.is_some_and(|folder| records_on_record(folder, root));
+        remove_if_saved(saved, || {
+            remove_if_alone(
+                people,
+                person,
+                new_work,
+                || match folder {
+                    Some(folder) => begin_removal(folder, root),
+                    None => Err("the move's journal has no folder".to_owned()),
+                },
+                uninstall,
+            )
+        })
+    })
+}
+
+/// Said for scv1's records when the copy of them on this computer isn't finished.
+const RECORDS_NOT_SAVED: &str = "its activity log and history, which OpenBot couldn't copy to \
+                                 this computer (check there's room on the disk)";
+
+/// The export start of the move from `scv1` on record in `folder`, which its copy of the records is
+/// kept under (`RecordsKept::export_started`).
+fn move_started(folder: &Path, scv1: &Path) -> Option<String> {
+    this_moves_record(folder, scv1)
+        .and_then(|waiting| waiting.export_started)
+        .or_else(|| Journal::for_source(folder, scv1).export_started)
+}
+
+/// The finished copy of scv1's records on record in `folder` for this move, still on this computer.
+fn records_kept(folder: &Path, scv1: &Path) -> Option<scv1_records::RecordsKept> {
+    let kept = Journal::for_source(folder, scv1).records_kept?;
+    let this_move = move_started(folder, scv1).is_none_or(|of| of == kept.export_started);
+    (this_move && scv1_records::complete(&kept.folder)).then_some(kept)
+}
+
+fn records_on_record(folder: &Path, scv1: &Path) -> bool {
+    records_kept(folder, scv1).is_some()
+}
+
+/// Where the copy of scv1's records is, for the result of the move.
+fn records_note(folder: &Path, scv1: &Path) -> Option<String> {
+    records_kept(folder, scv1).map(|kept| {
+        format!(
+            "A copy of your earlier OpenBot's activity log, usage history, recorded Bot actions \
+             and what your learned skills were learned from is saved on this computer, in {}.",
+            kept.folder.display()
         )
     })
+}
+
+/**
+scv1's records, which no move carries, copied to files in `folder` (`scv1_records::save`) from its
+running databases and its local Platform's file storage, and the finished copy put on record, before
+anything of scv1 is removed. `since`: the move's export start.
+*/
+fn save_records(
+    engine: &openbot_desktop_lib::engine::Address,
+    root: &Path,
+    folder: &Path,
+    since: &str,
+) -> Result<(), String> {
+    let stack = local_eval_state::read(root, None)
+        .map(|state| state.stack_id())
+        .ok_or("its local Platform isn't on record")?;
+    let mut databases = scv1_records::Running {
+        engine,
+        root,
+        stack: stack.as_str(),
+    };
+    let mut storage = scv1_record_files::Running {
+        engine,
+        stack: stack.as_str(),
+    };
+    records_saved_from(&mut databases, &mut storage, root, folder, since)
+}
+
+/// `save_records`, from `databases` and `storage`.
+fn records_saved_from(
+    databases: &mut dyn scv1_records::Databases,
+    storage: &mut dyn scv1_record_files::Storage,
+    root: &Path,
+    folder: &Path,
+    since: &str,
+) -> Result<(), String> {
+    let kept = scv1_records::save(folder, since, databases, storage)?;
+    Journal::update(folder, root, |journal| journal.records_kept = Some(kept))
+        .map(|_| ())
+        .map_err(|error| format!("the copy couldn't be put on record: {error}"))
+}
+
+/// Whether the copy was saved, with what went wrong in the log.
+fn saved_or_logged(saved: Result<(), String>) -> bool {
+    match saved {
+        Ok(()) => {
+            log::info!("[scv1 move] a copy of its records is saved on this computer");
+            true
+        }
+        Err(detail) => {
+            log::warn!("[scv1 move] its records couldn't be saved: {detail}");
+            false
+        }
+    }
+}
+
+/**
+The copy of the records of scv1 at `root`, for a removal asked for again after the move ended: the
+one on record, else taken now, as for a move an earlier version of this app made, with its databases
+started for it and everything of it stopped again after. A removal that had begun may have taken its
+databases already, and only finishes. A finished copy is on record then, which is what lets the
+removal go ahead (`records_on_record`).
+*/
+pub(crate) fn save_records_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    folder: &Path,
+    root: &Path,
+) -> bool {
+    if records_on_record(folder, root) || removal_on_record(folder, root) {
+        return true;
+    }
+    let since = move_started(folder, root).unwrap_or_else(|| move_waiting::now_secs().to_string());
+    let saved = databases_started(app, folder, root)
+        .and_then(|engine| save_records(&engine, root, folder, &since));
+    for line in stop_scv1_left(root) {
+        log::warn!("[scv1 move] stopping its databases again: {line}");
+    }
+    saved_or_logged(saved)
+}
+
+/// Only scv1's two databases started, and answering: its own, and its local Platform's with the
+/// cluster it runs in, whose file storage answers too. The engine they run on.
+fn databases_started<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    folder: &Path,
+    root: &Path,
+) -> Result<openbot_desktop_lib::engine::Address, String> {
+    use uninstall::Computer;
+    // As long as its back end is given to start.
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    let said = |problem: Problem| problem.detail.unwrap_or(problem.said);
+    let stack = local_eval_state::read(root, None)
+        .map(|state| state.stack_id())
+        .ok_or("its local Platform isn't on record")?;
+    let saved_engine = preparation::saved_engine(root);
+    tauri::async_runtime::block_on(crate::wake_installation_engine(app, saved_engine))
+        .map_err(said)?;
+    let engine = crate::ThisComputerAtUninstall
+        .engine(root)
+        .ok_or("the engine it runs on didn't answer")?;
+    stack::start_runtime_database(&engine, root, &stack::Secrets::new())?;
+    // Asked of its database, not of its back end: held still by the move, that isn't ready.
+    if let Err(problem) = openbot_desktop_lib::put_back_helper::noting(folder, || {
+        crate::back_end_start(|action| {
+            crate::local_eval_answer(root, "scv1-records", action, &stack)
+        })
+    }) {
+        log::warn!(
+            "[scv1 move] its Platform's backend didn't say it started: {}",
+            said(problem)
+        );
+    }
+    let until = std::time::Instant::now() + WITHIN;
+    loop {
+        let mut storage = scv1_record_files::Running {
+            engine: &engine,
+            stack: stack.as_str(),
+        };
+        let answers = platform_answer(&engine, stack.as_str(), &["-qtA", "-c", "select 1"])
+            .and_then(|_| storage.ready());
+        match answers {
+            Ok(()) => return Ok(engine),
+            Err(detail) if std::time::Instant::now() >= until => return Err(detail),
+            Err(_) => std::thread::sleep(openbot_desktop_lib::backoff::jittered(
+                std::time::Duration::from_secs(2),
+            )),
+        }
+    }
+}
+
+/**
+The removal only once a finished copy of scv1's records is on this computer and on record (`saved`,
+`records_on_record`). Without one nothing is deleted, and the window says what, with Retry.
+*/
+fn remove_if_saved(saved: bool, remove: impl FnOnce() -> Removal) -> Removal {
+    if saved {
+        return remove();
+    }
+    log::warn!("[scv1 move] no finished copy of its records is on record; nothing is removed");
+    Removal::Kept {
+        said: stays_said(&[RECORDS_NOT_SAVED]).unwrap_or_default(),
+        holder: RECORDS_NOT_SAVED,
+        why: KeptFor::Unread,
+    }
 }
 
 /// Said for scv1's AI keys and sign-ins when their carry isn't on record.
@@ -13429,6 +13621,7 @@ mod tests {
                 },
             )
             .unwrap();
+            copied(&folder, &scv1, record_started);
             // As the launch reads it: only this move's begun removal stays on record.
             let still_begun = stale_removal_discarded(&folder, &scv1)
                 .unwrap()
@@ -13590,8 +13783,162 @@ mod tests {
             )
             .unwrap();
             begin_removal(&folder, &scv1).unwrap();
+        } else {
+            copied(&folder, &scv1, "1");
         }
         (base, scv1, folder)
+    }
+
+    /// The earlier OpenBot's two databases, with a table each, as psql answers for them.
+    struct TwoDatabases {
+        /// The disk here has no room for what they answer.
+        full_disk: bool,
+    }
+
+    impl scv1_records::Databases for TwoDatabases {
+        fn ask(&mut self, of: scv1_records::Of<'_>, query: &str) -> Result<String, String> {
+            Ok(if query == scv1_tables::DATABASES_QUERY {
+                "platform\n"
+            } else if query.starts_with("select count(*)") {
+                "1\n"
+            } else if of == scv1_records::Of::Own {
+                "bot_runs|S|id\n"
+            } else {
+                "trajectories|S|id\n"
+            }
+            .to_owned())
+        }
+
+        fn copy(
+            &mut self,
+            _: scv1_records::Of<'_>,
+            _: &str,
+            mut into: std::fs::File,
+        ) -> Result<(), String> {
+            if self.full_disk {
+                into.write_all(b"id\nru").unwrap();
+                return Err("could not write COPY data: No space left on device".to_owned());
+            }
+            into.write_all(b"id\nrun-1\n").unwrap();
+            Ok(())
+        }
+    }
+
+    /// Its local Platform's file storage with nothing in it, as it lists that, or one that stopped
+    /// answering.
+    struct NoFiles {
+        answers: bool,
+    }
+
+    impl scv1_record_files::Storage for NoFiles {
+        fn list(&mut self) -> Result<Option<String>, String> {
+            if self.answers {
+                Ok(Some("{\"status\":\"end\"}\n".to_owned()))
+            } else {
+                Err("connection refused".to_owned())
+            }
+        }
+
+        fn send(&mut self, _: Vec<u8>, _: scv1_record_files::Take) -> Result<(), String> {
+            unreachable!("it has no file")
+        }
+    }
+
+    /// The copy of the earlier OpenBot's records for the move whose export started at `since`,
+    /// finished and on record, as the move's stop takes it.
+    fn copied(folder: &Path, scv1: &Path, since: &str) {
+        let mut databases = TwoDatabases { full_disk: false };
+        let mut storage = NoFiles { answers: true };
+        records_saved_from(&mut databases, &mut storage, scv1, folder, since).unwrap();
+    }
+
+    /**
+    The records no move carries are deleted with the earlier OpenBot, so it goes only once a finished
+    copy of them is on this computer and on record. A copy that failed: nothing is uninstalled, the
+    removal doesn't begin, the window says why, and the next try runs the move again. Finished: on
+    record before the removal begins, still there after it, and the result says where. The same at
+    the move's own removal, resumed at a launch, and once the person confirmed.
+    */
+    #[test]
+    fn the_earlier_openbot_goes_only_with_a_finished_copy_of_its_records() {
+        let alone = Regular {
+            people: Ok("user=dev-local-user\nmember=dev-local-user\n"),
+            ran: Ok(None),
+        };
+        let (base, scv1, folder, native) = carried_journal(false);
+        let first = Journal::for_source(&folder, &scv1).records_kept.unwrap();
+        // Another move than the copy's: what it ran since isn't in it.
+        Journal::update(&folder, &scv1, |journal| {
+            journal.export_started = Some("2".to_owned());
+        })
+        .unwrap();
+        let mut full = TwoDatabases { full_disk: true };
+        let mut storage = NoFiles { answers: true };
+        let failed = records_saved_from(&mut full, &mut storage, &scv1, &folder, "2");
+        // Its tables whole, and its files not.
+        let mut tables = TwoDatabases { full_disk: false };
+        let mut stuck = NoFiles { answers: false };
+        let no_files = records_saved_from(&mut tables, &mut stuck, &scv1, &folder, "2");
+        assert!(no_files.is_err(), "{no_files:?}");
+        let kept = resume_at_launch(&folder, &scv1, &native, &alone);
+        let unconfirmed = std::cell::Cell::new(false);
+        let confirmed_kept = remove_scv1_confirmed(&scv1, &native, &folder, || {
+            unconfirmed.set(true);
+            Vec::new()
+        });
+        println!(
+            "copy {failed:?}: uninstalled {}, said {:?}, journal {:?}; confirmed \
+             {confirmed_kept:?}",
+            kept.uninstalled, kept.said, kept.journal
+        );
+        assert!(failed.is_err());
+        assert!(!kept.uninstalled, "deleted without a copy of its records");
+        assert!(!kept.journal.removal_begun, "{:?}", kept.journal);
+        assert_eq!(kept.journal.next(), Next::Move);
+        assert_eq!(kept.journal.kept_for, [RECORDS_NOT_SAVED]);
+        assert!(kept.said.unwrap().contains("Nothing was deleted"));
+        assert!(!unconfirmed.get(), "deleted without a copy of its records");
+        assert!(matches!(confirmed_kept, Removal::Kept { .. }));
+        assert!(
+            scv1_records::complete(&first.folder),
+            "an earlier copy went"
+        );
+
+        copied(&folder, &scv1, "2");
+        let copy = records_kept(&folder, &scv1).unwrap().folder;
+        let removed = resume_at_launch(&folder, &scv1, &native, &alone);
+        println!("copied: notes {:?}", removed.notes);
+        assert!(removed.uninstalled && removed.begun_first);
+        assert!(removed.journal.has(Step::Removed), "{:?}", removed.journal);
+        assert!(scv1_records::complete(&copy), "the copy went with it");
+        let notes = removed.notes.unwrap();
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.contains(&copy.display().to_string())),
+            "{notes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+
+        // Once the person confirmed a move that waited.
+        let (base, scv1, folder, native) = carried_journal(false);
+        let copy = records_kept(&folder, &scv1).unwrap().folder;
+        let on_record_first = std::cell::Cell::new(false);
+        let removal = remove_scv1_confirmed(&scv1, &native, &folder, || {
+            on_record_first.set(
+                Journal::for_source(&folder, &scv1).removal_begun
+                    && records_on_record(&folder, &scv1),
+            );
+            std::fs::remove_dir_all(&scv1).unwrap();
+            Vec::new()
+        });
+        assert!(matches!(removal, Removal::Removed(_)), "{removal:?}");
+        assert!(on_record_first.get());
+        assert!(scv1_records::complete(&copy), "the copy went with it");
+        // A copy the person deleted is none.
+        std::fs::remove_dir_all(&copy).unwrap();
+        assert!(!records_on_record(&folder, &scv1));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The earlier OpenBot's database as a launch finds it: who uses it, and what it ran since the
