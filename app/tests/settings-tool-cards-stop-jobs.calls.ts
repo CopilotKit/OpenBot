@@ -39,6 +39,7 @@ export const STOP_PREVIEW = {
   },
   pins: { tasks: ["task-billing", "task-notes", "task-signup"] },
   summary: "Stop 3 jobs in this conversation. What each finished stays done",
+  count: 3,
   changes: [
     { label: JOBS[0].title, before: "Working", after: "Stopped" },
     { label: JOBS[1].title, before: "Waiting for you", after: "Stopped" },

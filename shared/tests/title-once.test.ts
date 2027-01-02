@@ -41,6 +41,30 @@ test("a summary that opens with its approval's title keeps only what it adds", (
   );
 });
 
+test("the stop-all title counts the jobs the server says it stops, not every id the Bot named", () => {
+  // FOUND IN THE END-TO-END TEST (1 Jan 2027): 11 named, 4 still going; the title said 11.
+  const named = Array.from({ length: 11 }, (_, at) => `task-${at}`);
+  const action = {
+    ...stopAll,
+    args: { tasks: named },
+    target: { change: { count: 4 } },
+  };
+  expect(approvalTitle(action)).toBe("Stop 4 jobs in this conversation");
+  expect(
+    withoutTitle(
+      approvalTitle(action),
+      "Stop 4 jobs in this conversation. What each finished stays done",
+    ),
+  ).toBe("What each finished stays done");
+  expect(
+    approvalTitle({ ...action, target: { change: { count: 1 } } }),
+  ).toBe("Stop a job in this conversation");
+  // A request made before the server gave the count is counted by the ids it names.
+  expect(approvalTitle({ ...stopAll, target: { change: {} } })).toBe(
+    "Stop 2 jobs in this conversation",
+  );
+});
+
 test("a summary that is only its title says nothing more; one that goes on, or says something else, is kept", () => {
   const title = approvalTitle(stopAll);
   expect(withoutTitle(title, "Stop 2 jobs in this conversation.")).toBe("");

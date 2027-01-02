@@ -834,14 +834,29 @@ export function settingsAsk(
       );
     // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
     case "stop_jobs": {
+      /*
+       * How many it stops, by the server's one count (`change.count`): the jobs still going, each
+       * once, the same number the card's words, rows and receipt say. A job the Bot named that had
+       * already ended is stopped by nobody, so it is never counted: FOUND IN THE END-TO-END TEST
+       * (1 Jan 2027), the title said "Stop 11 jobs" over a card that stopped 4. A request made
+       * before the server gave the count is counted by the ids it names, as it always was.
+       */
+      const given =
+        target && typeof target === "object"
+          ? (target as { change?: { count?: unknown } }).change?.count
+          : undefined;
       const named =
         args && typeof args === "object"
           ? (args as { tasks?: unknown }).tasks
           : undefined;
-      const count = Array.isArray(named)
-        ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
-            .size
-        : 0;
+      const count =
+        typeof given === "number" && Number.isInteger(given) && given >= 0
+          ? given
+          : Array.isArray(named)
+            ? new Set(
+                named.filter((id) => typeof id === "string" && id.trim()),
+              ).size
+            : 0;
       if (count === 1) return "stop a job in this conversation";
       return count > 1
         ? `stop ${count} jobs in this conversation`
