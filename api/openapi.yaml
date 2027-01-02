@@ -42211,6 +42211,8 @@ paths:
 
         Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
 
+        Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+
         Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
       x-openbot-singleton: true
       security:
@@ -77949,6 +77951,51 @@ components:
           type: object
           additionalProperties: true
           description: What came out, without content, as input.
+        prefixChange:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - none
+            - model
+            - tools
+            - system
+            - params
+            - messages
+          description: 'For a model call after the first of its conversation, where its prompt first changed against the conversation''s previous call: none (it only grew at its end, so a prompt cache could be read whole), model, tools, system (the system prompt), params (the call''s settings) or messages (an earlier message changed or went, at prefixChangeAt, as when a conversation is compacted). Null for the first call, and where it couldn''t be told. Hashes are compared, never content. Read a value you don''t know as a change.'
+        prefixChangeAt:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: For prefixChange messages, the index of the first item of the conversation that changed or went.
+    BotRunTraceConversationRun:
+      type: object
+      description: Where a run sits among the Bot's runs in its conversation, over the trace window, oldest first.
+      required:
+        - number
+        - of
+        - previousRunId
+        - nextRunId
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: The run's place in the conversation, from 1.
+        of:
+          type: integer
+          minimum: 1
+          description: How many runs of the Bot the conversation has in the window.
+        previousRunId:
+          type:
+            - string
+            - 'null'
+          description: The run before it, whose trace getBotRunTrace reads. Null for the first.
+        nextRunId:
+          type:
+            - string
+            - 'null'
+          description: The run after it. Null for the last.
     BotRunTrace:
       type: object
       description: One run of a Bot, step by step, without what anybody wrote.
@@ -78043,6 +78090,11 @@ components:
           type: integer
           minimum: 1
           description: How many days traces are kept.
+        conversationRun:
+          description: Where the run sits among the Bot's runs in its conversation, so each of them can be read in turn. Null where the run has no conversation.
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTraceConversationRun'
+            - type: 'null'
     BotComplianceLearnedItem:
       type: object
       required:
@@ -99891,6 +99943,11 @@ components:
           codeRuns: 0
         toolSteps: complete
         retentionDays: 90
+        conversationRun:
+          number: 2
+          of: 3
+          previousRunId: run_7d10
+          nextRunId: run_9a41
         steps:
           - id: message
             kind: message
@@ -99934,6 +99991,8 @@ components:
               outputTokens: 212
               firstTokenMs: 640
               answer: hidden
+            prefixChange: system
+            prefixChangeAt: null
     BotComplianceExportExample:
       value:
         kind: openbot.bot_compliance_export
