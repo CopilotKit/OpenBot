@@ -19,6 +19,8 @@ import { TeamsPage } from "@/components/teams/teams-page";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The lists of people that page and search, and the places a person is picked from the
@@ -30,9 +32,6 @@ import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
  */
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
-
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
 
 /** A page as the app's frame scrolls it: the window's height, its own scroll. */
 const frame = (page: () => ReactNode) => () => (
@@ -65,7 +64,7 @@ const page = (path: string, draw: () => ReactNode) =>
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     page(
       "/organization",
       frame(() => <OrganizationSettingsPage />),
@@ -78,7 +77,9 @@ const router = createRouter({
       "/settings/teams/$teamId",
       frame(() => <TeamDetail />),
     ),
-    page("/admin/people", frame(component(PeopleRoute))),
+    // Admin's People at its own id, in the same scrolling frame, drawn by Admin around it.
+    real(AdminRoute, { component: frame(() => <Outlet />) }),
+    real(PeopleRoute),
     page("/bots/$agentId/sharing", () => (
       <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
         <Sharing />

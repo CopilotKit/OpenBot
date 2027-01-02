@@ -162,6 +162,44 @@ test("the person wrote again after the stop: the strip goes, and the stop line s
   ]);
 });
 
+/*
+ * SEEN ON 1.5 (staging): the person stopped a job, wrote in its subthread and the Bot answered; after a reload the
+ * subthread closed on "{Bot} · Done". The server reads a stopped job the person carried on, and the Bot answered, as
+ * done (the same as after a failure): the job as the task list then answers it. That is the person's own exchange
+ * ending, not the job, so no strip says an end, and nothing reads Done.
+ */
+test("the person wrote again after the stop and the Bot answered: still no strip, and nothing reads Done", () => {
+  const job = readSubthreadJob(
+    [
+      task({
+        status: "ready_for_review",
+        jobState: "succeeded",
+        failure: null,
+        failedAt: null,
+        stoppedAt: null,
+        ending: null,
+        endings: [{ text: STOP_LINE, at: SAID_AT }],
+        updatedAt: "2027-01-01T23:16:09.000Z",
+      }),
+    ],
+    SUBTHREAD,
+    WROTE_AGAIN,
+    LEAD,
+  );
+  expect({ end: job.end, label: job.label, driving: job.driving }).toEqual({
+    end: null,
+    label: null,
+    driving: false,
+  });
+  expect(rowsOf(WROTE_AGAIN, job)).toEqual([
+    "desktop",
+    "again",
+    `ending: ${STOP_LINE}`,
+    "r-ls",
+    "brief",
+  ]);
+});
+
 test("carried on after the stop (Try again): its Bot drives again, nothing says an end, and the stop line stays where it was said", () => {
   const carried = [
     message("working", "tool", "Listed 12 items.", "2027-01-01T23:20:00.000Z"),

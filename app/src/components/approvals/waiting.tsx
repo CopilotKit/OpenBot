@@ -19,6 +19,7 @@ import {
   withoutPictureNames,
 } from "@/components/approvals/approval-pictures";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconDots,
   IconHandStop,
@@ -83,6 +84,7 @@ import { useAppTitleOf } from "@/lib/apps/app-titles";
 import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
+import { leadOf, plainMarkdown } from "@/lib/plain-markdown";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
@@ -129,13 +131,17 @@ function QuestionRow({
         <IconMessageQuestion />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle className="line-clamp-none">
-          {botName} asks: {question.question}
+        {/* The question and its reason whole, as the Bot wrote them, drawn as the chat draws its reply. */}
+        <ItemTitle className="line-clamp-none block">
+          <span>{botName} asks:</span>
+          <GalleryMarkdown className="card-words">
+            {question.question}
+          </GalleryMarkdown>
         </ItemTitle>
         {question.why ? (
-          <ItemDescription className="line-clamp-none">
+          <GalleryMarkdown className="card-words text-muted-foreground text-sm">
             {question.why}
-          </ItemDescription>
+          </GalleryMarkdown>
         ) : null}
       </ItemContent>
       {/* In from the edge by the icon and its gap, so the answer lines up with the question. */}
@@ -436,7 +442,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
             </Button>
             {/* Put it down unanswered: the Bot is not resumed, and nothing is sent to it. */}
             <Button
-              aria-label={`Dismiss ${question.question}`}
+              aria-label={`Dismiss ${plainMarkdown(question.question)}`}
               disabled={dismiss.isPending}
               onClick={() => dismiss.mutate({ id: question.id })}
               size="icon-sm"
@@ -446,7 +452,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
             </Button>
           </>
         }
-        detail={question.why}
+        detail={plainMarkdown(question.why) || undefined}
         icon={<IconMessageQuestion />}
         meta={[
           dismiss.error ? (
@@ -456,7 +462,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
           ) : null,
         ]}
         onSelect={open}
-        title={question.question}
+        title={plainMarkdown(question.question)}
         waiting
       />
       <AnswerDialog
@@ -496,6 +502,7 @@ export function AnswerDialog({
   const asker = question.conversationBotId ?? question.botId;
   const bot = agents.data?.find((agent) => agent.id === asker);
   const name = bot?.name ?? "Your Bot";
+  const said = leadOf(question.question);
   const ready = text.trim().length > 0 && !answer.isPending;
   const send = () => {
     if (!ready || stopIfReadOnly()) return;
@@ -525,12 +532,33 @@ export function AnswerDialog({
               <span>asked {relativeTime(question.createdAt)}</span>
             </MetaLine>
           </div>
-          <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
-            {question.question}
+          {/* The question and its reason are what the Bot wrote, drawn as the chat draws its reply: a
+              list stays a list. Its first paragraph heads the box and names it for a screen reader,
+              its bold kept; what follows (a list of the choices, say) is said under it (`leadOf`). */}
+          <DialogTitle
+            className="text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]"
+            render={
+              // biome-ignore lint/a11y/useSemanticElements: the heading holds the Bot's paragraph as markdown draws it, which an <h2> may not hold.
+              <div aria-level={2} role="heading" />
+            }
+          >
+            <GalleryMarkdown className="card-words">
+              {said.lead}
+            </GalleryMarkdown>
           </DialogTitle>
+          {said.rest ? (
+            <GalleryMarkdown className="card-words text-foreground text-sm [overflow-wrap:anywhere]">
+              {said.rest}
+            </GalleryMarkdown>
+          ) : null}
           {question.why ? (
-            <DialogDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {question.why}
+            <DialogDescription
+              className="[overflow-wrap:anywhere]"
+              render={<div />}
+            >
+              <GalleryMarkdown className="card-words">
+                {question.why}
+              </GalleryMarkdown>
             </DialogDescription>
           ) : (
             <DialogDescription className="sr-only">
@@ -768,7 +796,7 @@ export function QuestionAnswers({
         Answer
       </Button>
       <Button
-        aria-label={`Dismiss ${question.question}`}
+        aria-label={`Dismiss ${plainMarkdown(question.question)}`}
         disabled={dismiss.isPending}
         onClick={() =>
           dismiss.mutate({ id: question.id }, { onSuccess: onAnswered })
@@ -779,7 +807,9 @@ export function QuestionAnswers({
         <IconX />
       </Button>
       {more ? (
-        <RowMenu label={`More for ${question.question}`}>{more}</RowMenu>
+        <RowMenu label={`More for ${plainMarkdown(question.question)}`}>
+          {more}
+        </RowMenu>
       ) : null}
       <AnswerDialog
         onAnswered={onAnswered}
@@ -848,7 +878,9 @@ export function useHeldAnswers(): (task: {
     if (question)
       return {
         actions: (more) => <QuestionAnswers more={more} question={question} />,
-        meta: question.why ? [<span key="why">{question.why}</span>] : [],
+        meta: question.why
+          ? [<span key="why">{plainMarkdown(question.why)}</span>]
+          : [],
       };
     return undefined;
   };

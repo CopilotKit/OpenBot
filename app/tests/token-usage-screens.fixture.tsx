@@ -7,7 +7,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -15,8 +14,11 @@ import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as AdminUsageRoute } from "@/routes/_authed/admin/usage";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 import { Route as SettingsUsageRoute } from "@/routes/_authed/settings/usage";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Admin's Usage and a person's own Usage in Settings, as a page of their own for
@@ -30,54 +32,34 @@ import { Route as SettingsUsageRoute } from "@/routes/_authed/settings/usage";
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "settings-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <SettingsSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/admin/usage",
-        component: component(AdminUsageRoute),
-      }),
-    ]),
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/settings/usage",
-        component: component(SettingsUsageRoute),
-      }),
-    ]),
+  // Both screens under their real ids, in their layouts drawn as the frames.
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(AdminUsageRoute),
+    real(SettingsRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <SettingsSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(SettingsUsageRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

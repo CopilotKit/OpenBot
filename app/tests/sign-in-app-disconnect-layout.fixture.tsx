@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -11,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectionsAppRoute } from "@/routes/_authed/_app/connections.$key";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -33,6 +33,7 @@ import {
   startResponse,
   type TodayConnection,
 } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Fireflies.ai and Google Sheets on OpenBot Desktop, each app's page under Apps, as a page of its
@@ -166,40 +167,21 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
 const root = createRootRoute({ component: Outlet });
-const authed = createRoute({
-  id: "/_authed",
-  getParentRoute: () => root,
-  component: Outlet,
-});
-const app = createRoute({
-  id: "/_app",
-  getParentRoute: () => authed,
-  component: Outlet,
-});
-const connections = createRoute({
-  path: "/connections",
-  getParentRoute: () => app,
-  component: () => (
-    <div className="min-h-svh bg-background text-foreground">
-      <Outlet />
-    </div>
-  ),
-});
-const connectionsIndex = createRoute({
-  path: "/",
-  getParentRoute: () => connections,
-  component: () => <p>Connectors</p>,
-});
-const appPage = (
-  ConnectionsAppRoute as unknown as { update: (options: unknown) => unknown }
-).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
 const router = createRouter({
-  routeTree: root.addChildren([
-    authed.addChildren([
-      app.addChildren([
-        connections.addChildren([connectionsIndex, appPage as never]),
-      ]),
-    ]),
+  routeTree: routeTreeWith(root, [
+    // The page's background, around the Connectors pages.
+    real(AppRoute, {
+      component: () => (
+        <div className="min-h-svh bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+    }),
+    under(AppRoute, {
+      path: "/connections",
+      component: () => <p>Connectors</p>,
+    }),
+    real(ConnectionsAppRoute, { take: "all" }),
   ]),
   history: createBrowserHistory(),
 });

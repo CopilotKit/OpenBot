@@ -36,6 +36,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as NewComponentRoute } from "@/routes/_authed/admin/components/new";
 import { Route as SignRoute } from "@/routes/sign";
 import "@copilotkit/react-core/v2/styles.css";
+import { real, routeTreeWith } from "./real-route-ids";
 import { WatchedQueryClient } from "./watched-query-client";
 
 /**
@@ -385,14 +386,11 @@ function signInRouter() {
   const root = createRootRouteWithContext<RouterContext>()({
     component: () => <Outlet />,
   });
-  const sign = (
-    SignRoute as unknown as { update: (options: unknown) => typeof SignRoute }
-  ).update({ id: "/sign", path: "/sign", getParentRoute: () => root });
   return createRouter({
     history: createBrowserHistory(),
     context: { queryClient },
     parseSearch: parseSearchText,
-    routeTree: root.addChildren([sign as never]),
+    routeTree: routeTreeWith(root, [real(SignRoute, { take: "all" })]),
   });
 }
 
@@ -404,16 +402,12 @@ function newComponentRouter() {
   const root = createRootRouteWithContext<RouterContext>()({
     component: () => <Outlet />,
   });
-  const path = "/admin/components/new";
-  const page = (
-    NewComponentRoute as unknown as {
-      update: (options: unknown) => typeof NewComponentRoute;
-    }
-  ).update({ id: path, path, getParentRoute: () => root });
   return createRouter({
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history: createMemoryHistory({
+      initialEntries: ["/admin/components/new"],
+    }),
     context: { queryClient },
-    routeTree: root.addChildren([page as never]),
+    routeTree: routeTreeWith(root, [real(NewComponentRoute, { take: "all" })]),
   });
 }
 const newComponent =

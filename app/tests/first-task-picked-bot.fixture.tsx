@@ -3,7 +3,6 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -23,8 +22,10 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * A brand-new person's way in, for first-task-picked-bot-browser.test.tsx to bundle and load in a
@@ -81,66 +82,26 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
 
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  component: () => (
-    <OrganizationBoundary>
-      <RedesignRoot />
-      <Outlet />
-    </OrganizationBoundary>
-  ),
-});
-
-const onboardingRoute = (
-  OnboardingRoute as unknown as {
-    update: (options: unknown) => typeof OnboardingRoute;
-  }
-).update({
-  id: "/onboarding",
-  path: "/onboarding",
-  getParentRoute: () => authedRoute,
-});
-
-// The app behind the gate: the new design's frame around Home and the conversations.
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: RedesignFrame,
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      onboardingRoute as never,
-      appRoute.addChildren([
-        createRoute({
-          getParentRoute: () => appRoute,
-          path: "/",
-          validateSearch: HomeRoute.options.validateSearch,
-          component: HomeRoute.options.component,
-        }),
-        createRoute({
-          getParentRoute: () => appRoute,
-          path: "channel/$channelId",
-          component: Conversation,
-        }),
-        createRoute({
-          getParentRoute: () => appRoute,
-          path: "$",
-          component: () => null,
-        }),
-      ]),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // The signed-in gate, the app's own.
+    real(AuthedRoute, {
+      take: ["beforeLoad"],
+      component: () => (
+        <OrganizationBoundary>
+          <RedesignRoot />
+          <Outlet />
+        </OrganizationBoundary>
+      ),
+    }),
+    real(OnboardingRoute, { take: "all" }),
+    // The app behind the gate: the new design's frame around Home and the conversations.
+    real(AppRoute, { component: RedesignFrame }),
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
+    under(AppRoute, { path: "channel/$channelId", component: Conversation }),
+    under(AppRoute, { path: "$", component: () => null }),
   ]),
 });
 

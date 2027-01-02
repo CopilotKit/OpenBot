@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -15,6 +14,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Settings → Notifications, as a page of its own for settings-switches-at-once-browser.test.tsx to
@@ -26,41 +27,22 @@ setCurrentOrganization("default");
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "settings",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <SettingsSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      settingsRoute.addChildren([
-        (
-          NotificationsRoute as unknown as {
-            update: (options: unknown) => never;
-          }
-        ).update({
-          id: "/notifications",
-          path: "/notifications",
-          getParentRoute: () => settingsRoute,
-        }),
-      ]),
-    ]),
+  // The page, whole, in Settings' frame, under their real ids (tests/real-route-ids.ts).
+  routeTree: routeTreeWith(rootRoute, [
+    real(SettingsRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <SettingsSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(NotificationsRoute, { take: "all" }),
   ]),
 });
 

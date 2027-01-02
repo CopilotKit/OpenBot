@@ -49291,6 +49291,23 @@ components:
           type: string
           format: date-time
           description: When it was last brought in or brought up to date.
+    ConversationOthers:
+      type: object
+      description: 'For a shared conversation: who else is in it, as the caller may see them, so an app can call it after them until it has a name or anybody''s first words (summary, opening), as group chats are called after their members. The people in it other than the caller, in the order they joined, each by name (their email where they have none), then its Bots after the one it was started with, each by the name it has now. Sent with shared, and only where somebody besides the caller and its first Bot is in it. Absent for any other conversation and from a server that predates it, where an app calls it what it calls any conversation with no name yet.'
+      required:
+        - names
+        - more
+      properties:
+        names:
+          type: array
+          maxItems: 5
+          description: The first of them, by name, at most five.
+          items:
+            type: string
+        more:
+          type: integer
+          minimum: 0
+          description: How many more there are beyond names.
     ConversationSharingBot:
       type: object
       description: A Bot whose audience a shared conversation reaches.
@@ -49513,6 +49530,8 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         audience:
           $ref: '#/components/schemas/ConversationAudience'
         access:
@@ -49676,6 +49695,8 @@ components:
         shared:
           type: boolean
           description: 'Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.'
+        others:
+          $ref: '#/components/schemas/ConversationOthers'
         unavailableBot:
           $ref: '#/components/schemas/LostBot'
           description: 'Present when the caller can no longer use the conversation''s Bot: it isn''t shared with them any more, or it was deleted. They can still read the conversation, and the Bot can''t reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot.'

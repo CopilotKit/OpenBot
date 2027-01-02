@@ -13,10 +13,10 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,6 +26,7 @@ import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ConversationModel, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -43,6 +44,7 @@ import {
   modelChoiceConversation,
   problemResponse,
 } from "./models-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { signedInForEachTest } from "./signed-in";
 
@@ -283,42 +285,16 @@ afterAll(async () => {
 });
 
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
 
 /** The channel screen, as far as sending goes: the channel record and `ChannelChat` on it. */
 function ChannelScreen() {
-  const { channelId } = channelRoute.useParams();
+  const { channelId } = useParams({ strict: false }) as { channelId: string };
   const { data } = useQuery(channelQueryOptions(channelId));
   return data ? <ChannelChat channel={data} runtimeAgentId={BOT} /> : null;
 }
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: ChannelScreen,
-});
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([testChannelNewRoute, channelRoute]),
-  ]),
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
+  under(AppRoute, { path: "/channel/$channelId", component: ChannelScreen }),
 ]);
 
 test("a model and effort picked before the first message are both saved before it runs", async () => {

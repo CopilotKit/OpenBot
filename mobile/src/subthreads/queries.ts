@@ -65,17 +65,30 @@ export function subthreadPages({
   };
 }
 
-/** The person's archived subthreads that match a search, from Search > Archived. */
-export function archivedSearch(q: string): NewestLoad<ConversationSummary> {
+/** Search's Show only choices the phone offers, in the design's order: Shared, then Archived. */
+export type ShowOnly = { shared: boolean; archived: boolean };
+
+/**
+ * The person's subthreads that match a search, narrowed by Search's Show only choices: Shared (listConversations
+ * `shared`, the server's one rule: somebody besides the person and one Bot, another person or more Bots, as the web's
+ * search asks it), Archived, or both. Archived is asked only where the server keeps personal order (`personalOrder`),
+ * which is where it leaves archived ones out unless asked.
+ */
+export function narrowedSearch(
+  q: string,
+  only: ShowOnly,
+  personalOrder: boolean,
+): NewestLoad<ConversationSummary> {
   return {
-    queryKey: [...KINDS.conversations, "search", q, "archived"],
+    queryKey: [...KINDS.conversations, "search", q, "only", only],
     pageSize: SUBTHREAD_PAGE,
     idOf: (conversation) => conversation.id,
     readPage: async (page) => {
       const answer = await listConversations(ORGANIZATION_ID, {
         ...page,
         ...(q ? { q } : {}),
-        archived: true,
+        ...(personalOrder ? { archived: only.archived } : {}),
+        ...(only.shared ? { shared: true } : {}),
       });
       return { items: answer.conversations, nextCursor: answer.nextCursor };
     },

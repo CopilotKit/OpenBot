@@ -175,7 +175,12 @@ export function FileRequestDialog({
       <DialogContent className="file-request-dialog">
         <DialogHeader>
           <DialogTitle>{ADD_A_SOURCE}</DialogTitle>
-          <DialogDescription>{request.subject}</DialogDescription>
+          {/* What the Bot asked for, whole, drawn as the chat draws it. */}
+          <DialogDescription render={<div />}>
+            <GalleryMarkdown className="card-words">
+              {request.subject}
+            </GalleryMarkdown>
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="file-request-body">
           {file ? (
