@@ -9,12 +9,17 @@
  * dock, OpenBot Mobile's chats) says a send that failed through this one rule, so the same failure
  * reads the same wherever it happened:
  *
- * - nothing answered (no connection, or OpenBot not there): {@link UNREACHED_NOT_SENT}, or in
+ * - nothing answered (no connection, or OpenBot not there, or only something in front of it: a
+ *   gateway's page or bare status, {@link openBotAnswered}): {@link UNREACHED_NOT_SENT}, or in
  *   OpenBot Desktop {@link UNREACHED_NOT_SENT_DESKTOP};
  * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail` on
  *   a refusal of the request, or on one for now, 503): that sentence, never a status;
  * - OpenBot answered with nothing to say, or failed itself (a server error, 500, or a gateway's, 502
  *   and 504, whatever words came with it): {@link NOT_SENT}.
+ *
+ * An answer to a Bot's request or question (approve or deny, a choice, a file, a reply) is said by
+ * the same rule in its own words ({@link ANSWER_NOT_SENT}, {@link ANSWER_UNREACHED}): `what` says
+ * which. One sentence for each kind of failure, whichever screen, app or window it happened in.
  *
  * A refusal for good (one the same words can only meet again) and a hold (too many requests, said
  * calmly with its wait) are each app's own to draw around this; the sentence is still the server's.
@@ -23,16 +28,28 @@
  * turn..." for a run the server refused 503 with its own sentence, while a group and Home said the
  * sentence. And Home said "Couldn't reach OpenBot. Check your connection and try again." where a
  * chat said "OpenBot couldn't reach its backend, so your message wasn't sent..." for the same
- * failure. Each screen had its own words.
+ * failure. Then a server error said "Something went wrong, so your message wasn't sent..." in a
+ * Bot's main chat and "Your message wasn't sent. Try again." in Home and a group: the chat's map of
+ * failure words kept a sentence of its own for it. Each screen had its own words.
  *
  * Said in the web app (app/src/lib/channels/unsent.ts, and the chat's map of failure words,
- * app/src/lib/copilot/failure-words.ts, names these two) and on the phone (its copy in
- * mobile/src/shared-copy/, written by `bun run mobile:shared`). It imports nothing, so the phone's
- * copy is this file word for word.
+ * app/src/lib/copilot/failure-words.ts, which names these and keeps none of its own for them) and on
+ * the phone (its copy in mobile/src/shared-copy/, written by `bun run mobile:shared`). It imports
+ * nothing, so the phone's copy is this file word for word. app/tests/send-fails-same-words.test.ts
+ * reads the words every screen draws for each kind of failure and fails on two that differ.
  */
 
-/** Said when OpenBot answered a send and said nothing the person can use. */
-export const NOT_SENT = "Your message wasn't sent. Try again.";
+/**
+ * Said when OpenBot answered a send and said nothing the person can use: it failed itself. As
+ * ChatGPT ("Something went wrong") and Claude ("Your previous message wasn't sent") say a send the
+ * service failed, with the one next step.
+ */
+export const NOT_SENT =
+  "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
+
+/** {@link NOT_SENT}, for an answer to a Bot's request or question. */
+export const ANSWER_NOT_SENT =
+  "Something went wrong, so your answer wasn't sent. Try again, or ask an admin if it keeps happening.";
 
 /**
  * Where the person is sending from: OpenBot Desktop's window, a browser tab (the web app, on a
@@ -46,7 +63,7 @@ export type SendSurface = "desktop" | "browser" | "phone";
  * one thing there to check. As ChatGPT ("A network error occurred.") and Claude name the connection
  * for a send that went nowhere, with a retry, and never ask a web user to restart anything.
  *
- * FOUND ON STAGING: a browser tab said "Try again, or quit and reopen OpenBot.", where
+ * SEEN IN REAL USE: a browser tab said "Try again, or quit and reopen OpenBot.", where
  * there is nothing to quit.
  */
 export const UNREACHED_NOT_SENT =
@@ -59,16 +76,47 @@ export const UNREACHED_NOT_SENT =
 export const UNREACHED_NOT_SENT_DESKTOP =
   "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
 
+/** {@link UNREACHED_NOT_SENT}, for an answer to a Bot's request or question. */
+export const ANSWER_UNREACHED =
+  "Couldn't reach OpenBot, so your answer wasn't sent. Check your connection and try again.";
+
+/** {@link UNREACHED_NOT_SENT_DESKTOP}, for an answer to a Bot's request or question. */
+export const ANSWER_UNREACHED_DESKTOP =
+  "Couldn't reach OpenBot, so your answer wasn't sent. Try again, or quit and reopen OpenBot.";
+
+/** What didn't go: the person's message, or their answer to a Bot's request or question. */
+export type Unsendable = "message" | "answer";
+
 /** The sentence for a send nothing answered, where the person is. */
-export function unreachedNotSent(surface: SendSurface): string {
+export function unreachedNotSent(
+  surface: SendSurface,
+  what: Unsendable,
+): string {
+  if (what === "answer")
+    return surface === "desktop" ? ANSWER_UNREACHED_DESKTOP : ANSWER_UNREACHED;
   return surface === "desktop"
     ? UNREACHED_NOT_SENT_DESKTOP
     : UNREACHED_NOT_SENT;
 }
 
+/**
+ * Whether OpenBot itself answered a request, given the answer's status and its body as parsed JSON
+ * (null when it wasn't JSON). OpenBot answers in JSON, its refusals and its faults alike. A server
+ * error with no JSON of OpenBot's (a gateway's or proxy's page, a bare status) is something in front
+ * of OpenBot answering in its place: OpenBot wasn't reached, as a Bot's main chat has always said it.
+ *
+ * SEEN IN REAL USE: a gateway's bare 503 said "Couldn't reach OpenBot..." in a Bot's main chat and
+ * "Your message wasn't sent..." on the phone and in Home.
+ */
+export function openBotAnswered(status: number, body: unknown): boolean {
+  if (typeof body === "object" && body !== null && !Array.isArray(body))
+    return true;
+  return status < 500;
+}
+
 /** A send that failed, as far as the rule needs to know it. */
 export type UnsentFailure = {
-  /** Whether OpenBot answered at all. */
+  /** Whether OpenBot answered at all ({@link openBotAnswered}). */
   readonly reached: boolean;
   /** The answer's status, when it answered. */
   readonly status?: number;
@@ -91,14 +139,17 @@ export function saysServerSentence(status: number | undefined): boolean {
 }
 
 /**
- * The sentence a send that failed says. Where the person is has no default: every send names it, so
- * no screen can say Desktop's words in a browser, or a browser's in Desktop.
+ * The sentence a send that failed says. Where the person is, and what didn't go, have no default:
+ * every send names them, so no screen can say Desktop's words in a browser, a browser's in Desktop,
+ * or a message's for an answer.
  */
 export function unsentSentence(
   failure: UnsentFailure,
   surface: SendSurface,
+  what: Unsendable,
 ): string {
-  if (!failure.reached) return unreachedNotSent(surface);
+  if (!failure.reached) return unreachedNotSent(surface, what);
   const said = failure.said?.trim();
-  return said && saysServerSentence(failure.status) ? said : NOT_SENT;
+  if (said && saysServerSentence(failure.status)) return said;
+  return what === "answer" ? ANSWER_NOT_SENT : NOT_SENT;
 }

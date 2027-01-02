@@ -166,10 +166,7 @@ function FormEntry({
   const prefix = useId();
   const [values, setValues] = useState(new Map<string, string>());
   const [errors, setErrors] = useState(new Map<string, string>());
-  const { sending, error, send } = useSendAnswer(
-    respond,
-    "Couldn't send your answers. Try again.",
-  );
+  const { sending, error, send } = useSendAnswer(respond);
   const [submitted, setSubmitted] = useState<FormAnswer | null>(null);
   const sendingRef = useRef(false);
   // Once the call is over its result is the record, whatever was sent from here.

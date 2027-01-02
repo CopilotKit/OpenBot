@@ -98,8 +98,8 @@ import {
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
 import {
-  followLinkedOrganization,
   linkedOrganizationOf,
+  openLinkedOrganization,
 } from "../lib/organizations/link-organization";
 import { organizationKeys } from "../lib/organizations/queries";
 import { restorePersistedReads } from "../lib/persisted-reads";
@@ -361,7 +361,7 @@ async function guard({ context, location, preload }: GuardArgs) {
    * is open, where the app keeps no socket (`LiveUpdates`).
    */
   if (!preload && !needsOnboarding(user))
-    openEventsSocketEarly(user.id, context.queryClient);
+    openEventsSocketEarly(context.queryClient);
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
@@ -375,17 +375,16 @@ async function guard({ context, location, preload }: GuardArgs) {
    * address itself, never home: every notification and link the server writes names its organization.
    * One that isn't theirs stays in the address, and the page says so (`OtherOrganizationGate`). A
    * hover changes nothing, and nor does an
-   * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
-   * the person where they were, and the page says what it finds there.
+   * embedded OpenBot, which works in the one organization its host named. A switch refused "not now"
+   * is asked again; one that still fails leaves the person where they were, told why in the server's
+   * own sentence, and the page says what it finds there.
    */
   const linked = linkedOrganizationOf(location.search ?? {});
   if (
     !preload &&
     !embedConfig() &&
     linked !== undefined &&
-    (await followLinkedOrganization(context.queryClient, linked).catch(
-      () => "none" as const,
-    )) === "here"
+    (await openLinkedOrganization(context.queryClient, linked)) === "here"
   ) {
     const { [LINK_ORGANIZATION_PARAM]: _named, ...search } =
       location.search ?? {};

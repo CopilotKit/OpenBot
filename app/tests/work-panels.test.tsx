@@ -31,6 +31,7 @@ import { planKeys } from "@/lib/plan/queries";
 import { WORK_PANELS_STORAGE_KEY } from "@/lib/planning/work-panels";
 import { queryClient } from "@/query-client";
 import { problem } from "./conversations-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 import { BOT, ENTRIES, GOALS, ROUTINES } from "./work-panels.data";
 
@@ -110,8 +111,12 @@ function serve({ goals = GOALS }: { goals?: unknown[] } = {}) {
   }) as unknown as typeof fetch;
 }
 
-/** A Bot's main chat, as far as the panels go: the head's toggle, and the chat with its lane. */
-function draw() {
+/**
+ * A Bot's main chat, as far as the panels go: the head's toggle, and the chat with its lane. Resolves
+ * once the panel views the frame warms have loaded, as on a person's page before they press
+ * (./panel-views.ts).
+ */
+async function draw() {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -140,11 +145,13 @@ function draw() {
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
+  return view;
 }
 
 /** The names of a summary's row buttons and links, in order. */
@@ -156,7 +163,7 @@ function rowsOf(section: HTMLElement): string[] {
 
 test("the panels start hidden, show on the toggle, and this browser remembers the choice", async () => {
   serve();
-  const view = draw();
+  const view = await draw();
   const toggle = await view.findByRole("button", { name: "Show work panels" });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(view.queryByRole("complementary", { name: "Bot work panels" })).toBe(
@@ -174,7 +181,7 @@ test("the panels start hidden, show on the toggle, and this browser remembers th
 
   // Drawn again, as after a reload: still shown.
   cleanup();
-  const again = draw();
+  const again = await draw();
   await again.findByRole("complementary", { name: "Bot work panels" });
 
   fireEvent.click(again.getByRole("button", { name: "Hide work panels" }));
@@ -189,7 +196,7 @@ test("the panels start hidden, show on the toggle, and this browser remembers th
 test("each summary shows the server's rows for this Bot, its count past three, and its numbers", async () => {
   localStore().setItem(WORK_PANELS_STORAGE_KEY, "shown");
   serve();
-  const view = draw();
+  const view = await draw();
   const tasks = await view.findByRole("region", { name: "Tasks" });
   const routines = view.getByRole("region", { name: "Routines" });
   const goals = view.getByRole("region", { name: "Goals" });
@@ -236,7 +243,7 @@ test("each summary shows the server's rows for this Bot, its count past three, a
 test("a summary with nothing in it offers its add, and never while its rows load", async () => {
   localStore().setItem(WORK_PANELS_STORAGE_KEY, "shown");
   serve({ goals: [] });
-  const view = draw();
+  const view = await draw();
   const goals = await view.findByRole("region", { name: "Goals" });
   // The add in the head, and the same add as the summary's one row.
   await waitFor(() =>
@@ -250,7 +257,7 @@ test("Run now explains a locked plan or an exhausted trial without starting anyt
   localStore().setItem(WORK_PANELS_STORAGE_KEY, "shown");
   serve();
   queryClient.setQueryData(billingKey, { status: "locked" });
-  const view = draw();
+  const view = await draw();
   const run = await view.findByRole("button", {
     name: "Run Weekly funnel report now",
   });
@@ -293,7 +300,7 @@ test("Run now explains a locked plan or an exhausted trial without starting anyt
 test("a title opens the Bot's plan on its tab in the panels' place, and Run now asks the server", async () => {
   localStore().setItem(WORK_PANELS_STORAGE_KEY, "shown");
   serve();
-  const view = draw();
+  const view = await draw();
   const routines = await view.findByRole("region", { name: "Routines" });
 
   const run = await within(routines).findByRole("button", {

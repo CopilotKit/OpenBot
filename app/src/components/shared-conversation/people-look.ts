@@ -34,8 +34,11 @@ export const ROW_TEXT = "block min-w-0 flex-1";
 export const ROW_LABEL = "block truncate font-[510] leading-normal";
 export const ROW_BOT =
   "block text-14 font-[550] leading-normal wrap-anywhere phone:text-15";
-export const ROW_NOTE =
-  "mt-0.5 block truncate text-12 font-[420] not-italic leading-normal text-muted-foreground phone:text-13";
+const ROW_NOTE_LOOK =
+  "mt-0.5 block text-12 font-[420] not-italic leading-normal text-muted-foreground phone:text-13";
+export const ROW_NOTE = `${ROW_NOTE_LOOK} truncate`;
+/** A note of a sentence, which wraps rather than being cut off: Start a shared conversation's. */
+export const ROW_NOTE_WRAP = ROW_NOTE_LOOK;
 
 const ACT_SHAPE =
   "inline-flex flex-none items-center gap-[7px] rounded-md border border-border px-[11px] py-[7px] text-13 font-[510] hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 tap:min-h-11 tap:text-14";

@@ -32,6 +32,7 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -218,8 +219,12 @@ function BotSettingsComputer() {
   return bot ? <ComputerSettingsPage bot={bot} chatId={null} /> : null;
 }
 
-/** The conversation's Computer button, Bot settings' Computer page and today's Computer page, in the new frame. */
-function drawEverywhere() {
+/**
+ * The conversation's Computer button, Bot settings' Computer page and today's Computer page, in the new frame.
+ * Resolves once the panel views the frame warms have loaded, as on a person's page before they press
+ * (./panel-views.ts).
+ */
+async function drawEverywhere() {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -251,11 +256,13 @@ function drawEverywhere() {
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: root,
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
+  return view;
 }
 
 const OPEN_COMPUTER = /^Open computer\s*/;
@@ -263,7 +270,7 @@ const OPEN_COMPUTER = /^Open computer\s*/;
 for (const [name, state] of Object.entries(CASES))
   test(`${name}: every place names the computer's state alike, with at most one Take control and nothing about control on an idle terminal`, async () => {
     current = state;
-    const view = drawEverywhere();
+    const view = await drawEverywhere();
 
     // Bot settings: Open computer, with how the computer stands under it.
     const settings = await view.findByRole("region", { name: "Bot settings" });
