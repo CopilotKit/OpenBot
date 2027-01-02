@@ -22,6 +22,7 @@
  * the canvas (not phone jobs, docs/app-guidelines.md), and the prototype's own Preview controls.
  */
 import { PARTICIPANTS_WORDS } from "../shared-copy/participants";
+import { PEOPLE_IN_GROUP } from "../shared-copy/people-actions";
 import {
   type MenuItem,
   type SubthreadMenuId,
@@ -122,7 +123,8 @@ export function chatMenuRows({
   if (group)
     rows.push({
       id: "people-in-group",
-      title: "People in this group",
+      // The sheet it opens has the same title (people-sheet.tsx): one wording.
+      title: PEOPLE_IN_GROUP,
       image: "person.2",
     });
   else if (addPeople)

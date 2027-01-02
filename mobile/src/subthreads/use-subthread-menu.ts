@@ -19,7 +19,11 @@ import {
   openRename,
   openSchedule,
 } from "./actions";
-import type { SubthreadMenuId, SubthreadMenuInput } from "./menu";
+import {
+  endingFieldsOf,
+  type SubthreadMenuId,
+  type SubthreadMenuInput,
+} from "./menu";
 import { archiveSubthread, heldSummary, pinSubthread } from "./writes";
 
 /** A refusal, said in the system's alert: the bar has no line of its own to say it on. */
@@ -60,7 +64,13 @@ export function useSubthreadMenu({
   const routine = routines?.find((one) => one.conversation.id === id);
   const botDrives = (held?.driver ?? conversation.driver) === "bot";
   const input: SubthreadMenuInput = {
-    owner: held?.canRename,
+    // Whose it is and who else is in it, as the one Delete and Leave rule reads them: the list's owner where it holds
+    // one, else the conversation's own.
+    ...endingFieldsOf({
+      main: conversation.main,
+      shared: conversation.shared,
+      owner: held?.owner ?? held?.canRename ?? conversation.owner,
+    }),
     pinned: held?.pinned,
     archived: held ? Boolean(held.archivedAt) : undefined,
     botChange: deployment?.conversationBotChange === true,

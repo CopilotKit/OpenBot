@@ -1,4 +1,5 @@
 import { DELETE_BY_KIND } from "@openbot/shared/conversation-actions";
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -165,7 +166,8 @@ export function GroupOptions({
       },
     {
       key: "people",
-      label: "People in this group",
+      // The panel it opens has the same title (openPeoplePanel): one wording.
+      label: PEOPLE_IN_GROUP,
       icon: <ChatIcon.people />,
       run: () => openPeoplePanel(panel, channel.id, shared),
     },
