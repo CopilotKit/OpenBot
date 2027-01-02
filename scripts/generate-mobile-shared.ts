@@ -62,6 +62,8 @@
  * - assistant-import.ts: shared/assistant-import.ts, word for word, so an import from another assistant is still
  *   going, asked about again on the same pace, and carried on from the same parts on the phone as in the web app. Each
  *   app kept its own copy of these rules, which nothing held to the other's.
+ * - approval-rule-words.ts: shared/approval-rule-words.ts, word for word, so what an approval rule does ("Ask before
+ *   taking action") reads on the phone's rules screen as on the web app's. Each app kept its own copy of the list.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
  *   Show button read on the phone as on the web app's phone Bots list.
  * - bot-templates.ts and bot-templates/*.ts: shared/bot-templates.ts and its folder, word for word, so New Bot's
@@ -179,6 +181,7 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
+  "approval-rule-words.ts",
   "approval-settings-words.ts",
   "assistant-import.ts",
   "bot-prompt/unsent.ts",
