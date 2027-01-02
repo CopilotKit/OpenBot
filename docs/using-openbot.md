@@ -751,8 +751,17 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
-  and Send adds it.
+  its Bot's list.
+- **Mention a Bot in a subthread.** In a subthread you're driving (one you started, or one you took
+  over from its Bot), press **@** beside **+** (**Mention a Bot**) and choose another of your Bots, or
+  type **@** and its name. The line at the top of the box says **Add to this subthread** and the
+  Bot's name; a Bot already in the subthread says **Message** and its name. Send adds the Bot, and it
+  answers you in the subthread, which now holds both Bots. Only this subthread is shared with it:
+  your chat with its own Bot stays between the two of you. A Bot you connected yourself joins and
+  answers the same way as one made in OpenBot. If the Bot can't be added (one you can't use, or a
+  subthread that already holds 20 Bots), your message isn't sent: its words stay in the box, and the
+  reason is said under the conversation (see "When your message wasn't sent"). If you type a name two of your Bots share, nobody is added: pick the one you mean
+  from the `@` list.
 - **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
   heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
   the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the

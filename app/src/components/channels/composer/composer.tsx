@@ -102,6 +102,7 @@ import {
   type ComposerDraft,
   canSendDraft,
   enforceSingleAgent,
+  taggedBotIds,
   toDraft,
   wordsToSegments,
 } from "./draft";
@@ -2290,8 +2291,9 @@ function MessageBox({
   useEffect(() => {
     onAddressedChangeRef.current?.(addressed);
   }, [addressed]);
-  // Every Bot tagged with `@`, in the order tagged: what a main chat's line above the box reads.
-  const tagged = (draft.agentIds ?? []).join(" ");
+  // Every Bot tagged with `@`, picked or typed, in the order tagged: what a main chat's line above the
+  // box reads (`taggedBotIds`, the rule the server reads a sent message by).
+  const tagged = taggedBotIds(draft, agents ?? []).join(" ");
   const onTaggedChangeRef = useRef(onTaggedChange);
   onTaggedChangeRef.current = onTaggedChange;
   useEffect(() => {
