@@ -46,7 +46,10 @@ import {
   CORRECTED_WORDS,
   DONE,
   FAILED,
+  HELD,
   handedOut,
+  heldHistory,
+  heldTask,
   history,
   JOBS,
   type Job,
@@ -439,37 +442,12 @@ describe("a job's report in the new design", () => {
   test(
     "a job taken over is held, never stopped: its word is no Stop receipt, and its link says the person holds it",
     async () => {
-      const HELD: Job = {
-        id: "task-held",
-        title: "Pricing page draft",
-        thread: "c-held",
-        status: "ready_for_review",
-      };
       server.use(
         http.get(`${ORG}/tasks/${HELD.id}`, () =>
-          HttpResponse.json({
-            task: {
-              ...apiTask(HELD),
-              status: "working",
-              jobState: "held",
-              heldSteps: ["ls"],
-            },
-          }),
+          HttpResponse.json({ task: heldTask() }),
         ),
       );
-      const messages: Message[] = [
-        ...handedOut(HELD, "Draft the pricing page."),
-        {
-          id: taskReportMessageId(
-            "failed",
-            HELD.id,
-            shapedReportOnce("held", "h1"),
-          ),
-          role: "assistant",
-          content:
-            "You took over. I've paused, and I'll carry on from here when you hand it back.",
-        },
-      ];
+      const messages = heldHistory();
       const heldNow = () => {
         const row = document.querySelector(
           `[data-slot=hand-row][data-title="${HELD.title}"]`,
