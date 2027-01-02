@@ -30,6 +30,7 @@ import type { ComponentType } from "react";
 import { CodingAgentsSection } from "@/components/settings/coding-agents";
 import type { AgentSync, AgentSyncSource } from "@/lib/agent-sync/queries";
 import { Route as CodingAgentsRoute } from "@/routes/_authed/settings/computer_.coding-agents";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const HOUR = 60 * 60 * 1000;
@@ -140,14 +141,25 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function renderWith(Page: ComponentType) {
+function renderWith(Page: ComponentType | "screen") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
+  // The screen at its own address, or a piece of it drawn alone.
+  const router =
+    Page === "screen"
+      ? createRouter({
+          routeTree: routeTreeWith(createRootRoute(), [
+            real(CodingAgentsRoute),
+          ]),
+          history: createMemoryHistory({
+            initialEntries: ["/settings/computer/coding-agents"],
+          }),
+        })
+      : createRouter({
+          routeTree: createRootRoute({ component: () => <Page /> }),
+          history: createMemoryHistory({ initialEntries: ["/"] }),
+        });
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
@@ -155,8 +167,7 @@ function renderWith(Page: ComponentType) {
   );
 }
 
-const renderScreen = () =>
-  renderWith(CodingAgentsRoute.options.component as ComponentType);
+const renderScreen = () => renderWith("screen");
 
 /** The section a tool's rows are in, by its heading. */
 async function sectionOf(view: ReturnType<typeof render>, name: string) {

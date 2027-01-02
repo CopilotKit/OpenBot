@@ -16,6 +16,7 @@ import { ME, ORGANIZATION_ID } from "./api";
 import { updateApprovalMode } from "./api/generated/approvals/approvals";
 import { KINDS, queries } from "./queries";
 import { conversationSkipChoice } from "./shared-copy/approval-settings-words";
+import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
 /** Turn it on or off for one conversation, and hold what the server answers. */
@@ -70,7 +71,9 @@ export function useSkipApprovals(
     available: choice.kind === "choose",
     ...(choice.kind === "unavailable" ? { unavailable: choice.why } : {}),
     saving: save.isPending,
-    error: save.error?.message,
+    error: save.error
+      ? pressSaid(save.error, "Couldn't save your choice. Try again.")
+      : undefined,
     change: (on) => {
       if (!save.isPending) save.mutate(on);
     },

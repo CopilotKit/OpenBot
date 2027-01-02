@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -72,6 +73,7 @@ import { queryClient } from "@/query-client";
 import { Route as AdminRoutinesRoute } from "@/routes/_authed/_app/bot-admin.$botId.routines";
 import { deploymentBody } from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -351,32 +353,46 @@ test("nobody else sees it: not someone who doesn't set the Bot up, not where Bot
   }
 });
 
-/** Today's Bot Admin tab's `beforeLoad`, as the router runs it: where it sends the address. */
-async function adminTabGoes(): Promise<unknown> {
-  const beforeLoad = (
-    AdminRoutinesRoute.options as unknown as {
-      beforeLoad: (args: unknown) => Promise<void>;
-    }
-  ).beforeLoad;
-  try {
-    await beforeLoad({ context: { queryClient }, params: { botId: BOT } });
-    return null;
-  } catch (thrown) {
-    return thrown;
-  }
+/** Today's Bot Admin tab's address, opened through its real `beforeLoad`: where it lands. */
+async function adminTabGoes(): Promise<{
+  pathname: string;
+  search: unknown;
+}> {
+  const root = createRootRoute();
+  const router = createRouter({
+    routeTree: routeTreeWith(root, [
+      real(AdminRoutinesRoute, {
+        take: ["beforeLoad"],
+        component: () => <p>Bot Admin, Routines</p>,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/bots/$agentId",
+        component: () => <p>The Bot</p>,
+      }),
+    ]),
+    context: { queryClient },
+    history: createMemoryHistory({
+      initialEntries: [`/bot-admin/${BOT}/routines`],
+    }),
+  } as never) as unknown as {
+    load: () => Promise<void>;
+    state: { location: { pathname: string; search: unknown } };
+  };
+  await router.load();
+  const { pathname, search } = router.state.location;
+  return { pathname, search };
 }
 
 test("under the new design, today's Bot Admin tab sends its address to Routines & triggers in the plan panel; without it, the tab stays", async () => {
   queryClient.setQueryData(deploymentKeys.redesign(ORG), true);
-  const sent = (await adminTabGoes()) as {
-    options: { to: string; params: unknown; search: unknown };
-  };
-  expect(sent.options.to).toBe("/bots/$agentId");
-  expect(sent.options.params).toEqual({ agentId: BOT });
-  expect(sent.options.search).toEqual({ settings: "adminRoutines" });
+  expect(await adminTabGoes()).toEqual({
+    pathname: `/bots/${BOT}`,
+    search: { settings: "adminRoutines" },
+  });
 
   queryClient.setQueryData(deploymentKeys.redesign(ORG), false);
-  expect(await adminTabGoes()).toBeNull();
+  expect((await adminTabGoes()).pathname).toBe(`/bot-admin/${BOT}/routines`);
 });
 
 const TRIGGER = getListGoalTriggersResponseMock().triggers[0];

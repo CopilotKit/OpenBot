@@ -29,6 +29,7 @@ import {
   disconnectionResponse,
   disconnectPreviewResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * ONCE A CONNECTION IS DISCONNECTED, ITS PAGE STOPS READING IT.
@@ -159,35 +160,16 @@ function install() {
 
 function renderPage() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
   const listRoute = createRoute({
     path: "/connections/",
-    getParentRoute: () => appRoute,
+    getParentRoute: () => rootRoute,
     component: () => null,
   });
-  const accountRoute = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => appRoute,
-  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([listRoute, accountRoute]),
-      ]),
+    // The account's page under its real id (real-route-ids.ts).
+    routeTree: routeTreeWith(rootRoute, [
+      listRoute,
+      real(ConnectedAccountRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: [`/connections/${APP}`] }),
   });

@@ -649,6 +649,9 @@ const detailsKept = new WeakMap<
 >();
 const DETAILS_KEPT = 8_192;
 
+/** A command's computer's answer when the run it was under way in is stopped (`commandCall`). */
+const COMMAND_CUT_OFF = JSON.stringify({ ok: false, stopped: true });
+
 /** The steps read with these folder and app names, by whether their turn is going and their call. */
 function keptFor(
   folders: FolderNames,
@@ -700,6 +703,23 @@ function readDetails(
   live = true,
   appName: AppName = connectorName,
 ): StepDetails {
+  /*
+   * A COMMAND CUT OFF IS ONE THING, WHICHEVER ANSWER IT WAS STORED WITH: its computer's answer that
+   * it stopped, or the stand-in for an answer nobody gave. Either way it is drawn as its terminal,
+   * stopped under way, and says what cut it (interrupted, Stopped or held) from the job's state.
+   * FOUND IN 1.5: a step the take over cut read "Run a command, held" on its terminal live, and
+   * "Running a command … Held" on a plain line after a reload, where the stand-in was stored.
+   */
+  if (
+    step.toolCall.function.name === "computer_run_command" &&
+    cutOffStep(step.result)
+  )
+    return readDetails(
+      { ...step, result: COMMAND_CUT_OFF },
+      folders,
+      live,
+      appName,
+    );
   /*
    * A subtask cut off keeps its own row: it ran, in a thread of its own, and its row still opens to
    * the steps it took there. It says it was interrupted (`subtaskDetails`).

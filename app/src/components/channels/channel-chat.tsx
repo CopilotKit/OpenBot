@@ -185,6 +185,10 @@ import {
   NOT_SENT_AGAIN,
   unsentSaid,
 } from "@/lib/channels/unsent";
+import {
+  recordNeverLeft,
+  recordUnsentError,
+} from "@/lib/channels/unsent-record";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -343,8 +347,8 @@ import {
   type Failure,
   failureSaid,
   failureToastType,
+  failureWords,
   loadFailure,
-  loadFailureText,
 } from "@/lib/load-failure";
 import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
@@ -365,8 +369,9 @@ import {
   heldOnThePage,
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
+import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
 import { onTaskEnded } from "@/lib/tasks/finished";
-import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
+import { type BotTask, jobAtWork } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -2085,6 +2090,8 @@ export function ChannelChat({
               unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
+              // The server never had it: nothing there says so (`recordNeverLeft`).
+              recordNeverLeft("earlier_page_lost");
             }
             /*
              * One read said it never arrived, but a request that left just before its page went can
@@ -3290,23 +3297,19 @@ export function ChannelChat({
    * after Hand back, the Bot's next step appeared only once it was done. Read from the job's state,
    * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
    */
-  const jobAtWorkHere =
-    useQuery({
-      ...taskListQueryOptions(),
-      enabled: Boolean(channel.originConversationId),
-      select: (tasks) =>
-        jobAtWork(
-          tasks
-            .filter((task) => task.channelId === channel.id)
-            .reduce<(typeof tasks)[number] | undefined>(
-              (last, task) =>
-                last === undefined || task.updatedAt > last.updatedAt
-                  ? task
-                  : last,
-              undefined,
-            ),
-        ),
-    }).data === true;
+  // Each job as its own read holds it, not as a row of the whole list (`useConversationJobs`).
+  const jobAtWorkHere = jobAtWork(
+    (
+      useConversationJobs(
+        { channelId: channel.id },
+        Boolean(channel.originConversationId),
+      ) ?? []
+    ).reduce<BotTask | undefined>(
+      (last, task) =>
+        last === undefined || task.updatedAt > last.updatedAt ? task : last,
+      undefined,
+    ),
+  );
   const serverRuns =
     serverRunsHere(work?.filter((entry) => entry.key !== stoppedCarried)) ||
     jobAtWorkHere;
@@ -3734,6 +3737,7 @@ export function ChannelChat({
         if (agentRef.current.isRunning) throw new StillWorkingError();
         turnFailure.current = NOT_SENT;
         setRunError({ message: NOT_SENT });
+        recordNeverLeft("join_timeout");
         throw markSaid(new Error(NOT_SENT));
       }
     }
@@ -4476,6 +4480,7 @@ export function ChannelChat({
       );
       turnFailure.current = NOT_SENT;
       setRunError({ message: NOT_SENT });
+      recordNeverLeft("run_never_started");
     }
 
     /*
@@ -4787,6 +4792,8 @@ export function ChannelChat({
       setComposerOpenings((count) => count + 1);
     if (typeof error === "object" && error !== null && saidOnScreen.has(error))
       return;
+    // One OpenBot never answered leaves nothing on the server: recorded by name (`recordUnsentError`).
+    recordUnsentError(error);
     // Said as every screen that sends a message says it (lib/channels/unsent.ts).
     const said = unsentSaid(error);
     if (!said.sendsAgain) {
@@ -5605,7 +5612,7 @@ export function ChannelChat({
     onError: (error) =>
       toast.add({
         type: failureToastType(error),
-        description: loadFailureText(error, error.message),
+        description: failureWords(error),
       }),
   });
   // Every held message reaches the dock through here, and the box says why (`useHeldHint`).

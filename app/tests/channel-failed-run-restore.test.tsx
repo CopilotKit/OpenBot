@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
@@ -15,6 +16,7 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { AppError } from "@/lib/api/generated/model";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -22,6 +24,9 @@ import {
   type RefusedTurn,
 } from "@/lib/channels/queries";
 import { NOT_SENT_AGAIN } from "@/lib/channels/unsent";
+import { unsentReason } from "@/lib/channels/unsent-record";
+import { ClientError, NoAnswerError } from "@/lib/client";
+import { reportCopilotError } from "@/lib/copilot/provider";
 import {
   askTimes,
   QUIET_RUN_MS,
@@ -40,6 +45,8 @@ import {
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
 } from "@/lib/copilot/stopped-turn";
+import { resetAppErrorReports } from "@/lib/error-reporting";
+import { NotSentError } from "@/lib/page-person";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -112,6 +119,21 @@ type RunPlan =
       code?: string;
       metadata?: Record<string, unknown>;
     }
+  /**
+   * The Bot takes one step of its own with nothing said, as OpenBot's own Bot looks for a tool first,
+   * and then the run ends: it fails (`fails`), or it goes quiet while the Bot works out its next move
+   * and stays open until the person's Stop (`waits`). `answered`: the step's answer came back before
+   * the end; without it the run ends in the middle of the step.
+   */
+  | {
+      kind: "stepThen";
+      tool: string;
+      then: "fails" | "waits";
+      answered: boolean;
+      message?: string;
+      code?: string;
+      metadata?: Record<string, unknown>;
+    }
   | { kind: "calls"; tool: string }
   | { kind: "answers"; text: string }
   | { kind: "stalls"; text: string }
@@ -169,6 +191,8 @@ let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
 let stored = new Map<string, Message[]>();
 let stopRequests: string[] = [];
+/** What the app reported to OpenBot's app-errors address, in order. */
+let appErrors: AppError[] = [];
 /**
  * How each run ended, as the server keeps it (its `bot_runs` row) and getConversationRun answers:
  * by run id, the outcome its last event said and when. A run with no row is not found.
@@ -212,7 +236,8 @@ let keptRun:
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
-  messageId: string;
+  /** The reply it was streaming when it went quiet; null where it had said nothing. */
+  messageId: string | null;
   finish: (events: unknown[]) => void;
 } | null = null;
 
@@ -453,6 +478,95 @@ function run(input: RunAgentInput): Response {
     ];
     record(input.threadId, events);
     return sse(events);
+  }
+  if (plan.kind === "stepThen") {
+    const step = `step-${input.runId}`;
+    const call = `call-${input.runId}`;
+    const result = `result-${input.runId}`;
+    const found = '{"found":[]}';
+    const took = [
+      started,
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: call,
+        toolCallName: plan.tool,
+        parentMessageId: step,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId: call, delta: "{}" },
+      { type: "TOOL_CALL_END", toolCallId: call },
+      ...(plan.answered
+        ? [
+            {
+              type: "TOOL_CALL_RESULT",
+              messageId: result,
+              toolCallId: call,
+              content: found,
+            },
+          ]
+        : []),
+    ];
+    // The step stays in the thread, with its answer where it came: the work the turn saved.
+    remember(input.threadId, [
+      {
+        id: step,
+        role: "assistant",
+        toolCalls: [
+          {
+            id: call,
+            type: "function",
+            function: { name: plan.tool, arguments: "{}" },
+          },
+        ],
+      },
+      ...(plan.answered
+        ? [
+            {
+              id: result,
+              role: "tool" as const,
+              toolCallId: call,
+              content: found,
+            },
+          ]
+        : []),
+    ]);
+    if (plan.then === "fails") {
+      const events = [
+        ...took,
+        {
+          type: "RUN_ERROR",
+          message: plan.message ?? REJECTED,
+          code: plan.code ?? "agent_error",
+          ...(plan.metadata ? { metadata: plan.metadata } : {}),
+        },
+      ];
+      record(input.threadId, events);
+      return sse(events);
+    }
+    // Quiet after the step, as a Bot working out its next move is, until the person's Stop.
+    let close: (events: unknown[]) => void = () => {
+      throw new Error("Stream not started");
+    };
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode(frames(took)));
+        close = (events) => {
+          controller.enqueue(encoder.encode(frames(events)));
+          controller.close();
+        };
+      },
+    });
+    stalled = {
+      input,
+      messageId: null,
+      finish: (events) => {
+        record(input.threadId, [...took, ...events]);
+        close(events);
+      },
+    };
+    return new NativeResponse(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
   }
   if (plan.kind === "worksThenFails") {
     const said = `said-${input.runId}`;
@@ -711,6 +825,13 @@ beforeAll(() => {
         return botComponentsResponse();
       if (url.pathname === MY_CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: {}, enforced: false });
+      // What the app tells OpenBot of errors, and of messages it said weren't sent (`recordAppError`).
+      if (
+        /^\/api\/v2(\/organizations\/[^/]+)?\/app-errors$/.test(url.pathname)
+      ) {
+        appErrors.push((await request().json()) as AppError);
+        return new NativeResponse(null, { status: 202 });
+      }
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
@@ -752,7 +873,9 @@ beforeAll(() => {
         const open = stalled;
         stalled = null;
         open?.finish([
-          { type: "TEXT_MESSAGE_END", messageId: open.messageId },
+          ...(open.messageId === null
+            ? []
+            : [{ type: "TEXT_MESSAGE_END", messageId: open.messageId }]),
           {
             type: "RUN_FINISHED",
             threadId: open.input.threadId,
@@ -877,6 +1000,8 @@ afterEach(() => {
   recorded = new Map();
   stored = new Map();
   stopRequests = [];
+  appErrors = [];
+  resetAppErrorReports();
   endings = new Map();
   refusedTurns = [];
   stalled = null;
@@ -887,6 +1012,7 @@ afterEach(() => {
   transport = "sse";
   joinGoes = "replays";
   keptRun = undefined;
+  toolCantBeWritten = false;
 });
 /*
  * How soon the server is asked again about a run, at the scale of the 200 ms quiet period these tests
@@ -918,11 +1044,39 @@ function BrowserStep() {
   return null;
 }
 
+/**
+ * A tool the runtime client can't write a schema for: it throws while building the run, before
+ * anything leaves this browser, and the client reports AGENT_RUN_FAILED and answers as if the run had
+ * gone (`runAgent` in @copilotkit/core). Offered only while `toolCantBeWritten` is set.
+ */
+let toolCantBeWritten = false;
+const UNWRITABLE = {
+  "~standard": {
+    version: 1,
+    vendor: "unwritable",
+    validate: (value: unknown) => ({ value }),
+  },
+};
+function UnwritableTool() {
+  useFrontendTool({
+    name: "fixture_unwritable",
+    description: "A tool whose schema can't be written.",
+    parameters: UNWRITABLE as never,
+    handler: async () => ({ ok: true }),
+  });
+  return null;
+}
+
 function conversation(selected: AgentChannel) {
   return (
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+      {/* The app's own handler, as its provider has it (lib/copilot/provider.tsx). */}
+      <CopilotKitProvider
+        onError={reportCopilotError}
+        runtimeUrl="http://localhost/api/copilotkit"
+      >
         <BrowserStep />
+        {toolCantBeWritten ? <UnwritableTool /> : null}
         {/* Keyed as the channel route keys it, so another conversation is a fresh mount. */}
         <ChannelChat
           channel={selected}
@@ -1226,6 +1380,63 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   expect(within(again).queryByRole("alert")).toBeNull();
   expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
 });
+
+/** Everything the transcript draws as still under way: a shimmering line, or one that says so. */
+function stillGoing(view: ReturnType<typeof open>): string[] {
+  return [
+    ...view.container.querySelectorAll("[data-running], .tool-line-running"),
+  ].map((shown) => shown.textContent ?? "");
+}
+/** How each step line that never finished says it ended ("stopped", "interrupted"). */
+function cutOff(view: ReturnType<typeof open>): string[] {
+  return [...view.container.querySelectorAll("[data-cut-off]")].map(
+    (shown) => shown.getAttribute("data-cut-off") ?? "",
+  );
+}
+
+/*
+ * A TURN THAT HAS ENDED LEAVES NOTHING ON SCREEN SAYING IT IS STILL GOING. SEEN IN REAL USE on OpenBot's
+ * own Bot, in Chromium and WebKit: it looked for a tool, its provider then refused the next call, and
+ * under a correct notice the finished step still read "Thinking", live and after a reload. Whatever
+ * ended the turn (a failure, the person's Stop) and whether the step had its answer, once the turn is
+ * over its steps read as done, or as cut off by what ended it, never as under way. As Claude and
+ * ChatGPT do: a reply cut short keeps what it did, marked as stopped, with nothing still moving.
+ */
+test.each([
+  ["failed", "after its step's answer", "fails", true],
+  ["failed", "in the middle of its step", "fails", false],
+  ["was stopped", "after its step's answer", "waits", true],
+  ["was stopped", "in the middle of its step", "waits", false],
+] as const)(
+  "a turn that %s %s draws nothing as still going, live and after a reload",
+  async (_ended, _when, then, answered) => {
+    plans = [{ kind: "stepThen", tool: SEARCH_TOOLS, then, answered }];
+    const live = open();
+    const user = await send(live, "Find the order tool");
+    if (then === "waits") {
+      // Under way first: the step, or the Bot thinking after it, is drawn as going.
+      await waitFor(() => expect(stillGoing(live).length).toBeGreaterThan(0));
+      await user.click(
+        await whenReady(live.findByRole("button", { name: "Stop the Bot" })),
+      );
+    }
+    await live.findByTestId("transcript-stopped");
+    await waitFor(() =>
+      expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+    );
+    const ending = then === "waits" ? "stopped" : "interrupted";
+    expect(stillGoing(live)).toEqual([]);
+    expect(cutOff(live)).toEqual(answered ? [] : [ending]);
+
+    cleanup();
+    queryClient.clear();
+    const back = open();
+    await settled(back, "Find the order tool");
+    await back.findByTestId("transcript-stopped");
+    expect(stillGoing(back)).toEqual([]);
+    expect(cutOff(back)).toEqual(answered ? [] : [ending]);
+  },
+);
 
 /*
  * A USAGE LIMIT THAT SAYS WHEN IT RESETS: THE TURN GOES ON BY ITSELF THEN. As Claude Code says
@@ -2316,6 +2527,111 @@ test("a turn whose run never began hands the words back to send again", async ()
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
   await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
+});
+
+/*
+ * A FAULT IS SAID IN THE GENERAL SENTENCE, AND TRY AGAIN SENDS IT. As ChatGPT ("Something went
+ * wrong", help.openai.com/en/articles/7996703) and Claude (support.claude.com/en/articles/12466728)
+ * say a fault the person can do nothing about, with a retry that works.
+ */
+test("a message the back end failed on says the general sentence, and Try again sends it and the Bot answers", async () => {
+  plans = [
+    { kind: "breaks" },
+    { kind: "answers", text: "Your inbox is clear." },
+  ];
+  const live = open();
+  const user = await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(within(shown).getByRole("alert").textContent).toBe(RUN_NOT_STARTED);
+  await user.click(within(shown).getByRole("button", { name: "Try again" }));
+  await live.findByText("Your inbox is clear.");
+  await waitFor(() =>
+    expect(live.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+  // The same message, sent once more: the server has it once.
+  expect(runInputs).toHaveLength(2);
+  expect(JSON.stringify(runInputs[1]?.messages ?? [])).toContain(
+    "Summarise my inbox",
+  );
+});
+
+/*
+ * SEEN IN REAL USE: a subthread's first message said "Something went wrong, so your message wasn't
+ * sent" with no run, no model call and no line on the server: the browser turned the run down before
+ * it left, and only its console said why. A send that never leaves is recorded by name, with the
+ * runtime client's own code, and never the message's words.
+ */
+test("a message the runtime client turns down before it leaves is said as not sent, and recorded by name", async () => {
+  toolCantBeWritten = true;
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(within(shown).getByRole("alert").textContent).toBe(RUN_NOT_STARTED);
+  await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
+  // Nothing reached the runtime.
+  expect(runInputs).toHaveLength(0);
+  await waitFor(() =>
+    expect(
+      appErrors.filter((report) => report.source === "message_not_sent"),
+    ).toHaveLength(1),
+  );
+  const [record] = appErrors.filter(
+    (report) => report.source === "message_not_sent",
+  );
+  expect(record?.type).toBe("MessageNotSent");
+  // The runtime client's own code (`CopilotKitCoreErrorCode.AGENT_RUN_FAILED`), as it says it.
+  expect(record?.message).toBe("run_never_started: agent_run_failed");
+  expect(JSON.stringify(record)).not.toContain("Summarise my inbox");
+});
+
+/*
+ * THE SAME RULE FOR ANY STEP OF A SEND, on the errors a send really fails with: one OpenBot never
+ * answered is recorded by why (it threw here, by its class; nothing answered; only a gateway
+ * answered), and one OpenBot answered or held is not, since the server writes its own line for it.
+ */
+test("a failed send is recorded by name only where OpenBot never answered it", () => {
+  expect(unsentReason(new NotSentError())).toEqual({
+    reason: "threw_before_sending",
+    cause: "NotSentError",
+  });
+  expect(unsentReason(new TypeError("x is undefined"))).toEqual({
+    reason: "threw_before_sending",
+    cause: "TypeError",
+  });
+  expect(
+    unsentReason(new NoAnswerError(new TypeError("Failed to fetch"))),
+  ).toEqual({ reason: "unreached" });
+  // A proxy's page in OpenBot's place.
+  expect(
+    unsentReason(new ClientError("Bad gateway", 502, undefined, undefined)),
+  ).toEqual({ reason: "unreached", cause: "HTTP_502" });
+  // OpenBot's own refusal, with its code: the server's line says it.
+  expect(
+    unsentReason(
+      new ClientError("That model isn't allowed.", 403, "MODEL_NOT_ALLOWED", {
+        type: "https://open.bot/errors/model-not-allowed",
+        status: 403,
+        detail: "That model isn't allowed.",
+        code: "MODEL_NOT_ALLOWED",
+      }),
+    ),
+  ).toBeNull();
+  // A hold is a status, not a fault.
+  expect(
+    unsentReason(
+      new ClientError(
+        "You're sending messages too fast.",
+        429,
+        "RATE_LIMITED",
+        {
+          type: "https://open.bot/errors/too-many-requests",
+          status: 429,
+          detail: "You're sending messages too fast. Try again in a minute.",
+          code: "RATE_LIMITED",
+        },
+      ),
+    ),
+  ).toBeNull();
 });
 
 /*

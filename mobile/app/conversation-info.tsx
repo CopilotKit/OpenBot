@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { View } from "react-native";
 import { authClient } from "../src/auth";
@@ -14,7 +14,9 @@ import {
 } from "../src/components";
 import { queries } from "../src/queries";
 import { useSharedOffered } from "../src/shared-conversation/offered";
+import { PEOPLE_IN_GROUP } from "../src/shared-copy/people-actions";
 import { useLoad } from "../src/use-load";
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * A group chat's details, pushed from its header as iMessage pushes a group's: the Bots in it, side by
@@ -29,6 +31,7 @@ export default function ConversationInfo() {
   );
   const bots = useLoad(queries.bots(), Boolean(session));
   const offered = useSharedOffered(Boolean(session));
+  const redesign = useRedesign(Boolean(session));
   const members = (conversation.data?.conversation.botIds ?? []).map((id) => {
     const bot = bots.data?.find((item) => item.id === id);
     return {
@@ -42,6 +45,10 @@ export default function ConversationInfo() {
   const names = members.map((bot) => bot.name).join(", ");
   return (
     <ScrollScreen>
+      {/* In the new design, the options menu's People in this group opens it: titled as the row says. */}
+      {redesign.on ? (
+        <Stack.Screen options={{ title: PEOPLE_IN_GROUP }} />
+      ) : null}
       <Notice message={conversation.error || bots.error} />
       <View className="items-center gap-3">
         <View className="flex-row">

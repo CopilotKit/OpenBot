@@ -1,5 +1,11 @@
 import { heldAnnouncement } from "@openbot/shared/affirmation-words";
 import {
+  type DockItem,
+  dockPaging,
+  dockReducer,
+  EMPTY_DOCK,
+} from "@openbot/shared/dock-order";
+import {
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -39,6 +45,7 @@ import {
   IconX,
   WorkIcon,
 } from "@/components/icons";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
 import { wantsFile } from "@/components/requests/file-request";
 import {
@@ -58,6 +65,7 @@ import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import { organizationSignal } from "@/lib/organizations/current";
+import { leadOf, plainMarkdown } from "@/lib/plain-markdown";
 import {
   answeredHere,
   noteAnsweredHere,
@@ -71,12 +79,6 @@ import {
   rememberSelection,
   replyDraftKey,
 } from "@/lib/requests/dock-memory";
-import {
-  type DockItem,
-  dockPaging,
-  dockReducer,
-  EMPTY_DOCK,
-} from "@/lib/requests/dock-order";
 import {
   isCardLive,
   liveCardKey,
@@ -116,8 +118,22 @@ type EarlierReply = {
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
 
-/** What a Bot says about a request: its own words, never an error's. */
-const questionAsked = (request: BotRequest) => request.message ?? "";
+/**
+ * What a Bot says about a request past its heading, in its own words (never an error's), as
+ * markdown: what its question says after its first paragraph (`leadOf`), then its reason.
+ */
+const questionAsked = (request: BotRequest) =>
+  [leadOf(request.subject).rest, request.message?.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+
+/**
+ * A request's subject in one line: the plain words of what the Bot wrote (`plainMarkdown`), for
+ * every place that names it in a line (a fold's peek, the reply band, a screen reader's news).
+ * A question comes as the subject whole, list and bold and all.
+ */
+const subjectLine = (request: { subject: string }) =>
+  plainMarkdown(request.subject);
 /**
  * What the phone shell marks on <html>: `data-typing` while the phone's keyboard is up.
  * `data-keyboard-open` is the keyboard's mark the app set before the phone shell
@@ -460,7 +476,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     );
   const newestClosed = closed[0];
   const newestClosedSaid = newestClosed?.receipt
-    ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
+    ? `${subjectLine(newestClosed)}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
     : "";
   const [news, setNews] = useState("");
   /*
@@ -666,7 +682,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     }
     const selected = state.selectedId ? byId.get(state.selectedId) : undefined;
     setNews(
-      `${countWords(count)} pending.${selected ? ` ${selected.subject}` : ""}`,
+      `${countWords(count)} pending.${selected ? ` ${subjectLine(selected)}` : ""}`,
     );
   }, [state.order.length, state.selectedId, byId]);
 
@@ -738,7 +754,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * AFTER A DECISION, THE NEXT REQUEST TAKES ITS PLACE, AND THE FOCUS GOES WITH IT (R48, the design's
    * `bind`: a focused dock whose focused control is gone focuses what it shows now). The order already
    * puts the next request in the answered one's slot, wraps to the first at the end, prefers one
-   * waiting to one saved for Later, and folds when only Later is left (`dock-order.ts`); here the
+   * waiting to one saved for Later, and folds when only Later is left (`shared/dock-order.ts`); here the
    * person's focus follows: to what the dock shows now, its heading first, never an answer. With none
    * left the dock closes, and the focus goes to the message box, as the design's `decide` sends it,
    * except on a touch screen, where that would raise the keyboard unasked.
@@ -959,7 +975,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ? {
           draftKey: orphan.draftKey,
           placeholder: "This request is closed",
-          label: `Reply to ${orphan.request.subject}`,
+          label: `Reply to ${subjectLine(orphan.request)}`,
           describedBy: "request-reply-context",
           sendable: false,
           send: async () => undefined,
@@ -973,7 +989,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               : replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
-            label: `Reply to ${replying.subject}`,
+            label: `Reply to ${subjectLine(replying)}`,
             describedBy: "request-reply-context",
             sendable: true,
             answersHere:
@@ -1020,7 +1036,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                     {
                       list: listKey,
                       visit,
-                      subject: replying.subject,
+                      subject: subjectLine(replying),
                       text,
                       reason: conflict
                         ? conflict.code === "REQUEST_CHANGED"
@@ -1077,7 +1093,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     if (state.view !== "focus" || state.selectedId !== waiting.id)
       dispatch({ type: "select", id: waiting.id });
     setSpotlit((count) => count + 1);
-    announce(heldAnnouncement(waiting.subject, waiting.kind));
+    announce(heldAnnouncement(subjectLine(waiting), waiting.kind));
   };
 
   const startReply = (requestId: string) => {
@@ -1146,8 +1162,8 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const rowTitle = (request: BotRequest) =>
     subjects.filter((one) => one === request.subject).length > 1 &&
     request.job?.title
-      ? `${request.subject} · ${request.job.title}`
-      : request.subject;
+      ? `${subjectLine(request)} · ${request.job.title}`
+      : subjectLine(request);
   const draftBegun = (request: BotRequest) =>
     replyText(replyDraftKey(botId, request.id, request.version)).length > 0;
 
@@ -1214,7 +1230,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           {label}
           {inLater ? " for later" : ""}
         </span>{" "}
-        <span className="rd-peek">{selected.subject}</span>
+        <span className="rd-peek">{subjectLine(selected)}</span>
       </>,
     );
   } else if (state.view === "list") {
@@ -1380,7 +1396,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           ) : (
             <IconCornerDownLeft aria-hidden />
           )}
-          <span title={replyTarget.subject}>
+          <span title={subjectLine(replyTarget)}>
             {orphan
               ? orphan.why === "changed"
                 ? "Changed ·"
@@ -1390,7 +1406,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
               : replyTarget.job?.state === "working"
                 ? "Redirecting"
                 : "Replying to"}{" "}
-            <bdi>{replyTarget.subject}</bdi>
+            <bdi>{subjectLine(replyTarget)}</bdi>
           </span>
           {orphan ? null : (
             <button
@@ -1407,10 +1423,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           // What the chat asked while this reply was being written: never hidden, and one press away.
           // Opening it keeps this reply's draft, as closing it does.
           <button
-            aria-label={`New ${heldHere.kind === "question" ? "question" : "request"}: ${heldHere.subject}. Show it`}
+            aria-label={`New ${heldHere.kind === "question" ? "question" : "request"}: ${subjectLine(heldHere)}. Show it`}
             className="rd-others rd-held"
             onClick={closeReply}
-            title={heldHere.subject}
+            title={subjectLine(heldHere)}
             type="button"
           >
             <span>
@@ -1466,9 +1482,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             </button>
           </div>
         </>
-      ) : replyTarget.kind === "question" && replyTarget.message ? (
-        // The question in full, in the Bot's own words; the band above names it by its subject.
-        <p className="rd-context-prompt">{questionAsked(replyTarget)}</p>
+      ) : replyTarget.kind === "question" && questionAsked(replyTarget) ? (
+        // The question in full, in the Bot's own words, drawn as the chat draws them; the band
+        // above names it by its subject.
+        <GalleryMarkdown className="card-words rd-context-prompt">
+          {questionAsked(replyTarget)}
+        </GalleryMarkdown>
       ) : null}
       {answer.error && !conflictOf(answer.error) ? (
         <p className="rd-alert" role="alert">
@@ -1517,7 +1536,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
           <div className="rd-receipts">
             <div className="rd-receipts-list">
               <p role="alert" className="rd-earlier">
-                Your reply to “<bdi>{earlier.subject}</bdi>” wasn't sent.{" "}
+                Your reply to “<bdi>{subjectLine(earlier)}</bdi>” wasn't sent.{" "}
                 {earlier.reason}
               </p>
               <div className="rd-orphan">
@@ -1560,7 +1579,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   className="rd-receipt"
                   key={request.id}
                   request={request}
-                  subject={request.subject}
+                  subject={subjectLine(request)}
                 />
               ))}
             </div>

@@ -19,6 +19,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useProactivityOn } from "@/lib/settings/proactivity-on";
+import { readSettled } from "@/lib/settled-read";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 
@@ -72,7 +73,7 @@ export function useCoordinator() {
     inferred ||
     (redesign
       ? state.isSuccess
-      : on !== undefined && !brief.isPending && !usage.isPending);
+      : on !== undefined && readSettled(brief) && readSettled(usage));
   return {
     known,
     settled,
@@ -102,7 +103,8 @@ export function useCoordinator() {
  * TanStack Query's `pending`, and every observer that mounts reads a failed read again
  * (`retryOnMount`). A list whose rows read the rule too hid itself on each such read, which mounted
  * its rows again, which read it again: Routines for all Bots never showed its routines while the
- * read failed. So `ready` is `isFetched` (answered or failed at least once), never `!isPending`.
+ * read failed. So `ready` is `readSettled` (lib/settled-read.ts: answered or failed at least once),
+ * never `!isPending`.
  */
 export function useListedBot(): Listed {
   const redesign = useRedesign();
@@ -129,7 +131,7 @@ export function useListedBot(): Listed {
       ),
     [redesign, ids, conversationId],
   );
-  const ready = !redesign || state.isFetched;
+  const ready = !redesign || readSettled(state);
   return useMemo(
     () => ({
       shows,

@@ -33,6 +33,7 @@ import {
   MY_CONNECTIONS_PATH,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * THE GRANT LIST on an app's own page, drawn by `GrantState`, grouped by permission, with the consent
@@ -234,33 +235,16 @@ function install(setup: Setup) {
 
 function renderScreen(search = "") {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
   const indexRoute = createRoute({
     path: "/connections/",
-    getParentRoute: () => appRoute,
+    getParentRoute: () => rootRoute,
     component: () => null,
   });
-  const wired = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/connections/$key",
-    path: "/connections/$key",
-    getParentRoute: () => appRoute,
-  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([appRoute.addChildren([indexRoute, wired])]),
+    // The account's page under its real id (real-route-ids.ts).
+    routeTree: routeTreeWith(rootRoute, [
+      indexRoute,
+      real(ConnectedAccountRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({
       initialEntries: [`/connections/${APP}${search}`],

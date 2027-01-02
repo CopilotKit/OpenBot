@@ -215,6 +215,11 @@ export function foldTurnWork(
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
   scope: "task" | "conversation" = "task",
+  /**
+   * The last turn is going now. A failed conversation turn is folded as one still going is, with no
+   * answer to stand out (`running`), but once it has ended its line says what it did, never "Thinking".
+   */
+  live: boolean = running,
 ): TurnWorkFolds {
   const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
   // Where each turn starts: just after what the person (or the brief) said.
@@ -333,6 +338,7 @@ export function foldTurnWork(
           // Only the newest line of a turn still running is under way, until the Bot speaks after it.
           running:
             inFlight &&
+            live &&
             at === runs.length - 1 &&
             !said.some((index) => index > tail.index),
         };

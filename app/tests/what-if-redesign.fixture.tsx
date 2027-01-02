@@ -12,8 +12,8 @@ import { createRoot } from "react-dom/client";
 import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { appKeys } from "@/lib/apps/queries";
 import { approvalKeys } from "@/lib/approvals";
+import { appKeys } from "@/lib/apps/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -23,7 +23,9 @@ import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
 import { Route as ApprovalsRoute } from "@/routes/_authed/admin/approvals";
 import { Route as ConnectorsRoute } from "@/routes/_authed/admin/plugins/index";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import answers from "./what-if.fixture.json";
 
 /**
@@ -142,9 +144,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
-const drawn = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 /** Admin's mark around Settings' frame, as routes/_authed/admin/route.tsx draws it. */
 function AdminFrame() {
   return (
@@ -155,44 +154,24 @@ function AdminFrame() {
 }
 
 /*
- * The what-if page reads its search through its own route, so it is mounted at its own id under the
- * same layout routes the app has (as what-if.test.tsx mounts it).
+ * The what-if page reads its search through its own route, so each page is mounted under its real
+ * id, beneath Admin's layout with the frame it draws.
  */
 const rootRoute = createRootRoute({ component: Outlet });
-const authed = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "/_authed",
-  component: AdminFrame,
-});
-const admin = createRoute({
-  getParentRoute: () => authed,
-  path: "/admin",
-  component: Outlet,
-});
 const page = (path: string, component: () => ReactNode) =>
-  createRoute({ getParentRoute: () => admin, path, component });
-const whatIf = (
-  WhatIfRoute as unknown as { update: (options: unknown) => never }
-).update({
-  id: "/what-if",
-  path: "/what-if",
-  getParentRoute: () => admin,
-});
+  under(AdminRoute, { path, component });
 const router = createRouter({
   history: createBrowserHistory(),
   parseSearch: parseSearchText,
-  routeTree: rootRoute.addChildren([
-    authed.addChildren([
-      admin.addChildren([
-        page("/", () => null),
-        page("/approvals", drawn(ApprovalsRoute)),
-        page("/plugins", drawn(ConnectorsRoute)),
-        page("/permissions", () => null),
-        page("/computers", () => null),
-        page("/boundaries", () => null),
-        whatIf,
-      ]),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, { take: [], component: AdminFrame }),
+    page("/", () => null),
+    real(ApprovalsRoute),
+    real(ConnectorsRoute),
+    page("/permissions", () => null),
+    page("/computers", () => null),
+    page("/boundaries", () => null),
+    real(WhatIfRoute, { take: "all" }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/settings",

@@ -23,6 +23,7 @@ import { skillKeys } from "@/lib/skills/queries";
 import { Route as AdminSkillsRoute } from "@/routes/_authed/admin/skills";
 import { ME_PATH, meBody } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The three places skills are listed or opened, when the skills list (`listSkills`) fails.
@@ -158,12 +159,22 @@ test("a person with genuinely no skills is still told so", async () => {
   ).toBeNull();
 });
 
+/** Admin, Skills: the route's own page at its real address. */
+function renderAdminSkills(client: QueryClient) {
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/admin/skills"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(AdminSkillsRoute)]),
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
 test("the admin skills page says the skills failed to load, not that there are none", async () => {
   const client = failingQueryClient();
-  const view = renderAlone(
-    client,
-    AdminSkillsRoute.options.component as ComponentType,
-  );
+  const view = renderAdminSkills(client);
   await waitForFailedRead(client);
 
   expect(
@@ -174,10 +185,7 @@ test("the admin skills page says the skills failed to load, not that there are n
 
 test("a deployment with genuinely no skills still says so on the admin page", async () => {
   const client = answeredEmpty();
-  const view = renderAlone(
-    client,
-    AdminSkillsRoute.options.component as ComponentType,
-  );
+  const view = renderAdminSkills(client);
   await waitForFailedRead(client);
 
   expect(await view.findByText("No skills yet")).toBeTruthy();

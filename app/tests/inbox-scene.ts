@@ -1,4 +1,6 @@
 import type {
+  BotRequest,
+  BotRequestAnswer,
   CheckInItem,
   CheckInItemWork,
   LostBotItems,
@@ -328,6 +330,8 @@ export function taskListPage(
     | "served"
     | "answered"
     | "inItsConversation"
+    | "asked"
+    | "held"
   >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
@@ -373,6 +377,8 @@ export function taskListPage(
     ...(world?.served ? [OFFLINE] : []),
     ...back,
   ];
+  const question = open.find((one) => one.id === QUESTION_ENTRY);
+  if (question && world?.asked) question.title = world.asked;
   const finding = open.find((one) => one.id === FINDING_ENTRY);
   if (finding && world?.acrossBots)
     finding.bots = [
@@ -389,6 +395,7 @@ export function taskListPage(
     ...(worked?.state === "being_handled" ? [worked] : []),
     ...HANDLED,
     ...(world?.served ? [RETRYING] : []),
+    ...(world?.held ? [heldEntry(world.held === "said")] : []),
   ];
   const all = [...open, ...handled, ...done];
   const states = url.searchParams.getAll("state");
@@ -640,6 +647,30 @@ const RETRYING: TaskListEntry = entry(
   "11:50",
   31,
 );
+
+/**
+ * A job the person took over (`World.held`), as the server lists it In progress: its state, ask and
+ * waitingOn what they are for any job at work, so a released app still reads it as worked on, and
+ * its job's state held (`jobState`) where the server says it (`said`); an older server says none.
+ */
+export const HELD_TASK = "task:booking";
+function heldEntry(said: boolean): TaskListEntry {
+  return entry(
+    {
+      id: HELD_TASK,
+      title: "Book the offsite venue",
+      state: "being_handled",
+      ask: "working",
+      waitingOn: "working",
+      taskId: "booking",
+      conversationId: "conv_booking",
+      ...(said ? { jobState: "held" as const } : {}),
+    },
+    "operations",
+    "11:40",
+    32,
+  );
+}
 
 /** A task as getTask answers it, for the ones the Inbox reads on opening a task that stopped short. */
 function taskOf(id: string) {
@@ -925,6 +956,11 @@ export type World = {
   additionalTasks?: number;
   /** Those review tasks are Now, ahead of the finding: the finding sits far down the list. */
   additionalNow?: boolean;
+  /**
+   * The Growth Analyst's question in other words (QUESTION_ASKED by default), as the server sends a
+   * question: whole as the request's subject and as its entry's title, markdown and all.
+   */
+  asked?: string;
   /** Two full history pages in front of the oldest row. */
   longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
@@ -980,6 +1016,11 @@ export type World = {
    * In progress while it runs (`working`), Done today once its Bot answered (`done`).
    */
   inItsConversation?: "working" | "done";
+  /**
+   * A job the person took over, listed In progress (`HELD_TASK`): its entry says its job's state
+   * held (`said`), or says none, as a server from before `jobState` on the entry lists it (`unsaid`).
+   */
+  held?: "said" | "unsaid";
 };
 
 /** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
@@ -1088,7 +1129,11 @@ export const QUESTION_ASKED =
   "Should I break down signups after the pricing launch by channel or by plan?";
 export const QUESTION_CHOICES = ["By channel", "By plan"];
 
-function questionRequest(state: "open" | "answered", answer?: unknown) {
+function questionRequest(
+  state: "open" | "answered",
+  answer?: unknown,
+  asked = QUESTION_ASKED,
+): BotRequest {
   return {
     id: QUESTION_REQUEST,
     version: 1,
@@ -1100,8 +1145,9 @@ function questionRequest(state: "open" | "answered", answer?: unknown) {
     askedFor: "mira",
     canAnswer: state === "open",
     answeredIn: "here",
-    subject: "Signups after the pricing launch",
-    message: QUESTION_ASKED,
+    // As the server sends a question: the Bot's words whole as the subject, no reason given.
+    subject: asked,
+    message: null,
     options: QUESTION_CHOICES,
     raisedAt: at("10:42"),
     updatedAt: at("10:42"),
@@ -1118,10 +1164,10 @@ function questionRequest(state: "open" | "answered", answer?: unknown) {
         : {
             closedAt: NOON,
             answeredBy: "mira",
-            via: "web",
-            answer,
+            via: "web" as const,
+            answer: answer as BotRequestAnswer,
             version: 1,
-            outcome: "answered",
+            outcome: "answered" as const,
           },
   };
 }
@@ -1200,7 +1246,7 @@ export function answerInbox(
   if (path === `${PERSON}/requests` && method === "GET") {
     const open =
       world.scene === "inbox" && !world.answered?.includes(QUESTION_ENTRY)
-        ? [questionRequest("open")]
+        ? [questionRequest("open", undefined, world.asked)]
         : [];
     return Response.json({
       requests: open,
@@ -1444,7 +1490,7 @@ export async function answerServer(
     world.answered = [...(world.answered ?? []), QUESTION_ENTRY];
     world.answers = { ...world.answers, [QUESTION_REQUEST]: given };
     const { version: _, ...answer } = given;
-    return Response.json(questionRequest("answered", answer));
+    return Response.json(questionRequest("answered", answer, world.asked));
   }
   const answered =
     answerInbox(world, method, url) ?? answerFrame(world, method, url, init);

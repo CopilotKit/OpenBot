@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { ArtifactPolicyPage } from "@/components/artifacts/admin/artifact-policy-page";
@@ -28,6 +28,8 @@ import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as PermissionsRoute } from "@/routes/_authed/admin/permissions";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Admin, Artifacts, and an artifact's Share dialog, as a page of their own for
@@ -38,14 +40,10 @@ import { Route as PermissionsRoute } from "@/routes/_authed/admin/permissions";
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
+/** Admin's frame, as Admin's layout at its real address. */
+const adminFrame = real(AdminRoute, {
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AdminSidebar />
@@ -55,8 +53,6 @@ const adminRoute = createRoute({
     </SidebarShell>
   ),
 });
-const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
 
 function ShareDialog() {
   return (
@@ -133,11 +129,10 @@ function ShareFromThePanel() {
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin/artifacts", ArtifactPolicyPage),
-      admin("/admin/permissions", component(PermissionsRoute)),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    adminFrame,
+    under(AdminRoute, { path: "/artifacts", component: ArtifactPolicyPage }),
+    real(PermissionsRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/share",

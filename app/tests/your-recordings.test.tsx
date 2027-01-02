@@ -281,7 +281,10 @@ test("a list that cannot be requested says so in an alert, with no rows", async 
     </QueryClientProvider>,
   );
   const alert = await view.findByRole("alert", {}, { timeout: 4000 });
-  expect(alert.textContent).toBe("Server trouble");
+  // A server error's own text ("Server trouble") is never shown: the screen says its sentence.
+  expect(alert.textContent).toBe(
+    "Couldn't load your recordings. Try again in a moment.",
+  );
   expect(view.queryByText(/No recordings yet/)).toBeNull();
 });
 

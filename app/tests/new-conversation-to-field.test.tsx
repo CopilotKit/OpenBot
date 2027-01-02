@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -13,6 +12,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { queryClient as appQueryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -29,6 +29,7 @@ import {
   membersResponse,
   organizationMember,
 } from "./organizations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -245,40 +246,16 @@ const routesTo = (picked: AgentProfile) => () =>
   });
 
 const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
-const groupRoute = createRoute({
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => <p>Shared conversation opened</p>,
-});
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => <p>Conversation opened</p>,
-});
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([testChannelNewRoute, groupRoute, channelRoute]),
-  ]),
+const routeTree = routeTreeWith(rootRoute, [
+  real(ChannelNewRoute, { take: "all" }),
+  under(AppRoute, {
+    path: "/group/$channelId",
+    component: () => <p>Shared conversation opened</p>,
+  }),
+  under(AppRoute, {
+    path: "/channel/$channelId",
+    component: () => <p>Conversation opened</p>,
+  }),
 ]);
 
 function renderApp(initialEntry = "/channel/new") {

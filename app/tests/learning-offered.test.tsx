@@ -8,17 +8,17 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   isRedirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
-import type * as React from "react";
 import { SkillsSettingsPage } from "@/components/skills/skills-settings-page";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -33,6 +33,7 @@ import { Route as SkillsRoute } from "@/routes/_authed/_app/skills";
 import { Route as AdminOverviewRoute } from "@/routes/_authed/admin/index";
 import { Route as AdminLearningRoute } from "@/routes/_authed/admin/learning";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -152,10 +153,11 @@ function signedIn(organization: string) {
   });
 }
 
-async function draw(page: () => React.ReactNode) {
+async function draw(page: typeof AdminOverviewRoute) {
+  const routeTree = routeTreeWith(createRootRoute(), [real(page)]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: page }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [page.fullPath] }),
   });
   await router.load();
   return render(
@@ -165,7 +167,7 @@ async function draw(page: () => React.ReactNode) {
   );
 }
 
-const overview = AdminOverviewRoute.options.component as () => React.ReactNode;
+const overview = AdminOverviewRoute;
 
 /** Every link the page has to Admin's Automatic learning. */
 const learningLinks = (view: ReturnType<typeof render>) =>
@@ -332,14 +334,11 @@ async function skillsPage() {
   queryClient.setQueryData(browserKeys.state, { available: true });
   queryClient.setQueryData(agentListQueryOptions().queryKey, []);
   queryClient.setQueryData(agentListQueryOptions(true).queryKey, []);
-  await (SkillsRoute.options.loader as (match: unknown) => Promise<void>)({
-    context: { queryClient },
-  });
-  const root = createRootRoute();
+  const root = createRootRouteWithContext<{ queryClient: QueryClient }>()();
   const routes = [
-    createRoute({
-      path: "/skills",
-      getParentRoute: () => root,
+    // Its route's own loader, which the router awaits before it draws the page.
+    real(SkillsRoute, {
+      take: ["loader"],
       component: () => <SkillsSettingsPage creating={false} />,
     }),
     createRoute({
@@ -354,9 +353,11 @@ async function skillsPage() {
     }),
   ];
   const router = createRouter({
-    routeTree: root.addChildren(routes),
+    routeTree: routeTreeWith(root, routes),
     history: createMemoryHistory({ initialEntries: ["/skills"] }),
+    context: { queryClient },
   });
+  await router.load();
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />

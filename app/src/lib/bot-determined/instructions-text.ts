@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { ClientError } from "@/lib/client";
 import { botAdminQueryOptions } from "@/lib/deployment/queries";
+import { readSettled } from "@/lib/settled-read";
 import { botDeterminedQueryOptions } from "./queries";
 
 /**
@@ -55,8 +56,10 @@ export function useBotInstructionsText(agent: AgentProfile | undefined): {
     retry: false,
   });
   if (!agent) return { text: "", home: "description", known: true };
+  // Known once answered or failed, and kept so while either is read again (lib/settled-read.ts).
   const known =
-    botAdmin.fetchStatus === "idle" && (!offered || !file.isPending);
+    (readSettled(botAdmin) || !botAdmin.isEnabled) &&
+    (!offered || readSettled(file));
   const kept = offered ? file.data?.instructions : undefined;
   /*
    * Only an edited INSTRUCTIONS.md is what the Bot follows. Wherever Bot Admin is offered, every Bot

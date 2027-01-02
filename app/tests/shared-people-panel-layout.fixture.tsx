@@ -186,7 +186,7 @@ const router = createRouter({
           <PeopleContextLine channelId={CHANNEL} onOpen={() => undefined} />
         </main>
         <aside
-          aria-label="People in this conversation"
+          aria-label="People in this group"
           className="h-svh w-[360px] overflow-auto border-border border-l px-2 phone:w-full phone:border-l-0"
         >
           <SharedPeoplePanel
