@@ -1,12 +1,14 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { BotRequest, TaskListEntry } from "@/lib/api/generated/model";
-import { listRequests } from "@/lib/api/generated/requests/requests";
-import { organizationId } from "@/lib/api/request";
 import { askDeployment } from "@/lib/deployment/queries";
 import { hinted } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { closedRequestsQueryOptions } from "@/lib/requests/queries";
+import {
+  closedRequestsQueryOptions,
+  type OpenRequestList,
+  readOpenRequestPages,
+} from "@/lib/requests/queries";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { forReviewCount, inboxLists } from "./model";
 
@@ -22,8 +24,6 @@ import { forReviewCount, inboxLists } from "./model";
  *
  * Never the Chief of Staff's own read: its set-up can start a paid look (docs/proactivity.md).
  */
-
-const ME = "me";
 
 export const inboxKeys = {
   /** Under the requests prefix, so whatever reads requests again reads this too. */
@@ -63,29 +63,21 @@ export function inboxOffersQueryOptions() {
   });
 }
 
-/** Every request still open for the person, every page of it, as the server orders them. */
+/**
+ * Every request still open for the person, every page of it, as the server orders them. A later page
+ * that fails never drops what was read: it is kept with what was known, and the read says it isn't
+ * complete (`readOpenRequestPages`), which the page treats as it treats a read that failed.
+ */
 export const openRequestsQueryOptions = (enabled: boolean) =>
   queryOptions({
     queryKey: inboxKeys.open,
     enabled,
-    queryFn: async ({ signal }): Promise<BotRequest[]> => {
-      const options = { signal, fallback: "Couldn't load what waits on you." };
-      const open: BotRequest[] = [];
-      const seen = new Set<string>();
-      let cursor: string | undefined;
-      do {
-        const page = await listRequests(
-          organizationId(),
-          ME,
-          { state: "open", limit: 100, ...(cursor ? { cursor } : {}) },
-          options,
-        );
-        open.push(...page.requests);
-        if (cursor) seen.add(cursor);
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor && !seen.has(cursor));
-      return open;
-    },
+    queryFn: ({ signal, client, queryKey }): Promise<OpenRequestList> =>
+      readOpenRequestPages(
+        {},
+        client.getQueryData<OpenRequestList>(queryKey),
+        signal,
+      ),
     ...hinted(["approvals", "needsYou"]),
   });
 
@@ -128,7 +120,7 @@ export function useInbox({ receipts = false }: { receipts?: boolean } = {}) {
   return useMemo(() => {
     const entries = list.data?.entries ?? [];
     const byKey = new Map<string, BotRequest>();
-    for (const request of open.data ?? []) {
+    for (const request of open.data?.requests ?? []) {
       const key = requestKey(request);
       if (key) byKey.set(key, request);
     }

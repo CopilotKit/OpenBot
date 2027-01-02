@@ -298,13 +298,14 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     enabled: on,
   });
   /*
-   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read whole, so the
-   * dock keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
+   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read, so the dock
+   * keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
    * nothing known, it still stands, saying it couldn't load them, rather than vanishing as if nothing
-   * waited.
+   * waited. A read that stopped after its first page (`complete: false`) is said the same way: what it
+   * read is shown, with what was known, and Retry reads every page again.
    */
-  const loadFailed = on && open.isError;
-  const requests = useMemo(() => open.data ?? [], [open.data]);
+  const loadFailed = on && (open.isError || open.data?.complete === false);
+  const requests = useMemo(() => open.data?.requests ?? [], [open.data]);
   /*
    * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
    * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
