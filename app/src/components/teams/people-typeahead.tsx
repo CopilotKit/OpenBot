@@ -12,6 +12,7 @@ import { IconCornerDownLeft, IconSearch } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { isComposing } from "@/lib/composing";
 import { loadFailure } from "@/lib/load-failure";
 import { DEACTIVATED } from "@/lib/organizations/words";
 import { completionOf, matchIn } from "@/lib/teams/people-search";
@@ -192,6 +193,8 @@ export function PeopleTypeahead({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Enter, the arrows, Tab and Escape belong to the input method while it builds a character.
+    if (isComposing(event)) return;
     switch (event.key) {
       case "ArrowDown":
       case "ArrowUp":
@@ -225,6 +228,8 @@ export function PeopleTypeahead({
   // is one layer of its own, as the WAI-ARIA combobox pattern has it.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Escape" || !open) return;
+    // While a character is being built, Escape cancels that and the list stays.
+    if (event.nativeEvent.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     setDismissed(true);
