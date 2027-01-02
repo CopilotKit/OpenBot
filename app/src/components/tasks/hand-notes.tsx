@@ -86,6 +86,21 @@ export function DelegateNotes({ started }: { started: DelegateResult | null }) {
 const approvals = (count: number) =>
   count === 1 ? "1 approval" : `${count} approvals`;
 
+/**
+ * WHAT A REQUEST ASKS, ONCE, UNDER THE NOTE'S OWN WORDS. The note owns its lead ("Waits for your answer
+ * to:"); what follows is the request's own question, from the request record the dock lists
+ * (`BotRequest.subject`, what the dock heads it with), never a sentence about it. A follow-up's
+ * `waitsOn.asks` is only for a request the dock doesn't list. Staging 347 drew "Waits for your answer
+ * to: Waiting for your answer: …": the server filled `asks` with the task's own waiting line
+ * (`next`), where the contract says what it asks (shared/orchestration.ts).
+ */
+export function waitsOnAsks(
+  waitsOn: { asks: string },
+  listed: { subject: string } | undefined,
+): string {
+  return listed?.subject ?? waitsOn.asks;
+}
+
 /** When the task reads what a follow-up passed on, and what the change withdrew. */
 export function FollowUpNotes({ reached }: { reached: TaskActionResult }) {
   const dock = useWorkDock();
@@ -143,7 +158,9 @@ export function FollowUpNotes({ reached }: { reached: TaskActionResult }) {
           slot="follow-up-after-answer"
         >
           Waits for your answer to:{" "}
-          <span className="font-[505] text-foreground">{waitsOn.asks}</span>
+          <span className="font-[505] text-foreground">
+            {waitsOnAsks(waitsOn, waiting)}
+          </span>
         </HandNote>
       ) : reached.delivery === "new_turn" ? (
         <HandNote

@@ -33,6 +33,7 @@ import {
   RunPausedCard,
 } from "./decisions";
 import { drawable } from "./drawn";
+import { useEndedRequest } from "./ended-request";
 import { DataTable } from "./table";
 
 export { DrawnContext, type DrawnSetting, type ReportRead } from "./context";
@@ -114,10 +115,12 @@ export const DrawnCard = memo(function DrawnCard({
               ? FormCard
               : RunPausedCard;
       return (
-        <Card
+        <AskedCard
+          Card={Card}
           {...props}
           answer={answers.get(component.toolCallId)}
           asked={arriving ? "waiting" : asked}
+          toolCallId={component.toolCallId}
         />
       );
     }
@@ -125,6 +128,22 @@ export const DrawnCard = memo(function DrawnCard({
       return null;
   }
 });
+
+/**
+ * A card that asked the person something, with how the server says its request ended once it has
+ * (./ended-request.ts): the one state every app says.
+ */
+function AskedCard({
+  Card,
+  toolCallId,
+  ...props
+}: Parameters<typeof ChoiceCard>[0] & {
+  Card: typeof ChoiceCard;
+  toolCallId: string;
+}) {
+  const ended = useEndedRequest(toolCallId, props.asked !== "waiting");
+  return <Card {...props} ended={ended} />;
+}
 
 /**
  * Components in the order the Bot drew them, stacked under what it said: a message's own (DrawnCards), or a shared

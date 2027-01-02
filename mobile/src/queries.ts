@@ -296,6 +296,17 @@ export const queries = {
         (page) => page.requests,
       ),
   }),
+  /**
+   * The person's requests that no longer wait, newest closed first, with the receipt each closed with: how a card in a
+   * conversation says its question ended (./gallery/ended-request.ts). The newest hundred, as the web app reads them.
+   * Read again when the socket says `requests` changed, under the same key.
+   */
+  closedRequests: () => ({
+    queryKey: [...KINDS.requests, "closed"],
+    queryFn: async () =>
+      (await listRequests(ORGANIZATION_ID, ME, { state: "closed", limit: 100 }))
+        .requests,
+  }),
   /** One request as the server has it now: after an answer may have been lost on the way, or refused as changed. */
   request: (requestId: string) => ({
     queryKey: [...KINDS.requests, "one", requestId],

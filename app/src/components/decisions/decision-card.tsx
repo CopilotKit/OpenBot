@@ -10,7 +10,11 @@ import { useToolPlace } from "@/lib/copilot/tool-place";
 import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { type CallRequest, useCallRequest } from "@/lib/requests/call-request";
+import { useWorkDock } from "@/lib/requests/drawn-once";
 import { offerCard } from "@/lib/requests/live-cards";
+import type { BotRequest } from "@/lib/requests/queries";
+import { receiptWords } from "@/lib/requests/receipt";
 import { cn } from "@/lib/utils";
 import { useNewestDecision } from "./newest-decision";
 
@@ -61,21 +65,27 @@ const CHOICE_ROW =
  * when the card is drawn answered (`initial={false}`), and without movement for anybody who asked
  * for less of it.
  */
-export function DecisionCard({
-  title,
-  caption,
-  children,
-  options,
-  other,
-  answer,
-  onSubmit,
-  submitting = false,
-  disabled = false,
-  error,
-  submitLabel,
-  className,
-  secondary,
-}: {
+export function DecisionCard(props: DecisionCardProps) {
+  // The request behind the card is read only where a dock is in charge (`useCallRequest`).
+  return useWorkDock() ? (
+    <DecisionCardOfRequest {...props} />
+  ) : (
+    <DecisionCardDrawn {...props} call={NO_REQUEST} />
+  );
+}
+
+const NO_REQUEST: CallRequest = {
+  dock: null,
+  open: undefined,
+  ended: undefined,
+};
+
+function DecisionCardOfRequest(props: DecisionCardProps) {
+  const call = useCallRequest(useToolPlace()?.toolCallId);
+  return <DecisionCardDrawn {...props} call={call} />;
+}
+
+type DecisionCardProps = {
   title: string;
   /** One line under the title: why this is being asked. */
   caption?: ReactNode;
@@ -99,25 +109,55 @@ export function DecisionCard({
   className?: string;
   /** A second control beside the send button, before it: one that goes somewhere, never an answer. */
   secondary?: ReactNode;
-}) {
+};
+
+function DecisionCardDrawn({
+  title,
+  caption,
+  children,
+  options,
+  other,
+  answer,
+  onSubmit,
+  submitting = false,
+  disabled = false,
+  error,
+  submitLabel,
+  className,
+  secondary,
+  call,
+}: DecisionCardProps & { call: CallRequest }) {
   const id = useId();
   const reduceMotion = useReducedMotion();
   const [picked, setPicked] = useState(options[0]?.value ?? OTHER);
   const [text, setText] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
-  const waiting = !answer;
+  const toolCallId = useToolPlace()?.toolCallId;
+  /*
+   * ONE REQUEST, ONE STATE, DRAWN ONCE. Where the dock is in charge, a card drawn for a tool call is a
+   * projection of the request the server keeps for that call (`useCallRequest`):
+   * - while it waits, the dock draws it and nothing else does ("Questions go through the dock",
+   *   `drawn-once.ts`; Mike's design: "No second approval card should be discoverable by scrolling
+   *   up"). The card keeps its place as one line that leads there, as a file request's does.
+   * - once it ended, it says how from the server's receipt, in the words Inbox and the phone use
+   *   (`shared/request-ending.ts`). It read "Not answered" from its call's result while the dock said
+   *   "Answered" (staging 347, 1 Jan 2027).
+   */
+  const shown = call.ended ? endedAnswer(call.ended, answer) : answer;
+  const waiting = !shown;
+  const docked = waiting && call.open !== undefined && call.dock !== null;
   const held = submitting || disabled;
-  const keyed = useNewestDecision(id, waiting && !held);
+  const keyed = useNewestDecision(id, waiting && !held && !docked);
   // The chip's word: the new design's one signal for what waits on the person, or today's.
   const listWords = useListWords();
 
   /*
    * A card a Bot drew for a tool call, waiting and answerable: offered to the decision dock by its
    * call, so the dock shows its answers and sends the one pressed the card's own way
-   * (`lib/requests/live-cards.ts`). Withdrawn the moment it is answered, held or gone.
+   * (`lib/requests/live-cards.ts`). Withdrawn the moment it is answered, held or gone. Offered while it
+   * is drawn as the one line that leads to the dock too: the dock answers it this way.
    */
-  const toolCallId = useToolPlace()?.toolCallId;
   const submitRef = useRef(onSubmit);
   submitRef.current = onSubmit;
   const offered = options.map(({ value, label }) => ({ value, label }));
@@ -180,16 +220,53 @@ export function DecisionCard({
     duration: reduceMotion ? 0 : COLLAPSE_SECONDS,
     ease: EASE_OUT,
   };
+  const frame = cn(
+    "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border border-t-border-lit bg-card",
+    className,
+  );
+  const request = call.open ?? call.ended;
+
+  if (docked && call.open && call.dock) {
+    const { dock, open } = call;
+    return (
+      <figure
+        ref={card}
+        {...CHAT_CARD}
+        className={frame}
+        data-request-id={open.id}
+        data-request-state="open"
+        data-slot="decision-card"
+        data-state="docked"
+        data-tool-call-id={toolCallId}
+      >
+        <figcaption className="flex items-start gap-2 px-3 py-3">
+          <p className="min-w-0 flex-1 font-medium text-sm">{title}</p>
+          <span className="flex h-5 shrink-0 items-center">
+            <Badge tone="caution">{listWords.waiting}</Badge>
+          </span>
+        </figcaption>
+        <div className="flex justify-end border-border border-t px-3 py-2">
+          <Button
+            onClick={() => dock.review(open.id)}
+            size="sm"
+            variant="outline"
+          >
+            Review request
+          </Button>
+        </div>
+      </figure>
+    );
+  }
 
   return (
     <figure
       ref={card}
       {...CHAT_CARD}
-      className={cn(
-        "my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border border-t-border-lit bg-card",
-        className,
-      )}
+      className={frame}
+      data-request-id={request?.id}
+      data-request-state={request?.state}
       data-slot="decision-card"
+      data-state={shown ? (shown.unchosen ? "ended" : "answered") : "waiting"}
       data-tool-call-id={toolCallId}
     >
       <figcaption className="flex items-start gap-2 px-3 pt-3 pb-2">
@@ -208,11 +285,11 @@ export function DecisionCard({
             className="flex h-5 shrink-0 items-center"
             exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
             initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
-            key={answer ? "answered" : "waiting"}
+            key={shown ? "answered" : "waiting"}
             transition={fold}
           >
-            {answer ? (
-              <Badge tone={answer.tone}>{answer.label}</Badge>
+            {shown ? (
+              <Badge tone={shown.tone}>{shown.label}</Badge>
             ) : (
               <Badge tone="caution">{listWords.waiting}</Badge>
             )}
@@ -352,7 +429,7 @@ export function DecisionCard({
       </AnimatePresence>
 
       <AnimatePresence initial={false}>
-        {answer ? (
+        {shown ? (
           <motion.div
             animate={{ height: "auto", opacity: 1 }}
             initial={{ height: 0, opacity: 0 }}
@@ -361,7 +438,7 @@ export function DecisionCard({
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
             <p className="flex min-w-0 items-center gap-2 border-border border-t px-3 py-2 text-sm">
-              {answer.unchosen ? null : (
+              {shown.unchosen ? null : (
                 <IconCheck
                   aria-hidden
                   className="size-4 shrink-0 text-muted-foreground"
@@ -370,14 +447,14 @@ export function DecisionCard({
               <span
                 className={cn(
                   "font-medium",
-                  answer.unchosen && "font-normal text-muted-foreground",
+                  shown.unchosen && "font-normal text-muted-foreground",
                 )}
               >
-                {answer.choice ?? answer.label}
+                {shown.choice ?? shown.label}
               </span>
-              {answer.note ? (
+              {shown.note ? (
                 <span className="min-w-0 truncate text-muted-foreground">
-                  “{answer.note}”
+                  “{shown.note}”
                 </span>
               ) : null}
             </p>
@@ -386,6 +463,27 @@ export function DecisionCard({
       </AnimatePresence>
     </figure>
   );
+}
+
+/**
+ * How a card's request ended, as its answer is drawn: the server's receipt, in the words every surface
+ * says it in (`receiptWords`, from `shared/request-ending.ts`). Where the receipt says it was answered and
+ * the card holds what was picked, the card keeps that: the same state, with the choice in its own words.
+ * Anything else (the card read no answer, or the request closed unanswered) is the receipt's.
+ */
+function endedAnswer(
+  request: BotRequest,
+  own: DecisionAnswer | undefined,
+): DecisionAnswer | undefined {
+  if (!request.receipt) return own;
+  const words = receiptWords(request, request.receipt);
+  if (words.answered && own && !own.unchosen) return own;
+  return {
+    label: words.headline,
+    choice: [words.by, words.outcome].filter(Boolean).join(" · "),
+    tone: "neutral",
+    unchosen: !words.answered,
+  };
 }
 
 /** The radio's dot: a ring, filled in on the picked row. */

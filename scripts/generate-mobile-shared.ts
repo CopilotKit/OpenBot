@@ -100,6 +100,9 @@
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
  * - plan-meter-words.ts: shared/plan-meter-words.ts, word for word, so the phone's plan chip on Home counts the free
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
+ * - request-ending.ts: shared/request-ending.ts, word for word (it imports only approval-choices.ts, copied beside
+ *   it), so a question that ended reads as the same state on the phone's card as on the web app's card, dock and
+ *   Inbox. The web app's card said "Not answered" while its dock said "Answered" (staging 347, 1 Jan 2027).
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
  * - search-words.ts: shared/search-words.ts, word for word, so the phone's Inbox search finds a row by its title by the
@@ -169,6 +172,7 @@ export const COPIED = [
   "people-actions.ts",
   "plan-meter-words.ts",
   "reply-model.ts",
+  "request-ending.ts",
   "retry-wait.ts",
   "search-words.ts",
   "sign-in-wait.ts",

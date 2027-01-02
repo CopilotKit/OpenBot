@@ -1,3 +1,7 @@
+import {
+  NOT_ANSWERED,
+  NOT_ANSWERED_LINE,
+} from "@openbot/shared/request-ending";
 import type { DecisionAnswer } from "@/components/decisions/decision-card";
 import { asText } from "@/lib/plugins/tool-result";
 
@@ -11,10 +15,12 @@ import { asText } from "@/lib/plugins/tool-result";
  * can read is over, unanswered, and every card says it in these words.
  */
 
-/** The badge: the wait is over and nothing was chosen. */
-export const NOT_ANSWERED = "Not answered";
-/** Its line, where an answer's would be. */
-export const NOT_ANSWERED_LINE = "The conversation went on without an answer.";
+/**
+ * The badge and its line: the wait is over and nothing was chosen. Said as the phone says it, from the
+ * one place how a request ended is worded (`shared/request-ending.ts`); where the server keeps a request
+ * for the call, its receipt says how it ended instead (`DecisionCard`).
+ */
+export { NOT_ANSWERED, NOT_ANSWERED_LINE };
 /** Its line when the person did answer here, and the Bot kept a result of its own instead. */
 export const NOT_TAKEN_LINE = "The Bot didn't take your answer.";
 /** Why an answer didn't go: its call no longer waits for one. */

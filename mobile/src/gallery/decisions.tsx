@@ -10,6 +10,11 @@ import { Icon } from "../components/icon";
 import { Text } from "../components/text";
 import { IconCheck, IconClock } from "../icons";
 import {
+  type EndingWords,
+  NOT_ANSWERED,
+  NOT_ANSWERED_LINE,
+} from "../shared-copy/request-ending";
+import {
   isPauseVerdict,
   PAUSE_ANSWERED,
   PAUSE_ANSWERS,
@@ -29,22 +34,43 @@ type DecisionArgs = {
   arriving: boolean;
   answer?: Answer;
   asked: Asked;
+  /**
+   * How the request the server keeps for this card ended, where it ended and the phone could read it
+   * (`useEndedRequest`): the one state, in the words the web app's card, dock and Inbox use.
+   */
+  ended?: EndingWords | undefined;
 };
 
-/** The line under a question: what was answered, or that it waits. */
-function Outcome({ said, asked }: { said?: string; asked: Asked }) {
-  const line =
-    said ??
-    (asked === "waiting"
-      ? "Waiting for an answer. Answer it in OpenBot on your computer."
-      : asked === "stopped"
-        ? "Not answered."
-        : "Answered.");
+/**
+ * The line under a question: what was answered, or that it waits. Where the server says how its request ended,
+ * that is the state (`shared/request-ending.ts`): the card keeps what was picked only where the server says it was
+ * answered too, so the phone never says "Not answered" of a question the web app and Inbox call answered.
+ */
+function Outcome({
+  said,
+  asked,
+  ended,
+}: {
+  said?: string | undefined;
+  asked: Asked;
+  ended?: EndingWords | undefined;
+}) {
+  const line = ended
+    ? ended.answered && said
+      ? said
+      : [ended.headline, ended.by, ended.outcome].filter(Boolean).join(" · ")
+    : (said ??
+      (asked === "waiting"
+        ? "Waiting for an answer. Answer it in OpenBot on your computer."
+        : asked === "stopped"
+          ? `${NOT_ANSWERED}. ${NOT_ANSWERED_LINE}`
+          : "Answered."));
+  const ticked = ended ? ended.answered : Boolean(said) || asked === "done";
   return (
     <View className="mt-3 flex-row items-start gap-2 border-border border-t pt-3">
       <View className="pt-0.5">
         <Icon
-          icon={said || asked === "done" ? IconCheck : IconClock}
+          icon={ticked ? IconCheck : IconClock}
           size={14}
           color="accent-muted"
         />
@@ -100,7 +126,13 @@ function Preparing({ title, what }: { title?: string; what: string }) {
   );
 }
 
-export function ApprovalCard({ args, arriving, answer, asked }: DecisionArgs) {
+export function ApprovalCard({
+  args,
+  arriving,
+  answer,
+  asked,
+  ended,
+}: DecisionArgs) {
   const title = str(args.title);
   if (arriving && !title) return <Preparing what="Preparing the request…" />;
   const approve = str(args.approveLabel) ?? "Approve";
@@ -148,6 +180,7 @@ export function ApprovalCard({ args, arriving, answer, asked }: DecisionArgs) {
       </View>
       <Outcome
         asked={asked}
+        ended={ended}
         said={
           decided?.decision === "approved"
             ? `Approved: ${approve}.`
@@ -168,7 +201,13 @@ export function ApprovalCard({ args, arriving, answer, asked }: DecisionArgs) {
  * found, under it how far the run got, then the summary and what it found or kept doing, the two
  * answers, and what was answered, whichever app it was answered in.
  */
-export function RunPausedCard({ args, arriving, answer, asked }: DecisionArgs) {
+export function RunPausedCard({
+  args,
+  arriving,
+  answer,
+  asked,
+  ended,
+}: DecisionArgs) {
   const verdict = isPauseVerdict(args.verdict) ? args.verdict : undefined;
   if (!verdict)
     return arriving ? (
@@ -230,13 +269,20 @@ export function RunPausedCard({ args, arriving, answer, asked }: DecisionArgs) {
       <Outcome
         // Over with nothing chosen (the person wrote instead): not answered, as the reply stopped before it was.
         asked={choice || asked === "waiting" ? asked : "stopped"}
+        ended={ended}
         said={choice ? `${PAUSE_ANSWERED[choice]}.` : undefined}
       />
     </GalleryFrame>
   );
 }
 
-export function ChoiceCard({ args, arriving, answer, asked }: DecisionArgs) {
+export function ChoiceCard({
+  args,
+  arriving,
+  answer,
+  asked,
+  ended,
+}: DecisionArgs) {
   const title = str(args.title);
   if (arriving && !title) return <Preparing what="Preparing the question…" />;
   const options = list(args.options)
@@ -268,6 +314,7 @@ export function ChoiceCard({ args, arriving, answer, asked }: DecisionArgs) {
       </View>
       <Outcome
         asked={asked}
+        ended={ended}
         said={
           chosenLabel !== undefined
             ? `Answered: ${chosenLabel}.`
@@ -280,7 +327,13 @@ export function ChoiceCard({ args, arriving, answer, asked }: DecisionArgs) {
   );
 }
 
-export function FormCard({ args, arriving, answer, asked }: DecisionArgs) {
+export function FormCard({
+  args,
+  arriving,
+  answer,
+  asked,
+  ended,
+}: DecisionArgs) {
   const title = str(args.title);
   if (arriving && !title)
     return (
@@ -337,6 +390,7 @@ export function FormCard({ args, arriving, answer, asked }: DecisionArgs) {
       </View>
       <Outcome
         asked={asked}
+        ended={ended}
         said={values ? "Answered with what's above." : undefined}
       />
     </GalleryFrame>

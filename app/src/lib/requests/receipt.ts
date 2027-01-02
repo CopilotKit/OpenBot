@@ -1,7 +1,8 @@
 import {
-  type ApprovalChoice,
-  answeredWords,
-} from "@openbot/shared/approval-choices";
+  type EndingOutcome,
+  type EndingVia,
+  requestEnding,
+} from "@openbot/shared/request-ending";
 import { formatDateTime } from "@openbot/shared/time-text";
 import type { BotRequest, BotRequestReceipt } from "@/lib/api/generated/model";
 
@@ -9,90 +10,17 @@ import type { BotRequest, BotRequestReceipt } from "@/lib/api/generated/model";
  * HOW A CLOSED REQUEST CLOSED, IN THE PERSON'S WORDS.
  *
  * The server writes a receipt on every request when it stops waiting (`BotRequest.receipt`): who
- * answered, where, when, what they answered, and what came of it. It is the same wherever it is read,
- * so the dock, Inbox and the conversation say the same thing from it. A request closed somewhere else
- * (on a phone, in another tab, in Slack, by the server when its work was stopped) says so, never
- * vanishing and never looking open.
- *
- * A value this app doesn't know reads as the spec says: an outcome as unknown, a place as elsewhere,
- * a reason as closed. An allowed action is never said to have happened unless the outcome is done.
+ * answered, where, when, what they answered, and what came of it. It is the one state of a request that
+ * ended, and its words come from one place for every surface, the phone's included
+ * (`shared/request-ending.ts`): the card in the conversation, Inbox and the phone say the same thing.
+ * This adds only what the web draws beside them: the moments, on this person's clock.
  */
 
 /** What came of it, as the receipt's `data-outcome` carries it. */
-export type ReceiptOutcome =
-  | "pending"
-  | "done"
-  | "not_done"
-  | "declined"
-  | "unknown";
+export type ReceiptOutcome = EndingOutcome;
 
 /** Where it was answered, as the receipt's `data-via` carries it; none when nobody answered. */
-export type ReceiptVia =
-  | "app"
-  | "slack"
-  | "teams"
-  | "rule"
-  | "elsewhere"
-  | "none";
-
-const OUTCOMES: readonly ReceiptOutcome[] = [
-  "pending",
-  "done",
-  "not_done",
-  "declined",
-  "unknown",
-];
-
-export function receiptOutcome(receipt: BotRequestReceipt): ReceiptOutcome {
-  return (OUTCOMES as readonly string[]).includes(receipt.outcome)
-    ? (receipt.outcome as ReceiptOutcome)
-    : "unknown";
-}
-
-export function receiptVia(receipt: BotRequestReceipt): ReceiptVia {
-  const via = receipt.via;
-  if (via === null || via === undefined) return "none";
-  return via === "app" || via === "slack" || via === "teams" || via === "rule"
-    ? via
-    : "elsewhere";
-}
-
-const OUTCOME_WORDS: Record<ReceiptOutcome, string> = {
-  pending: "Still in progress",
-  done: "Done",
-  not_done: "Not done",
-  declined: "Nothing was done",
-  unknown: "Outcome unknown",
-};
-
-const WHERE_WORDS: Record<Exclude<ReceiptVia, "none" | "rule">, string> = {
-  app: "in OpenBot",
-  slack: "in Slack",
-  teams: "in Teams",
-  elsewhere: "elsewhere",
-};
-
-const CHOICES: readonly ApprovalChoice[] = [
-  "allow_once",
-  "allow_conversation",
-  "allow_always",
-  "deny",
-  "handled",
-];
-
-const RUN_CHOICE_WORDS: Record<string, string> = {
-  keep_going: "Kept going",
-  stop: "Stopped",
-};
-
-/** Why a request stopped waiting unanswered, as its headline says it. */
-const REASON_WORDS: Record<string, string> = {
-  stopped: "Closed when its work was stopped",
-  moved_on: "Closed when the conversation went on",
-  deleted: "Closed when it was deleted",
-  dismissed: "Dismissed",
-  access_lost: "Closed when you lost access",
-};
+export type ReceiptVia = EndingVia;
 
 /** The moment, as a receipt says it: "Jan 1, 3:04 PM". */
 export function receiptWhen(at: string): string {
@@ -117,6 +45,8 @@ export type ReceiptWords = {
   outcome: string;
   outcomeKind: ReceiptOutcome;
   via: ReceiptVia;
+  /** Someone answered it, as against it closing unanswered. */
+  answered: boolean;
   /** When a later answer from the app changed the outcome, for its `<time>`; empty otherwise. */
   correctedWhen: string;
 };
@@ -126,42 +56,14 @@ export function receiptWords(
   request: Pick<BotRequest, "state" | "askedFor">,
   receipt: BotRequestReceipt,
 ): ReceiptWords {
-  const via = receiptVia(receipt);
-  const outcomeKind = receiptOutcome(receipt);
-  const answer = receipt.answer;
-  let headline: string;
-  if (request.state === "expired") headline = "Ran out of time";
-  else if (request.state === "withdrawn")
-    headline = REASON_WORDS[receipt.reason ?? ""] ?? "Closed";
-  else if (
-    answer?.decision &&
-    (CHOICES as readonly string[]).includes(answer.decision)
-  )
-    headline = answeredWords(answer.decision as ApprovalChoice);
-  else if (answer?.choice)
-    headline = RUN_CHOICE_WORDS[answer.choice] ?? "Answered";
-  else if (request.state === "answered" || receipt.answeredBy || via !== "none")
-    headline = "Answered";
-  else headline = "Closed";
-
-  const who = receipt.answeredBy
-    ? receipt.answeredBy === request.askedFor
-      ? "you"
-      : "someone else"
-    : "";
-  let by = "";
-  if (via === "rule") by = "By a standing rule";
-  else if (who && via !== "none") by = `By ${who} ${WHERE_WORDS[via]}`;
-  else if (who) by = `By ${who}`;
-  else if (via !== "none") by = `Answered ${WHERE_WORDS[via]}`;
-
+  const ending = requestEnding({
+    state: request.state,
+    askedFor: request.askedFor,
+    receipt,
+  });
   return {
-    headline,
-    by,
+    ...ending,
     when: receiptWhen(receipt.closedAt),
-    outcome: OUTCOME_WORDS[outcomeKind],
-    outcomeKind,
-    via,
     correctedWhen: receipt.correctedAt ? receiptWhen(receipt.correctedAt) : "",
   };
 }

@@ -742,7 +742,14 @@ describe.skipIf(!asked)("the dock's control", () => {
           "Which day should the offsite start?",
         );
 
-        // The two questions close when the conversation goes on: they leave the dock, receipts and all.
+        // The conversation goes on: a message, and the Bot's answer under it.
+        await box(page).click();
+        await page.keyboard.insertText("Let's pick the city and day later");
+        await sendable(page);
+        await page.keyboard.press("Enter");
+        await expectSettled(() => server.scene().runs.length).toBe(1);
+        await page.getByText("On it.").first().waitFor({ timeout: 20_000 });
+        // The two questions close as it goes on: they leave the dock, receipts and all.
         withdraw(
           api.requests.find((one) => one.id === "city"),
           "moved_on",
