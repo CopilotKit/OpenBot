@@ -21,10 +21,17 @@ import {
 } from "./control";
 import { nextReadIn, STEADY_READS } from "./poll-pace";
 
-type Action = "take" | "release" | "cancel";
+export type ControlAction = "take" | "release" | "cancel";
+type Action = ControlAction;
 type Snapshot = {
   control: ControlState | null;
   busy: boolean;
+  /**
+   * What the press that is going asks for, while `busy`: every view of this computer says the same ("Handing back…")
+   * from the press until the server's answer, the status line and the button alike. One view saying "You have control"
+   * while another offered Take control was the wheel read two ways.
+   */
+  changing: Action | null;
   problem: string | null;
   /**
    * The last read was refused because this person may not reach the Bot's computer (`BOT_GONE`): a teammate on a
@@ -36,6 +43,7 @@ type Snapshot = {
 const EMPTY: Snapshot = {
   control: null,
   busy: false,
+  changing: null,
   problem: null,
   refused: false,
 };
@@ -230,7 +238,7 @@ function createControlStore(computerId: string): ControlStore {
     }
     version++;
     reading?.abort();
-    publish({ ...snapshot, busy: true, problem: null });
+    publish({ ...snapshot, busy: true, changing: action, problem: null });
     try {
       const next =
         action === "take"
@@ -247,6 +255,7 @@ function createControlStore(computerId: string): ControlStore {
         ...snapshot,
         control: next ?? control,
         busy: false,
+        changing: null,
         problem: next
           ? null
           : "Control could not be changed. Check the connection and retry.",
@@ -256,6 +265,7 @@ function createControlStore(computerId: string): ControlStore {
       publish({
         ...snapshot,
         busy: false,
+        changing: null,
         problem: "The computer could not be reached. Retry when it reconnects.",
       });
       return false;

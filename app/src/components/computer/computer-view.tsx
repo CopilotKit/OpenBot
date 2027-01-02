@@ -60,6 +60,7 @@ import {
   type Screenshot,
   startComputer,
 } from "@/lib/computers/screen";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import {
   useOffersSignInBackToForm,
@@ -653,7 +654,10 @@ export function ComputerView({
     problem: controlProblem,
     someoneElse,
     refused: controlRefused,
+    changing: changingTo,
   } = useComputerControl(computerId, !settled);
+  // What a press of the wheel that is going asks for, said where the wheel's state is said (Handing back…).
+  const underWay = changingTo ? WHEEL_CHANGING_WORDS[changingTo] : null;
   /** The screenshot was refused: this person may not see the Bot's computer (lib/computers/access.ts). */
   const [screenRefused, setScreenRefused] = useState(false);
   /** Held only until it is sent. Never lifted into a URL, a log, or anything that outlives this form. */
@@ -1566,7 +1570,7 @@ export function ComputerView({
               {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
               {wheelHere && !bare ? (
                 <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
-                  You have control
+                  {underWay ?? "You have control"}
                 </span>
               ) : null}
 
@@ -1659,7 +1663,9 @@ export function ComputerView({
                   <span className="min-w-0 truncate">
                     {!control
                       ? "Checking who has control…"
-                      : control.transitioning
+                      : underWay
+                        ? underWay
+                        : control.transitioning
                         ? "Finishing the current action…"
                         : someoneElse
                           ? "Someone else has control."
@@ -1801,11 +1807,18 @@ export function ComputerView({
           <div
             className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${statusFill.warning}`}
           >
+            {/* What is under way while a press of the wheel is going, as its button says (Handing back…). */}
             <span className="text-sm">
-              <strong className="font-medium">You have control.</strong>{" "}
-              {passkey
-                ? `${passkey} Open the screen to click and type.`
-                : "The Bot waits until you hand it back. Open the screen to click and type."}
+              {underWay ? (
+                <strong className="font-medium">{underWay}</strong>
+              ) : (
+                <>
+                  <strong className="font-medium">You have control.</strong>{" "}
+                  {passkey
+                    ? `${passkey} Open the screen to click and type.`
+                    : "The Bot waits until you hand it back. Open the screen to click and type."}
+                </>
+              )}
             </span>
             <ComputerControlButton
               computerId={computerId}

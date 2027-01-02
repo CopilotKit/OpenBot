@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { IconDeviceDesktop, IconEye, IconPointer } from "@/components/icons";
+import { SwapLabel } from "@/components/swap-label";
 import { Button } from "@/components/ui/button";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -13,10 +14,12 @@ import {
   COMPUTER_STATE_WORDS,
   computerStanding,
   offersTakeControl,
+  WHEEL_CHANGING_WORDS,
 } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
+import { useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
 
 /** Who the Bot is, by name, or "The Bot" when it can't be named. */
@@ -51,13 +54,24 @@ export function ComputerPanelControl({
   botId: string;
   name?: string;
 }) {
-  const { control, busy, problem, change, someoneElse } =
+  const { control, busy, changing, problem, change, someoneElse } =
     useComputerControl(botId);
   const who = useWho(botId, name);
   const holding =
     control?.holder === "human" && !control.transitioning && !someoneElse;
   const signIn = useSignInAtWheel(control, holding);
   const computer = useQuery(computerStatusQueryOptions(botId)).data;
+  /*
+   * The block's main button is Hand back while the person holds the wheel and Take control once the Bot does, in the
+   * same place at the block's end: one gate for both (shared/swap-press.ts), drawn above whichever is shown, so the
+   * second click of a double click on one never lands on the other. Busy from the press until the wheel answers.
+   */
+  const primary = useSwapPress(
+    holding ? "release" : control?.requested ? "answer" : "take",
+    { pending: busy },
+  );
+  // While a press is going, the status line says what is under way, as the button does.
+  const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;
   if (!control) return null;
   const standing = computerStanding(computer, control);
   const requestId = control.request?.id;
@@ -74,7 +88,7 @@ export function ComputerPanelControl({
         <div>
           <b aria-label={COMPUTER_STATE_NAME} role="status">
             <IconPointer aria-hidden />
-            {COMPUTER_STATE_WORDS.held}
+            {underWay ?? COMPUTER_STATE_WORDS.held}
           </b>
           <p>{why ?? `${who} will wait until you hand the computer back.`}</p>
           {failed}
@@ -92,18 +106,25 @@ export function ComputerPanelControl({
           <Button
             className="computer-button"
             data-primary=""
-            disabled={busy}
+            {...primary.button}
             id={PANEL_PRIMARY_ID}
-            onClick={async () => {
-              if (!(await change?.("release", requestId))) return;
-              if (signIn)
-                void queryClient.invalidateQueries({
-                  queryKey: passwordKeys.all,
-                });
-            }}
+            onClick={() =>
+              primary.press(async () => {
+                if (!(await change?.("release", requestId))) return;
+                if (signIn)
+                  void queryClient.invalidateQueries({
+                    queryKey: passwordKeys.all,
+                  });
+              })
+            }
             size="sm"
           >
-            {signIn ? "I've signed in" : "Hand back"}
+            <SwapLabel
+              busy={primary.busy}
+              busyWords={underWay ?? WHEEL_CHANGING_WORDS.release}
+            >
+              {signIn ? "I've signed in" : "Hand back"}
+            </SwapLabel>
           </Button>
         </div>
       </div>
@@ -123,14 +144,22 @@ export function ComputerPanelControl({
           <Button
             className="computer-button"
             data-primary=""
-            disabled={busy || control.transitioning}
+            {...primary.button}
+            disabled={primary.button.disabled || control.transitioning}
             id={PANEL_PRIMARY_ID}
-            onClick={async () => {
-              if (await change?.("take", requestId)) watchComputer(botId);
-            }}
+            onClick={() =>
+              primary.press(async () => {
+                if (await change?.("take", requestId)) watchComputer(botId);
+              })
+            }
             size="sm"
           >
-            Take control
+            <SwapLabel
+              busy={primary.busy}
+              busyWords={underWay ?? WHEEL_CHANGING_WORDS.take}
+            >
+              Take control
+            </SwapLabel>
           </Button>
           <Button
             className="computer-button"
@@ -156,9 +185,8 @@ export function ComputerPanelControl({
     ? "Finishing the current action…"
     : someoneElse
       ? "Someone else has control"
-      : standing
-        ? COMPUTER_STATE_WORDS[standing]
-        : null;
+      : (underWay ??
+        (standing ? COMPUTER_STATE_WORDS[standing] : null));
   if (status === null) return null;
   return (
     <div className="computer-status" data-standing={standing}>
@@ -173,15 +201,23 @@ export function ComputerPanelControl({
       {someoneElse || !offersTakeControl(standing) ? null : (
         <Button
           className="computer-button"
-          disabled={busy || control.transitioning}
-          onClick={async () => {
-            if (await change?.("take")) watchComputer(botId);
-          }}
+          {...primary.button}
+          disabled={primary.button.disabled || control.transitioning}
+          onClick={() =>
+            primary.press(async () => {
+              if (await change?.("take")) watchComputer(botId);
+            })
+          }
           size="sm"
           variant="ghost"
         >
-          <IconPointer aria-hidden />
-          Take control
+          <SwapLabel
+            busy={primary.busy}
+            busyWords={underWay ?? WHEEL_CHANGING_WORDS.take}
+          >
+            <IconPointer aria-hidden />
+            Take control
+          </SwapLabel>
         </Button>
       )}
       {failed}
