@@ -44,7 +44,10 @@ import {
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
-import { JobEnded, type JobEndedView } from "@/components/main-chat/job-ended";
+import {
+  type JobEndedView,
+  transcriptClosing,
+} from "@/components/main-chat/job-ended";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -1214,9 +1217,7 @@ export function ConversationView({
                   ? { onStopResume }
                   : {})}
                 working={working}
-                {...(jobEnded && !busy
-                  ? { closing: <JobEnded view={jobEnded} /> }
-                  : {})}
+                {...transcriptClosing(jobEnded, busy)}
                 reconnecting={reconnecting}
                 {...(modelFallbacks ? { modelFallbacks } : {})}
                 {...(partsNotLoaded ? { partsNotLoaded } : {})}

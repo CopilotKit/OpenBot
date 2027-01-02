@@ -1,0 +1,399 @@
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { Browser, Page } from "playwright-core";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { PUT_TO } from "@/lib/copilot/markers";
+import { expectSettled } from "../../tests/support/settled-read";
+import { atTestEnd } from "../../tests/support/wait-until";
+import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import {
+  BOT_ID,
+  box,
+  CONVERSATION,
+  type ConversationServer,
+  shoot,
+  startConversationServer,
+  styleConversation,
+} from "./conversation-browser-scene";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+setDefaultTimeout(15_000);
+
+/**
+ * A SUBTHREAD WHOSE JOB HAS ENDED SAYS HOW IT ENDED, IN A REAL BROWSER, FROM THE REAL THREAD READ.
+ *
+ * FOUND ON STAGING (1.5, build 347). "List the home folder": the person stopped it while its computer
+ * step was held, and its subthread ended on "Run a command, stopped ls ~" with nothing after it. The
+ * server's line ("Stopped, as you asked. It hadn't finished a step yet.") is a notice its thread
+ * never holds, and nothing in the subthread said where the job stood. A second job, stopped while
+ * its question was open, still read "Asked you {question}", as if it waited on the person.
+ *
+ * Every way a job ends reads the same way, from the job's state (`jobEnded`) and the line the task
+ * serves (`Task.ending`): the line as the Bot's last words, then the status strip with how it ended,
+ * live as the job ends and after a reload. An ask the Stop ended reads stopped. Each subthread is
+ * built from the staging shape: the thread as the history store answers it, the job as the task list
+ * answers it.
+ *
+ *   OPENBOT_APP_BROWSER=1 bun test app/tests/job-ended-browser.test.tsx
+ *
+ * OPENBOT_APP_SHOTS=<dir> saves each, light and dark, at a desktop's width and a phone's.
+ */
+const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const shots = process.env.OPENBOT_APP_SHOTS;
+const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim());
+
+const ORGANIZATION = "/api/v2/organizations/default";
+const LEAD = {
+  ...getGetBotResponseMock().bot,
+  id: BOT_ID,
+  name: "General Assistant",
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  hidden: false,
+  packageBotId: BOT_ID as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
+  visibility: "private" as const,
+};
+const STOPPED_AT = "2027-01-01T23:14:41.681Z";
+const SAID_AT = "2027-01-01T23:14:45.301Z";
+const CUT_OFF =
+  "Outcome unknown: this call was started, and the run was cut off before its result was recorded. Nobody knows whether it happened. If it only reads, make it again. If it changes something, do not make it again yet: read the app first to check whether the change is already there, and only make it if it is not.";
+
+/** The job, as the task list answers it. */
+const job = (over: Record<string, unknown>) => ({
+  id: "task-home-folder",
+  botId: BOT_ID,
+  conversationId: CONVERSATION,
+  threadId: "launch-thread",
+  title: "List the home folder",
+  why: null,
+  origin: "delegated",
+  suggestionId: null,
+  sourceApp: null,
+  sourceLink: null,
+  originConversationId: "main-general",
+  status: "working",
+  jobState: "at_work",
+  stopReason: null,
+  failure: null,
+  failedAt: null,
+  stoppedAt: null,
+  workingSince: null,
+  tryingAgainAt: null,
+  lastActivityAt: STOPPED_AT,
+  next: null,
+  resolvedAt: null,
+  createdAt: "2027-01-01T23:00:00.000Z",
+  updatedAt: STOPPED_AT,
+  ...over,
+});
+
+const STOP_LINE = "Stopped, as you asked. It hadn't finished a step yet.";
+const STOPPED = {
+  status: "failed",
+  jobState: "stopped",
+  failure: "you stopped it",
+  failedAt: STOPPED_AT,
+  stoppedAt: STOPPED_AT,
+  ending: { text: STOP_LINE, at: SAID_AT },
+};
+
+/** Staging's "List the home folder": the brief, and the computer step the Stop cut off. */
+const HOME_FOLDER = [
+  { id: "brief", role: "user", content: "List the home folder" },
+  {
+    id: "a-ls",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "ls",
+        name: "computer_run_command",
+        args: JSON.stringify({ command: "ls ~" }),
+      },
+    ],
+  },
+  { id: "r-ls", role: "tool", toolCallId: "ls", content: CUT_OFF },
+];
+
+const QUESTION = "Which pipeline stage should this job check?";
+/** Staging's "E2E job beta": the brief, the question put to the person, and the Bot's "Checked." */
+const ASKED = [
+  { id: "brief", role: "user", content: "E2E job beta" },
+  {
+    id: "a-ask",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "ask",
+        name: "ask_person",
+        args: JSON.stringify({ question: QUESTION }),
+      },
+    ],
+  },
+  {
+    id: "r-ask",
+    role: "tool",
+    toolCallId: "ask",
+    content: JSON.stringify(
+      `${PUT_TO}the person in the source conversation; the question is saved awaiting their reply.`,
+    ),
+  },
+  { id: "checked", role: "assistant", content: "Checked." },
+];
+
+/** Every way a job ends, each from its own shape. */
+const ENDINGS = [
+  {
+    what: "stopped at its computer step",
+    job: STOPPED,
+    thread: HOME_FOLDER,
+    end: "stopped",
+    line: STOP_LINE,
+  },
+  {
+    what: "stopped while its question was open",
+    job: {
+      ...STOPPED,
+      ending: {
+        text: "Stopped, as you asked. It had finished 1 step by then, and stopping didn't undo it. Open the thread to see what it did.",
+        at: SAID_AT,
+      },
+    },
+    thread: ASKED,
+    end: "stopped",
+    line: "Stopped, as you asked. It had finished 1 step by then, and stopping didn't undo it. Open the thread to see what it did.",
+  },
+  {
+    what: "couldn't finish",
+    job: {
+      status: "failed",
+      jobState: "failed",
+      failure:
+        "the request for you in the Bot's browser ended before anyone answered it",
+      failedAt: STOPPED_AT,
+      ending: {
+        text: "I couldn't finish this: the request for you in the Bot's browser ended before anyone answered it.",
+        at: SAID_AT,
+      },
+    },
+    thread: HOME_FOLDER,
+    end: "failed",
+    line: "I couldn't finish this: the request for you in the Bot's browser ended before anyone answered it.",
+  },
+  {
+    what: "finished",
+    job: { status: "ready_for_review", jobState: "succeeded", ending: null },
+    thread: [
+      HOME_FOLDER[0],
+      {
+        id: "done",
+        role: "assistant",
+        content: "Your home folder has 12 items.",
+      },
+    ],
+    end: "done",
+    line: null,
+  },
+] as const;
+
+let jobsNow: unknown[] = [];
+let threadNow: readonly unknown[] = [];
+
+const json = (body: unknown) =>
+  Response.json(body, { headers: { "cache-control": "private, no-store" } });
+
+async function scene(request: Request): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === `${ORGANIZATION}/deployment`)
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      requests: true,
+      mainConversations: true,
+    });
+  if (path === `${ORGANIZATION}/bots`)
+    return json({ bots: [LEAD], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/requests`)
+    return json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
+    });
+  if (path === `${ORGANIZATION}/tasks`)
+    return json({ tasks: jobsNow, nextCursor: null });
+  if (/\/threads\/[^/]+\/messages$/.test(path))
+    return json({ messages: threadNow });
+  if (path === `${ORGANIZATION}/people/me/approvals`)
+    return json({ approvals: [], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/questions`)
+    return json({ questions: [], nextCursor: null });
+  if (
+    path === `${ORGANIZATION}/conversations` &&
+    url.searchParams.has("subthreadsOf")
+  )
+    return json({ conversations: [], nextCursor: null });
+  return undefined;
+}
+
+let server: ConversationServer;
+const browsers: [string, Browser][] = [];
+
+beforeAll(async () => {
+  if (!asked) return;
+  server = await startConversationServer({
+    answer: "On it.",
+    fixture: "main-chat-dock.fixture.tsx",
+    also: scene,
+  });
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    browsers,
+  );
+}, 180_000);
+
+afterAll(async () => {
+  for (const [, browser] of browsers) await browser.close();
+  await server?.stop();
+}, BROWSER_TEARDOWN_MS);
+
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+async function open(
+  engine: string,
+  window: { width: number; height: number },
+  theme: "light" | "dark",
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const phone = window.width < 600;
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+    ...(phone ? { hasTouch: true, isMobile: engine === "chromium" } : {}),
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  await page.goto(
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=driven`,
+  );
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
+  await page
+    .locator('[data-slot="driver-bar"]')
+    .or(box(page))
+    .first()
+    .waitFor({ timeout: 10_000 });
+  return page;
+}
+
+const ended = (page: Page) => page.locator('[data-slot="job-ended"]');
+
+/** What the subthread says of its job's end, as what carries it: the slots, their state, the line. */
+async function howItEnded(page: Page) {
+  const block = ended(page);
+  return {
+    blocks: await block.count(),
+    end: await block.first().getAttribute("data-job-ended"),
+    status: await block
+      .locator('[role="status"][data-slot="job-ended-state"]')
+      .count(),
+    line: (await block.locator('[data-slot="job-ending"]').count())
+      ? await block.locator('[data-slot="job-ending"] p').textContent()
+      : null,
+    driverBar: await page.locator('[data-slot="driver-bar"]').count(),
+  };
+}
+
+describe.skipIf(!asked)("a subthread whose job has ended", () => {
+  for (const engine of engines) {
+    for (const ending of ENDINGS)
+      for (const theme of ["light", "dark"] as const)
+        for (const [size, window] of [
+          ["desktop", DESKTOP],
+          ["phone", PHONE],
+        ] as const)
+          test(`${ending.what}: says how it ended, with its last line, on a ${size}, ${theme}, in ${engine}`, async () => {
+            jobsNow = [job(ending.job)];
+            threadNow = ending.thread;
+            const page = await open(engine, window, theme);
+            await ended(page).waitFor({ timeout: 10_000 });
+            await expectSettled(() => howItEnded(page)).toEqual({
+              blocks: 1,
+              end: ending.end,
+              status: 1,
+              line: ending.line,
+              driverBar: 0,
+            });
+            if (ending.end === "stopped") {
+              // The step or the ask the Stop ended says stopped, never interrupted, with nothing to answer.
+              await expectSettled(() =>
+                page.locator('[data-cut-off="stopped"]').count(),
+              ).toBeGreaterThan(0);
+              expect(
+                await page.locator('[data-cut-off="interrupted"]').count(),
+              ).toBe(0);
+            }
+            if (ending.thread === ASKED)
+              expect(
+                await page
+                  .locator('[data-slot="conversation-transcript"]')
+                  .getByRole("radio")
+                  .count(),
+              ).toBe(0);
+            await styleConversation(page);
+            await shoot(
+              page,
+              shots,
+              `ended-${ending.what.replace(/\W+/g, "-")}-${size}-${theme}-${engine}`,
+            );
+
+            // After a reload, the same, from the same reads.
+            await page.reload();
+            await ended(page).waitFor({ timeout: 10_000 });
+            await expectSettled(() => howItEnded(page)).toEqual({
+              blocks: 1,
+              end: ending.end,
+              status: 1,
+              line: ending.line,
+              driverBar: 0,
+            });
+          });
+
+    test(`live: a job at work says nothing of an end; stopped, it says so without a reload, in ${engine}`, async () => {
+      jobsNow = [job({})];
+      threadNow = HOME_FOLDER;
+      const page = await open(engine, DESKTOP, "light");
+      await page
+        .locator('[data-slot="driver-bar"]')
+        .waitFor({ timeout: 10_000 });
+      expect(await ended(page).count()).toBe(0);
+      // The Stop lands: the task list, read again while the job works, says it stopped.
+      jobsNow = [job(STOPPED)];
+      await ended(page).waitFor({ timeout: 10_000 });
+      await expectSettled(() => howItEnded(page)).toEqual({
+        blocks: 1,
+        end: "stopped",
+        status: 1,
+        line: STOP_LINE,
+        driverBar: 0,
+      });
+    });
+  }
+});

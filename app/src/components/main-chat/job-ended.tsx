@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ReplyBubble } from "@/components/channels/message-tools";
@@ -32,6 +33,17 @@ export type JobEndedView = {
   ending: TaskEnding | null;
   botId: string;
 };
+
+/**
+ * What closes a conversation's transcript (`ChatTranscript`'s `closing`): how its job ended, once it
+ * has and nothing runs there now. The conversation's screen and its tests draw it through this.
+ */
+export function transcriptClosing(
+  view: JobEndedView | undefined,
+  busy: boolean,
+): { closing?: ReactNode } {
+  return view && !busy ? { closing: <JobEnded view={view} /> } : {};
+}
 
 export function JobEnded({ view }: { view: JobEndedView }) {
   const bot = useKnownBot(view.botId);
