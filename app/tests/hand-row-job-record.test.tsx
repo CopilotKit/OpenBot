@@ -173,7 +173,7 @@ test("a task the person stopped reads Stopped by its job state", async () => {
 });
 
 /*
- * FOUND ON STAGING (1.5, build 347): under the reply that handed them out, the rows of three jobs
+ * SEEN IN REAL USE: under the reply that handed them out, the rows of three jobs
  * "Stop everything" had stopped went quiet, but said nothing in sight: "Draft the launch blog post
  * Draft only", with no Stopped. Every ended job's row says how it ended beside its title, by the one
  * rule (`jobEnded`), the way the design marks a step that ended ("Stopped" beside it in a computer's

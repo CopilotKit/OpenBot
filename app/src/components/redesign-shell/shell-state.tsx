@@ -14,6 +14,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botItSitsUnder } from "@/lib/channels/kind";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 
 /**
@@ -163,6 +164,7 @@ export function useScopeFromUrl(): ShellScope {
     ...agentListQueryOptions(),
     select: (agents) => agents.map((one) => one.id),
   }).data;
+  const listed = useListedBot();
   const agent = (location.search as { agent?: unknown }).agent;
   if (location.pathname === "/bot" && typeof agent === "string")
     return { kind: "bot", botId: agent };
@@ -173,7 +175,16 @@ export function useScopeFromUrl(): ShellScope {
     typeof agent === "string"
   )
     return { kind: "bot", botId: agent };
-  const lead = leadBotOf(channel?.agentIds ?? [], mine);
+  /*
+   * SEEN IN REAL USE: a subthread the checks across Bots worked a finding in opened in
+   * their Bot's own list, headed "Chat with Checks across Bots" with New Subthread, a chat the new
+   * design has nowhere. Their Bot leads no list (`listed.shows`), so it opens in Home's. Until
+   * whose Bot that is has been read, no Bot leads: the shell keeps the list it had (`last`), and
+   * never latches onto theirs for the moment it looked like any Bot.
+   */
+  const lead = listed.ready
+    ? leadBotOf(channel?.agentIds ?? [], mine, listed.shows)
+    : undefined;
   if (lead) return { kind: "bot", botId: lead };
   return { kind: "home" };
 }
@@ -190,9 +201,12 @@ export function useScopeFromUrl(): ShellScope {
 export function leadBotOf(
   agentIds: readonly string[],
   mine: readonly string[] | undefined,
+  shows: (botId: string) => boolean = () => true,
 ): string | undefined {
-  if (mine === undefined) return botItSitsUnder({ agentIds });
-  return agentIds.find((id) => mine.includes(id));
+  // A Bot no list draws (the checks across Bots' own, in the new design) leads no list either.
+  const listed = agentIds.filter(shows);
+  if (mine === undefined) return botItSitsUnder({ agentIds: listed });
+  return listed.find((id) => mine.includes(id));
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {

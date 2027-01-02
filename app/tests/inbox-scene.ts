@@ -723,8 +723,8 @@ export const WORK: CheckInItemWork = {
 /**
  * WORK ON IT WHERE THE SERVER RUNS TASKS IN CONVERSATIONS OF THEIR OWN (`world.work`): the answer
  * names the task and its subthread, and the finding, started, names them from then on
- * (`CheckInItem.task`). Its turn is working, or was refused by the AI provider with a 400 (staging,
- * E2E 297), in the provider's words as the server keeps them.
+ * (`CheckInItem.task`). Its turn is working, or was refused by the AI provider with a 400 (seen in
+ * real use), in the provider's words as the server keeps them.
  */
 export const WORK_TASK = {
   id: "task_fix_link",
@@ -738,7 +738,7 @@ const STARTED: CheckInItem = {
   conversationId: null,
   task: WORK_TASK,
 };
-/** The item-work failure the server keeps, in the provider's words (not the 400 of E2E 297). */
+/** The item-work failure the server keeps, in the provider's words (not the 400 seen in real use). */
 export const ITEM_WORK_FAILURE =
   "your AI provider refused the request: prompt is too long";
 /** The finding back for review, its own conversation's turn having failed (`World.itemFailed`). */
@@ -784,12 +784,24 @@ function workTask(world: World) {
   };
 }
 
+/** The coordinator's Bot, as the person's Bots list names it: theirs, built in. */
+const COORDINATOR_BOT = {
+  id: "cos",
+  name: "Chief of Staff",
+  avatarSeed: "cos",
+  mine: true,
+  canManage: true,
+  systemOwned: false,
+  visibility: "private" as const,
+};
+
 /** The subthread Work on it made, as the person's conversations list it: a Bot's, under it. */
-function workConversationSummary() {
+function workConversationSummary(world?: World) {
+  const bot = world?.checksWork ? COORDINATOR_BOT : BOT.campaign;
   return {
     id: WORK_TASK.conversationId,
-    name: BOT.campaign.name,
-    botIds: [BOT.campaign.id],
+    name: bot.name,
+    botIds: [bot.id],
     threadId: "thread_fix_link",
     active: true,
     lastMessageAt: at("10:52"),
@@ -908,6 +920,11 @@ export type World = {
   unavailable?: LostBotItems[];
   /** The Now finding is from Checks across Bots, which has no visible Bot. */
   acrossBots?: boolean;
+  /**
+   * The subthread Work on it made is the checks across Bots' own (seen in real use): its Bot is the
+   * coordinator's, which the person's Bots list names as any Bot of theirs and no list draws.
+   */
+  checksWork?: boolean;
   /** More than a page of review tasks, before the linked task. */
   additionalTasks?: number;
   /** Those review tasks are Now, ahead of the finding: the finding sits far down the list. */
@@ -955,14 +972,14 @@ export type World = {
    */
   routines?: boolean;
   /**
-   * Where the item became no task (a server without task threads, staging E2E 302): the turn Work
+   * Where the item became no task (a server without task threads): the turn Work
    * on it started in the item's own conversation couldn't finish, and the server put the finding
    * back on the lists with why (`ITEM_WORK_FAILED`). Work on it, pressed again, answers that
    * conversation, started (`WORK`).
    */
   itemFailed?: boolean;
   /**
-   * Where the item became no task (task threads off, staging E2E 357 A4): Work on it started the
+   * Where the item became no task (task threads off): Work on it started the
    * finding in its own conversation (`WORK`), and the Tasks list lists it where that work stands,
    * In progress while it runs (`working`), Done today once its Bot answered (`done`).
    */
@@ -1125,7 +1142,7 @@ function conversationsPage(world: World, url: URL) {
   // The rows' conversations, where listed, and Work on it's subthread once made.
   const all = [
     ...(world.conversations ? rowConversations(world.scene) : []),
-    ...(world.worked ? [workConversationSummary()] : []),
+    ...(world.worked ? [workConversationSummary(world)] : []),
   ];
   const words = (url.searchParams.get("q") ?? "")
     .toLowerCase()
@@ -1454,12 +1471,13 @@ export function answerFrame(
     path === `${ORGANIZATION}/conversations/${WORK_TASK.conversationId}` &&
     method === "GET"
   )
-    return Response.json({ conversation: workConversationSummary() });
+    return Response.json({ conversation: workConversationSummary(world) });
   if (path === `${ORGANIZATION}/conversations` && method === "GET")
     return Response.json(conversationsPage(world, url));
   return (
-    answerBotsList(url.href, init, { visible: BOTS }) ??
-    answerBotAttention(url.href, init, { bots: [] })
+    answerBotsList(url.href, init, {
+      visible: world.checksWork ? [...BOTS, COORDINATOR_BOT] : BOTS,
+    }) ?? answerBotAttention(url.href, init, { bots: [] })
   );
 }
 

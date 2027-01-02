@@ -12,7 +12,7 @@ import { CUT_OFF_SENTENCE } from "@/lib/plugins/tool-result";
  * (`stoppedByYou`, `jobHeld`) and the steps its server says a take over cut (`heldSteps`), never
  * stored on the step.
  *
- * FOUND ON STAGING (1.5, build 358): a command a take over cut read "Stopped" while the job was held,
+ * SEEN IN REAL USE: a command a take over cut read "Stopped" while the job was held,
  * and "interrupted" once the job had carried on and finished, though nobody stopped it and nothing
  * was lost. A take over is a pause the person chose, as ChatGPT agent's is (it pauses while the person
  * has taken over, and picks the task up when they hand it back).
@@ -101,7 +101,7 @@ const ASKS_THE_PERSON = new Set([
  * its result), in the latest turn of a job they stopped (`CutOffWordContext` "stopped"). Nothing
  * after it in that turn is theirs, so it was never answered, and the Stop ended it: it reads
  * "Stopped", with nothing to answer, live and after a reload, read from the job's state and never
- * stored on the step. FOUND ON STAGING (1.5, build 347): a job stopped while its question was open
+ * stored on the step. SEEN IN REAL USE: a job stopped while its question was open
  * still read "Asked you {question}" in its subthread, as if it waited on them.
  */
 export function askStoppedByYou(

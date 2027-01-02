@@ -140,7 +140,7 @@ import {
   promptCacheKey,
   refusesPromptCacheKey,
 } from "./prompt-cache-key.ts";
-import { reasoningOf } from "./reasoning.ts";
+import { reasoningFamily, reasoningOf, withWorkingLines } from "./reasoning.ts";
 import {
   type FailureKind,
   passingFailure,
@@ -173,6 +173,7 @@ import {
   stopThinkingBinding,
 } from "./thinking-binding.ts";
 import { signatureOf, signatureOfDelta } from "./thought-signatures.ts";
+import { WorkingLines } from "./working-lines.ts";
 
 export type { Emit, RunContext } from "./run-context.ts";
 
@@ -314,6 +315,7 @@ async function streamStep(
   const start = (slot: Slot) => {
     // The update that introduces this call is said before it.
     updates?.end();
+    working?.end();
     slot.started = true;
     run.emit({
       type: "TOOL_CALL_START",
@@ -361,39 +363,54 @@ async function streamStep(
     return slot;
   };
 
+  /** A line about the work, said as a status line on AG-UI's reasoning channel. */
+  const sayProgressLine = (line: string) => {
+    const id = randomUUID();
+    run.emit({ type: "REASONING_START", messageId: id } as BaseEvent);
+    run.emit({
+      type: "REASONING_MESSAGE_START",
+      messageId: id,
+      role: "reasoning",
+    } as BaseEvent);
+    run.emit({
+      type: "REASONING_MESSAGE_CONTENT",
+      messageId: id,
+      delta: line,
+    } as BaseEvent);
+    run.emit({
+      type: "REASONING_MESSAGE_END",
+      messageId: id,
+    } as BaseEvent);
+    run.emit({ type: "REASONING_END", messageId: id } as BaseEvent);
+  };
+  const droppedLine = (text: string) =>
+    console.warn(
+      JSON.stringify({
+        type: "progress-update-dropped",
+        where: "engine",
+        chars: text.length,
+      }),
+    );
   // On a run that asked for Claude's progress updates, each one is a status line on AG-UI's
   // reasoning channel, where it was written: before the call it introduces (progress-updates.ts).
   const updates = run.progressUpdates
-    ? new ProgressUpdateLines(
-        (line) => {
-          const id = randomUUID();
-          run.emit({ type: "REASONING_START", messageId: id } as BaseEvent);
-          run.emit({
-            type: "REASONING_MESSAGE_START",
-            messageId: id,
-            role: "reasoning",
-          } as BaseEvent);
-          run.emit({
-            type: "REASONING_MESSAGE_CONTENT",
-            messageId: id,
-            delta: line,
-          } as BaseEvent);
-          run.emit({
-            type: "REASONING_MESSAGE_END",
-            messageId: id,
-          } as BaseEvent);
-          run.emit({ type: "REASONING_END", messageId: id } as BaseEvent);
-        },
-        (text) =>
-          console.warn(
-            JSON.stringify({
-              type: "progress-update-dropped",
-              where: "engine",
-              chars: text.length,
-            }),
-          ),
-      )
+    ? new ProgressUpdateLines(sayProgressLine, droppedLine)
     : undefined;
+  // A line the model marks as about its work (OpenAI's commentary) is one too, wherever the step can
+  // carry it back to the model with its reasoning (working-lines.ts, reasoning.ts).
+  const working =
+    reasoningFamily(run.model) === "responses"
+      ? new WorkingLines((line) => {
+          // Its size only, never its words: how often a model marks its lines is read from this.
+          console.log(
+            JSON.stringify({
+              type: "working-line-shown-as-progress",
+              chars: line.length,
+            }),
+          );
+          sayProgressLine(line);
+        }, droppedLine)
+      : undefined;
   /** The answer broke for a passing reason after it had finished a call: it ends at its calls. */
   let brokeAfterCalls = false;
   try {
@@ -435,6 +452,9 @@ async function streamStep(
   }
   answering();
   updates?.end();
+  // A step that made no call and said nothing of its own ends the turn on its working line: its words.
+  const last = working?.finish(carry.textOpen || slots.size > 0);
+  if (last) say(last);
   if (whole && !brokeAfterCalls) counted(run, whole);
   // An answer stopped at its output limit leaves its words open, for a carry-on (output-limit.ts).
   const capped = !!whole && !brokeAfterCalls && cappedAnswer(whole);
@@ -446,22 +466,27 @@ async function streamStep(
   if (!whole) return new AIMessage({ id: messageId, content: before });
   return answered(whole);
 
+  /** Words of the step's own, said as the Bot's words. */
+  function say(delta: string): void {
+    if (!carry.textOpen) {
+      carry.textOpen = true;
+      run.emit({
+        type: "TEXT_MESSAGE_START",
+        messageId,
+        role: "assistant",
+      } as BaseEvent);
+    }
+    carry.said += delta;
+    run.emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta } as BaseEvent);
+  }
+
   /** One chunk of the answer, said as it arrives. */
   function take(chunk: AIMessageChunk): void {
     updates?.add(chunk.content);
-    const delta = chunk.text;
+    const delta = working ? working.words(chunk) : chunk.text;
     if (delta) {
       updates?.end();
-      if (!carry.textOpen) {
-        carry.textOpen = true;
-        run.emit({
-          type: "TEXT_MESSAGE_START",
-          messageId,
-          role: "assistant",
-        } as BaseEvent);
-      }
-      carry.said += delta;
-      run.emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta } as BaseEvent);
+      say(delta);
     }
     /*
      * A CALL THE PROVIDER RUNS ITSELF IS NOT THE BOT'S TO RUN. Claude's tool search runs on Anthropic's
@@ -601,12 +626,29 @@ async function streamStep(
       run.log.warn(
         JSON.stringify({ type: "output-limit-call-left-out", count: cut.size }),
       );
-    const step = keptStep(whole, {
+    const kept = keptStep(whole, {
       messageId,
       before,
       calls,
       nameless: cut.size > 0 ? new Set([...nameless, ...cut]) : nameless,
     });
+    // Lines said as progress lines are not the step's words: those are what it said as words, and the
+    // lines go back to the model with its reasoning, marked as it marked them (reasoning.ts).
+    const step = working?.said.length
+      ? withWorkingLines(
+          new AIMessage({
+            id: kept.id,
+            content: carry.said,
+            tool_calls: kept.tool_calls,
+            additional_kwargs: kept.additional_kwargs,
+            response_metadata: kept.response_metadata,
+            ...(kept.usage_metadata
+              ? { usage_metadata: kept.usage_metadata }
+              : {}),
+          }),
+          working.said,
+        )
+      : kept;
     // And for every later run: the step's reasoning, on its message, the AG-UI way (reasoning.ts).
     // Only on a message the caller holds, one with words or a call.
     const reasoning =

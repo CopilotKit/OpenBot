@@ -282,11 +282,16 @@ async function open(engine: string, width: number, panel: boolean) {
  * The group conversation at a computer, by its own route, with its lead Bot's settings opened beside
  * it from Subthread options or not.
  */
-async function openGroup(engine: string, width: number, panel: boolean) {
+async function openGroup(
+  engine: string,
+  width: number,
+  panel: boolean,
+  height = 900,
+) {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
-    viewport: { width, height: 900 },
+    viewport: { width, height },
     colorScheme: "light",
     reducedMotion: "reduce",
   });
@@ -372,11 +377,22 @@ const headAsSeen = (page: Page) =>
       const title = head.querySelector<HTMLElement>(
         '[data-slot="main-chat-bot-name"], [data-slot="subthread-title"], #pageHeading > a > span',
       );
+      /*
+       * Its room on one line: a phone lets the name wrap to a second line, where it never overflows,
+       * so read as drawn a name broken over two lines beside the controls looked as if it had room.
+       */
+      const oneLine = (name: HTMLElement) => {
+        const { whiteSpace, display } = name.style;
+        name.style.whiteSpace = "nowrap";
+        name.style.display = "block";
+        const fits = name.clientWidth + 1 >= Math.min(name.scrollWidth, room);
+        name.style.whiteSpace = whiteSpace;
+        name.style.display = display;
+        return fits;
+      };
       return {
         overlaps,
-        titleHasRoom:
-          title !== null &&
-          title.clientWidth + 1 >= Math.min(title.scrollWidth, room),
+        titleHasRoom: title !== null && oneLine(title),
         sideways: document.documentElement.scrollWidth > innerWidth,
         shown: controls.map(({ name }) => name),
       };
@@ -442,6 +458,31 @@ describe.skipIf(!asked)("a group's head at a computer", () => {
         expect(lost).toEqual([]);
         await page.close();
       });
+});
+
+/*
+ * Found on staging, on a phone: in a shared conversation its starter's Keep private stayed in the head
+ * as words beside Files, search and Subthread options, and the title broke over two lines beside it.
+ * The title was allowed a second line there, so it never overflowed and the head never folded.
+ */
+describe.skipIf(!asked)("a group's head on a phone", () => {
+  for (const engine of engines)
+    test(`folds Keep private into Subthread options, nothing overlapping, at 390px in ${engine}`, async () => {
+      const page = await openGroup(engine, 390, false, 844);
+      await expectSettled(async () => {
+        const { overlaps, titleHasRoom, sideways } = await headAsSeen(page);
+        return { overlaps, titleHasRoom, sideways };
+      }).toEqual({ overlaps: [], titleHasRoom: true, sideways: false });
+      await shoot(page, shots, `group-head-phone-390-${engine}`);
+      const shown = (await headAsSeen(page)).shown;
+      const rows = await optionRows(page, "Subthread options");
+      const lost = GROUP_CARRIED.filter(
+        ([head, row]) =>
+          !head.some((name) => shown.includes(name)) && !rows.includes(row),
+      ).map(([, row]) => row);
+      expect(lost).toEqual([]);
+      await page.close();
+    });
 });
 
 describe.skipIf(!asked)("a chat's head at a computer", () => {

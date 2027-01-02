@@ -72,7 +72,7 @@ import { asParagraphs, promptSection } from "./format";
  * Code does.
  *
  * ITS FINAL MESSAGE, WHOLE, AND NO BUDGET BUT A RUNAWAY GUARD (David, 12 Dec 2026: "Match Claude
- * Code"). Found on candidate 5 (PX-56 on Claude): a 4,000-character cut over all a helper wrote cut 4
+ * Code"). Seen in real use (PX-56 on Claude): a 4,000-character cut over all a helper wrote cut 4
  * of 5 answers, and the Bot said the ends of its notes were cut off; the step, time and batch stops
  * ended helpers still doing the work. Claude Code returns "only its final message" to the parent
  * (code.claude.com/docs/en/agent-sdk/subagents) and sets no turn or time limit unless `maxTurns` is
@@ -80,7 +80,7 @@ import { asParagraphs, promptSection } from "./format";
  * final message whole, up to the one result budget every tool result has and past it a preview with
  * a handle, and stops a helper only as a runaway (tool calls, failures in a row, repeating).
  *
- * THE MAIN THREAD WHILE THE PERSON WAITS: CLAUDE CODE'S RULE. Measured in candidate 4 (12 Dec 2026,
+ * THE MAIN THREAD WHILE THE PERSON WAITS: CLAUDE CODE'S RULE. Measured in real use (12 Dec 2026,
  * GPT-6.1 Sol, the five report tasks): the Bot still started helpers on PX-51, PX-52 and PX-56 and
  * the person waited 817 s on them in all; on PX-52, one search-heavy daily update, a single Notion
  * helper held the main thread for 372 s. Claude.ai used no helper on any of the five and finished

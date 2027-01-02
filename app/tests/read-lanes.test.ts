@@ -37,7 +37,7 @@ import { queryClient } from "@/query-client";
  * nobody looks at yet (the skills, the task list, the approval rules, the imports, the invitations),
  * whatever was asked first, and those go only once it has been answered (lib/request-lanes.ts).
  *
- * FOUND ON STAGING (build 345, 1 Jan 2027): in a Bot's chat opened cold, the messages read waited
+ * SEEN IN REAL USE (1 Jan 2027): in a Bot's chat opened cold, the messages read waited
  * behind about 35 reads of panels that were closed, going out one or two at a time; the server answered
  * it in about 176 ms, and the last message showed about 2 s after the message box.
  *

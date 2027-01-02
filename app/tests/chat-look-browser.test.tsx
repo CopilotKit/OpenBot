@@ -519,7 +519,7 @@ describe.skipIf(!asked)("a conversation's look in the new design", () => {
         });
 
   /*
-   * NOTHING IS READ THROUGH THE DOCK. Found on staging (candidate 261): a hand-off row scrolled under
+   * NOTHING IS READ THROUGH THE DOCK. Seen in real use: a hand-off row scrolled under
    * the dock stayed readable through the glass and ran into "Write a reply". The conversation opened
    * again, its last row a hand-off row, with a question in the dock:
    * - at its end, the last row clears the dock: the transcript's end room is the whole stack's height;

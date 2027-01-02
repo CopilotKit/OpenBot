@@ -37,6 +37,10 @@ test("with the new design on, the scheme in use picks its side of the palette", 
   // The message box's face is opaque in both: nothing shows through it.
   expect(light?.["composer-face"]).toBe("#ffffff");
   expect(dark?.["composer-face"]).toBe("#262626");
+  // A sheet's Delete and Leave are the design's orange alert in both, never the scheme's red.
+  expect(light?.alert).toBe(REDESIGN_PALETTE.light.alert);
+  expect(dark?.alert).toBe(REDESIGN_PALETTE.dark.alert);
+  expect(light?.alert).not.toBe(REDESIGN_PALETTE.light["page-danger"]);
   // A scheme the phone doesn't say reads as light, as a Bot's finish does.
   expect(redesignColors(true, null)).toBe(light);
   expect(redesignColors(true, undefined)).toBe(light);

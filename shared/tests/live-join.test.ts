@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { scanFile } from "../../scripts/retry-policy-scan";
 import {
   FIRST_RUN_WAITS_MS,
@@ -6,6 +6,10 @@ import {
   type RunStatusForJoin,
   threadReady,
 } from "../live-join";
+
+// Starts a process (scripts/test-timeouts.ts): the retry scan it imports runs git, so the 15-second
+// floor rather than bun's 5-second default, for a busy runner.
+setDefaultTimeout(15_000);
 
 /**
  * WAITING FOR A BOT'S FIRST RUN IS BOUNDED, BACKS OFF, IS DRAWN AT RANDOM, AND GIVES UP. The first

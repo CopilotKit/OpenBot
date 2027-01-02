@@ -170,6 +170,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether runGoalTriggerSample is served: a goal started now as if one of its triggers had received an event it listens for. Absent from a server older than it, which doesn't serve it.",
       ),
+    botInstructionsOnCreate: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createBot keeps instructions as what a Bot with no endpoint is told, apart from its roleDescription. Absent from a server older than it, which keeps them only for the starter Bot and runs every other Bot on its roleDescription: an app there sends what the Bot is told as roleDescription.",
+      ),
     partialSkillChanges: zod
       .boolean()
       .optional()
