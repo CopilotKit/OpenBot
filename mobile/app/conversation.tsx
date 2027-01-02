@@ -55,6 +55,7 @@ import {
   listConversationMessages,
   listRefusedTurns,
   sendConversationMessage,
+  stopConversation,
   stopConversationRun,
 } from "../src/api/generated/conversations/conversations";
 import type { Approval, Task } from "../src/api/generated/model";
@@ -216,6 +217,7 @@ import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { isSteerLine, shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
+import { offersWaitStop, waitsOnPersonHere } from "../src/stop-while-waiting";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { answerSaid, unsentSaid } from "../src/unsent";
@@ -1370,6 +1372,61 @@ function PlainConversation({
         : "Couldn't stop the Bot. Try again.",
     );
   }
+  /*
+   * Stop while the Bot waits for the person here, with no run going to name (../src/stop-while-waiting.ts): the
+   * requests the dock reads, in this conversation, and the approvals asked here.
+   */
+  const requestsHere = useLoad(
+    queries.openRequests(
+      mainChat.leadId ?? agentId ?? "",
+      mainChat.isMain ? null : (channelId ?? null),
+    ),
+    Boolean(
+      session &&
+        deployment?.conversationStop &&
+        (mainChat.leadId ?? agentId) &&
+        channelId,
+    ),
+  ).data?.requests;
+  const waitsHere = waitsOnPersonHere(
+    channelId,
+    requestsHere ?? [],
+    waitingHere.length,
+  );
+  const [waitStopPressed, setWaitStopPressed] = useState(false);
+  // Read again with nothing waiting: a later wait offers Stop again.
+  useEffect(() => {
+    if (!waitsHere) setWaitStopPressed(false);
+  }, [waitsHere]);
+  const waitStop = offersWaitStop({
+    served: deployment?.conversationStop === true,
+    group: isGroup,
+    runStopOffered: Boolean(offer),
+    waitsHere,
+    pressed: waitStopPressed,
+  });
+  const [waitStopping, setWaitStopping] = useState(false);
+  // Busy until the server answers (the box's swap press waits on this promise), then the waits are read again.
+  async function stopWaiting() {
+    if (!channelId) return;
+    setError("");
+    setWaitStopping(true);
+    try {
+      await stopConversation(ORGANIZATION_ID, channelId);
+    } catch (error) {
+      setError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't stop the Bot. Try again.",
+      );
+      return;
+    } finally {
+      setWaitStopping(false);
+    }
+    setWaitStopPressed(true);
+    readAgain(KINDS.requests);
+    refreshInbox();
+  }
   // Something is drawn: what was read, the person's message, a decision, or a live run while nothing is being sent.
   const anyLive = useLive(store, anyRun);
   const drawnAnything =
@@ -1921,7 +1978,13 @@ function PlainConversation({
                           stopping: offer.stopping,
                           label: "Stop the Bot",
                         }
-                      : undefined
+                      : waitStop
+                        ? {
+                            onStop: stopWaiting,
+                            stopping: waitStopping,
+                            label: "Stop the Bot",
+                          }
+                        : undefined
                   }
                 />
               )}
