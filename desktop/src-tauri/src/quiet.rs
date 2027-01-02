@@ -188,6 +188,9 @@ impl Read for Watched {
     }
 }
 
+/// Reads what a command prints, to its end.
+pub type Take = Box<dyn FnOnce(&mut dyn Read) -> Result<(), String> + Send>;
+
 /**
 `command` run with `input` on its standard input, and what it prints given to `read` as it comes, on a
 thread of its own: for an answer of any size, never held in memory. It is stopped at `limit`, once
@@ -198,7 +201,7 @@ pub fn output_read_within(
     input: Vec<u8>,
     limit: Duration,
     silent: Duration,
-    read: Box<dyn FnOnce(&mut dyn Read) -> Result<(), String> + Send>,
+    read: Take,
 ) -> Result<(), String> {
     let (from, into) = std::io::pipe().map_err(|error| error.to_string())?;
     let came = Arc::new(Mutex::new(Instant::now()));

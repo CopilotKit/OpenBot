@@ -19,6 +19,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::engine::Address;
+pub use crate::quiet::Take;
 use crate::scv1_records::{finished_file, private_folder, started_file};
 
 /// The folder of the copy the files are in.
@@ -36,9 +37,6 @@ const LISTED_WITHIN: Duration = Duration::from_secs(5 * 60);
 const SENT_WITHIN: Duration = Duration::from_secs(12 * 60 * 60);
 /// How long nothing at all may come before the storage is taken for stuck.
 const SILENT_FOR: Duration = Duration::from_secs(10 * 60);
-
-/// Reads what the storage sends, to its end.
-pub type Take = Box<dyn FnOnce(&mut dyn Read) -> Result<(), String> + Send>;
 
 /// The file storage of scv1's local Platform.
 pub trait Storage {
