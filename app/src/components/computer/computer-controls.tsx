@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
 import { IconDeviceDesktop } from "@/components/icons";
+import { SwapLabel } from "@/components/swap-label";
 import { Button } from "@/components/ui/button";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { useListWords } from "@/lib/inbox/design-words";
 import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
+import { useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
 import { useComputerInUse } from "./use-computer-in-use";
 
@@ -22,33 +25,49 @@ export function ComputerControlButton({
   /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
   prominent?: boolean;
 }) {
-  const { control, busy, problem, change, someoneElse } =
+  const { control, busy, changing, problem, change, someoneElse } =
     useComputerControl(computerId);
   // Someone else's wheel is not the person's to hand back, and not theirs to take from under them either.
   const human = control?.holder === "human" && !someoneElse;
   // Holding it to sign in: handing it back is saying so, and the server finishes the sign-in with it.
   const signIn = useSignInAtWheel(control, human);
+  /*
+   * ONE BUTTON, TWO OPPOSITE ACTIONS, IN ONE PLACE. Busy from the press until the wheel answers (from here or any other
+   * view of this computer), then the action it turned into ignores a press for a second: the second click of a double
+   * click on Hand back took the computer back from the Bot (shared/swap-press.ts).
+   */
+  const swap = useSwapPress(human ? "release" : "take", {
+    pending: busy,
+    disabled: !control || control.transitioning || someoneElse,
+  });
   return (
     <div className="flex flex-col items-start gap-1">
       <Button
         size="sm"
         variant={human || prominent ? "default" : "outline"}
-        disabled={busy || !control || control.transitioning || someoneElse}
-        aria-busy={busy || control?.transitioning}
-        onClick={async () => {
-          if (await change?.(human ? "release" : "take")) {
-            if (!human) onTakeControl?.();
-            // The sign-in finished with the hand-back: its card and form say so now, not at their next look.
-            if (signIn) {
-              void queryClient.invalidateQueries({
-                queryKey: passwordKeys.all,
-              });
-              onSignedIn?.();
+        {...swap.button}
+        aria-busy={swap.button["aria-busy"] ?? (control?.transitioning || undefined)}
+        onClick={() =>
+          swap.press(async () => {
+            if (await change?.(human ? "release" : "take")) {
+              if (!human) onTakeControl?.();
+              // The sign-in finished with the hand-back: its card and form say so now, not at their next look.
+              if (signIn) {
+                void queryClient.invalidateQueries({
+                  queryKey: passwordKeys.all,
+                });
+                onSignedIn?.();
+              }
             }
-          }
-        }}
+          })
+        }
       >
-        {human ? (signIn ? "I've signed in" : "Hand back") : "Take control"}
+        <SwapLabel
+          busy={swap.busy}
+          busyWords={WHEEL_CHANGING_WORDS[changing ?? (human ? "release" : "take")]}
+        >
+          {human ? (signIn ? "I've signed in" : "Hand back") : "Take control"}
+        </SwapLabel>
       </Button>
       {control?.transitioning ? (
         <span className="text-xs text-muted-foreground" role="status">

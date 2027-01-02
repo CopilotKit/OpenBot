@@ -203,6 +203,7 @@ export const COPIED = [
   "retry-wait.ts",
   "search-words.ts",
   "sign-in-wait.ts",
+  "swap-press.ts",
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
