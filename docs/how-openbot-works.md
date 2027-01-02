@@ -230,9 +230,11 @@ none.
 - **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
   subthreads, newest first, and under **You're driving** when you show only those. Press it to open
   it. Until it has a name or anybody's first words, it is called by who else is in it, then you
-  ("Jordan Rivera, General Assistant, and you"), as Slack and Microsoft Teams name a group chat. To
-  see only the conversations you share with others, open search and tick **Shared** under **Show
-  only**, in a browser or on your phone.
+  ("Jordan Rivera, General Assistant, and you"), as Slack and Microsoft Teams name a group chat. A
+  group of several Bots and nobody else is called the same way, by its other Bots, older groups too.
+  Search finds it by the name of anybody in it, person or Bot: type "Jordan" and it is there, under
+  the title the list gives it. To see only the conversations you share with others, open search and tick **Shared**
+  under **Show only**, in a browser or on your phone.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're

@@ -73,6 +73,35 @@ const SHARED_ROW = {
 };
 /** Whether the server has the shared conversation to list. */
 let withShared = false;
+/** The words each search sent (`q`). */
+const searchedFor: string[] = [];
+/**
+ * Whether the server's search (listConversations `q`, as the phone sends it) finds a conversation: what it is called,
+ * its first words, the last thing said or its Bots' names hold the words, or, for one with no name and no first words,
+ * anybody else in it (`others`) does. As the server's conversation-called-by-others test answers.
+ */
+function searchFinds(
+  one: {
+    name: string;
+    summary: string | null;
+    opening: string | null;
+    lastMessage: string | null;
+    others?: { names: string[] };
+  },
+  q: string,
+): boolean {
+  const holds = (text: string | null | undefined) =>
+    (text ?? "").toLowerCase().includes(q.toLowerCase());
+  return (
+    holds(one.summary) ||
+    holds(one.opening) ||
+    holds(one.lastMessage) ||
+    holds(one.name) ||
+    (!one.summary?.trim() &&
+      !one.opening?.trim() &&
+      (one.others?.names ?? []).some(holds))
+  );
+}
 /** Whether each read of the list asked for shared conversations only. */
 const sharedAsked: boolean[] = [];
 /** Whether Sales's main chat holds something new, as the server says it. */
@@ -170,6 +199,8 @@ const server = Bun.serve({
       // `shared=true`, as the real server reads it: only the conversations somebody else is in.
       const onlyShared = url.searchParams.get("shared") === "true";
       sharedAsked.push(onlyShared);
+      const q = url.searchParams.get("q");
+      if (q) searchedFor.push(q);
       const every = [
         mainChat(),
         ...SUBTHREADS,
@@ -179,7 +210,8 @@ const server = Bun.serve({
         conversations: every.filter(
           (one) =>
             (!botId || one.botIds.includes(botId)) &&
-            (!onlyShared || ("shared" in one && one.shared === true)),
+            (!onlyShared || ("shared" in one && one.shared === true)) &&
+            (!q || searchFinds(one, q)),
         ),
         nextCursor: null,
       });
@@ -207,7 +239,10 @@ let params: Record<string, string> = {};
 /** The titles of the subthread rows drawn. */
 const drawn = new Set<string>();
 /** The header's search field, as the tab set it up. */
-type SearchBar = { onFocus?: () => void };
+type SearchBar = {
+  onFocus?: () => void;
+  onChangeText?: (event: { nativeEvent: { text: string } }) => void;
+};
 let searchBar: SearchBar | undefined;
 
 const nothing = () => null;
@@ -461,6 +496,7 @@ beforeEach(() => {
   mainUnread = true;
   withShared = false;
   sharedAsked.length = 0;
+  searchedFor.length = 0;
   searchBar = undefined;
   bar = { actions: [] };
   // The choice outlives the tab while the app is open; each test starts from All Bots.
@@ -617,6 +653,24 @@ test("a shared conversation nobody has written in is called by who else is in it
   await waitUntil(
     async () => sharedAsked.includes(true) && drawn.size === 1,
     () => `only the shared ones: ${[...drawn]}`,
+  );
+  expect([...drawn]).toEqual([sharedTitle]);
+});
+
+test("a shared conversation nobody has written in is found by a member's name, called as its row is, as the web's search calls it", async () => {
+  // FOUND IN REAL USE: the list called it "Jordan Rivera, Sales, and you", and searching "Jordan" didn't find it.
+  withShared = true;
+  const sharedTitle = "Jordan Rivera, Sales, and you";
+  await open();
+  await waitUntil(
+    async () => drawn.has(sharedTitle),
+    () => `its row: ${[...drawn]}`,
+  );
+  searchBar?.onFocus?.();
+  searchBar?.onChangeText?.({ nativeEvent: { text: "jordan" } });
+  await waitUntil(
+    async () => searchedFor.includes("jordan") && drawn.size === 1,
+    () => `found by "jordan": ${[...drawn]}`,
   );
   expect([...drawn]).toEqual([sharedTitle]);
 });
