@@ -127,6 +127,12 @@ export const CreateConversationJoinTokenResponse = zod
                   .describe(
                     "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
                   ),
+                mayHaveStarted: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the run may have started on the work before it failed, read from the run's own events by the rule the apps read them by (shared/run-work.ts): true where it did anything first, where its connection was cut off, or where its failure can't tell; false where its model's provider turned the first call down and the run did nothing else. A client that never heard the run's events offers to send the message again only where this is false. Absent from a server before it said this: read that as not known, and never offer to send again.",
+                  ),
               })
               .optional()
               .describe(
@@ -247,6 +253,12 @@ export const GetConversationRunStatusResponse = zod
                   .nullable()
                   .describe(
                     "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+                  ),
+                mayHaveStarted: zod
+                  .boolean()
+                  .optional()
+                  .describe(
+                    "Whether the run may have started on the work before it failed, read from the run's own events by the rule the apps read them by (shared/run-work.ts): true where it did anything first, where its connection was cut off, or where its failure can't tell; false where its model's provider turned the first call down and the run did nothing else. A client that never heard the run's events offers to send the message again only where this is false. Absent from a server before it said this: read that as not known, and never offer to send again.",
                   ),
               })
               .optional()
@@ -6123,6 +6135,12 @@ export const GetConversationRunResponse = zod.object({
             .describe(
               "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
             ),
+          mayHaveStarted: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the run may have started on the work before it failed, read from the run's own events by the rule the apps read them by (shared/run-work.ts): true where it did anything first, where its connection was cut off, or where its failure can't tell; false where its model's provider turned the first call down and the run did nothing else. A client that never heard the run's events offers to send the message again only where this is false. Absent from a server before it said this: read that as not known, and never offer to send again.",
+            ),
         })
         .optional()
         .describe(
@@ -6343,6 +6361,12 @@ export const StopConversationRunResponse = zod.object({
             .nullable()
             .describe(
               "What kind of failure it was, in one word: the kind of refusal where a model or its provider refused the run (declined, usage_limit, malformed_request), otherwise the code its RUN_ERROR carried (BOT_KEY_REFUSED). Null where the run named neither. More words may come: read one you don't know as null.",
+            ),
+          mayHaveStarted: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether the run may have started on the work before it failed, read from the run's own events by the rule the apps read them by (shared/run-work.ts): true where it did anything first, where its connection was cut off, or where its failure can't tell; false where its model's provider turned the first call down and the run did nothing else. A client that never heard the run's events offers to send the message again only where this is false. Absent from a server before it said this: read that as not known, and never offer to send again.",
             ),
         })
         .optional()

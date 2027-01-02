@@ -16,4 +16,6 @@ export interface ConversationRunFailure {
    * @nullable
    */
   code: string | null;
+  /** Whether the run may have started on the work before it failed, read from the run's own events by the rule the apps read them by (shared/run-work.ts): true where it did anything first, where its connection was cut off, or where its failure can't tell; false where its model's provider turned the first call down and the run did nothing else. A client that never heard the run's events offers to send the message again only where this is false. Absent from a server before it said this: read that as not known, and never offer to send again. */
+  mayHaveStarted?: boolean;
 }
