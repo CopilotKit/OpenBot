@@ -160,7 +160,10 @@ info:
     starts sends in its forwardedProps as `openbotCards`, such as
     `OpenBot-Cards: {"tools":["suggest_next_step"],"appAccess":true}`.
     `tools` names each tool whose result the app draws as a card, by its name
-    or its ref (`openbot-settings/add_custom_mcp`); `appAccess` says it draws
+    or its ref (`openbot-settings/add_custom_mcp`), and each kind of app answer
+    it draws as a card of its own as `result/` and the kind (`result/events`,
+    `result/emails`, `result/messages`, `result/files`, `result/pages`,
+    `result/tasks`, `result/contacts`); `appAccess` says it draws
     the card for an app the Bot can't use yet (connect, another account). The
     turns that answer are told these, so a Bot points the person to a card only
     where the app draws one, and says the step in words, with a link, where it

@@ -104,8 +104,8 @@ function createControlStore(computerId: string): ControlStore {
     if (paced === null) return;
     /*
      * A READ THAT FAILED IS ASKED AGAIN LATER EACH TIME, never sooner than the server said, and not on
-     * a timer at all when asking again can't change the answer (`failure-wait.ts`). Found on staging
-     * (build 333): a computer that could not be reached was asked every second for as long as the
+     * a timer at all when asking again can't change the answer (`failure-wait.ts`). Seen in real
+     * use: a computer that could not be reached was asked every second for as long as the
      * conversation stayed open, and a 429 was asked again a second later whatever it said, so one tab
      * was refused on every other read too. Looking at the window again, or a hint about this
      * computer, still reads at once.

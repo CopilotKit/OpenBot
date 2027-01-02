@@ -27,7 +27,7 @@ import { asParagraphs, promptSection } from "./format";
  * of the Claude Code parity plan). It replaces Sam's second rule below for research and analysis:
  * a larger answer no longer goes to an artifact by default. Measured: Claude.ai answered PX-53 and
  * PX-57 in chat; Claude Code writes a file in 2.9% of turns and its answer never repeats the file;
- * OpenBot's candidate 4 put PX-53 in chat and a canvas, and PX-57 in a document artifact (create,
+ * OpenBot, in real use, put PX-53 in chat and a canvas, and PX-57 in a document artifact (create,
  * edits, five read-backs: 51 s of document tool time). Claude makes an artifact when the content "is
  * significant and self-contained, typically over 15 lines", is "something you're likely to want to
  * edit, iterate on, or reuse outside the conversation", "stands on its own without needing extra

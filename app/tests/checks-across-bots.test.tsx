@@ -587,7 +587,7 @@ test("where one is known, opening the pages still sends nothing but reads", asyn
 
 /*
  * The coordinator's own check-in as OpenBot makes it for a person who uses a Bot: every 4 hours, not
- * looked yet this week, no brief sent (the post-ready check on staging 342 had just that). From
+ * looked yet this week, no brief sent (a check in real use had just that). From
  * Notifications, Checks across Bots shows it on its schedule, with Pause and no Set up over it, and
  * Frequency opens its setting on the schedule it has. Nothing is written.
  */

@@ -406,7 +406,7 @@ test("No tool is added or answered here, recall_earlier_results included: the mo
 });
 
 /*
- * A STEP WITH TOOLS OFF KEEPS ITS TOOL LIST. Candidate 2 on staging (12 Dec 2026): the last step of
+ * A STEP WITH TOOLS OFF KEEPS ITS TOOL LIST. Seen in real use (12 Dec 2026): the last step of
  * every turn the run guard wound up was sent with no tools, which rewrote the whole prompt: 15% of
  * all uncached input, and 131 of the 167 follow-on calls that read nothing from cache. Now the step
  * goes with the tools the step before had (OpenAI's caching guide: keep tool definitions, set

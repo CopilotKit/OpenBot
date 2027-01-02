@@ -8,7 +8,7 @@
  * says it is drafted and not sent and where the draft is; with none, it says it was not sent and gives
  * the words in its reply. Never "it will be sent", and never from another route.
  *
- * FOUND ON STAGING (receipts proof, build 332): a bare "send X with this body" with Gmail's send
+ * SEEN IN REAL USE (receipts proof): a bare "send X with this body" with Gmail's send
  * taken away made no draft and only said it wasn't sent, because the rule said to keep a draft only
  * if one had been made. The leaders draft first: Claude's Gmail connector saves a draft and leaves
  * the send to the person where it can't send (claude.com/docs/connectors/google/gmail,

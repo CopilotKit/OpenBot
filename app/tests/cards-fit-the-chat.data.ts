@@ -282,9 +282,18 @@ export const CONVERSATION_CARD_FOLDERS = [
   "tasks-list",
   "channels",
   "decisions",
+  "connector-cards",
 ] as const;
 
 export const CONVERSATION_CARDS: Record<string, { last: string }> = {
+  /** What an app answered, drawn as its card (`ConnectorResultCards`), each with a dozen records. */
+  "connector-cards/events-card": { last: "Last thing: book the offsite" },
+  "connector-cards/emails-card": { last: "Last thing: book the offsite" },
+  "connector-cards/messages-card": { last: "Last thing: book the offsite" },
+  "connector-cards/files-card": { last: "Last thing: book the offsite" },
+  "connector-cards/pages-card": { last: "Last thing: book the offsite" },
+  "connector-cards/tasks-card": { last: "Last thing: book the offsite" },
+  "connector-cards/contacts-card": { last: "Last thing: book the offsite" },
   "tasks-list/morning-brief-card": { last: "Last thing: book the offsite" },
   "tasks-list/look-card": { last: "Last thing: book the offsite" },
   "decisions/decision-card": { last: "Last answer: hold it until Monday" },

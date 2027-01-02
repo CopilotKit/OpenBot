@@ -296,6 +296,20 @@ export function supersededAcknowledgements(
   messageIds: readonly string[],
 ): Set<string>;
 
+/** The job report a message is, by its id, or null for every other message (shared/orchestration.ts). */
+export function readTaskReport(
+  messageId: string,
+): { kind: "result" | "needs" | "failed" | "steer"; taskId: string } | null;
+
+/**
+ * Where "You told it" is drawn: each job's latest steer, in a conversation's message ids in order, so the line sits
+ * where the person said it, once per job (`latestSteers` in shared/orchestration.ts).
+ */
+export function latestSteers(messageIds: readonly string[]): Set<string>;
+
+/** The words before what the person told a job, on its steer's line. */
+export const TOLD_IT: string;
+
 /**
  * A date, a time, or both, never broken across lines inside the date or inside the time: "10:23 AM", never "10:23"
  * over "AM" (shared/time-text.ts). Each writes what `toLocaleString`, `toLocaleDateString` and `toLocaleTimeString`

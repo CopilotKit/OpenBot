@@ -343,7 +343,7 @@ Checks across Bots are a background check, not a Bot: there is no Bot to pick, a
 They don't appear in your Bots list, in the rail or in Explore Bots.
 
 On **Checks across Bots**, after the **Pause checks across Bots** switch (your Bots still check on
-their own schedules), there are six parts, each on a page of its own:
+their own schedules), there are seven parts, each on a page of its own:
 
 - **Check frequency** (the **Frequency** row, under **Schedule**): **Every 4 hours** (the default),
   **Every hour**, **Twice a day** or **Once a day**. It applies to the Bots that report here. Beside
@@ -360,6 +360,10 @@ their own schedules), there are six parts, each on a page of its own:
   one Bot replies. **Previous versions** lists the earlier ones, each with **Use this**, and **Reset
   to default** saves the default as a new version. Under it, **What it has learned**: what these
   checks learned from what you found useful, and what you didn't, one point a line, to change.
+- **Where pings go** (under **Reaching you**): where what these checks raise reaches you, such as
+  "Push · Slack" or "OpenBot only". It opens **Something needs you**, the same page as that row under
+  **Where updates go** on Notifications, with a switch for each way this OpenBot can send it. Only
+  what can't wait is sent; the rest waits for your morning brief.
 - **Recent checks**: every check from the last 30 days, what started it, what it read, how it ended
   and what it cost, for every Bot or one. **Check now** runs one at once: it is what **Look now** was
   on the Chief of Staff's page, a look across your Bots and connectors now, without waiting for the

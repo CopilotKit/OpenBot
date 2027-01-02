@@ -1,6 +1,7 @@
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
+  latestSteers,
   readDelegateResult,
   readTaskActionResult,
   readTaskReport,
@@ -19,6 +20,13 @@ function cardOf(item: TranscriptItem): string | null {
   if (name === FOLLOW_UP_TOOL || name === STOP_TOOL)
     return readTaskActionResult(answer)?.taskId ?? null;
   return null;
+}
+
+/** The rows where "You told it" is drawn (`latestSteers`, shared/orchestration.ts). */
+export function steerLines(items: readonly TranscriptItem[]): Set<string> {
+  return latestSteers(
+    items.flatMap((item) => (item.kind === "text" ? [item.id] : [])),
+  );
 }
 
 /**
@@ -40,7 +48,7 @@ export function reportsUnderTheirCards(
   items.forEach((item, index) => {
     if (item.kind !== "text") return;
     const report = readTaskReport(item.id);
-    // A steer is drawn in its card, never as a message of its own.
+    // A steer is its own line, where it happened (`steerLines`), never a report under the card.
     if (!report || report.kind === "steer") return;
     for (let at = index - 1; at >= 0; at -= 1) {
       const before = items[at] as TranscriptItem;

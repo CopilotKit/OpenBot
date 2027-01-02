@@ -28,6 +28,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useUpdateKindSummary } from "@/components/settings/update-routing";
 import { Switch } from "@/components/ui/switch";
 import type { EventWakeUp } from "@/lib/api/generated/model";
 import { pauseChiefOfStaffMutationOptions } from "@/lib/chief-of-staff/mutations";
@@ -80,7 +81,8 @@ export function frequencyLine(
  * NO BOT PICKER. The checks are a background service, not a Bot the person picks or talks to: the
  * page never asks which Bot runs them. The server keeps running them on the Bot it already has,
  * unseen (today's design still offers the choice, on its own pages). What today's page has and the
- * design leaves out stays, drawn as the design's rows: Wakes when, and What it has learned.
+ * design leaves out stays, drawn as the design's rows: Wakes when, What it has learned, and Where
+ * pings go under Reaching you.
  *
  * Opening it makes nothing and runs nothing: the coordinator is read only once one is known
  * (`useCoordinator`); before that, the page offers Set up.
@@ -128,6 +130,7 @@ export function ChecksAcrossBotsPage() {
       ) : null}
       <ScheduleSection coordinator={coordinator} off={off} />
       <WhatToCheckSection coordinator={coordinator} />
+      <ReachingYouSection />
       <RecentSection coordinator={coordinator} off={off} />
       <Hint>{READ_AND_SUGGEST}</Hint>
     </PageShell>
@@ -319,6 +322,40 @@ function WhatToCheckSection({
             />
           </>
         ) : null}
+      </PageRows>
+    </PageSection>
+  );
+}
+
+/**
+ * Reaching you: where the checks' pings go. Today's page has it and the design leaves it out, so it
+ * stays, drawn as the design's rows. It opens the page of the one kind of update the checks send
+ * ("Something needs you", `attention`), where its channels are chosen, and says where it goes now,
+ * as that kind's row on Notifications does. Only what can't wait is pushed; the rest waits for the
+ * morning brief.
+ */
+function ReachingYouSection() {
+  const where = useUpdateKindSummary("attention");
+  return (
+    <PageSection title="Reaching you">
+      <PageRows>
+        <NavRow
+          description={
+            where.error
+              ? loadFailure(
+                  where.error,
+                  "Couldn't load where your updates go. Try again in a moment.",
+                )
+              : where.summary
+          }
+          icon={IconBell}
+          link={{
+            to: "/settings/notifications/$kind",
+            params: { kind: "attention" },
+          }}
+          slot="where-pings-go"
+          title="Where pings go"
+        />
       </PageRows>
     </PageSection>
   );

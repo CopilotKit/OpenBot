@@ -170,7 +170,7 @@ export function useFindingTask(
  *   not a finding's, or the line is there already;
  * - `failure`, where the line is there, the task's Couldn't finish with Try again (`FindingFailure`),
  *   over the box. A turn the worker ran failed where the browser never heard it, so nothing else here
- *   says so (staging, E2E 297: a run refused with a 400 left the subthread as if still to come).
+ *   says so (seen in real use: a run refused with a 400 left the subthread as if still to come).
  */
 export function useFindingHead(
   channelId: string,
@@ -240,7 +240,7 @@ function findingItemId(
  * A FINDING'S SUBTHREAD WHOSE TURN NEVER SAID WHAT IT IS ABOUT. The line naming the finding is written
  * when its turn starts; a turn that never started (the worker never ran it, it failed before it began,
  * or a staging seed from before 1 Jan 2027 marked it finished unrun) leaves none, and the subthread
- * opened as an empty new subthread with the Bot's starter (staging, E2E 277). Drawn from the task's own
+ * opened as an empty new subthread with the Bot's starter (seen in real use). Drawn from the task's own
  * link to its finding instead, as the design opens the subthread: Found by, the finding's words, what
  * the Bot was asked. A turn that couldn't finish says so, with Try again (retryTask) where asking again
  * can change how it ends.

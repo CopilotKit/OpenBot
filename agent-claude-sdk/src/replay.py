@@ -348,7 +348,7 @@ def with_room(messages, room, recall):
         )
     if plan.left_out_steps and not any(message.id == LEFT_OUT_ID for message in kept):
         # After the person's request the first step left out came after, never after a note added
-        # for one step (see `leftOutAnchor` in the server's toolkit: PX-53, candidate 3).
+        # for one step (see `leftOutAnchor` in the server's toolkit: PX-53).
         first = next(
             (
                 index

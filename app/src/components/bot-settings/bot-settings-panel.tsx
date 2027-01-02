@@ -1,3 +1,8 @@
+import {
+  botSkipsApprovals,
+  MODE_LABELS,
+  SKIP_APPROVALS_TITLE,
+} from "@openbot/shared/approval-settings-words";
 import { HIDDEN_BOTS_WORDS } from "@openbot/shared/bot-list-words";
 import { type FinishName, finishNamed } from "@openbot/tokens/finishes";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -346,14 +351,16 @@ function Profile({
     : bot.defaultModel
       ? model.shortSummary
       : "";
-  const approvalValue =
-    skip.data?.skipApprovals && skip.data.available
-      ? "Skip approvals"
-      : approvals.data?.preferences?.effectiveMode === "auto"
-        ? "Auto"
-        : approvals.data
-          ? "Manual"
-          : "";
+  // The same rule and words as the message box's approvals and the phone's (shared).
+  const approvalValue = botSkipsApprovals(skip.data)
+    ? SKIP_APPROVALS_TITLE
+    : approvals.data
+      ? MODE_LABELS[
+          approvals.data.preferences?.effectiveMode === "auto"
+            ? "auto"
+            : "manual"
+        ]
+      : "";
   const sharingValue = useSharingWords(bot);
   const refused = pause.error ?? hide.error;
   const identityAbout = [

@@ -220,7 +220,7 @@ test("on the Bot's page, the row shows the same details first", async () => {
 });
 
 /*
- * FOUND IN CANDIDATE 3 ON STAGING (12 Dec 2026): a send card read "User ID: me", Slack's cards named
+ * SEEN IN REAL USE (12 Dec 2026): a send card read "User ID: me", Slack's cards named
  * the channel by its id, and an edit's card showed "channel: … / ts: … / markdown text: …". A card
  * shows names, never raw ids or placeholders, and an edit says which message it changes.
  */
