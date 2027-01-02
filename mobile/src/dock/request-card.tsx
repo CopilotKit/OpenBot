@@ -10,7 +10,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Popover, type PopoverTriggerRef } from "heroui-native/popover";
 import { type ReactNode, useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  TextInput,
+  View,
+} from "react-native";
 import { useCSSVariable } from "uniwind";
 import type { BotRequest } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
@@ -316,9 +322,17 @@ function FadingBody({ children }: { children: ReactNode }) {
   const fill = colors?.["dock-fill"] ?? surface ?? "#ffffff";
   const [edges, setEdges] = useState<ScrollEdges>(NO_EDGES);
   const sizes = useRef({ offset: 0, viewport: 0, content: 0 });
+  const scroll = useRef<ScrollViewInstance>(null);
+  const flashed = useRef(false);
   const measure = (next: Partial<typeof sizes.current>) => {
     sizes.current = { ...sizes.current, ...next };
     const now = scrollEdges(sizes.current);
+    // The first time there is more below, the scroll bar shows for a moment, as iOS asks of a scroll view that
+    // comes into view with more in it (UIScrollView flashScrollIndicators).
+    if (now.below && !flashed.current) {
+      flashed.current = true;
+      scroll.current?.flashScrollIndicators();
+    }
     setEdges((was) =>
       was.above === now.above && was.below === now.below ? was : now,
     );
@@ -328,6 +342,7 @@ function FadingBody({ children }: { children: ReactNode }) {
   return (
     <View style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}>
       <ScrollView
+        ref={scroll}
         style={{ flexGrow: 0, flexShrink: 1 }}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
