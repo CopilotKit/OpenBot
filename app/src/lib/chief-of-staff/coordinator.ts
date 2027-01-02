@@ -2,6 +2,8 @@ import {
   coordinatorBotIds,
   coordinatorConversationId,
   fromName,
+  namedInAnswer,
+  namedRecordInAnswer,
   shownName,
   showsBot,
   showsConversation,
@@ -41,25 +43,38 @@ const offOf = (on: boolean | "admin" | undefined): string | null =>
  *
  * Until one of those says so, `known` is false and the settings page offers Set up, the person's own
  * choice. `settled` says the reads that decide it are in.
+ *
+ * A server with the new design answers the state read without making anything (`getChiefOfStaff`:
+ * "Reading it makes nothing", null for a person with none), as `useListedBot` reads it. There the
+ * state is read directly: a coordinator OpenBot made on its own, that hasn't looked this week and
+ * sent no brief, is still shown with its schedule, never offered Set up (a paid first look) over it.
  */
 export function useCoordinator() {
+  const redesign = useRedesign();
   const on = useProactivityOn();
   const brief = useQuery(morningBriefSettingsQueryOptions());
   const usage = useQuery(proactivityUsageQueryOptions());
   const held = queryClient.getQueryData<ChiefOfStaffAnswer>(
     chiefOfStaffKeys.state,
   );
-  const known =
+  const inferred =
     Boolean(held?.chiefOfStaff) ||
     on === false ||
     on === "admin" ||
     Boolean(brief.data?.lastAt) ||
     Boolean(usage.data?.week.byBot.some((row) => row.chiefOfStaff));
-  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: known });
+  const state = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: redesign || inferred,
+  });
+  const known = inferred || Boolean(state.data?.chiefOfStaff);
   const settled =
-    known || (on !== undefined && !brief.isPending && !usage.isPending);
+    inferred ||
+    (redesign
+      ? state.isSuccess
+      : on !== undefined && !brief.isPending && !usage.isPending);
   return {
-    known: known || Boolean(state.data?.chiefOfStaff),
+    known,
     settled,
     state,
     coordinator: state.data?.chiefOfStaff ?? null,
@@ -225,11 +240,48 @@ export function useNamedBots<T extends { id: string; name: string }>(
 }
 
 /**
+ * One Bot a screen was handed (a panel's Bot, a server read's Bot), named by the one rule: its own
+ * name, or "Checks across Bots" for the coordinator's in the new design. Everything else kept as is.
+ */
+export function useNamedBot<T extends { id: string; name: string }>(bot: T): T {
+  const listed = useListedBot();
+  const name = listed.from(bot.id, bot.name);
+  return useMemo(
+    () => (name === bot.name ? bot : { ...bot, name }),
+    [bot, name],
+  );
+}
+
+/**
  * The person's Bots list (`agentListQueryOptions`) with every Bot named by the one rule: for a card or
  * screen that looks a Bot up to say its name. `data` is undefined until both are in.
  */
 export function useNamedBotList(): { data: AgentProfile[] | undefined } {
   return { data: useNamedBots(useQuery(agentListQueryOptions()).data) };
+}
+
+/**
+ * A tool's answer as a card draws it: every Bot it names said by the one rule, so the coordinator's
+ * Bot reads "Checks across Bots" in the new design, never the name the server wrote in the answer
+ * (shared/coordinator.ts `namedInAnswer`). Every settings and Routines card is drawn through it
+ * (settings-tool-card.tsx), its output, its arguments and its approval's before and after.
+ */
+export function useNamedAnswer(): {
+  value: (value: unknown) => unknown;
+  record: (record: Record<string, unknown>) => Record<string, unknown>;
+} {
+  const redesign = useRedesign();
+  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: redesign });
+  const coordinator = state.data?.chiefOfStaff ?? null;
+  const ids = useMemo(() => coordinatorBotIds(coordinator), [coordinator]);
+  return useMemo(
+    () => ({
+      value: (value: unknown) => namedInAnswer(value, redesign, ids),
+      record: (record: Record<string, unknown>) =>
+        namedRecordInAnswer(record, redesign, ids),
+    }),
+    [redesign, ids],
+  );
 }
 
 /**

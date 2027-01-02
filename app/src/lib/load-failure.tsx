@@ -28,6 +28,7 @@
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
 import { DesignUnknownError } from "@/lib/deployment/design-unknown";
@@ -150,6 +151,45 @@ export function FailureNotice({
     >
       {loadFailure(error, words)}
     </p>
+  );
+}
+
+/**
+ * OPENBOT HOLDING OFF, SAID CALMLY, WITH ITS OWN TRY AGAIN. Every place a refusal that means "not
+ * now" (busy, 429; or a hold that says when to ask again) can land on, in place of what it would
+ * draw for a failure: the server's own sentence in muted type, as news (a status, never an alert),
+ * and Try again, which asks once more. Nothing when `error` is not such a refusal: the place draws its
+ * failure as it always did.
+ *
+ * As Claude and ChatGPT do: Claude's capacity message is "not an outage" and says to try again soon;
+ * ChatGPT's voice says Voice is temporarily unavailable and to start it again. Neither ends on red.
+ */
+export function HeldNotice({
+  error,
+  onTryAgain,
+  className,
+}: {
+  error: unknown;
+  onTryAgain: () => void;
+  className?: string;
+}): ReactNode {
+  const said = unavailableSaid(error);
+  if (said === undefined) return null;
+  return (
+    <div
+      aria-live="polite"
+      className={cn(
+        "flex flex-col items-center gap-2 text-center text-muted-foreground text-sm",
+        className,
+      )}
+      data-held=""
+      role="status"
+    >
+      <p>{said}</p>
+      <Button onClick={onTryAgain} size="sm" type="button" variant="outline">
+        Try again
+      </Button>
+    </div>
   );
 }
 

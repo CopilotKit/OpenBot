@@ -20,7 +20,9 @@ import {
 } from "@/components/channels/conversation-files";
 import {
   ConversationGone,
+  ConversationHeld,
   type ConversationNotHere,
+  heldLooking,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -48,6 +50,7 @@ import type { ConversationAudience } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useAccessReturns } from "@/lib/channels/access-returns";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { subthreadTitle } from "@/lib/channels/label";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
@@ -323,8 +326,9 @@ function GroupBody({
           : agentIds.map((agentId) => (
               <BotPausedBanner agentId={agentId} key={agentId} />
             ))}
-        {notHere === "looking" ? null : notHere === "gone" ||
-          (offered && notHere === "unknown") ? (
+        {notHere === "looking" ? null : heldLooking(notHere) ? (
+          <ConversationHeld notHere={notHere} />
+        ) : notHere === "gone" || (offered && notHere === "unknown") ? (
           /*
            * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
            * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
@@ -386,8 +390,9 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
+  // The Bot it sits under: for a subthread, the one it was started from, whoever was added since.
   const profile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel?.agentIds[0],
+    (bot) => channel !== undefined && bot.id === botItSitsUnder(channel),
   );
   // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
   const listed = useListedBot();

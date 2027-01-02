@@ -37,8 +37,10 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  JOB_HELD_LABEL,
   jobEnded,
   jobEndedLabel,
+  jobHeld,
   successLimitLabel,
   successLine,
   taskQueryOptions,
@@ -107,12 +109,18 @@ function Orb({
   );
 }
 
-/** Another Bot the work went to: one of the person's Bots it asked, else one of the Bot's own agents. */
+/**
+ * Another Bot the work went to: one of the person's Bots it asked, else one of the Bot's own agents.
+ * The Bot the person tagged is known from the hand-off itself (`helper`); any Bot the task reached on
+ * its own, untagged or added to the person's Bots after the chat began, from the task as the server
+ * reads it now (`with`), once the task has reached it (the design's "Add the collaborator to the live
+ * work reference only when confirmed").
+ */
 function partnerOf(
   task: BotTask | undefined,
   helper: HandRowProps["helper"],
 ): { id: string; name: string } | undefined {
-  return helper ?? task?.agent ?? undefined;
+  return helper ?? task?.with ?? task?.agent ?? undefined;
 }
 
 /** The Bot that handed the work out, and the one it went to when it went to another. */
@@ -239,16 +247,24 @@ export function HandRow({
   if (retireOnSuccess && !refusal && state === "done") return null;
   const title = data?.title ?? given;
   const to = data?.channelId ?? channelId;
-  const live = !citation && !refusal && isLive(state);
+  /*
+   * HELD BY THE PERSON (`jobHeld`): they took the job over, and it is theirs until they hand it back.
+   * A quiet citation, as the design draws work a person took over, saying so, never "Stopped" and
+   * never working. FOUND ON STAGING (1.5, build 358): the row read "Stopped" for a job taken over.
+   */
+  const held = !refusal && Boolean(taskId) && jobHeld(data);
+  const live = !citation && !refusal && !held && isLive(state);
   // How its job ended, by the one rule (`jobEnded`): said beside the title, as the design marks a
   // step that ended ("Stopped", "Couldn't finish" beside a step in a computer's history).
   const ended = refusal || !taskId ? null : jobEnded(data);
   const endedLabel = ended ? jobEndedLabel(data) : null;
   const caption = refusal
     ? refusal
-    : state === "working" && !taskId
-      ? "Starting…"
-      : (endedLabel ?? labelOf(state));
+    : held
+      ? JOB_HELD_LABEL
+      : state === "working" && !taskId
+        ? "Starting…"
+        : (endedLabel ?? labelOf(state));
   // What the job was handed out to achieve, and the limit OpenBot holds it to.
   const goal = refusal ? null : successLine(data);
   // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
@@ -282,6 +298,16 @@ export function HandRow({
           data-slot="hand-row-limit"
         >
           {limit}
+        </span>
+      ) : null}
+      {held ? (
+        // Said once to a screen reader, in the row's description (`caption`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[430] text-11.5"
+          data-slot="hand-row-held"
+        >
+          {JOB_HELD_LABEL}
         </span>
       ) : null}
       {endedWord && endedLabel ? (
@@ -334,6 +360,7 @@ export function HandRow({
     <div
       className={cn("w-full", live ? "mt-[5px]" : "mt-1")}
       data-job-ended={ended ?? undefined}
+      data-job-held={held ? "" : undefined}
       data-live={live ? "" : undefined}
       data-slot="hand-row"
       data-state={state}

@@ -18,7 +18,11 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { history } from "./job-reports.data";
+import { heldHistory, history } from "./job-reports.data";
+
+/** `?scene=held`: a job finished and another taken over (`heldHistory`); else the four jobs. */
+const HELD_SCENE =
+  new URLSearchParams(window.location.search).get("scene") === "held";
 
 /**
  * A Bot's main chat in the new design in which it handed out four jobs (job-reports.data.ts), as it
@@ -55,7 +59,7 @@ function Conversation() {
         <ChatTranscript
           label="Messages"
           mainChat
-          messages={history()}
+          messages={HELD_SCENE ? heldHistory() : history()}
           restoring={false}
           threadId="t-main"
         />

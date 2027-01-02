@@ -49,7 +49,9 @@ import {
 } from "@/components/channels/conversation-files";
 import {
   ConversationGone,
+  ConversationHeld,
   type ConversationNotHere,
+  heldLooking,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { useFilesSidePanel } from "@/components/channels/files-side-panel";
@@ -113,7 +115,7 @@ import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
-import { opensAsGroup } from "@/lib/channels/kind";
+import { botItSitsUnder, opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -258,7 +260,8 @@ function RouteComponent() {
   // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
   const mainChats = useMainChats();
   const leadProfile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel.data?.agentIds[0],
+    (bot) =>
+      channel.data !== undefined && bot.id === botItSitsUnder(channel.data),
   );
   /*
    * Named by the one rule every screen names a Bot by (`Listed.shown`): in the new design the
@@ -1110,6 +1113,7 @@ function ChannelBody({
   // Nothing while another organization of the person's is asked for it, or the app moves there.
   if (notHere === "looking") return null;
   if (notHere === "gone") return <ConversationGone />;
+  if (heldLooking(notHere)) return <ConversationHeld notHere={notHere} />;
   if (failure || !channel) {
     return (
       <p className="p-8 text-sm text-destructive" role="alert">

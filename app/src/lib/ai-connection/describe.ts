@@ -12,9 +12,16 @@ export type DescribedConnection = Pick<
 >;
 
 /**
- * A connection's name in a list or a picker group, one per provider: "Claude plan", "ChatGPT plan",
- * "Google sign-in", "OpenAI API key", "Google Gemini API key", or an address's host. Without a way in
- * (a member reading the organization's connections), the provider's name.
+ * A connection's name, the one every screen titles it by: a list, a picker group, a connected row,
+ * onboarding's AI step and its recap. One per provider: "Claude plan", "ChatGPT plan", "Google
+ * sign-in", "OpenAI API key", "Google Gemini API key", or an address's host ("Your own address"
+ * without one). Without a way in (a member reading the organization's connections), the provider's
+ * name.
+ *
+ * FOUND 2 JAN 2027: onboarding titled a connection by its provider ("Any OpenAI-compatible
+ * endpoint", "Anthropic") and its recap dropped the host, while Settings and Admin titled the same
+ * connection by its host or its sign-in ("Claude plan"). describeConnection now carries this name,
+ * and every row's title reads it.
  */
 export function connectionName(connection: {
   provider: AiConnectionProviderAnswer;
@@ -25,7 +32,8 @@ export function connectionName(connection: {
   const name = providerById(provider)?.name ?? provider;
   if (login === "plan" || login === "oauth")
     return signInWords(provider, login);
-  if (provider === "openai-compatible") return endpointHost ?? name;
+  if (provider === "openai-compatible")
+    return endpointHost ?? "Your own address";
   if (login === "api-key" || login === "endpoint") return `${name} API key`;
   return name;
 }
@@ -35,7 +43,10 @@ export type AiConnectionDetail = { label: string; value: string };
 
 /** The AI connection in a person's words: who provides it, how OpenBot signs in, and the model. */
 export type AiConnectionWords = {
+  /** The provider's name, for a sentence ("Connected to Anthropic") and the Provider line. */
   provider: string;
+  /** The connection's name, the title of every row that shows it (connectionName). */
+  name: string;
   /** The row's second line: how OpenBot signs in, and the model when one was named. */
   summary: string;
   details: AiConnectionDetail[];
@@ -124,6 +135,7 @@ export function describeConnection(
   if (model) details.push({ label: "Model", value: model });
   return {
     provider,
+    name: connectionName({ provider: id, login, endpointHost }),
     summary: model ? `${said} Model: ${model}` : said,
     details,
     shared,

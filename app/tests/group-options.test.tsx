@@ -282,7 +282,8 @@ test("its owner's Subthread options have Rename and Delete subthread, and no Lea
   fireEvent.click(
     within(menu).getByRole("menuitem", { name: "Delete subthread" }),
   );
-  const dialog = await view.findByRole("dialog", { name: "Delete subthread?" });
+  // The menu's row is the design's; the question names what it deletes (DELETE_BY_KIND).
+  const dialog = await view.findByRole("dialog", { name: "Delete group?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
   // The one delete, which takes only its owner out while others are in it (deleteConversation).
   await waitFor(() =>

@@ -109,11 +109,20 @@ let botAdmin = false;
 let instructionsFiles: Record<string, string> = {};
 /** Each replaceBotInstructions sent: the Bot's address and its body. */
 let fileWrites: { path: string; body: unknown }[] = [];
+/** The edition OpenBot runs as (getDeployment's `edition`). */
+let edition: "team" | "personal" = "team";
+/** Whether a change may carry only what changed (getDeployment's `partialBotChanges`). */
+let partialBotChanges = false;
+/** Every request that changes something, by method and address, whoever it went to. */
+let writes: string[] = [];
 
 beforeEach(() => {
   appQueryClient.clear();
   builtIn = true;
   botAdmin = false;
+  edition = "team";
+  partialBotChanges = false;
+  writes = [];
   instructionsFiles = {};
   fileWrites = [];
   listed = [];
@@ -129,10 +138,12 @@ beforeEach(() => {
       const path = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (method !== "GET") writes.push(`${method} ${path}`);
       if (path === DEPLOYMENT_PATH)
         return Response.json({
-          ...deploymentBody({ edition: "team", builtInBots: builtIn }),
+          ...deploymentBody({ edition, builtInBots: builtIn }),
           botAdmin,
+          partialBotChanges,
         });
       const filed = Object.keys(instructionsFiles).find(
         (id) => path === `${botPath(id)}/determined`,
@@ -174,6 +185,16 @@ beforeEach(() => {
             // Carried over as the source has them, so the test sees what the dialog changes.
             visibility: source.visibility,
             isolated: source.isolated,
+            // A copy keeps the original's own instructions as its own, as the server copies them;
+            // never `instructions`, which marks the starter Bot alone.
+            ...(typeof (source.ownInstructions ?? source.instructions) ===
+            "string"
+              ? {
+                  ownInstructions:
+                    source.ownInstructions ?? source.instructions,
+                  ownInstructionsInUse: true,
+                }
+              : {}),
           }),
           201,
         );
@@ -497,16 +518,27 @@ test("a copy shows the instructions its original is told, and an edit replaces t
   ).toBe(true);
 });
 
-test("a copy of a Bot with instructions of its own shows them read-only, and sends neither them nor its description", async () => {
-  const source = botOf("agent_src", "Everyday", {
-    roleDescription: "Your everyday Bot.",
-    instructions: "Keep every answer to three bullets.",
-  });
-  listed = [source];
+/*
+ * The starter Bot keeps its instructions apart from What it does, and so does its copy. Before the
+ * server took `ownInstructions`, New Bot showed them read-only: a copy of the everyday Bot couldn't
+ * be told anything else without Bot Admin, which the personal edition doesn't have.
+ */
+const STARTER = botOf("agent_src", "Everyday", {
+  roleDescription: "Your everyday Bot.",
+  instructions: "Keep every answer to three bullets.",
+  ownInstructions: "Keep every answer to three bullets.",
+  ownInstructionsInUse: true,
+  builtIn: true,
+});
+
+test("in the personal edition, a copy of the starter Bot takes edited Instructions as its own, and the starter is sent nothing", async () => {
+  edition = "personal";
+  partialBotChanges = true;
+  listed = [STARTER];
   const created: string[] = [];
   const { view, user } = await draw(
     <BotMaker
-      copyFrom={source}
+      copyFrom={STARTER}
       onClose={() => {}}
       onCreated={(id) => created.push(id)}
       open
@@ -518,11 +550,47 @@ test("a copy of a Bot with instructions of its own shows them read-only, and sen
   await waitFor(() =>
     expect(guide.value).toBe("Keep every answer to three bullets."),
   );
-  expect(guide.readOnly).toBe(true);
-  expect(guide.getAttribute("aria-describedby")).toBe("mkKeptNote");
+  expect(guide.readOnly).toBe(false);
+  expect(guide.hasAttribute("aria-describedby")).toBe(false);
+  await user.clear(guide);
+  await user.type(guide, "Answer in one line.");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  // One change to the copy: its own instructions, and not What it does.
+  expect(changes).toHaveLength(1);
+  expect(changes[0]?.body.ownInstructions).toBe("Answer in one line.");
+  expect(changes[0]?.body).not.toHaveProperty("roleDescription");
+  expect(changes[0]?.body).not.toHaveProperty("instructions");
+  expect(fileWrites).toEqual([]);
+  // Nothing went to the starter Bot but the request that copies it.
+  expect(writes.filter((write) => write.includes(botPath(STARTER.id)))).toEqual(
+    [`POST ${botOperationPath(STARTER.id, "duplicate")}`],
+  );
+});
+
+test("a copy of the starter Bot whose Instructions aren't touched sends neither them nor its description", async () => {
+  listed = [STARTER];
+  const created: string[] = [];
+  const { view, user } = await draw(
+    <BotMaker
+      copyFrom={STARTER}
+      onClose={() => {}}
+      onCreated={(id) => created.push(id)}
+      open
+    />,
+  );
+  const guide = (await view.findByLabelText(
+    "Instructions",
+  )) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(guide.value).toBe("Keep every answer to three bullets."),
+  );
   await settle();
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   await waitFor(() => expect(created).toEqual(["agent_copy"]));
+  expect(changes.every((change) => !("ownInstructions" in change.body))).toBe(
+    true,
+  );
   expect(
     changes.every(
       (change) =>

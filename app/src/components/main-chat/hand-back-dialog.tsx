@@ -47,7 +47,10 @@ export function HandBackDialog({
 }: {
   conversationId: string;
   botName: string;
-  /** The work going back: the subthread's title. Absent or empty, the dialog names the Bot alone. */
+  /**
+   * The work going back: the job's own name, else the subthread's (`handBackWork`). Absent, empty or the Bot's own
+   * name, the dialog names the Bot alone.
+   */
   work?: string;
   waiting: Waiting;
   computerStep?: boolean;

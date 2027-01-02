@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import { CHECKS_SAID } from "@openbot/shared/coordinator";
+import { handBackWork } from "@openbot/shared/hand-back-words";
 import {
   type TranscriptHead,
   transcriptHead,
@@ -16,6 +17,8 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
+import type { JobHeld } from "@/components/channels/cut-off-word";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -53,6 +56,7 @@ import {
   jobAtWork,
   jobEnded,
   jobEndedLabel,
+  jobHeld,
   jobKeepsItsBotDriving,
   jobUnderWay,
   stoppedByYou,
@@ -128,6 +132,11 @@ export type MainChatView = {
    */
   jobStoppedByYou?: boolean;
   /**
+   * This subthread's job as far as the person's take over goes (`JobHeldSteps`): held by them now
+   * (`jobHeld`), and the steps a take over cut (`heldSteps`), which read "held", never "interrupted".
+   */
+  jobHeld?: JobHeld;
+  /**
    * This subthread's job is at work (`jobAtWork`): a step cut off at its very end is being carried
    * on, after Hand back, an answer or an approval, and reads as under way, never "interrupted".
    */
@@ -181,11 +190,15 @@ export function mainChatProps({
 
 /** Where a conversation sits: a Bot's main chat, one of its subthreads, or neither. */
 export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
-  const lead = channel.agentIds[0];
+  const lead = botItSitsUnder(channel);
   if (lead === undefined) return null;
   if (channel.main === true) return { kind: "main", lead };
   if (channel.originConversationId)
-    return { kind: "subthread", lead, partners: channel.agentIds.slice(1) };
+    return {
+      kind: "subthread",
+      lead,
+      partners: channel.agentIds.filter((id) => id !== lead),
+    };
   return null;
 }
 
@@ -229,6 +242,22 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   }).data;
   const job = jobs?.live ?? null;
   const latestJob = jobs?.latest ?? null;
+  /*
+   * WHAT THE PERSON'S TAKE OVER HOLDS: the job, while they hold it, and the steps it cut, for good
+   * (`JobHeldSteps`). One value per change of either, so the transcript isn't drawn again for nothing.
+   */
+  const heldNow = jobHeld(latestJob);
+  const heldKey = (latestJob?.heldSteps ?? []).join("\u0001");
+  const heldView = useMemo<JobHeld | null>(
+    () =>
+      heldNow || heldKey
+        ? {
+            now: heldNow,
+            steps: new Set(heldKey ? heldKey.split("\u0001") : []),
+          }
+        : null,
+    [heldNow, heldKey],
+  );
   // How the subthread's job ended, by the one rule (`jobEnded`); nothing while it is under way.
   const ended = jobEnded(latestJob);
   const endedLabel = jobEndedLabel(latestJob);
@@ -395,7 +424,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
-            work={title}
+            // The job's own name, else the subthread's, never the Bot's (`handBackWork`).
+            work={handBackWork(lead.name, latestJob?.title, title) ?? ""}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
@@ -427,6 +457,7 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
      * id); closing the reply brings the bar back. Nothing else gets round the lock.
      */
     ...(stoppedByYou(latestJob ?? undefined) ? { jobStoppedByYou: true } : {}),
+    ...(heldView ? { jobHeld: heldView } : {}),
     // While the person drives, a held step waits on them: carried on only once its Bot drives again.
     ...(chat.driver === "bot" && jobAtWork(latestJob ?? undefined)
       ? { jobCarriesOn: true }
@@ -484,6 +515,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: handBackLabel,
+              // The + says so: "Attach a file or hand back to {Bot}", as the design's does.
+              named: true,
               icon: (
                 <BotOrb
                   finish={lead.finish}

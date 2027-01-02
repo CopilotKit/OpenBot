@@ -507,21 +507,30 @@ colors.
 
 **Duplicate a Bot.** In Bot settings, open **Setup**, then **Duplicate Bot**. New Bot opens with a
 private copy of the Bot, with its instructions and color, without its conversations or keys. Its
-**Instructions** are what the Bot is told, from its INSTRUCTIONS.md where it has one; what you change
-there goes to the copy's. The everyday Bot's instructions come with the copy as they are, and show
-read-only. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
+**Instructions** are what the Bot is told: its INSTRUCTIONS.md where it has one, else its own
+instructions, else what it does. You can change them before you create the copy, the everyday Bot's
+included, and what you change goes to the copy alone, never to the Bot you copied. The copy is made
+once its instructions have loaded. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
 connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
 with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
 outside OpenBot can't be copied this way.
 
 **Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
-shows it), **Edit setup** for its name, title and instructions,
-its default model (or the agent it's connected to), who it's shared with, and, if you may change
+shows it, else its own instructions, else what it does), **Edit setup** for its name, title and
+instructions, its default model (or the agent it's connected to), who it's shared with, and, if you may change
 it, the **Isolated computer** switch: the Bot gets a computer of its own, at extra cost, and
 everybody who uses it shares that computer's files and sign-ins. Edit setup, the default model, the
 connected agent and Sharing each open in the panel too, and Back returns to Setup. A new default
 model is saved with **Save**, and Setup comes back. Where a Bot can't have a computer of its own
 (OpenBot Cloud, and the personal edition), Setup says so, with a link to OpenBot for Business.
+
+**Change what a Bot is told.** In Edit setup, **Instructions** is a field of its own, apart from
+**What it does**, for any Bot you may change, as a GPT's or a Claude project's instructions are. It
+starts with what the Bot is told now. Change one and the other stays as it was: **Save** sends only
+what you changed. A Bot that follows
+an INSTRUCTIONS.md has no Instructions field there; change the file instead (below). A Bot that keeps
+its instructions on a screen of its own, such as the Chief of Staff, says so on the field when you
+save.
 
 #### A Bot's files: INSTRUCTIONS.md and its skills
 
@@ -616,8 +625,9 @@ changes anything.
 
 **A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
 name, each with the account it uses; press one to open that connector. Under **Add connector** is
-every other connector your organization has, on or off, each with the step that gives it to this Bot
-and the button that takes it:
+every other connector your organization has, on or off, each with the step that gives it to this Bot.
+Press one to open that connector's page for the Bot, which says what's needed and has the button that
+takes the step:
 
 - **Allow access**: you may give it, and your account is connected. Press **Allow** and the
   connector moves up under the Bot's name.
@@ -627,13 +637,13 @@ and the button that takes it:
   organization allows only approved connectors. **Request access** asks your admins, with a note if
   you like, and the row says **Requested** until they decide. **Withdraw** takes the request back.
 
-Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
+Where nobody can connect a connector on this OpenBot, its page says why and offers nothing to press.
 **All connectors** opens every connector.
 
 On your own Bot, each of your connectors it uses has a switch, **Let {Bot} use {connector}**, and
 the arrow beside it opens that connector. Turn the switch off and the Bot stops using your account
 there; the row stays where it is until you leave, so you can turn it straight back on. Next time,
-the connector is under **Add connector** with **Allow access**. A connector an admin gave the Bot is
+the connector is under **Add connector** with **Allow access**; press it, then **Allow**. A connector an admin gave the Bot is
 switched on and locked: only an admin can take it away. In the personal edition there are no
 switches, since every Bot uses every connector you connect. The connector's **Bot access** page
 makes the same choice from the connector's side.
@@ -786,8 +796,20 @@ latest message**) above the message box to return to the newest reply.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
-  and Send adds it.
+  its Bot's list. A subthread stays where you started it, whoever you add: in the list of the Bot
+  whose chat you started it from, with **Back** to that chat.
+- **Mention a Bot in a subthread.** In a subthread you're driving (one you started, or one you took
+  over from its Bot), press **@** beside **+** (**Mention a Bot**) and choose another of your Bots, or
+  type **@** and its name. **Subthread options** → **Participants** → **Mention a Bot** opens the same
+  list, and a Bot's own row there (**Mention in this subthread**) puts a Bot already in it in the
+  box. The line at the top of the box says **Add to this subthread** and the
+  Bot's name; a Bot already in the subthread says **Message** and its name. Send adds the Bot, and it
+  answers you in the subthread, which now holds both Bots. Only this subthread is shared with it:
+  your chat with its own Bot stays between the two of you. A Bot you connected yourself joins and
+  answers the same way as one made in OpenBot. If the Bot can't be added (one you can't use, or a
+  subthread that already holds 20 Bots), your message isn't sent: its words stay in the box, and the
+  reason is said under the conversation (see "When your message wasn't sent"). If you type a name two of your Bots share, nobody is added: pick the one you mean
+  from the `@` list.
 - **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
   heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
   the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the
@@ -825,7 +847,10 @@ latest message**) above the message box to return to the newest reply.
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
-  back. Taking over stops what the Bot was doing there, its helpers too.
+  back. Taking over pauses what the Bot was doing there, its helpers too; it doesn't end the work.
+  While you hold it, the work says **You took over**, in the subthread and in your chat with the Bot,
+  and a step the Bot had under way says **Held**. Hand it back and the Bot carries on from there, that
+  step first, and the work goes on to its end as if you'd never stepped in.
 - **Stop a piece of work where it runs.** While a Bot works in a subthread it's driving, **Stop**
   (named for the work) sits beside **Take over**. It ends that work, its helpers included, and
   nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
@@ -887,8 +912,13 @@ latest message**) above the message box to return to the newest reply.
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
   comes back, and the Bot keeps driving.
-- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+- **Hand back.** In a subthread or a job's thread you took over, the message box's **+** menu has
+  **Hand back to** the Bot (on a computer, pointing at the **+** says "Attach a file or hand back to"
+  the Bot).
+  It's there in every tab and on your phone, and after a reload, until you hand it back. If the Bot
+  asked you something before you took over, you can still answer it while you drive; once you hand
+  back, the Bot carries on with your answer. The box that opens names the work and the Bot ("Hand
+  back Pricing page draft to Ledger?").
   Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. Handing back decides nothing: an approval still waits for you, a
   question stays open, and if the work waits on you at the Bot's computer, who controls the computer
@@ -957,10 +987,18 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   the conversation, the Bot's **Tasks**,
   **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
   with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
-- **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
-  started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit routine** when one
-  posts there), **Bot settings**, **Global settings**, **Archive** and **Delete subthread**.
-  **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Subthread options**, in a subthread: **Back to** the Bot, **Participants**, **Rename** (for a
+  subthread you started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit
+  routine** when one posts there), **Bot settings**, **Global settings**, **Archive** and **Delete
+  subthread**. **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Participants** opens the Bots in the subthread beside it. In a subthread you're driving, each
+  Bot's row says **Mention in this subthread**: press it and the Bot is put in your message box, to
+  write to it. **Mention a Bot** at the bottom opens the box's @ list, to bring in another of your
+  Bots (see "Mention a Bot in a subthread"): only this subthread is shared with it. In a subthread a
+  Bot is driving, the rows say which Bot is leading it and open each Bot's chat, and **Take over** at
+  the bottom lets you write in it yourself, keeping every message, file and Bot. A Bot you can no
+  longer use isn't listed. A subthread that holds several Bots has **Participants** too; a shared
+  conversation has **People in this group** instead.
 - **Move to…** moves a subthread to another Bot, with everything said in it. It is offered for a
   subthread you're driving, with its one Bot, while no Bot is working in it and no call is on. A
   subthread row's options in the list have it too.
@@ -985,6 +1023,10 @@ message box stays **Send**. While the call is on, the bar shows what the call is
 it has run, with **Show captions**, **Mute** and **End voice call**. Call waits while you dictate
 ("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
 the call to dictate a message").
+
+If OpenBot is busy when you call, the bar says so calmly, with **Try again** to call again; the call
+doesn't fail. A call starts even when your earlier calls in the conversation can't be read yet: it
+just starts without them.
 
 ### Dictate a message
 
@@ -2174,6 +2216,10 @@ a Bot that was deleted or isn't shared with you. The back link takes you to the 
 or to Home when you opened the link from outside OpenBot. Without the new design, an address
 OpenBot has no page for takes you to Home.
 
+A link to a conversation in another of your organizations opens it there. If OpenBot is busy while it
+looks, the page says so calmly, with **Try again**; it never says the conversation was deleted until
+every organization has answered. A file you open while OpenBot is busy says so the same way.
+
 When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
 details** and, in OpenBot Desktop, **Open log folder**.
 
@@ -2431,7 +2477,9 @@ stays where it is, with what you typed. Press **Continue**: your CopilotKit sign
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
 sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
-goes to the sign-in and comes back, and your change goes through then.
+goes to the sign-in and comes back, and your change goes through then. If you sign in there as a
+different account, your change isn't made, what you typed is cleared, and OpenBot says a different
+account is signed in.
 
 ## Report a bug
 
@@ -3265,6 +3313,12 @@ prompt changed**, **Model changed**, **Call settings changed**, or **Earlier mes
 when compacted**. A dash is a count the AI provider didn't report, and a screen reader and the
 dash's tooltip both say **Not reported**. It never means 0. A Bot someone connected that calls its
 model itself shows the tokens it reported for the run, without a reason.
+
+Beside each model call's name, the trace says what it was for. **Compaction** is the call that
+compacted the conversation when it reached its limit. **Summary prepared ahead** is a summary
+OpenBot made in the background before the limit, so the conversation never waits for one. It
+doesn't mean the conversation was compacted then: that happens only when the conversation reaches
+its limit and the summary is used. Every other call says **Model call**.
 
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
 what it learned from each person (their personal memories it formed), and what the Bot itself

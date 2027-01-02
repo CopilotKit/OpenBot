@@ -69,6 +69,16 @@ const withMessages = (messages: Line[]): GroupFixture => ({
 
 /** Every join-token request's body, in order. */
 const joins: unknown[] = [];
+/** Every join-token request the fake server refused as nothing to join yet. */
+let refusedJoins = 0;
+/** Every run-status read's Bot, in order. */
+const statusReads: (string | null)[] = [];
+/**
+ * Whether the Bot's run has begun, as the real server tells it: until it has, a join token is
+ * refused (409 CONVERSATION_NOT_STARTED) and the run status says no run. Null: a server that doesn't
+ * serve the run-status read (404), as the other tests here have it.
+ */
+let runBegun: null | { now: boolean; afterReads: number } = null;
 let originalFetch: typeof fetch;
 
 /** The fake gateway: each follow, with what it was given and how to speak as the run. */
@@ -99,8 +109,28 @@ beforeAll(() => {
     init?: RequestInit,
   ) => {
     const url = new URL(String(input), "http://localhost");
+    if (runBegun && url.pathname === conversationPath(CHANNEL, "/run-status")) {
+      statusReads.push(url.searchParams.get("botId"));
+      const begun = runBegun.now;
+      if (statusReads.length >= runBegun.afterReads) runBegun.now = true;
+      return Response.json({
+        runId: begun ? "r1" : null,
+        lastRun: null,
+      });
+    }
     if (url.pathname === conversationPath(CHANNEL, "/join-tokens")) {
       joins.push(JSON.parse(String(init?.body ?? "{}")));
+      if (runBegun && !runBegun.now) {
+        refusedJoins += 1;
+        return Response.json(
+          {
+            title: "Nothing to join yet.",
+            status: 409,
+            code: "CONVERSATION_NOT_STARTED",
+          },
+          { status: 409 },
+        );
+      }
       return Response.json(
         {
           joinToken: `token-${joins.length}`,
@@ -140,6 +170,9 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   joins.length = 0;
+  statusReads.length = 0;
+  refusedJoins = 0;
+  runBegun = null;
   followed = [];
 });
 afterAll(async () => {
@@ -212,6 +245,24 @@ test("the join asks for this Bot's turn", async () => {
   await open();
   await waitFor(() => expect(followed).toHaveLength(1));
   expect(joins).toEqual([{ botId: ADA }]);
+});
+
+/**
+ * FOUND ON STAGING (1.5, 351 and 358): a first message's line is running a moment before its Bot's
+ * run begins, and a token asked for then was refused (409, logged as an error in the browser), so
+ * the first turn was never followed live. The join waits on the run status, an ordinary answer.
+ */
+test("a first turn is joined once its Bot's run has begun, and no join is refused first", async () => {
+  runBegun = { now: false, afterReads: 1 };
+  group = withMessages([botLine({})]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  expect(refusedJoins).toBe(0);
+  expect(joins).toEqual([{ botId: ADA }]);
+  expect(statusReads.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(statusReads)).toEqual(new Set([ADA]));
+  (followed[0] as Followed).say(words("Hello there", "e1"));
+  expect(view.getByText("Hello there")).not.toBeNull();
 });
 
 /**

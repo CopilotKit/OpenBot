@@ -617,13 +617,34 @@ export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
  * (the backend out of reach, the runtime refusing the run, a connected Bot nobody answers at) may pass
  * if sent again, so it offers Try again. Decided by the code, never by the words, which change with
  * the copy.
+ *
+ * NOR A REFUSAL WHOSE WAY ON IS A NEW CONVERSATION (`NEEDS_NEW_CONVERSATION`): the provider turned
+ * the conversation down as too long or too large, so the same conversation sent again is turned down
+ * again, and the notice offers New conversation instead, as its sentence says. FOUND ON STAGING (1.5,
+ * E2E 360): "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
+ * says to start a new conversation (support.claude.com/en/articles/12466728) and Cursor's staff a
+ * new chat (forum.cursor.com/t/147107), never to send the same one again.
  */
 export function sendsAgain(failure: {
   readonly code?: string;
   readonly retryable?: boolean;
+  readonly refusalKind?: string;
 }): boolean {
-  return failure.retryable !== false && !refusedForGood(failure.code);
+  return (
+    failure.retryable !== false &&
+    !refusedForGood(failure.code) &&
+    !NEEDS_NEW_CONVERSATION.has(failure.refusalKind ?? "")
+  );
 }
+
+/**
+ * The server's refusal kinds (`metadata.refusalKind`) whose sentence asks for a new conversation:
+ * the conversation itself is what the provider can't take.
+ */
+export const NEEDS_NEW_CONVERSATION: ReadonlySet<string> = new Set([
+  "too_long",
+  "too_large",
+]);
 
 /** What a reported failure says, as `stoppedReason` reads it. */
 function errorText(reported: unknown): string {
@@ -720,13 +741,19 @@ export type RunFailure = Failure & {
    * its reason can't tell a refused call from one cut off part way (`mayHaveStarted`). Its message is
    * never run again from the start, as OpenBot's server holds too: the notice says to check instead
    * of offering Try again (channel-chat.tsx `failedTurn`).
+   *
+   * False only where the run's events were heard from its start and it did nothing: the one failed
+   * run that offers Try again. ABSENT IS NOT FALSE: a failure read without its run's events (the join
+   * that would replay them failed, or hadn't answered, and the server's record says only that it
+   * failed) can't say, and is said as one that may have started. FOUND ON STAGING 361, WEBKIT: after
+   * a reload whose join failed, a turn that had run a step said "start a new conversation" with no
+   * word to check first.
    */
   readonly mayHaveStarted?: boolean;
 };
 
 /** Said under a failed turn that may have started on the work, where Try again would run it twice. */
-export const MAY_HAVE_STARTED =
-  "This may have started. Check before sending again.";
+export const MAY_HAVE_STARTED = FAILURE_WORDS.mayHaveStarted.words;
 
 /**
  * The server's sentence for a connected Bot that failed on its own side ends by telling the person to
@@ -935,6 +962,11 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
   runId: () => string | null;
+  /**
+   * Whether the replay broke: the join failed, at its start or part way, so nothing it heard is the
+   * record of how the last run ended, and the server is asked instead, as for a join out of time.
+   */
+  broke: () => boolean;
   stop: () => void;
 } {
   let failure: string | null = null;
@@ -947,7 +979,11 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let resumes: number | undefined;
   // Whether the last run did something before it ended, and so whether it may have started.
   let did = false;
-  let started = false;
+  /*
+   * Whether the run that ended may have started on the work: true, false only where its events were
+   * heard from its start and it did nothing, undefined where that isn't known (`RunFailure`).
+   */
+  let started: boolean | undefined;
   // The words of the RUN_ERROR that ended the last run, as it came: see `onRunFailed` below.
   let said: string | null = null;
   let broken = false;
@@ -983,6 +1019,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       refusalKind = undefined;
       kind = null;
       resumes = undefined;
+      started = undefined;
       said = null;
       after = null;
       on = null;
@@ -996,7 +1033,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       resumes = undefined;
       said = null;
       did = false;
-      started = false;
+      started = undefined;
       running = true;
       runId = startedRunId(event) ?? runId;
     },
@@ -1024,7 +1061,16 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       refusalKind = refused ? undefined : runRefusalKind(event);
       kind = refused ? null : runErrorEnding(event);
       resumes = refused ? undefined : resumesAtOf(event, Date.now());
-      started = !refused && mayHaveStarted(event, did);
+      /*
+       * Known to have done nothing only where this run's start was heard: a replay that began part
+       * way, or brought only the run's end, can't say what came before it.
+       */
+      started =
+        !refused && mayHaveStarted(event, did)
+          ? true
+          : running || refused
+            ? false
+            : undefined;
       said = typeof event?.message === "string" ? event.message : "";
       after = asked(messages);
       on = lastOf(messages);
@@ -1055,7 +1101,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       ...(details ? { details } : {}),
       ...(refusalKind ? { refusalKind } : {}),
       ...(resumes !== undefined ? { resumesAt: resumes } : {}),
-      ...(started ? { mayHaveStarted: true } : {}),
+      ...(started !== undefined ? { mayHaveStarted: started } : {}),
     };
   };
   return {
@@ -1066,6 +1112,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     endedOn: () => on,
     running: () => !broken && running,
     runId: () => runId,
+    broke: () => broken,
     stop: () => subscription.unsubscribe(),
   };
 }
@@ -1180,25 +1227,48 @@ export function watchStoppedTurn(
   let run = 0;
   // Whether this run began (RUN_STARTED heard): a failure after that is a turn cut off, not one unsent.
   let begun = false;
+  // Whether it did something before it ended (`didSomething`), so may have started on the work.
+  let did = false;
+  /*
+   * Each failure keeps what is known of whether its run started (`RunFailure.mayHaveStarted`), so the
+   * Bot page says it by the same rule a conversation does (`failedTurnWords`).
+   */
   const subscription = agent.subscribe?.({
     onRunInitialized: () => {
       run += 1;
       begun = false;
+      did = false;
       setStopped(null);
     },
     onRunStartedEvent: () => {
       begun = true;
+      did = false;
+    },
+    onEvent: ({ event }) => {
+      if (didSomething(event)) did = true;
     },
     onRunErrorEvent: ({ event }) => {
       const sentence = stoppedReason(event?.message);
-      setStopped({ message: sentence });
+      const code = runErrorCode(event);
+      // Known to have done nothing only where the run's start was heard here.
+      const started = mayHaveStarted(event, did)
+        ? true
+        : begun
+          ? false
+          : undefined;
+      setStopped({
+        message: sentence,
+        ...(code ? { code } : {}),
+        ...(started !== undefined ? { mayHaveStarted: started } : {}),
+      } as RunFailure);
       recordFailedRun(sentence, event?.message);
     },
     onRunFailed: ({ error }) => {
       if (begun || !requestNotMade(error)) {
         const sentence =
           (begun ? laterRunFailure(error) : null) ?? stoppedReason(error);
-        setStopped({ message: sentence });
+        // Cut off after it began: nobody heard what it went on to do. Before: it never began.
+        setStopped({ message: sentence, mayHaveStarted: begun } as RunFailure);
         recordFailedRun(sentence, error);
         return;
       }
@@ -1208,7 +1278,13 @@ export function watchStoppedTurn(
       void failedRunReason(error, agentId, noLongerUsable).then((reason) => {
         // A hold is not a failure, and is not kept as one.
         if (!isHeld(reason)) recordFailedRun(reason.message, error);
-        if (failed === run) setStopped(reason);
+        // The run request itself was not made: it did nothing. An Error keeps its class.
+        if (failed === run)
+          setStopped(
+            reason instanceof Error
+              ? reason
+              : ({ ...reason, mayHaveStarted: false } as RunFailure),
+          );
       });
     },
   });
