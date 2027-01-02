@@ -308,6 +308,81 @@ test("Auto follows a Bot's default on another connection: it shows as Auto, and 
   await view.findByRole("button", { name: "Model: Auto" });
 });
 
+/*
+ * A pick is named by the model that runs, never by a size another model has. Seen in real use: a job a
+ * Bot gave `stand-in-b-small` (a server of the person's own, beside their OpenAI) said "Extra small"
+ * in its composer, a size read off the word "small" in a name its operator chose.
+ */
+test("a pick whose model no size runs is named by its model, never a size guessed from its name", () => {
+  const own = connection({
+    id: "litellm",
+    provider: "openai",
+    source: "gateway",
+    login: "endpoint",
+    default: "stand-in-b-large",
+    // A server of your own: no maker named, no efforts, names its operator chose.
+    models: [
+      { id: "stand-in-b-large", label: "stand-in-b-large" },
+      { id: "stand-in-b-small", label: "stand-in-b-small" },
+    ],
+  });
+  const catalogue: ModelCatalogue = {
+    ...CATALOGUE,
+    connections: [OPENAI, own],
+  };
+  const shown = (value: ModelPick) => {
+    const view = render(
+      <ModelPicker
+        catalogue={catalogue}
+        connectMore={false}
+        onChange={() => {}}
+        value={value}
+      />,
+      { wrapper },
+    );
+    const button = view.getByRole("button", { name: /^Model: / });
+    const said = {
+      name: button.getAttribute("aria-label") ?? button.textContent,
+      text: button.textContent?.trim(),
+    };
+    view.unmount();
+    return said;
+  };
+
+  // The model a Bot gave a job, on a server of the person's own: its own name.
+  expect(
+    shown({ model: "stand-in-b-small", effort: null, connection: "litellm" }),
+  ).toEqual({ name: "Model: stand-in-b-small", text: "stand-in-b-small" });
+  // That server's default, its one size: its own name too.
+  expect(
+    shown({ model: "stand-in-b-large", effort: null, connection: "litellm" }),
+  ).toEqual({ name: "Model: stand-in-b-large", text: "stand-in-b-large" });
+
+  // A known maker's model no size runs (an older Sol, picked in All models): its name, not Large.
+  const older = option("gpt-6-sol", "GPT-6 Sol", "openai");
+  const withOlder: ModelCatalogue = {
+    ...CATALOGUE,
+    models: [...OPENAI_MODELS, older],
+    connections: [{ ...OPENAI, models: [...OPENAI_MODELS, older] }],
+  };
+  const view = render(
+    <ModelPicker
+      catalogue={withOlder}
+      connectMore={false}
+      onChange={() => {}}
+      value={{ model: "gpt-6-sol", effort: "high", connection: "openai" }}
+    />,
+    { wrapper },
+  );
+  view.getByRole("button", { name: "Model: GPT-6 Sol · High" });
+  view.unmount();
+
+  // A size still names a model a size runs: Terra at its own effort is Medium.
+  expect(
+    shown({ model: "gpt-6.1-terra", effort: null, connection: "openai" }).name,
+  ).toBe("Model: Medium, GPT-6.1 Terra · Low");
+});
+
 test("Auto keeps the effort of a Bot's default on the default connection", async () => {
   const botDefault: ModelPick = {
     model: "gpt-6.2-astra",

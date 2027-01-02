@@ -655,11 +655,11 @@ test("Explore Bots opens in the panel: the person's Bots, their hidden ones with
   });
 
   // Each Bot: its name over what it does, and a pin where it is pinned.
-  const growth = await within(explore).findByRole("button", {
+  const growth = await within(explore).findByRole("link", {
     name: /^Growth Analyst/,
   });
   expect(growth.textContent).toContain("Signups, activation and retention");
-  const sales = within(explore).getByRole("button", { name: /^Sales/ });
+  const sales = within(explore).getByRole("link", { name: /^Sales/ });
   expect(sales.textContent).toContain("Opportunities, accounts and pipeline");
   expect(sales.querySelector("[data-pin-mark]")).toBeTruthy();
   expect(growth.querySelector("[data-pin-mark]")).toBeNull();
@@ -689,7 +689,7 @@ test("Explore Bots opens in the panel: the person's Bots, their hidden ones with
   fireEvent.click(
     within(
       await view.findByRole("complementary", { name: "Explore Bots" }),
-    ).getByRole("button", { name: /^Sales/ }),
+    ).getByRole("link", { name: /^Sales/ }),
   );
   await waitFor(() =>
     expect(shownRouter?.state.location.pathname).toBe("/channel/main-sales"),
@@ -738,18 +738,18 @@ test("Explore Bots lists today's sections, and its search finds Bots across them
     within(explore).getByRole("region", { name });
   await within(explore).findByRole("region", { name: "Pinned" });
   expect(
-    within(section("Pinned")).getByRole("button", { name: /^Sales/ }),
+    within(section("Pinned")).getByRole("link", { name: /^Sales/ }),
   ).toBeTruthy();
   expect(
-    within(section("Yours")).getByRole("button", { name: /^Growth Analyst/ }),
+    within(section("Yours")).getByRole("link", { name: /^Growth Analyst/ }),
   ).toBeTruthy();
   expect(
-    within(section("Shared with you")).getByRole("button", {
+    within(section("Shared with you")).getByRole("link", {
       name: /^Legal Review/,
     }),
   ).toBeTruthy();
   expect(
-    within(section("Included with OpenBot")).getByRole("button", {
+    within(section("Included with OpenBot")).getByRole("link", {
       name: /^OpenBot Guide/,
     }),
   ).toBeTruthy();
@@ -765,20 +765,20 @@ test("Explore Bots lists today's sections, and its search finds Bots across them
       within(explore).queryByRole("region", { name: "Pinned" }),
     ).toBeNull(),
   );
-  await within(explore).findByRole("button", { name: /^OpenBot Guide/ });
+  await within(explore).findByRole("link", { name: /^OpenBot Guide/ });
   expect(
     within(
       await within(explore).findByRole("region", { name: "Hidden" }),
-    ).getByRole("button", { name: /^Operations/ }),
+    ).getByRole("link", { name: /^Operations/ }),
   ).toBeTruthy();
   expect(
-    within(explore).queryByRole("button", { name: /^Growth Analyst/ }),
+    within(explore).queryByRole("link", { name: /^Growth Analyst/ }),
   ).toBeNull();
 
   await person.type(search, "zzz");
   await waitFor(() =>
     expect(
-      within(explore).queryByRole("button", { name: /^OpenBot Guide/ }),
+      within(explore).queryByRole("link", { name: /^OpenBot Guide/ }),
     ).toBeNull(),
   );
   expect(within(explore).queryByRole("region")).toBeNull();

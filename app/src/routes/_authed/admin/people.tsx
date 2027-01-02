@@ -52,6 +52,7 @@ import {
   signOutPersonMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import {
   createWindowsMachineMutationOptions,
   windowsMachinesQueryOptions,
@@ -268,7 +269,14 @@ function PeoplePage() {
           value={search}
         />
 
-        {people.isPending ? null : people.error ? (
+        {people.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading people"
+            read={people}
+            said="Couldn't load people. Try again in a moment."
+          />
+        ) : people.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               people.error,
