@@ -1,5 +1,4 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { PageCard } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -21,6 +20,7 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { queryClient } from "@/query-client";
+import { useBackToProactivity } from "./in-panel";
 
 /** As long as the API takes them (`CreateCheckInRequest`). */
 const SUBJECT_MAX = 120;
@@ -29,20 +29,18 @@ const FOCUS_MAX = 1000;
 /**
  * Add focus: one thing this Bot watches, in the person's words, and what to look for there. It
  * becomes a proactive check of the Bot, made in the person's own conversation with it, and looks as
- * often as the Bot's other focuses. On save, back to the Proactivity tab, where it is listed.
+ * often as the Bot's other focuses. On save, back to Proactivity (its tab, or the panel's page, as
+ * in-panel.tsx has it), where it is listed.
  */
 export function AddFocusScreen({ agent }: { agent: AgentProfile }) {
   const id = useId();
-  const navigate = useNavigate();
   const settings = useQuery(proactiveSettingsQueryOptions());
   const add = useMutation(addFocusMutationOptions(queryClient));
   const [subject, setSubject] = useState("");
   const [focus, setFocus] = useState("");
   const checks = botChecks(settings.data, agent.id);
-  const back = {
-    params: { agentId: agent.id },
-    to: "/bots/$agentId/proactivity",
-  } as const;
+  // Back to Proactivity: its tab today, the panel's Back in the new design.
+  const back = useBackToProactivity(agent.id);
   return (
     <form
       onSubmit={(event) => {
@@ -56,18 +54,14 @@ export function AddFocusScreen({ agent }: { agent: AgentProfile }) {
               ? { intervalMinutes: ownInterval(checks) }
               : {}),
           },
-          { onSuccess: () => void navigate(back) },
+          { onSuccess: back.go },
         );
       }}
     >
       <PageCard
         footer={
           <>
-            <Button
-              render={(props) => <Link {...back} {...props} />}
-              size="sm"
-              variant="outline"
-            >
+            <Button {...back.button} size="sm" variant="outline">
               Cancel
             </Button>
             <Button

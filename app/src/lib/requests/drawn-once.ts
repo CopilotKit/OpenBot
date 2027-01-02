@@ -1,5 +1,6 @@
 import { readTaskReport } from "@openbot/shared/orchestration";
 import { createContext, useContext, useMemo, useRef } from "react";
+import { liveCardKey } from "@/lib/requests/live-cards";
 import type { BotRequest } from "@/lib/requests/queries";
 
 /*
@@ -19,6 +20,65 @@ import type { BotRequest } from "@/lib/requests/queries";
  * `workDock`, from channel-chat.tsx); everything drawn inside reads it here. A group's Bot lines, drawn
  * by the group itself, are told the same by group-chat.tsx. One rule, read in one place.
  */
+
+/**
+ * WHERE ONE WAITING REQUEST TAKES ITS ANSWER: ONE SURFACE, PICKED BY ONE RULE.
+ *
+ * Every kind of request (an approval, a question, a card's choice or form, a run paused at its limit,
+ * a connected Bot's own interrupt) reads this, live and after a reload alike, so no two surfaces ever
+ * offer live answers to the same request:
+ * - `closed`: the server closed it (answered, stopped, moved past). Nothing offers an answer; the
+ *   transcript draws how it closed.
+ * - `dock`: the dock is in charge and lists it. Only the dock offers its answers; the transcript draws
+ *   at most a way to it.
+ * - `here`: no dock in charge of it (the old design, an older server, a wait the server doesn't list
+ *   yet). The transcript's own card offers the answers, as it always did.
+ *
+ * Found by dogfooding with a stock AG-UI Bot: its question was drawn twice, the conversation's notice
+ * and the dock's card each with live Allow and Don't allow, and after a Stop the notice kept offering
+ * an answer the server had already closed.
+ */
+export type AnswerSurface = "closed" | "dock" | "here";
+
+export function answerSurface({
+  closed,
+  dockInCharge,
+}: {
+  /** The server says it no longer waits. */
+  closed: boolean;
+  /** A dock is in charge of this conversation and lists this request. */
+  dockInCharge: boolean;
+}): AnswerSurface {
+  if (closed) return "closed";
+  return dockInCharge ? "dock" : "here";
+}
+
+/**
+ * The request the dock lists for what a transcript surface draws, by the key its card is offered
+ * under (`liveCardKey`: its tool call, or a Bot's own interrupt's id), in this conversation.
+ */
+export function dockRequestFor(
+  dock: WorkDock | null,
+  key: string | null | undefined,
+): BotRequest | undefined {
+  if (!dock || !key) return undefined;
+  return dock.requests.find((request) => liveCardKey(request) === key);
+}
+
+/**
+ * Where what a transcript draws under `key` takes its answer (`answerSurface`), with the dock's request
+ * for it when the dock is the one.
+ */
+export function useAnswerSurface(
+  key: string | null | undefined,
+  closed = false,
+): { surface: AnswerSurface; request: BotRequest | undefined } {
+  const request = dockRequestFor(useWorkDock(), key);
+  return {
+    surface: answerSurface({ closed, dockInCharge: request !== undefined }),
+    request,
+  };
+}
 
 /** What a conversation's dock gives what its transcript draws. */
 export type WorkDock = {

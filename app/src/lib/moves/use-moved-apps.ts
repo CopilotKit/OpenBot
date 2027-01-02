@@ -15,6 +15,7 @@ import {
   dismissNoticeMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { appsToReconnect, importedApps } from "./imported-apps";
 import {
@@ -90,13 +91,13 @@ export function useMovedApps() {
   // Settled once the deployment has answered (an answer that failed reads as not hosted, as every
   // capability does) and, where it takes moves, the moves have.
   const ready =
-    !capabilities.isPending &&
+    readSettled(capabilities) &&
     (!takesMoves || imports.isSuccess) &&
     assistantImports.isSuccess &&
     (!any ||
       (connections.isSuccess &&
         cloudApps.isSuccess &&
-        (catalogue.isSuccess || catalogue.isError) &&
+        readSettled(catalogue) &&
         (preferences.isSuccess || preferences.isError)));
   const apps: MovedApp[] = ready
     ? movedAppsInView(

@@ -1,5 +1,11 @@
 import { heldAnnouncement } from "@openbot/shared/affirmation-words";
 import {
+  type DockItem,
+  dockPaging,
+  dockReducer,
+  EMPTY_DOCK,
+} from "@openbot/shared/dock-order";
+import {
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -71,12 +77,6 @@ import {
   rememberSelection,
   replyDraftKey,
 } from "@/lib/requests/dock-memory";
-import {
-  type DockItem,
-  dockPaging,
-  dockReducer,
-  EMPTY_DOCK,
-} from "@/lib/requests/dock-order";
 import {
   isCardLive,
   liveCardKey,
@@ -738,7 +738,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * AFTER A DECISION, THE NEXT REQUEST TAKES ITS PLACE, AND THE FOCUS GOES WITH IT (R48, the design's
    * `bind`: a focused dock whose focused control is gone focuses what it shows now). The order already
    * puts the next request in the answered one's slot, wraps to the first at the end, prefers one
-   * waiting to one saved for Later, and folds when only Later is left (`dock-order.ts`); here the
+   * waiting to one saved for Later, and folds when only Later is left (`shared/dock-order.ts`); here the
    * person's focus follows: to what the dock shows now, its heading first, never an answer. With none
    * left the dock closes, and the focus goes to the message box, as the design's `decide` sends it,
    * except on a touch screen, where that would raise the keyboard unasked.

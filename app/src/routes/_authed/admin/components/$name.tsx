@@ -62,6 +62,7 @@ import {
 } from "@/lib/components/queries";
 import { RENDERABLE_NAMES } from "@/lib/copilot/gallery-registry";
 import { failureSaid, loadFailure, loadFailureText } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 const BOTS_FAILED = "Couldn't load your Bots. Try again in a moment.";
@@ -129,11 +130,22 @@ function RouteComponent() {
   const component = components.data?.find((entry) => entry.name === name);
 
   /*
-   * Pending first and drawing nothing: there is no loading placeholder in this app, and the
-   * alternative here is worse than a blank — "no such component" while the list is still in flight
-   * says something false about a component that is about to appear.
+   * Pending first, never "no such component" while the list is still in flight: that says something
+   * false about a component that is about to appear. Loading after a moment, and the failure
+   * offline or while it is asked again.
    */
-  if (components.isPending) return null;
+  if (components.isPending)
+    return (
+      <PageShell backButton={BACK} title="Components">
+        <NotReadYet
+          className="mt-8"
+          loading="Loading components"
+          read={components}
+          rows={3}
+          said="Couldn't load components. Try again in a moment."
+        />
+      </PageShell>
+    );
 
   if (components.error) {
     return (

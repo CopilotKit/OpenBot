@@ -254,8 +254,8 @@ test("sent from home, left before it was made, and come back to: the conversatio
 });
 
 test("sent from a Bot's own box, its words are gone when the box is opened again", async () => {
-  // Drafts are kept per person; with nobody signed in nothing is kept, and there is nothing to test.
-  appQueryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  // Drafts are kept per person: the one signed in for every test (signedInForEachTest, above). Never
+  // a second person: one answered as signed in forgets the page (lib/auth/person-change.ts).
   const made: string[] = [];
   answer = async (url, init) => {
     if (url === CONVERSATIONS_PATH && init?.method === "POST") {

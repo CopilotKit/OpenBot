@@ -223,8 +223,11 @@ test("while it searches, nothing is drawn but the search; with nothing found, it
   expect(searching.dataset.state).toBe("running");
   expect(within(searching).getByText("Searching connectors")).toBeTruthy();
   expect(within(searching).queryByRole("list")).toBeNull();
-  // Nothing is read for a call still under way.
-  expect(asked).toEqual([]);
+  // No connector is read for a call still under way. (What the deployment offers is the app's own
+  // read, made for every card and screen, not this card's.)
+  expect(
+    asked.filter((url) => !url.pathname.endsWith("/deployment")).map(String),
+  ).toEqual([]);
   cleanup();
 
   const none = draw(

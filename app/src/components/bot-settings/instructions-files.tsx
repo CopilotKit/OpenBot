@@ -58,6 +58,7 @@ import {
 } from "@/lib/bot-determined/queries";
 import { saveFile } from "@/lib/downloads";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import {
   BOT_SETTINGS_PANEL,
@@ -94,6 +95,9 @@ export function useSeesBotFiles(bot: AgentProfile): boolean {
  * A skill saved here that other Bots shared came back as this Bot's own copy, under a slug of its
  * own. Pages opened on the old slug follow it here, so Back lands on the copy.
  */
+const FILES_LOADING = "Loading this Bot's files";
+const FILES_UNREAD = "Couldn't load this Bot's files. Try again in a moment.";
+
 const movedSkills = new Map<string, string>();
 
 function noteMoved(botId: string, was: string, now: string) {
@@ -248,7 +252,16 @@ function FilesGroup({ bot, at }: { bot: AgentProfile; at: BotAt }) {
             />
           ) : null}
         </>
-      ) : null}
+      ) : (
+        <NotReadYet
+          className="bot-settings-refused"
+          loading={FILES_LOADING}
+          read={folder}
+          rows={2}
+          said={FILES_UNREAD}
+          saidElsewhere
+        />
+      )}
     </div>
   );
 }
@@ -338,7 +351,16 @@ function InstructionsFile({ bot }: { bot: AgentProfile }) {
         {failureSaid(folder.error)}
       </p>
     );
-  if (!folder.data) return null;
+  if (!folder.data)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading={FILES_LOADING}
+        read={folder}
+        rows={2}
+        said={FILES_UNREAD}
+      />
+    );
   const instructions = folder.data.instructions;
   const changed = draft !== null && draft !== instructions.text;
 
@@ -460,7 +482,16 @@ function SkillFiles({
         {failureSaid(folder.error)}
       </p>
     );
-  if (!folder.data) return null;
+  if (!folder.data)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading={FILES_LOADING}
+        read={folder}
+        rows={2}
+        said={FILES_UNREAD}
+      />
+    );
   const skill = skillAt(folder.data, slug);
   if (!skill)
     return (
@@ -530,7 +561,16 @@ function SkillFile({
         {failureSaid(folder.error)}
       </p>
     );
-  if (!folder.data) return null;
+  if (!folder.data)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading={FILES_LOADING}
+        read={folder}
+        rows={2}
+        said={FILES_UNREAD}
+      />
+    );
   const skill = skillAt(folder.data, slug);
   const file = skill?.files.find((one) => one.path === path);
   if (!skill || !file)
@@ -672,7 +712,15 @@ function SkillFileView({
         {skillMeta(skill, file, shape === "pdf" ? pages : null, viewerId)}
       </p>
       <FileBody>
-        {content.isPending ? null : content.error ? (
+        {content.isPending ? (
+          <NotReadYet
+            className="bot-settings-refused"
+            loading="Loading this file"
+            read={content}
+            rows={3}
+            said="Couldn't load this file. Try again in a moment."
+          />
+        ) : content.error ? (
           <p className="bot-settings-refused" role="alert">
             {failureSaid(content.error)}
           </p>

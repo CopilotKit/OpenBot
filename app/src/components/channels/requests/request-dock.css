@@ -346,12 +346,14 @@
 /*
  * A CARD TALLER THAN THE DOCK'S ROOM KEEPS ITS ANSWERS IN VIEW. The card sits in its bounded box above
  * the pager, as the design's does. What the card says (its question, the Bot's words, a tool's body
- * such as a list of jobs or a before and after, Keep going?'s summary and findings, a questionnaire's
- * questions) is the part that gives way: it scrolls in the room left, while the answers (Allow and
- * Deny, a question's choices and Write a reply, Add a source, Keep going?'s button, Send answers) keep
- * their size below it, on a phone or a laptop, light or dark. Actions stay in place while the content
- * above them scrolls, as dialogs do. Nothing is painted over the dock's glass, and a card that fits is
- * drawn exactly as before.
+ * such as a list of jobs or a before and after, Keep going?'s summary and findings) is the only part
+ * that gives way: it scrolls in the room left, while every control (Allow and Deny, a question's
+ * choices and Write a reply, Add a source, Keep going?'s answers and button, a question in parts'
+ * choices, Other, its field, Back, Next and Send answers) keeps its whole size below it, never under
+ * a fade, on a phone or a laptop, light or dark. Actions stay in place while the content above them
+ * scrolls, as dialogs do. Where the controls need more than the room, the room grows to hold them
+ * (lib/requests/dock-room.ts, the phone's rule too). Nothing is painted over the dock's glass, and a
+ * card that fits is drawn exactly as before.
  */
 .request-dock .rd-contents:has(> .rd-card) {
   display: flex;
@@ -378,10 +380,7 @@
   flex: none;
 }
 
-.request-dock
-  .rd-card
-  > .rd-decision
-  > :is(.rd-said, .run-limit, [data-slot="questionnaire"]) {
+.request-dock .rd-card > .rd-decision > :is(.rd-said, .run-limit) {
   flex: 0 1 auto;
   min-height: 0;
 }
@@ -414,35 +413,24 @@
  * design's `--edge-mask` as the Bot rail draws it (lib/edge-fades.ts sets `data-more-above` and
  * `data-more-below`). It is a mask, not a paint, so it is right on the glass in light and dark, and a
  * body that fits, or is scrolled to its end, is drawn exactly as before. Every scrolling body of a
- * card: what it says, Keep going?'s summary and findings, each part of a questionnaire.
+ * card, and only what a card says: its words, Keep going?'s summary and findings. A control never
+ * scrolls, so no fade ever crosses one.
  */
 .request-dock
-  :is(
-    .rd-said,
-    .run-limit-said,
-    .run-limit-found,
-    [data-slot="questionnaire-item"]
-  )[data-more-above] {
+  :is(.rd-said, .run-limit-said, .run-limit-found)[data-more-above] {
   --fade-top: 18px;
 }
 
 .request-dock
-  :is(
-    .rd-said,
-    .run-limit-said,
-    .run-limit-found,
-    [data-slot="questionnaire-item"]
-  )[data-more-below] {
+  :is(.rd-said, .run-limit-said, .run-limit-found)[data-more-below] {
   --fade-bottom: 22px;
 }
 
 .request-dock
-  :is(
-    .rd-said,
-    .run-limit-said,
-    .run-limit-found,
-    [data-slot="questionnaire-item"]
-  ):is([data-more-above], [data-more-below]) {
+  :is(.rd-said, .run-limit-said, .run-limit-found):is(
+    [data-more-above],
+    [data-more-below]
+  ) {
   /* A mask reads only how opaque each stop is, so it is written in keywords, never a colour. */
   --edge-mask: linear-gradient(
     to bottom,

@@ -74,6 +74,7 @@ import {
 import { useReadOnly } from "@/lib/licence/read-only";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { useSwapPress } from "@/lib/swap-press";
 import { cn } from "@/lib/utils";
 import { onAppleMobile } from "@/lib/web-push/browser";
 import { Button } from "../../ui/button";
@@ -3172,13 +3173,22 @@ function MessageBox({
     "rounded-full p-0",
     compact ? "size-8 self-end" : "size-7",
   );
+  /*
+   * SEND TURNS INTO STOP IN THE SAME PLACE once the Bot starts on what was sent, and back once it ends: the second click
+   * of a double click on Send stopped the Bot it had just started. One gate for the place (lib/swap-press.ts): a press
+   * in the second after it turned is ignored, and Stop says it is not ready yet.
+   */
+  const primaryGate = useSwapPress(
+    canStop ? "stop" : callAction ? "call" : "send",
+  );
   const primaryAction = canStop ? (
     <Button
       aria-label="Stop the Bot"
       className={actionClassName}
       data-slot="composer-stop"
       data-testid="composer-stop"
-      onClick={onStop}
+      {...primaryGate.button}
+      onClick={() => onStop && primaryGate.press(onStop)}
       size="icon"
       type="button"
     >
@@ -3213,6 +3223,8 @@ function MessageBox({
       }
       data-slot="composer-send"
       disabled={!canSend}
+      // A click of Send is a press of this place: the Stop it turns into waits out the rest of a double click.
+      onClick={primaryGate.pressed}
       size={sendingAnswer && !onGlass ? "sm" : "icon"}
       type="submit"
     >

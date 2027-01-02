@@ -23,6 +23,7 @@ import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { unavailableSaid } from "@/lib/load-failure";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
+import { readSettled } from "@/lib/settled-read";
 
 /**
  * How OpenBot reaches its AI provider (getAiConnection), and whether the Desktop window this page
@@ -199,9 +200,9 @@ export function useOwnAiConnections(): OwnAiConnections | null | undefined {
     ...aiConnectionsQueryOptions("personal"),
     enabled: available,
   });
-  if (personal.isPending) return undefined;
+  if (!readSettled(personal)) return undefined;
   if (!personal.data || !available) return null;
-  if (list.isPending) return undefined;
+  if (!readSettled(list)) return undefined;
   const own = list.data ?? null;
   return {
     personal: personal.data,

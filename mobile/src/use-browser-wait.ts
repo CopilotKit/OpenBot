@@ -9,6 +9,7 @@ import type { ComputerControl } from "./api/generated/model";
 import { type BrowserWait, browserWaitOf, type WaitStep } from "./browser-wait";
 import { KINDS } from "./queries";
 import { queryClient } from "./query-client";
+import { pressSaid } from "./unsent";
 
 /**
  * A Bot's computer's control state, under the key the Computer screen reads it by (app/computer.tsx), so the two share
@@ -71,11 +72,7 @@ export function useBrowserWaits(
         await cancelComputerControl(ORGANIZATION_ID, botId, { requestId }),
       );
     } catch (failure) {
-      setProblem(
-        failure instanceof Error && failure.message
-          ? failure.message
-          : "Couldn't cancel the request. Try again.",
-      );
+      setProblem(pressSaid(failure, "Couldn't cancel the request. Try again."));
       void queryClient.invalidateQueries({ queryKey: controlKey(botId) });
     } finally {
       setCancelling(false);

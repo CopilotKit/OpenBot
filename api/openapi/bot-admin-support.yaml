@@ -259,7 +259,7 @@ components:
           $ref: '#/components/schemas/SupportAccessDuration'
           deprecated: true
           x-deprecation-date: 2026-12-31
-          x-sunset: 2028-01-01
+          x-sunset: 2028-07-01
           description: >-
             Deprecated. Send expiresAt instead. How long from now support
             access stays on: 4 hours, 24 hours or 7 days.

@@ -5,7 +5,8 @@
  * there is written into mobile/src/shared-copy/ by this script and committed, as the color scheme's copies are
  * (tokens/generate.ts). Never edit a copy: change shared/ and run `bun run mobile:shared`.
  * mobile/tests/tool-name-copy.test.ts and mobile/tests/ai-providers-copy.test.ts fail when a copy isn't, byte for
- * byte, what this script would write now.
+ * byte, what this script would write now, and `bun run mobile:shared:check` (mobile/tests/shared-copy-fresh.test.ts in
+ * CI) fails on any file in the folder that isn't, including one that nothing writes.
  *
  * - tool-name.js: `readToolName`, a tool call's name in words ("Asking you", "Asked you"),
  *   `researchRoleOfToolName`, whether a call searches the web or reads pages, and `readConnectPrompt` and
@@ -83,6 +84,10 @@
  *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
  * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
  *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
+ * - dock-order.ts: shared/dock-order.ts, word for word, so the decision dock on the phone shows the requests waiting,
+ *   and in the order, the web app's dock does, and keeps what the person picked as it does. The phone kept a hand
+ *   copy, which fell behind each time the web's rule changed: it had neither the person's pick nor the order a
+ *   reopened chat remembers (2 Jan 2027).
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -93,9 +98,11 @@
  * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
  *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
  *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
- *   job, so an ended one kept its Bot driving with no line saying how it ended.
- * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
- *   reads on the phone as in the web app, on its row and in its subthread.
+ *   job, so an ended one kept its Bot driving with no line saying how it ended. It also says where a job stands
+ *   (`jobStanding`, held by the person who took it over above all) on the phone's Inbox and Activity as on every
+ *   web surface. Each read its status, and a held job said Working there while its thread said the person had it.
+ * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish),
+ *   and that the person took it over, reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -157,11 +164,15 @@
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
+ * - way-back.ts: shared/way-back.ts, word for word, so a conversation's Back on the phone goes where the web app's
+ *   goes: its first Bot the reader can use, else where they came from, never a Bot they can't use. A member of a
+ *   shared conversation whose Bots were all the owner's had no way back on the web, and the phone named the owner's Bot.
  * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
  *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { PROVIDER_BRANDS } from "../shared/ai-provider-brands";
@@ -204,6 +215,7 @@ export const COPIED = [
   "conversation-state.ts",
   "conversation-title.ts",
   "coordinator.ts",
+  "dock-order.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
   "held-for.ts",
@@ -230,11 +242,14 @@ export const COPIED = [
   "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
+  "swap-press.ts",
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
+  "turn-stopped.ts",
   "unsent-words.ts",
   "unread.ts",
+  "way-back.ts",
   "web-address.ts",
 ] as const;
 
@@ -338,26 +353,79 @@ const TOOL_NAME_ENTRY = [
   "",
 ];
 
-async function writeToolName() {
-  await writeFile(join(out, "tool-name.js"), await toolNameFile());
-  console.log("Wrote mobile/src/shared-copy/tool-name.js");
-}
+/**
+ * The files in mobile/src/shared-copy/ kept by hand, never written by this script, each with why. Everything else in
+ * the folder is this script's.
+ */
+export const KEPT_BY_HAND: Readonly<Record<string, string>> = {
+  "tool-name.d.ts":
+    "the types of what tool-name.js exports, which a bundle doesn't carry",
+};
 
-async function writeAiProviders() {
+/** Every file this script writes, by its path in mobile/src/shared-copy/, with what it holds. */
+export async function generatedFiles(): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  files.set("tool-name.js", await toolNameFile());
   for (const file of COPIED) {
-    const source = await readFile(join(root, "shared", file), "utf8");
     // A file in a folder of shared/ (the templates) keeps its folder, so its imports still reach.
-    await mkdir(dirname(join(out, file)), { recursive: true });
-    await writeFile(join(out, file), copiedFile(file, source));
-    console.log(`Wrote mobile/src/shared-copy/${file}`);
+    files.set(
+      file,
+      copiedFile(file, await readFile(join(root, "shared", file), "utf8")),
+    );
   }
-  await writeFile(join(out, "ai-provider-marks.ts"), await marksFile());
-  console.log("Wrote mobile/src/shared-copy/ai-provider-marks.ts");
+  files.set("ai-provider-marks.ts", await marksFile());
+  return files;
 }
 
-// Run as a script (`bun run mobile:shared`); imported by the copy's test, it writes nothing.
+/** Every file in mobile/src/shared-copy/ now, by its path there. */
+export function committedFiles(): string[] {
+  return [...new Bun.Glob("**/*").scanSync({ cwd: out })].sort();
+}
+
+/**
+ * What differs between the copies as committed and as this script writes them now: a copy that isn't what shared/
+ * says today, one never written, and a file nobody generates or keeps by hand. Empty when the copies are fresh.
+ */
+export async function staleCopies(): Promise<string[]> {
+  const fresh = await generatedFiles();
+  const problems: string[] = [];
+  for (const [file, text] of fresh) {
+    const path = join(out, file);
+    if (!existsSync(path)) problems.push(`${file} is missing`);
+    else if ((await readFile(path, "utf8")) !== text)
+      problems.push(`${file} is out of date`);
+  }
+  for (const file of committedFiles()) {
+    if (!fresh.has(file) && !(file in KEPT_BY_HAND)) {
+      problems.push(
+        `${file} is in the folder, but nothing writes it and it isn't kept by hand`,
+      );
+    }
+  }
+  return problems;
+}
+
+// Run as a script: `bun run mobile:shared` writes the copies; `bun run mobile:shared:check` writes nothing and fails
+// when a committed copy isn't what this script would write now. Imported by the copy tests, it does neither.
 if (import.meta.main) {
-  await mkdir(out, { recursive: true });
-  await writeToolName();
-  await writeAiProviders();
+  if (process.argv.includes("--check")) {
+    const problems = await staleCopies();
+    if (problems.length > 0) {
+      for (const problem of problems)
+        console.error(`mobile/src/shared-copy/${problem}`);
+      console.error(
+        "The phone's copies of shared/ are stale: run `bun run mobile:shared` and commit the result.",
+      );
+      process.exit(1);
+    }
+    console.log(
+      "The phone's copies of shared/ are what the generator writes now.",
+    );
+  } else {
+    for (const [file, text] of await generatedFiles()) {
+      await mkdir(dirname(join(out, file)), { recursive: true });
+      await writeFile(join(out, file), text);
+      console.log(`Wrote mobile/src/shared-copy/${file}`);
+    }
+  }
 }

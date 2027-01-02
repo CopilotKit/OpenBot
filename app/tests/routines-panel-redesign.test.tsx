@@ -171,6 +171,10 @@ function serving({
       checkIns: [CHECK_IN],
     });
     if (lists) return lists;
+    // The person has no coordinator of their own, as the server answers then. The routines list
+    // waits on this read to know which Bot is the coordinator (lib/chief-of-staff/coordinator.ts).
+    if (path === "/api/v2/organizations/default/people/me/chief-of-staff")
+      return Response.json({ chiefOfStaff: null, off: null });
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
 }
@@ -398,15 +402,17 @@ test("Routines and its old addresses opened from outside open Home with the pane
   await opensFromOutside(`/routines/schedules/${ROUTINE.id}`, "Routine");
 });
 
-test("a proactive check's address opens its Bot's Proactivity in the panel", async () => {
+test("a proactive check's address opens the check's own page over its Bot's Proactivity in the panel", async () => {
   serving();
   document.documentElement.setAttribute("data-redesign", "");
   const { view, router } = await draw(`/routines/check-ins/${CHECK_IN.id}`);
-  await view.findByRole("complementary", { name: "Proactivity" });
+  await view.findByRole("complementary", { name: "Proactive check" });
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({
       panel: "proactivity",
       panelBot: BOT.id,
+      panelView: "focus",
+      panelItem: CHECK_IN.id,
     }),
   );
   expect(router.state.location.pathname).toBe("/");

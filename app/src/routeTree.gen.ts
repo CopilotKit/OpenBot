@@ -224,6 +224,7 @@ import { Route as AuthedSettingsNotificationsChecksBotsRouteImport } from './rou
 import { Route as AuthedSettingsNotificationsChecksConnectionsRouteImport } from './routes/_authed/settings/notifications_.checks_.connections'
 import { Route as AuthedSettingsNotificationsChecksFrequencyRouteImport } from './routes/_authed/settings/notifications_.checks_.frequency'
 import { Route as AuthedSettingsNotificationsChecksInstructionsRouteImport } from './routes/_authed/settings/notifications_.checks_.instructions'
+import { Route as AuthedSettingsNotificationsChecksMadeRouteImport } from './routes/_authed/settings/notifications_.checks_.made'
 import { Route as AuthedSettingsOrganizationMembersPersonIdRouteImport } from './routes/_authed/settings/organization_.members.$personId'
 import { Route as AuthedSettingsProvidersProviderChangeRouteImport } from './routes/_authed/settings/providers_.$provider_.change'
 import { Route as AuthedAppBotAdminBotIdConnectorsNewRouteImport } from './routes/_authed/_app/bot-admin.$botId.connectors_.new'
@@ -1427,6 +1428,12 @@ const AuthedSettingsNotificationsChecksInstructionsRoute =
     path: '/notifications/checks/instructions',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsNotificationsChecksMadeRoute =
+  AuthedSettingsNotificationsChecksMadeRouteImport.update({
+    id: '/notifications_/checks_/made',
+    path: '/notifications/checks/made',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
 const AuthedSettingsOrganizationMembersPersonIdRoute =
   AuthedSettingsOrganizationMembersPersonIdRouteImport.update({
     id: '/organization_/members/$personId',
@@ -1751,6 +1758,7 @@ export interface FileRoutesByFullPath {
   '/settings/notifications/checks/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
   '/settings/notifications/checks/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
   '/settings/notifications/checks/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
+  '/settings/notifications/checks/made': typeof AuthedSettingsNotificationsChecksMadeRoute
   '/settings/organization/members/$personId': typeof AuthedSettingsOrganizationMembersPersonIdRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
@@ -1980,6 +1988,7 @@ export interface FileRoutesByTo {
   '/settings/notifications/checks/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
   '/settings/notifications/checks/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
   '/settings/notifications/checks/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
+  '/settings/notifications/checks/made': typeof AuthedSettingsNotificationsChecksMadeRoute
   '/settings/organization/members/$personId': typeof AuthedSettingsOrganizationMembersPersonIdRoute
   '/settings/providers/$provider/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/bot-admin/$botId': typeof AuthedAppBotAdminBotIdIndexRoute
@@ -2217,6 +2226,7 @@ export interface FileRoutesById {
   '/_authed/settings/notifications_/checks_/connections': typeof AuthedSettingsNotificationsChecksConnectionsRoute
   '/_authed/settings/notifications_/checks_/frequency': typeof AuthedSettingsNotificationsChecksFrequencyRoute
   '/_authed/settings/notifications_/checks_/instructions': typeof AuthedSettingsNotificationsChecksInstructionsRoute
+  '/_authed/settings/notifications_/checks_/made': typeof AuthedSettingsNotificationsChecksMadeRoute
   '/_authed/settings/organization_/members/$personId': typeof AuthedSettingsOrganizationMembersPersonIdRoute
   '/_authed/settings/providers_/$provider_/change': typeof AuthedSettingsProvidersProviderChangeRoute
   '/_authed/_app/bot-admin/$botId/': typeof AuthedAppBotAdminBotIdIndexRoute
@@ -2452,6 +2462,7 @@ export interface FileRouteTypes {
     | '/settings/notifications/checks/connections'
     | '/settings/notifications/checks/frequency'
     | '/settings/notifications/checks/instructions'
+    | '/settings/notifications/checks/made'
     | '/settings/organization/members/$personId'
     | '/settings/providers/$provider/change'
     | '/bot-admin/$botId/'
@@ -2681,6 +2692,7 @@ export interface FileRouteTypes {
     | '/settings/notifications/checks/connections'
     | '/settings/notifications/checks/frequency'
     | '/settings/notifications/checks/instructions'
+    | '/settings/notifications/checks/made'
     | '/settings/organization/members/$personId'
     | '/settings/providers/$provider/change'
     | '/bot-admin/$botId'
@@ -2917,6 +2929,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/notifications_/checks_/connections'
     | '/_authed/settings/notifications_/checks_/frequency'
     | '/_authed/settings/notifications_/checks_/instructions'
+    | '/_authed/settings/notifications_/checks_/made'
     | '/_authed/settings/organization_/members/$personId'
     | '/_authed/settings/providers_/$provider_/change'
     | '/_authed/_app/bot-admin/$botId/'
@@ -4460,6 +4473,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsNotificationsChecksInstructionsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/notifications_/checks_/made': {
+      id: '/_authed/settings/notifications_/checks_/made'
+      path: '/notifications/checks/made'
+      fullPath: '/settings/notifications/checks/made'
+      preLoaderRoute: typeof AuthedSettingsNotificationsChecksMadeRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/organization_/members/$personId': {
       id: '/_authed/settings/organization_/members/$personId'
       path: '/organization/members/$personId'
@@ -4804,6 +4824,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsNotificationsChecksConnectionsRoute: typeof AuthedSettingsNotificationsChecksConnectionsRoute
   AuthedSettingsNotificationsChecksFrequencyRoute: typeof AuthedSettingsNotificationsChecksFrequencyRoute
   AuthedSettingsNotificationsChecksInstructionsRoute: typeof AuthedSettingsNotificationsChecksInstructionsRoute
+  AuthedSettingsNotificationsChecksMadeRoute: typeof AuthedSettingsNotificationsChecksMadeRoute
   AuthedSettingsOrganizationMembersPersonIdRoute: typeof AuthedSettingsOrganizationMembersPersonIdRoute
   AuthedSettingsProvidersProviderChangeRoute: typeof AuthedSettingsProvidersProviderChangeRoute
   AuthedSettingsImportsImportIdProjectsBotIdRoute: typeof AuthedSettingsImportsImportIdProjectsBotIdRoute
@@ -4878,6 +4899,8 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
     AuthedSettingsNotificationsChecksFrequencyRoute,
   AuthedSettingsNotificationsChecksInstructionsRoute:
     AuthedSettingsNotificationsChecksInstructionsRoute,
+  AuthedSettingsNotificationsChecksMadeRoute:
+    AuthedSettingsNotificationsChecksMadeRoute,
   AuthedSettingsOrganizationMembersPersonIdRoute:
     AuthedSettingsOrganizationMembersPersonIdRoute,
   AuthedSettingsProvidersProviderChangeRoute:

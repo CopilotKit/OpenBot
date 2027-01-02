@@ -61,7 +61,12 @@ export const Route = createFileRoute("/_authed/admin/")({
           deploymentCapabilitiesQueryOptions().queryKey,
         );
         return [
-          ...(asksForManagement({ isPending: false, data: capabilities })
+          // Settled: the deciding reads above are in, answered or failed.
+          ...(asksForManagement({
+            status: capabilities === undefined ? "error" : "success",
+            isFetched: true,
+            data: capabilities,
+          })
             ? [managementQueryOptions()]
             : []),
           ...(asksForOpenBotUpdate(capabilities, user?.role)

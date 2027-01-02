@@ -18,6 +18,7 @@ import type { AssistantImport } from "@/lib/api/generated/model";
 import { importListQueryOptions } from "@/lib/imports/queries";
 import { importDate, importTitle, statusSaid } from "@/lib/imports/words";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 
 /** An import's source on its row's tile: the assistant's mark, or a plain import glyph. */
 export function ImportMark({
@@ -68,7 +69,18 @@ function ImportRow({ one }: { one: AssistantImport }) {
  */
 export function ImportsSection() {
   const imports = useQuery(importListQueryOptions());
-  if (imports.isPending) return null;
+  // Not drawn with no imports, so nothing while on its way; unreadable says so instead.
+  if (imports.isPending)
+    return valueUnknown(imports) ? (
+      <PageSection title="Your imports">
+        <NotReadYet
+          className="mt-2"
+          loading="Loading your imports"
+          read={imports}
+          said="Couldn't load your imports. Try again in a moment."
+        />
+      </PageSection>
+    ) : null;
   if (imports.error)
     return (
       <PageSection title="Your imports">
