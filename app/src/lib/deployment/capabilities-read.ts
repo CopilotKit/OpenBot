@@ -28,12 +28,18 @@ export function useDeploymentCapabilities() {
   const { status, isFetching, error, errorUpdatedAt, refetch } = query;
   /** Failures in a row, and the last one counted, so a render of the same failure counts once. */
   const failures = useRef({ count: 0, counted: 0 });
+  // planned retry: the read's own, each wait doubled (tests/gate-reads-settled.test.ts).
   useEffect(() => {
-    if (status !== "error") {
+    /*
+     * Only an answer ends the run of failures. Asked again with nothing to show, the read is
+     * `pending` until the request settles (lib/settled-read.ts): counted as an answer, every wait was
+     * the first, and the read was asked about every second for as long as it failed.
+     */
+    if (status === "success") {
       failures.current = { count: 0, counted: 0 };
       return;
     }
-    if (isFetching) return;
+    if (status !== "error" || isFetching) return;
     if (failures.current.counted !== errorUpdatedAt)
       failures.current = {
         count: failures.current.count + 1,

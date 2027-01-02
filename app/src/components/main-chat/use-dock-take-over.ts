@@ -2,7 +2,7 @@ import { toast } from "@/components/ui/toast";
 import type { BotRequest } from "@/lib/api/generated/model";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useMainChats } from "@/lib/deployment/queries";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
 import { useTakeOverWork } from "@/lib/main-chat/mutations";
 
@@ -58,7 +58,7 @@ export function useDockTakeOver(channel: AgentChannel): {
       work.takeOver(request.conversationId).catch((error: Error) =>
         toast.add({
           type: failureToastType(error),
-          description: loadFailureText(error, error.message),
+          description: failureWords(error),
         }),
       );
     },
