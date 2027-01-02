@@ -113,9 +113,15 @@ export function NotReadYet({
   loading,
   rows = 1,
   shape = "rows",
+  saidElsewhere = false,
   className,
 }: {
   read: SettingRead;
+  /**
+   * The section already says a failed read in a line of its own (above its rows, beside another
+   * read's): this then says only that it is waiting, offline or being asked again.
+   */
+  saidElsewhere?: boolean;
   /** The section's own "Couldn't load …. Try again in a moment." */
   said: string;
   /** What is loading, read once by a screen reader: "Loading your sessions". */
@@ -134,6 +140,7 @@ export function NotReadYet({
   const waiting =
     !unknown && read.data === undefined && read.fetchStatus === "fetching";
   const shown = useShownAfter(waiting);
+  if (saidElsewhere && read.error) return null;
   if (unknown)
     return <ValueUnknownLine className={className} read={read} said={said} />;
   if (!shown) return null;

@@ -274,7 +274,9 @@ test("a deployment that chose its own container hears nothing about automatic as
   const view = page();
   await view.findByLabelText("Default container ID");
   await waitFor(() =>
-    expect(view.queryByText("Loading Learning settings…")).toBeNull(),
+    expect(
+      view.queryByRole("status", { name: "Loading Learning settings" }),
+    ).toBeNull(),
   );
   expect(view.queryByText("OpenBot assigned", { exact: false })).toBeNull();
   expect(
@@ -973,10 +975,18 @@ describe("reviewing proposed skills", () => {
     await view.findByText("Approval", {}, slow);
     await view.findByText("From people's recordings", {}, slow);
     await view.findByText("Sharing requests", {}, slow);
+    // Each section says so from the first failure, while it is asked again, and still after the last.
     // A server error's own text is never shown: each section says the read's own sentence.
     expect(
       view.getAllByText("Learning settings could not be loaded.").length,
-    ).toBeGreaterThanOrEqual(4);
+    ).toBeGreaterThanOrEqual(3);
+    await waitFor(
+      () =>
+        expect(
+          view.getAllByText("Learning settings could not be loaded.").length,
+        ).toBeGreaterThanOrEqual(4),
+      slow,
+    );
   });
 
   test("Nothing to review is not said while someone's skills could not be read", async () => {

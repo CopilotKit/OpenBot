@@ -23,9 +23,13 @@ import {
   useCoordinatorWords,
 } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 type Choice = "reports" | "direct";
+
+const REPORTS_UNREAD =
+  "Couldn't load who this Bot reports to. Try again in a moment.";
 
 /** The two choices, in the words of the design that is on. */
 function choicesOf(
@@ -58,7 +62,16 @@ export function ReportsToScreen({ agent }: { agent: AgentProfile }) {
   const change = useMutation(
     updateChiefOfStaffCoverageMutationOptions(queryClient),
   );
-  if (state.isPending) return null;
+  if (state.isPending)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading who this Bot reports to"
+        read={state}
+        rows={2}
+        said={REPORTS_UNREAD}
+      />
+    );
   if (state.error)
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">
@@ -91,7 +104,16 @@ export function ReportsToScreen({ agent }: { agent: AgentProfile }) {
         </PageEmpty>
       </PageSection>
     );
-  if (coverage.isPending) return null;
+  if (coverage.isPending)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading who this Bot reports to"
+        read={coverage}
+        rows={2}
+        said={REPORTS_UNREAD}
+      />
+    );
   if (coverage.error)
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">

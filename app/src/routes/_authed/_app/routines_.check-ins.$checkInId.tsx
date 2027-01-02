@@ -18,7 +18,7 @@ export const Route = createFileRoute(
 function CheckInRoute() {
   const { checkInId } = Route.useParams();
   const { agentId } = Route.useSearch();
-  // The new design: its Bot's Proactivity in the side panel (bots-address.tsx).
+  // The new design: its own page over its Bot's Proactivity in the side panel (bots-address.tsx).
   return (
     <OpensInNewDesign>
       <CheckInRoutePage agentId={agentId} checkInId={checkInId} />
