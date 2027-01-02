@@ -31,13 +31,18 @@ function SpendPart({ result }: { result: BotSpendResult }) {
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium text-sm">Spend this month</span>
         <span className="font-medium text-sm tabular-nums">
-          {spendLine(result.spentUsd, result.monthlyLimitUsd)}
+          {spendLine(
+            result.spentUsd,
+            result.monthlyLimitUsd,
+            result.unpricedRequests,
+          )}
         </span>
       </div>
       <SpendBar
         limitUsd={result.monthlyLimitUsd}
         spentUsd={result.spentUsd}
         state={result.state}
+        unpricedRequests={result.unpricedRequests}
       />
       <p
         className={cn(

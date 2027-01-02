@@ -29,7 +29,7 @@ import {
 } from "@/lib/bot-admin/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { organizationBotUsageQueryOptions } from "@/lib/bot-usage/queries";
-import { usd } from "@/lib/bot-usage/words";
+import { spendWords } from "@/lib/bot-usage/words";
 import { loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { BotAdminSidebar, useBotAdminNavigation } from "./bot-admin-sidebar";
@@ -185,13 +185,12 @@ function BotsTable({
     enabled: admin && offered,
   });
   const spendOf = admin
-    ? (botId: string): string =>
-        usage.data
-          ? usd(
-              usage.data.byBot.find((row) => row.botId === botId)
-                ?.estimatedUsd ?? 0,
-            )
-          : ""
+    ? (botId: string): string => {
+        if (!usage.data) return "";
+        const row = usage.data.byBot.find((one) => one.botId === botId);
+        // A Bot that ran only on models with no known price is "Not priced", never $0.00.
+        return spendWords(row?.estimatedUsd ?? 0, row?.unpricedRequests);
+      }
     : undefined;
 
   if (summary.bots.length === 0)

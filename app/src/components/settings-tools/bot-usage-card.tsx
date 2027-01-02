@@ -25,7 +25,7 @@ import {
   count,
   organizationTiles,
   periodLabel,
-  usd,
+  spendWords,
 } from "@/lib/bot-usage/words";
 import { CardLabel } from "./admin-card-parts";
 import type { BotUsageResult } from "./bot-usage-tool-results";
@@ -123,8 +123,11 @@ function OrganizationPart({
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions className="shrink-0">
-                    <span className="font-medium text-sm tabular-nums">
-                      {usd(row.estimatedUsd)}
+                    <span
+                      className="font-medium text-sm tabular-nums"
+                      data-spend
+                    >
+                      {spendWords(row.estimatedUsd, row.unpricedRequests)}
                     </span>
                   </ItemActions>
                 </Item>

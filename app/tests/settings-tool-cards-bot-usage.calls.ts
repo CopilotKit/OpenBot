@@ -58,10 +58,22 @@ export const ORGANIZATION_ANSWER = {
     conversations: ORGANIZATION.conversations,
     people: ORGANIZATION.people,
     spend: ORGANIZATION.spend,
-    byBot: ORGANIZATION.byBot.map((row, index) => ({
-      ...row,
-      name: ["Deal Desk", "Research Assistant"][index] ?? row.botId,
-    })),
+    byBot: [
+      ...ORGANIZATION.byBot.map((row, index) => ({
+        ...row,
+        name: ["Deal Desk", "Research Assistant"][index] ?? row.botId,
+      })),
+      // A Bot that ran only on the organization's own model: no known price.
+      {
+        botId: "payroll",
+        name: "Payroll",
+        conversations: 9,
+        people: 4,
+        estimatedUsd: 0,
+        unpricedRequests: 26,
+        lastActiveAt: ORGANIZATION.byBot[0]?.lastActiveAt ?? ORGANIZATION.to,
+      },
+    ],
   },
   notes: [...NOTES, "6 more Bots ran; they are in the totals."],
   screens: [

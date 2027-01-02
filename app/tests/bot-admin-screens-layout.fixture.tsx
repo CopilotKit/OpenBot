@@ -648,6 +648,7 @@ const answers: Record<string, unknown> = {
         conversations: 912,
         people: 24,
         estimatedUsd: 412.5,
+        unpricedRequests: 0,
         lastActiveAt: ago(0),
       },
       {
@@ -655,7 +656,17 @@ const answers: Record<string, unknown> = {
         conversations: 357,
         people: 9,
         estimatedUsd: 86.25,
+        unpricedRequests: 0,
         lastActiveAt: ago(1),
+      },
+      // Ran only on the organization's own model, which has no known price.
+      {
+        botId: "payroll",
+        conversations: 12,
+        people: 1,
+        estimatedUsd: 0,
+        unpricedRequests: 26,
+        lastActiveAt: ago(2),
       },
     ],
   },

@@ -12,6 +12,8 @@ export type BotSpendResult = {
   name: string;
   monthlyLimitUsd: number | null;
   spentUsd: number;
+  /** Requests this month with no known price (an organization's own models): 0 from an older server. */
+  unpricedRequests: number;
   resetsAt: string;
   state: SpendState;
   screens: { label: string; path: string }[];
@@ -45,6 +47,7 @@ export function botSpendResultOf(
     monthlyLimitUsd:
       typeof monthly === "number" && Number.isFinite(monthly) ? monthly : null,
     spentUsd: amount(limit.spentUsd),
+    unpricedRequests: amount(limit.unpricedRequests),
     resetsAt: text(limit.resetsAt),
     state: spendStateOf(limit.state),
     screens: Array.isArray(output.screens)
