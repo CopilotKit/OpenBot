@@ -1,4 +1,5 @@
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { forgetThePage, keptByThePage } from "@/lib/page-memory";
 import { organizationScopedHash, queryClient } from "@/query-client";
 
 /**
@@ -22,6 +23,23 @@ import { organizationScopedHash, queryClient } from "@/query-client";
  */
 let lastAnswered: string | undefined;
 
+/**
+ * WHOSE THE PAGE'S MEMORY IS: the last person OpenBot answered as signed in here. Another person
+ * answered after them forgets everything the page keeps (`forgetThePage`), as a reload would, however
+ * they came to be signed in. Embedded, the host can switch people with no page load and no sign-out
+ * here: OpenBot renews with the host's assertion, which names the new person, and what the page kept
+ * for the last one (the failed requests a bug report sends, replies waiting to be announced) went on
+ * as the new person's. Nobody answered in between (a session that ran out) is not another person:
+ * the same one renewed keeps what they left.
+ */
+let pageKeptFor: string | undefined =
+  queryClient.getQueryData<AuthenticatedUser | null>(authKeys.currentUser())
+    ?.id || undefined;
+// A page forgotten (a sign-out) keeps nothing of anybody's: the next person starts it afresh.
+keptByThePage(() => {
+  pageKeptFor = undefined;
+});
+
 function isWhoIsSignedIn(queryKey: readonly unknown[]): boolean {
   const [root, which] = authKeys.currentUser();
   return queryKey[0] === root && queryKey[1] === which;
@@ -35,6 +53,11 @@ queryClient.getQueryCache().subscribe((event) => {
       | null
       | undefined;
     lastAnswered = answered?.id || undefined;
+    if (lastAnswered !== undefined) {
+      if (pageKeptFor !== undefined && pageKeptFor !== lastAnswered)
+        forgetThePage();
+      pageKeptFor = lastAnswered;
+    }
     return;
   }
   // Dropped where the person works now: not a move, so nobody is known until the next answer.

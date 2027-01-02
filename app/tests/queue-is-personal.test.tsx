@@ -113,11 +113,9 @@ test("what one person queued in a shared conversation is not on the next person'
   expect(sent).toEqual([]);
   expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 
-  // Back as Ann, her queue is still hers.
+  // Another person signed in forgot the page, as a sign-out does: back as Ann, it starts afresh.
   signIn("person-ann", "Ann Lee");
-  expect(queuedIn(conversationQueueKey(SHARED)).map((m) => m.text)).toEqual([
-    ANNS_WORDS,
-  ]);
+  expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 });
 
 test("with nobody signed in, nothing is queued, in memory or in the tab's storage", () => {
