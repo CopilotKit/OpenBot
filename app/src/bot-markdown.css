@@ -120,6 +120,33 @@
 }
 
 /*
+ * A Bot's words in a card (`card-words`): a question, an approval's words, Keep going?'s summary, a
+ * request for a file. Drawn by the reply's renderer (`GalleryMarkdown`) in the card's own type and
+ * colour, so a line break, a short list and bold read as they do in the chat. Its blocks sit close, as
+ * a card's lines do, and a list keeps its markers in the margin, as the reply's list does. These
+ * outrank Streamdown's own spacing utilities (`space-y-4`, a list's `list-inside`, an item's `py-1`).
+ */
+@layer utilities {
+  .card-words > * {
+    margin-block: 0;
+  }
+
+  .card-words > * + * {
+    margin-block-start: 0.45em;
+  }
+
+  .card-words ul,
+  .card-words ol {
+    list-style-position: outside;
+    padding-inline-start: 1.25em;
+  }
+
+  .card-words li {
+    padding-block: 0.1em;
+  }
+}
+
+/*
  * A code block in a Bot's words, wherever they are drawn (a reply, a document, a card): one surface,
  * its body on the block's own ground and its buttons in the header, not a box in a box. Streamdown
  * draws the block and its parts; these keep its look to ours. A table's look is its own component's

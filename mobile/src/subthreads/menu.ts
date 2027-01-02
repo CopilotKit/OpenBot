@@ -6,8 +6,9 @@
  *
  * The design's row menu (Subthread options on a row): Open subthread, Pin, Rename, Move up and down among the pins, All
  * subthread options, then Archive and Delete. Its bar menu on a subthread: Back to {Bot}, Add people, then Rename, Pin,
- * Move to…, Schedule a routine (Edit routine where one reports here), Bot settings, then Archive, and Delete subthread,
- * or Leave group for somebody who didn't start it.
+ * Move to…, Schedule a routine (Edit routine where one reports here), Bot settings, then Archive, and Delete subthread
+ * (Delete group for a group or a shared conversation, as its question asks), or Leave group for somebody who didn't
+ * start it.
  *
  * What the server allows decides what is drawn (shared/conversation-actions.ts, updateConversation,
  * deleteConversation): Rename and Delete only for the person who started it (`canRename`), Leave in its place for
@@ -15,7 +16,10 @@
  * while a Bot drives it (the design's `human(c)`); Archive only where the server keeps the person's own order.
  */
 import type { MenuAction } from "@expo/ui/community/menu";
-import { mayMoveConversation } from "../shared-copy/conversation-actions";
+import {
+  DELETE_BY_KIND,
+  mayMoveConversation,
+} from "../shared-copy/conversation-actions";
 
 /** The SF Symbols these menus draw. */
 export type MenuImage =
@@ -141,6 +145,11 @@ export type SubthreadMenuInput = {
   routine: boolean;
   /** The server keeps the person's own order, so it archives. */
   archive: boolean;
+  /**
+   * A shared conversation or a group: no Move to… and no Schedule a routine, as the web app's group options leave them
+   * out (a routine runs into a conversation with one Bot, and a shared one is never moved).
+   */
+  group?: boolean;
 };
 
 /** The subthread's own rows of the design's bar menu (`conversationMenu`), after Back to {Bot} and Add people. */
@@ -156,7 +165,9 @@ export function subthreadMenu(
       task: input.task,
       // A subthread is never a Bot's main chat.
       main: false,
-    }) && !input.botDrives;
+    }) &&
+    !input.botDrives &&
+    input.group !== true;
   const items: (MenuItem<SubthreadMenuId> | false)[] = [
     starter && { id: "rename", title: "Rename", image: "pencil", group: 1 },
     input.pinned !== undefined && {
@@ -171,7 +182,7 @@ export function subthreadMenu(
       image: "arrow.right",
       group: 1,
     },
-    {
+    input.group !== true && {
       id: "schedule",
       title: input.routine ? "Edit routine" : "Schedule a routine",
       image: "repeat",
@@ -187,7 +198,9 @@ export function subthreadMenu(
     starter
       ? {
           id: "remove",
-          title: "Delete subthread",
+          // What is deleted, as the question it opens names it (deleteKindOf: shared, or several Bots, is a group).
+          title:
+            DELETE_BY_KIND[input.group === true ? "group" : "subthread"].menu,
           image: "trash",
           destructive: true,
           group: 2,

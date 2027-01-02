@@ -49,6 +49,7 @@ import {
   waitingOnQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { answerLine } from "@/lib/channels/unsent";
 import {
   deploymentCapabilitiesQueryOptions,
   useRedesign,
@@ -61,6 +62,7 @@ import {
   answeredHere,
   noteAnsweredHere,
   requestNames,
+  useAnsweredHereNotes,
 } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
 import {
@@ -75,7 +77,12 @@ import {
   dockReducer,
   EMPTY_DOCK,
 } from "@/lib/requests/dock-order";
-import { liveCardKey, useLiveCard } from "@/lib/requests/live-cards";
+import {
+  isCardLive,
+  liveCardKey,
+  useLiveCard,
+  useLiveCardsVersion,
+} from "@/lib/requests/live-cards";
 import {
   answerRequestMutationOptions,
   bringBackRequestMutationOptions,
@@ -340,12 +347,23 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * dock, of what the driver bar says waits, and of what the transcript leads to (`WorkDock`).
    */
   const ownAsksOnly = options.ownAsksOnly === true;
+  /*
+   * A CARD THIS TAB ANSWERED NO LONGER WAITS, whatever the list says. A card is answered in its
+   * conversation, and the server hears of it only with the conversation's next run, which waits for
+   * every card the step asked: until then the list still has it. Left in, people saw the dock stay on
+   * the card they had just answered ("Which colour?" 1 / 2, with the next card live below) and later
+   * say it closed elsewhere, "Outcome unknown". Left out, the one in its place shows.
+   */
+  const notes = useAnsweredHereNotes();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `notes` changes whenever an answer is noted here.
   const requests = useMemo(() => {
-    const listed = open.data?.requests ?? [];
+    const listed = (open.data?.requests ?? []).filter(
+      (request) => request.answeredIn === "here" || !answeredHere(request),
+    );
     return ownAsksOnly
       ? listed.filter((request) => !handedOn(request))
       : listed;
-  }, [open.data, ownAsksOnly]);
+  }, [open.data, ownAsksOnly, notes]);
   /*
    * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
    * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
@@ -563,8 +581,16 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ].join("\n"),
     [held, readDriven, reading, on, ranks],
   );
+  const liveCards = useLiveCardsVersion();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `liveCards` changes whenever a card is offered or withdrawn.
   const items = useMemo<DockItem[]>(() => {
     const driven = new Set(botDriven.split("\n"));
+    // What a card drawn here that can take an answer now is offered under.
+    const live = requests.some(
+      (request) =>
+        request.conversationId === conversationId &&
+        isCardLive(liveCardKey(request)),
+    );
     return requests.map((request) => ({
       id: request.id,
       version: String(request.version),
@@ -573,8 +599,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       here: request.conversationId === conversationId,
       botDriven:
         request.conversationId !== null && driven.has(request.conversationId),
+      waitsItsTurn:
+        live &&
+        request.conversationId === conversationId &&
+        request.source.kind === "card" &&
+        !isCardLive(liveCardKey(request)),
     }));
-  }, [requests, botDriven, conversationId]);
+  }, [requests, botDriven, conversationId, liveCards]);
 
   // The requests the server says wait now, every time it says so; before paint, so nothing jumps.
   const shownCount = useRef(0);
@@ -1426,7 +1457,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ) : null}
       {answer.error && !conflictOf(answer.error) ? (
         <p className="rd-alert" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
     </div>

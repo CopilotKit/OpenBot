@@ -228,9 +228,10 @@ test("a row's All subthread options opens the subthread with its whole menu, the
   expect(read("src", "main-chat", "use-main-chat.tsx")).toContain(
     "runChatRow(",
   );
-  // A group's details stay reachable: People in this group opens them, from the bar and the sheet alike.
+  // A group's details stay reachable: People in this group opens them (a shared conversation's, its people), from the
+  // bar and the sheet alike (chat-menu.test.ts holds `peopleRowScreen` to each).
   expect(read("src", "main-chat", "run-chat-row.ts")).toMatch(
-    /"people-in-group"\)[\s\S]{0,300}pathname: "\/conversation-info"/,
+    /"people-in-group"\)[\s\S]{0,300}pathname: peopleRowScreen\(shared\)/,
   );
   expect(read("app", "_layout.tsx")).toContain('name="subthread-options"');
 });
@@ -251,6 +252,10 @@ test("the new design's sheets and questions say the design's words; the old desi
   expect(copied.DELETE_BY_KIND.confirm).toBe("Delete");
   expect(copied.DELETE_BY_KIND.subthread.title).toBe("Delete subthread?");
   expect(copied.DELETE_BY_KIND.group.title).toBe("Delete group?");
+  // The menu's row names the same thing as the question it opens, in both apps (SEEN ON THE PHONE: a group's owner
+  // was offered "Delete subthread", which asked "Delete group?").
+  expect(copied.DELETE_BY_KIND.subthread.menu).toBe("Delete subthread");
+  expect(copied.DELETE_BY_KIND.group.menu).toBe("Delete group");
   expect(copied.deleteByKindOutcome("group", "", "personal")).toBe(
     "This group and all its messages will be deleted. Its Bots stay. You can't undo this.",
   );

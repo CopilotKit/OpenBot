@@ -1,0 +1,215 @@
+/*
+ * The new design's approvals menu in the message box (skip-approvals.tsx `SkipApprovalsMenu`), drawn
+ * only under <html data-redesign>: scene `approvalMenu`. Values are the design's own (prototype
+ * `#composeMenu`, `.pickHead`, `.popRow`, `#approvalMenu`; measured: 326px wide, 8px in, the glass
+ * at blur 27px); colours, corners and shadows come only from the tokens (redesign.css, glass.css).
+ * Today's design keeps the shared menu as it is.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: states are written after the base they change. */
+
+/* ---------- The menu: raised glass over the box ---------- */
+
+:root[data-redesign] .approvals-menu[data-slot="dropdown-menu-content"] {
+  width: min(326px, calc(100vw - 32px));
+  max-width: none;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--text-13);
+  line-height: 1.42;
+  /* The design's glass face: see-through only where the blur is drawn (components/ui/glass.css). */
+  background: var(--glass-face);
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    var(--elevation-glaze);
+  -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
+  backdrop-filter: blur(27px) saturate(var(--saturation));
+}
+
+/* The head (`.pickHead`): the heading at 13.5px and 610, Close at its end. */
+:root[data-redesign] .approvals-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 3px 5px 3px 8px;
+  font-size: var(--text-13\.5);
+  font-weight: 610;
+  letter-spacing: -0.02em;
+}
+
+/* Close (`.iconBtn`): 32px, muted, an 18px mark. */
+:root[data-redesign] .approvals-menu-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: -5px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .approvals-menu-close:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .approvals-menu-close:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:root[data-redesign] .approvals-menu-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* A row (`.popRow`): 9px in, its title at 520, a muted 11.5px line under, the tick at its end. */
+:root[data-redesign]
+  .approvals-menu
+  :is(
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="dropdown-menu-item"]
+  ) {
+  gap: 9px;
+  min-height: 37px;
+  padding: 9px;
+  border-radius: var(--radius);
+  font-size: var(--text-13);
+  line-height: 1.35;
+}
+
+:root[data-redesign] .approvals-menu [data-slot="dropdown-menu-radio-item"] {
+  padding-inline-end: 32px;
+}
+
+:root[data-redesign] .approvals-menu [data-choice] {
+  gap: 0;
+  padding: 0;
+}
+
+:root[data-redesign] .approvals-menu [data-choice] > span:first-child {
+  font-weight: 520;
+}
+
+:root[data-redesign] .approvals-menu [data-choice] > span:last-child {
+  margin-top: 2px;
+  font-size: var(--text-11\.5);
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+/* The tick (`Tick02`): 16px, in the row's own ink. */
+:root[data-redesign]
+  .approvals-menu
+  [data-slot="dropdown-menu-radio-item-indicator"] {
+  right: 9px;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .approvals-menu [data-slot="dropdown-menu-item"] svg,
+:root[data-redesign]
+  .approvals-menu
+  [data-slot="dropdown-menu-radio-item-indicator"]
+  svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A choice the conversation can't take: its name and why, never a tick, never pressed. */
+:root[data-redesign]
+  .approvals-menu
+  [data-slot="dropdown-menu-radio-item"][data-disabled] {
+  opacity: 1;
+}
+
+:root[data-redesign]
+  .approvals-menu
+  [data-slot="dropdown-menu-radio-item"][data-disabled]
+  [data-choice]
+  > span:first-child {
+  color: var(--muted-foreground);
+}
+
+/* The rule (`hr`): 1px, 5px above and below, the menu's width inside its padding. */
+:root[data-redesign] .approvals-menu [data-slot="dropdown-menu-separator"] {
+  margin: 5px 0;
+  height: 1px;
+}
+
+/* ---------- The shield in the box, while approvals are skipped (`#approvalMenu.skips`) ---------- */
+
+:root[data-redesign] [data-glass] [data-slot="composer-approvals"][data-skips] {
+  background: color-mix(in srgb, var(--alert) 8%, transparent);
+  color: var(--alert);
+}
+
+/* ---------- A phone: the design's sheet (`#phoneSheet .popRow`) ---------- */
+
+:root[data-redesign] .approvals-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-redesign] .approvals-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 9px 10px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--text-15);
+  text-align: start;
+}
+
+:root[data-redesign] .approvals-sheet-row:not([aria-disabled="true"]):hover,
+:root[data-redesign] .approvals-sheet-row:not([aria-disabled="true"]):active {
+  background: var(--accent);
+}
+
+:root[data-redesign] .approvals-sheet-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] .approvals-sheet-row [data-choice] {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-redesign] .approvals-sheet-row b {
+  display: block;
+  font-weight: 510;
+}
+
+:root[data-redesign] .approvals-sheet-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-13);
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .approvals-sheet-row[aria-disabled="true"] b {
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .approvals-sheet-row svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-redesign] .approvals-sheet hr {
+  height: 1px;
+  margin: 10px 0;
+  border: 0;
+  background: var(--border);
+}
