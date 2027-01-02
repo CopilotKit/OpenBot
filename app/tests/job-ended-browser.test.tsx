@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe } from "bun:test";
-import type { Browser, Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PUT_TO } from "@/lib/copilot/markers";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -58,6 +58,24 @@ const LEAD = {
   defaultModel: null,
   visibility: "private" as const,
 };
+/** A stock AG-UI agent connected to OpenBot, that knows nothing about it, in the same place. */
+const STOCK = {
+  ...LEAD,
+  name: "Stock agent",
+  packageBotId: null as string | null,
+  runsOnOpenBotModel: false,
+};
+/** The Bot the subthread sits under, as the server lists it. */
+let botNow: typeof LEAD = LEAD;
+/** Whether the server says when a task moved, over the page's live socket (`needsYou`). */
+let hinted = false;
+/**
+ * The person's other jobs, older than the subthread's, when the list is longer than a page: paged
+ * as the server pages it. Staging's test account that saw a Stop not reach an open thread had 260.
+ */
+let manyJobs: ReturnType<typeof job>[] | null = null;
+/** How long each page of the list takes to answer: staging answered each in about 0.3 s. */
+const PAGE_MS = 300;
 const STOPPED_AT = "2027-01-01T23:14:41.681Z";
 const SAID_AT = "2027-01-01T23:14:45.301Z";
 const CUT_OFF =
@@ -242,13 +260,22 @@ const WROTE_AGAIN = [
   },
 ];
 /**
- * The job as a server keeping its endings answers it once the person wrote again: the stop line is
- * no longer the conversation's last line (`ending` is gone), and is kept (`endings`).
+ * The job as a server keeping its endings answers it once the person wrote again and the Bot
+ * answered them: the stop line is no longer the conversation's last line (`ending` is gone), and is
+ * kept (`endings`). Their own turn carried the job on, so its server reads it done, not stopped, as
+ * it does once a reply carries on a failed job. SEEN ON 1.5 (staging): the page closed that subthread
+ * on "{Bot} · Done" after a reload. This fake used to keep it stopped, which no server answers.
  */
 const STOPPED_THEN_WROTE = {
   ...STOPPED,
+  status: "ready_for_review",
+  jobState: "succeeded",
+  failure: null,
+  failedAt: null,
+  stoppedAt: null,
   ending: null,
   endings: [{ text: STOP_LINE, at: SAID_AT }],
+  updatedAt: "2027-01-01T23:16:09.000Z",
 };
 
 /** Where the line the job ended on sits, as the page orders it: above the person's next message. */
@@ -294,17 +321,29 @@ async function scene(request: Request): Promise<Response | undefined> {
       redesign: true,
       requests: true,
       mainConversations: true,
+      // A server that says a task moved (`needsYou`), as staging does, where a case pushes that word.
+      ...(hinted ? { dataChanged: ["needsYou", "requests"] } : {}),
     });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD], nextCursor: null });
+    return json({ bots: [botNow], nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/requests`)
     return json({
       requests: [],
       counts: { open: 0, later: 0 },
       nextCursor: null,
     });
-  if (path === `${ORGANIZATION}/tasks`)
-    return json({ tasks: jobsNow, nextCursor: null });
+  if (path === `${ORGANIZATION}/tasks`) {
+    if (!manyJobs) return json({ tasks: jobsNow, nextCursor: null });
+    // Paged as the server pages it, newest first, each page as slow as staging answered one.
+    const all = [...jobsNow, ...manyJobs];
+    const limit = Number(url.searchParams.get("limit") ?? 100);
+    const from = Number(url.searchParams.get("cursor") ?? 0);
+    await new Promise((resolve) => setTimeout(resolve, PAGE_MS));
+    return json({
+      tasks: all.slice(from, from + limit),
+      nextCursor: from + limit < all.length ? String(from + limit) : null,
+    });
+  }
   if (/\/threads\/[^/]+\/messages$/.test(path))
     return json({ messages: threadNow });
   if (path === `${ORGANIZATION}/people/me/approvals`)
@@ -350,6 +389,8 @@ async function open(
   theme: "light" | "dark",
   /** `driven` by its Bot, or `taken` over by the person (main-chat-dock.fixture.tsx). */
   place: "driven" | "taken" = "driven",
+  /** Set up before the page loads: its live socket, say. */
+  before?: (page: Page) => Promise<void>,
 ): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -362,8 +403,9 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
+  await before?.(page);
   await page.goto(
-    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=${place}`,
+    `${server.origin}/channel/${CONVERSATION}?theme=${theme}&place=${place}${hinted ? "&live=1" : ""}`,
   );
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
@@ -734,5 +776,132 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
         driverBar: 0,
       });
     });
+
+    /*
+     * SEEN ON 1.5 (staging), on a test account with 260 jobs: a job stopped from its row, whose thread
+     * was opened a few seconds later, showed no line it ended on, no strip, and "{Bot} is driving"
+     * with Take over; a reload put all three right. The same steps on an account with a page of jobs
+     * were right within half a second. The thread reads its job from the person's whole job list, a
+     * page at a time, on the server's word that a task moved. So here the list is longer than a page,
+     * paged and as slow as staging's, the server says the word as staging does, and what the thread
+     * shows is read every half second after it: the line, the strip's state and the message box, for
+     * a job the list already held and for one handed out after the list was last read. It held before
+     * this case was written: a long list alone doesn't keep an ending from an open thread, so this
+     * case guards that it stays so.
+     */
+    for (const listed of [
+      "already listed",
+      "handed out after the list was read",
+    ])
+      for (const [bot, which] of [
+        ["built in", LEAD],
+        ["a stock AG-UI Bot", STOCK],
+      ] as const)
+        test(`live, a list of 260 jobs: stopped, the open thread says so within a second, the job ${listed}, for ${bot}, in ${engine}`, async () => {
+          botNow = which;
+          hinted = true;
+          manyJobs = Array.from({ length: 259 }, (_, index) =>
+            job({
+              id: `task-older-${index}`,
+              conversationId: `channel_older_${index}`,
+              title: `Older job ${index}`,
+              status: "ready_for_review",
+              jobState: "succeeded",
+              ending: null,
+              createdAt: "2026-12-30T10:00:00.000Z",
+              updatedAt: "2026-12-30T10:00:00.000Z",
+            }),
+          );
+          atTestEnd(() => {
+            botNow = LEAD;
+            hinted = false;
+            manyJobs = null;
+          });
+          jobsNow = listed === "already listed" ? [job({})] : [];
+          threadNow = HOME_FOLDER;
+          let socket: WebSocketRoute | undefined;
+          const page = await open(engine, DESKTOP, "light", "driven", (page) =>
+            page.routeWebSocket(/conversation-events/, (opened) => {
+              socket = opened;
+            }),
+          );
+          // The list has been read to its end once, and the live socket is open, before the Stop.
+          await expectSettled(async () => ({
+            listRead: await page.evaluate(
+              () =>
+                performance
+                  .getEntriesByType("resource")
+                  .filter((entry) => /\/tasks(\?|$)/.test(entry.name)).length >=
+                3,
+            ),
+            socket: Boolean(socket),
+          })).toEqual({ listRead: true, socket: true });
+          // The Stop lands: the job reads stopped, with its line, and the server says a task moved.
+          jobsNow = [job(STOPPED)];
+          socket?.send(
+            JSON.stringify({
+              changed: ["needsYou", "requests"],
+              organizationId: "default",
+            }),
+          );
+          // What the thread shows each half second after the word, for three seconds.
+          const steps = await page.evaluate(
+            () =>
+              new Promise<
+                {
+                  at: number;
+                  line: number;
+                  end: string | null;
+                  driverBar: number;
+                }[]
+              >((resolve) => {
+                const seen: {
+                  at: number;
+                  line: number;
+                  end: string | null;
+                  driverBar: number;
+                }[] = [];
+                const look = () => {
+                  seen.push({
+                    at: (seen.length + 1) * 0.5,
+                    line: document.querySelectorAll('[data-slot="job-ending"]')
+                      .length,
+                    end:
+                      document
+                        .querySelector(
+                          '[role="status"][data-slot="job-ended-state"]',
+                        )
+                        ?.closest('[data-slot="job-ended"]')
+                        ?.getAttribute("data-job-ended") ?? null,
+                    driverBar: document.querySelectorAll(
+                      '[data-slot="driver-bar"]',
+                    ).length,
+                  });
+                  // clock: the thread is read every half second, the steps this case reports on.
+                  if (seen.length < 6) setTimeout(look, 500);
+                  else resolve(seen);
+                };
+                // clock: the first look, half a second after the word.
+                setTimeout(look, 500);
+              }),
+          );
+          const right = { line: 1, end: "stopped", driverBar: 0 };
+          expect(
+            steps.map((step) =>
+              step.at < 1
+                ? step
+                : {
+                    at: step.at,
+                    line: step.line,
+                    end: step.end,
+                    driverBar: step.driverBar,
+                  },
+            ),
+          ).toEqual(
+            steps.map((step) =>
+              step.at < 1 ? step : { at: step.at, ...right },
+            ),
+          );
+        });
   }
 });

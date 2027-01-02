@@ -9,11 +9,11 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -91,11 +91,11 @@ async function renderPage(
     { id: BOT, name: "Personal Assistant" },
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
-  const Page = (edition === "personal" ? ActivityRoute : AdminAuditRoute)
-    .options.component as ComponentType;
+  const page = edition === "personal" ? ActivityRoute : AdminAuditRoute;
+  const routeTree = routeTreeWith(createRootRoute(), [real(page)]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [page.fullPath] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

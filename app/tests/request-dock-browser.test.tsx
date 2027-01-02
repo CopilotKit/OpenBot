@@ -904,8 +904,10 @@ describe.skipIf(!asked)("the decision dock", () => {
         api.requests = [
           request({
             id: "stop-all",
-            subject: "Stop all 30 running jobs?",
-            message: `These jobs are running now:\n${jobs}`,
+            // As the server sends a question: the Bot's words whole as the subject. The card heads it
+            // with the first paragraph and draws the rest, the long list, in its body.
+            subject: `Stop all 30 running jobs?\n\nThese jobs are running now:\n${jobs}`,
+            message: null,
             options: ["Stop all", "Keep them"],
           }),
         ];

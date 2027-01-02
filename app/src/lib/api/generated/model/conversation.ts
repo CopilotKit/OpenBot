@@ -8,6 +8,7 @@ import type { ConversationImportedFrom } from "./conversationImportedFrom";
 import type { ConversationMain } from "./conversationMain";
 import type { ConversationMemberAccess } from "./conversationMemberAccess";
 import type { ConversationOrigin } from "./conversationOrigin";
+import type { ConversationOthers } from "./conversationOthers";
 import type { ConversationOwnedByCaller } from "./conversationOwnedByCaller";
 import type { ConversationRunNumber } from "./conversationRunNumber";
 import type { ConversationTookOver } from "./conversationTookOver";
@@ -54,6 +55,7 @@ export interface Conversation {
   importedFrom?: ConversationImportedFrom;
   /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
   shared?: boolean;
+  others?: ConversationOthers;
   /** Present when the caller can no longer use the conversation's Bot: it isn't shared with them any more, or it was deleted. They can still read the conversation, and the Bot can't reply until its owner shares it with them again. Present when the conversation is read by its id, for a conversation with one Bot. */
   unavailableBot?: LostBot;
   audience?: ConversationAudience;

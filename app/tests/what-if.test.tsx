@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   defaultStringifySearch,
   Outlet,
@@ -22,8 +21,10 @@ import {
   handOver,
   handoverDeps,
 } from "@/lib/what-if/handover";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import answers from "./what-if.fixture.json";
 
@@ -83,27 +84,11 @@ function client() {
 function renderWhatIf(entry = "/admin/what-if") {
   /*
    * The page reads its search through its own route, `/_authed/admin/what-if`, so it is mounted at
-   * that id, under the same layout routes the app has. Mounted at `/admin/what-if`, its
-   * `Route.useSearch()` found no match and threw whenever the shard ran it after other route tests.
+   * that id, under the same layout routes the app has (real-route-ids.ts). Mounted at
+   * `/admin/what-if`, its `Route.useSearch()` found no match and threw whenever the shard ran it
+   * after other route tests.
    */
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const page = (
-    WhatIfRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: "/what-if",
-    path: "/what-if",
-    getParentRoute: () => admin,
-  });
   // The pages the rows link to, so a link resolves; nothing here opens them.
   const pages = [
     "plugins",
@@ -112,15 +97,12 @@ function renderWhatIf(entry = "/admin/what-if") {
     "boundaries",
     "approvals",
   ].map((name) =>
-    createRoute({
-      getParentRoute: () => admin,
-      path: `/${name}`,
-      component: () => null,
-    }),
+    under(AdminRoute, { path: `/${name}`, component: () => null }),
   );
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([admin.addChildren([page, ...pages])]),
+    routeTree: routeTreeWith(root, [
+      real(WhatIfRoute, { take: "all" }),
+      ...pages,
     ]),
     history: createMemoryHistory({ initialEntries: [entry] }),
     // The app's own reading of the address (router.tsx), so a value reads as it does in the browser.

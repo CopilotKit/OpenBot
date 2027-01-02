@@ -67,8 +67,8 @@ has:
   own agent, even with no connector OpenBot can see.
 - **When it looks**: its **Schedule** (its own, or the schedule of your checks across Bots for a Bot
   that reports to them), and the connector events that wake it between looks, such as "A new email
-  arrives in Gmail · only if it's a customer complaint". **Add event** picks the connector and the
-  event, takes a condition in your words, and **Test** tries it on the last few real events of that
+  arrives in Gmail · only if it's a customer complaint". **Add event** picks the **Event source** (the
+  connector) and the **Event**, takes a condition in your words, and **Test** tries it on the last few real events of that
   kind, saying which would have woken it and why, before you save it. When none has reached OpenBot
   yet, Test reads a few recent items from your own account (your latest mail, Slack messages, calendar
   events, issues and pull requests) and changes nothing there. A plain webhook has no past events to

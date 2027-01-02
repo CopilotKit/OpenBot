@@ -3,12 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { RenewalNotices } from "@/components/auth/renewal-notices";
 import { Composer } from "@/components/channels/composer/composer";
@@ -22,6 +20,7 @@ import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app as new-organization-switch-browser.test.tsx loads it: the root's toasts and its hosted
@@ -41,49 +40,40 @@ const rootRoute = createRootRoute({
   ),
 });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  beforeLoad: (args) => AuthedRoute.options.beforeLoad?.(args as never),
-  errorComponent: AuthedRoute.options.errorComponent,
-  component: () => (
-    <OrganizationBoundary>
-      <NewOrganizationDialog />
-      <Outlet />
-    </OrganizationBoundary>
-  ),
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-  component: AppRoute.options.component as () => ReactNode,
-});
-
-// Home's box, as routes/_authed/_app/index.tsx draws it with no Bot picked.
-const homeRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/",
-  component: () => (
-    <PageShell title="Home">
-      <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
-        <Composer
-          className="w-full max-w-3xl"
-          draftKey="home"
-          holdsFilesUntilSent
-          onSubmit={async () => {}}
-        />
-      </CopilotKitProvider>
-    </PageShell>
-  ),
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([appRoute.addChildren([homeRoute])]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AuthedRoute, {
+      take: ["beforeLoad", "errorComponent"],
+      component: () => (
+        <OrganizationBoundary>
+          <NewOrganizationDialog />
+          <Outlet />
+        </OrganizationBoundary>
+      ),
+    }),
+    real(AppRoute),
+    // Home's box, as routes/_authed/_app/index.tsx draws it with no Bot picked.
+    under(AppRoute, {
+      path: "/",
+      component: () => (
+        <PageShell title="Home">
+          <CopilotKitProvider
+            credentials="include"
+            runtimeUrl="/api/copilotkit"
+          >
+            <Composer
+              className="w-full max-w-3xl"
+              draftKey="home"
+              holdsFilesUntilSent
+              onSubmit={async () => {}}
+            />
+          </CopilotKitProvider>
+        </PageShell>
+      ),
+    }),
   ]),
 });
 

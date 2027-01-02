@@ -81,6 +81,7 @@ import {
   Screen,
   Text,
 } from "../components";
+import { BotMarkdown } from "../components/bot-markdown";
 import {
   type Mentionable,
   MentionableContext,
@@ -112,6 +113,7 @@ import {
   drawsConversationMenu,
 } from "../main-chat/conversation-menu";
 import { conversationOf, showConversation } from "../on-screen";
+import { plainMarkdown } from "../plain-markdown";
 import { queries } from "../queries";
 import { readAgain } from "../query-client";
 import {
@@ -1360,12 +1362,13 @@ export function Waits({
         <View
           key={wait.question?.id}
           className="gap-0.5 rounded-xl border border-border bg-surface px-4 py-3"
-          accessibilityLabel={`${botName(wait.botId)} asks: ${wait.question?.question ?? ""}`}
+          accessibilityLabel={`${botName(wait.botId)} asks: ${plainMarkdown(wait.question?.question)}`}
         >
           <Text variant="caption" tone="muted" className="font-medium">
             {botName(wait.botId)} asks
           </Text>
-          <Text className="text-sm leading-5">{wait.question?.question}</Text>
+          {/* The Bot's words, drawn as the chat draws its reply: a list stays a list. */}
+          <BotMarkdown size="card" text={wait.question?.question ?? ""} />
         </View>
       ))}
       {others.map((wait) => (

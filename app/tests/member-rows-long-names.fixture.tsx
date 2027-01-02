@@ -2,10 +2,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { JSX } from "react";
 import { createRoot } from "react-dom/client";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { TeamDetailPage } from "@/components/teams/team-page";
@@ -16,6 +17,7 @@ import { queryClient } from "@/query-client";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The lists of people with a long name and a long address among them, as a page of its own for
@@ -157,24 +159,34 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "not served" }, { status: 404 });
 }) as typeof fetch;
 
-const People = PeopleRoute.options.component as () => JSX.Element;
+const rootRoute = createRootRoute({
+  component: () => (
+    // The page scrolls, not a box in it, so a screenshot of the page holds every row.
+    <div className="min-h-svh bg-background text-foreground">
+      <Outlet />
+    </div>
+  ),
+});
 
+// Admin's People is the real page at its own address; the other screens are drawn at /.
 const router = createRouter({
-  routeTree: createRootRoute({
-    component: () => (
-      // The page scrolls, not a box in it, so a screenshot of the page holds every row.
-      <div className="min-h-svh bg-background text-foreground">
-        {screen === "people" ? (
-          <People />
-        ) : screen === "team" ? (
-          <TeamDetailPage shell="admin" teamId="team_sales" />
-        ) : (
-          <OrganizationSettingsPage />
-        )}
-      </div>
-    ),
+  routeTree: routeTreeWith(rootRoute, [
+    screen === "people"
+      ? real(PeopleRoute)
+      : createRoute({
+          getParentRoute: () => rootRoute,
+          path: "/",
+          component: () =>
+            screen === "team" ? (
+              <TeamDetailPage shell="admin" teamId="team_sales" />
+            ) : (
+              <OrganizationSettingsPage />
+            ),
+        }),
+  ]),
+  history: createMemoryHistory({
+    initialEntries: [screen === "people" ? "/admin/people" : "/"],
   }),
-  history: createMemoryHistory({ initialEntries: ["/"] }),
 });
 
 const root = document.getElementById("root");
