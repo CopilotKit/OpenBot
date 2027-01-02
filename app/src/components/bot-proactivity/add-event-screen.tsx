@@ -53,6 +53,7 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions, watchedSubject } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { wakeUpLine } from "./wake-up-line";
 
@@ -100,7 +101,26 @@ export function AddEventScreen({ agent }: { agent: AgentProfile }) {
         {failureSaid(failed)}
       </p>
     );
-  if (!settings.data || !sources.data) return null;
+  if (!settings.data)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading this Bot's checks"
+        read={settings}
+        rows={3}
+        said="Couldn't load this Bot's checks. Try again in a moment."
+      />
+    );
+  if (!sources.data)
+    return (
+      <NotReadYet
+        className="mt-6"
+        loading="Loading where events can come from"
+        read={sources}
+        rows={3}
+        said="Couldn't load where events can come from. Try again in a moment."
+      />
+    );
   const { limits } = sources.data;
   if (saved) return <SendEventsHere back={back} saved={saved} />;
 
