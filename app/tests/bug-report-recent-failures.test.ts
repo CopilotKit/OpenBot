@@ -21,9 +21,15 @@ import {
   RECENT_FAILURES,
   recentFailures,
 } from "@/lib/bug-reports/recent-failures";
+import { authKeys } from "@/lib/auth/queries";
 import { client } from "@/lib/client";
 import { type ProblemClock, setProblemClock } from "@/lib/desktop/problems";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// A report is filed by somebody signed in, and carries their failed requests (`personalMemory`).
+signedInForEachTest();
 
 const ORGANIZATION = "Kd8fJ2pQ".repeat(4);
 const REQUEST_ID = "req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10";
@@ -125,6 +131,28 @@ test("a failed request is kept with its request id and code, and nothing sensiti
     "#",
   ])
     expect([secret, kept.includes(secret)]).toEqual([secret, false]);
+});
+
+test("a report carries only the failed requests of whoever files it, and none while nobody is known", async () => {
+  answer(() => new Response("Bad gateway", { status: 502 }));
+  await client(`/api/v2/organizations/${ORGANIZATION}/bots`).catch(
+    () => undefined,
+  );
+  expect(recentFailures()).toHaveLength(1);
+
+  // Somebody else signed in on the tab: nothing of the last person's is theirs to send.
+  queryClient.setQueryData(authKeys.currentUser(), {
+    id: "person-other",
+    email: "other@example.com",
+  } as never);
+  await settleReactWork();
+  expect(recentFailures()).toEqual([]);
+
+  queryClient.setQueryData(authKeys.currentUser(), null);
+  await client(`/api/v2/organizations/${ORGANIZATION}/bots`).catch(
+    () => undefined,
+  );
+  expect(recentFailures()).toEqual([]);
 });
 
 test("a request that succeeds isn't kept, one that got no answer is kept as status 0, and only the last 20", async () => {

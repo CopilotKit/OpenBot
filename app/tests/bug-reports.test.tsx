@@ -58,6 +58,10 @@ import { followHistory } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { routeTree } from "@/routeTree.gen";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// A report carries the failed requests of whoever files it (lib/bug-reports/recent-failures.ts).
+signedInForEachTest();
 
 const ORGANIZATION = "Kd8fJ2pQ".repeat(4);
 const REPORTS = `/api/v2/organizations/${ORGANIZATION}/bug-reports`;

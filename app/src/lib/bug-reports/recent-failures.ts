@@ -1,4 +1,5 @@
-import { keptByThePage } from "@/lib/page-memory";
+import { type PersonalMemory, personalMemory } from "@/lib/personal-memory";
+
 /**
  * THE APP'S LAST FAILED REQUESTS, FOR A BUG REPORT.
  *
@@ -10,11 +11,17 @@ import { keptByThePage } from "@/lib/page-memory";
  * `lib/client.ts` calls for every request). Only the last {@link RECENT_FAILURES} are kept, in memory,
  * and nothing survives a reload.
  *
+ * THE PERSON'S OWN: kept under the person and the organization (`personalMemory`), so a report sends
+ * only the requests of whoever files it. A failed path names their conversations, files and Bots,
+ * and kept for the page alone, the next person signed in on the tab sent the last one's with theirs.
+ * A request that failed while nobody was known is kept nowhere.
+ *
  * ONLY WHAT SUPPORT NEEDS. When it failed, the method, the path without its query or fragment, the
  * status (0 for a request that got no answer), the server's request id and the problem's `code`.
  * Never a body, a query string, a header, a cookie or a token.
  *
- * No imports, so the transport can record here without a cycle.
+ * The transport records here (lib/desktop/problems.ts), so what this imports reads who is signed in
+ * only when a failure is kept, never as the module loads.
  */
 
 /** How many failed requests are kept. The server takes at most this many. */
@@ -41,7 +48,16 @@ const MAX_PATH = 2048;
 const MAX_ID = 128;
 const MAX_CODE = 128;
 
-let ring: RecentFailure[] = [];
+/**
+ * The person's failed requests, oldest first, under one name. Made at the first failure, never as the
+ * module loads: the transport loads this, and who is signed in is read through the transport.
+ */
+let kept: PersonalMemory<readonly RecentFailure[]> | undefined;
+const rings = () =>
+  (kept ??= personalMemory<readonly RecentFailure[]>(
+    "openbot:recent-failures:",
+  ));
+const RING = "ring";
 
 /** The path without a query or a fragment, whatever form it was given in. */
 function pathOnly(path: string): string {
@@ -76,7 +92,7 @@ export function noteFailure(failure: {
     return;
   const requestId = token(failure.requestId, MAX_ID);
   const code = token(failure.code, MAX_CODE);
-  const kept: RecentFailure = {
+  const failed: RecentFailure = {
     at: new Date(failure.at).toISOString(),
     method: failure.method.toUpperCase().slice(0, 16),
     path: pathOnly(failure.path).slice(0, MAX_PATH),
@@ -84,16 +100,18 @@ export function noteFailure(failure: {
     ...(requestId ? { requestId } : {}),
     ...(code ? { code } : {}),
   };
-  ring = [...ring, kept].slice(-RECENT_FAILURES);
+  rings().set(
+    RING,
+    [...(rings().get(RING) ?? []), failed].slice(-RECENT_FAILURES),
+  );
 }
 
-/** The failed requests kept, newest first, as the API takes them. */
+/** The signed-in person's failed requests kept, newest first, as the API takes them. */
 export function recentFailures(): RecentFailure[] {
-  return ring.map((failure) => ({ ...failure })).reverse();
+  return (kept?.get(RING) ?? []).map((failure) => ({ ...failure })).reverse();
 }
 
-/** For a test: forget every failed request kept. */
+/** For a test: forget every failed request kept, everyone's. */
 export function forgetRecentFailures(): void {
-  ring = [];
+  kept?.clear();
 }
-keptByThePage(forgetRecentFailures);
