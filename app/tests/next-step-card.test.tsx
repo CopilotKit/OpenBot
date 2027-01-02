@@ -23,6 +23,10 @@ import { queryClient } from "@/query-client";
 import { answerBotsList, sentRequest } from "./bots-api";
 import { CHECK_IN_ITEMS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /*
  * The card a Bot's `suggest_next_step` draws where it raised something, such as a Chief of Staff's

@@ -43,7 +43,7 @@ const CALL = "call-help";
 const REQUEST = "request-help";
 const ASKED = "Please confirm the page looks right";
 
-/** The take-over the server held, as a run that stopped on it ends. */
+/** The take-over the server held, as a run that stops on it ends. */
 const WAITING = {
   kind: "computer_handoff",
   botId: "bot-1",
@@ -51,10 +51,31 @@ const WAITING = {
   source: "model",
 };
 
-/** A stock AG-UI agent: its first run is the replay of the run that stopped on the person. */
+/** A call the step made, and the wait the run that stopped on it ended with. */
+type Wait = {
+  call: { id: string; name: string; args: Record<string, unknown> };
+  interrupt: Record<string, unknown> & { id: string };
+};
+
+/** The take-over's wait, as the run that stopped on it ends. */
+const TAKE_OVER: Wait = {
+  call: { id: CALL, name: "computer_request_help", args: { reason: ASKED } },
+  interrupt: {
+    id: CALL,
+    toolCallId: CALL,
+    reason: "human_input",
+    message: ASKED,
+    metadata: { [OPENBOT_WAITING_METADATA]: WAITING },
+  },
+};
+
+/**
+ * A stock AG-UI agent: its first run is the replay of the run that stopped on the person, on the
+ * take-over and on any other wait beside it.
+ */
 class Replayed extends AbstractAgent {
   inputs: RunAgentInput[] = [];
-  constructor() {
+  constructor(private readonly waits: readonly Wait[] = [TAKE_OVER]) {
     super({ agentId: "general", threadId: "thread-job" });
   }
   run(input: RunAgentInput): Observable<BaseEvent> {
@@ -67,20 +88,20 @@ class Replayed extends AbstractAgent {
         runId: input.runId,
       },
       ...(replay
-        ? [
+        ? this.waits.flatMap(({ call }) => [
             {
               type: EventType.TOOL_CALL_START,
-              toolCallId: CALL,
-              toolCallName: "computer_request_help",
+              toolCallId: call.id,
+              toolCallName: call.name,
               parentMessageId: "assistant-1",
             },
             {
               type: EventType.TOOL_CALL_ARGS,
-              toolCallId: CALL,
-              delta: JSON.stringify({ reason: ASKED }),
+              toolCallId: call.id,
+              delta: JSON.stringify(call.args),
             },
-            { type: EventType.TOOL_CALL_END, toolCallId: CALL },
-          ]
+            { type: EventType.TOOL_CALL_END, toolCallId: call.id },
+          ])
         : []),
       {
         type: EventType.RUN_FINISHED,
@@ -90,15 +111,7 @@ class Replayed extends AbstractAgent {
           ? {
               outcome: {
                 type: "interrupt",
-                interrupts: [
-                  {
-                    id: CALL,
-                    toolCallId: CALL,
-                    reason: "human_input",
-                    message: ASKED,
-                    metadata: { [OPENBOT_WAITING_METADATA]: WAITING },
-                  },
-                ],
+                interrupts: this.waits.map(({ interrupt }) => interrupt),
               },
             }
           : {}),
@@ -136,12 +149,12 @@ beforeEach(() => {
 afterEach(() => fetchSpy.mockRestore());
 
 /** The conversation opened again: its last run replayed, the agent holding the wait it stopped on. */
-async function reopened() {
-  const agent = new Replayed();
+async function reopened(waits: readonly Wait[] = [TAKE_OVER]) {
+  const agent = new Replayed(waits);
   await agent.runAgent();
-  expect(agent.pendingInterrupts.map((interrupt) => interrupt.id)).toEqual([
-    CALL,
-  ]);
+  expect(agent.pendingInterrupts.map((interrupt) => interrupt.id)).toEqual(
+    waits.map(({ interrupt }) => interrupt.id),
+  );
   const copilotkit = new CopilotKitCore({});
   // As the conversation's Resume task runs it.
   const run = (input: HandoffRunInput) =>
@@ -177,6 +190,85 @@ test("Resume task's run names the wait the agent holds for the call, and the age
     handoffStatus: "cancelled",
   });
   // The run finished without another stop: nothing waits any more.
+  expect(agent.pendingInterrupts).toEqual([]);
+});
+
+/*
+ * OTHER WAITS BESIDE THE TAKE-OVER ARE NEVER ANSWERED FOR THE PERSON. Before the run goes out, every
+ * call with no answer gets the repair's "no result came back" text, for the model to read. That text
+ * is nobody's answer to a wait: named `resolved` with it, a Bot's own question would have gone back
+ * to the Bot as answered when the person never saw it.
+ */
+
+/** A wait a Bot connected by its address raised itself: an approval of one of its own tools. */
+const BOTS_OWN: Wait = {
+  call: { id: "call-delete", name: "delete_rows", args: { table: "orders" } },
+  interrupt: {
+    id: "call-delete",
+    toolCallId: "call-delete",
+    reason: "confirmation",
+    message: "Delete 40 rows from orders?",
+    responseSchema: {
+      type: "object",
+      properties: { approved: { type: "boolean" } },
+      required: ["approved"],
+    },
+  },
+};
+
+/** A wait the server raised and carries on itself: a sign-in it asked the person for. */
+const SERVERS: Wait = {
+  call: { id: "call-sign-in", name: "ask_sign_in", args: { app: "mail" } },
+  interrupt: {
+    id: "call-sign-in",
+    toolCallId: "call-sign-in",
+    reason: "human_input",
+    message: "Sign in to mail",
+    metadata: {
+      [OPENBOT_WAITING_METADATA]: {
+        kind: "sign_in",
+        botId: "bot-1",
+        requestId: "sign-in-1",
+      },
+    },
+  },
+};
+
+test("a question the Bot asked beside the take-over stays open for the person: Resume starts no run and answers nothing", async () => {
+  const { agent, run } = await reopened([TAKE_OVER, BOTS_OWN]);
+  const before = agent.messages;
+  await expect(
+    resumeHandoffTask(
+      "bot-1",
+      { requestId: REQUEST, toolCallId: CALL },
+      agent,
+      run,
+    ),
+  ).rejects.toThrow(Error);
+  // No run: nothing went out, so the Bot's question was neither resolved nor cancelled.
+  expect(agent.inputs).toHaveLength(1);
+  expect(agent.pendingInterrupts.map((interrupt) => interrupt.id)).toEqual([
+    CALL,
+    "call-delete",
+  ]);
+  // The conversation is as it was: the take-over is still there to resume once the person answers.
+  expect(agent.messages).toBe(before);
+});
+
+test("a wait the server carries on itself is let go, never answered with the repair's text", async () => {
+  const { agent, run } = await reopened([TAKE_OVER, SERVERS]);
+  await resumeHandoffTask(
+    "bot-1",
+    { requestId: REQUEST, toolCallId: CALL },
+    agent,
+    run,
+  );
+  expect(agent.inputs).toHaveLength(2);
+  const input = agent.inputs[1] as RunAgentInput;
+  // Only the take-over is named; the server's sign-in is not resolved or cancelled from here.
+  expect(
+    input.resume?.map(({ interruptId, status }) => [interruptId, status]),
+  ).toEqual([[CALL, "resolved"]]);
   expect(agent.pendingInterrupts).toEqual([]);
 });
 

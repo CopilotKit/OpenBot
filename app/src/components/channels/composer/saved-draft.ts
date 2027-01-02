@@ -2,10 +2,9 @@ import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore, sessionStore } from "@openbot/shared/browser-storage";
 import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
 import type { PersonRecipient } from "@/components/channels/compose-state";
-import { signedInPersonId } from "@/lib/auth/signed-in-person";
 import type { ConversationModelInput } from "@/lib/models/queries";
-import { currentOrganizationId } from "@/lib/organizations/current";
 import { keptByThePage } from "@/lib/page-memory";
+import { personalKey } from "@/lib/personal-memory";
 import { stagedRowId } from "./attachments";
 
 /**
@@ -90,21 +89,8 @@ export function savedDraftKey(draftKey: string): string | undefined {
   return personalKey(PREFIX, draftKey);
 }
 
-/**
- * `name` under `prefix`, for this person in this organization; undefined until both are known.
- *
- * The organization is the one the person works in now. A move to another builds every screen again
- * for it (OrganizationBoundary), so a box opened after the move reads, and from then on writes, that
- * organization's draft, and the one left keeps its own for the way back. Who is signed in stays known
- * through the move (`signedInPersonId`): read from the answer the move drops, a box opened at once
- * after it had nowhere to read its draft from or to keep one.
- */
-export function personalKey(prefix: string, name: string): string | undefined {
-  const organization = currentOrganizationId();
-  const person = signedInPersonId();
-  if (!organization || !person) return undefined;
-  return `${prefix}${encodeURIComponent(organization)}:${encodeURIComponent(person)}:${encodeURIComponent(name)}`;
-}
+/** `name` under `prefix`, for this person in this organization (lib/personal-memory.ts). */
+export { personalKey };
 
 const SENDING_PREFIX = "openbot:composer-sending:";
 
