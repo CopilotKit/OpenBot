@@ -5,7 +5,8 @@
  * there is written into mobile/src/shared-copy/ by this script and committed, as the color scheme's copies are
  * (tokens/generate.ts). Never edit a copy: change shared/ and run `bun run mobile:shared`.
  * mobile/tests/tool-name-copy.test.ts and mobile/tests/ai-providers-copy.test.ts fail when a copy isn't, byte for
- * byte, what this script would write now.
+ * byte, what this script would write now, and `bun run mobile:shared:check` (mobile/tests/shared-copy-fresh.test.ts in
+ * CI) fails on any file in the folder that isn't, including one that nothing writes.
  *
  * - tool-name.js: `readToolName`, a tool call's name in words ("Asking you", "Asked you"),
  *   `researchRoleOfToolName`, whether a call searches the web or reads pages, and `readConnectPrompt` and
@@ -151,6 +152,7 @@
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { PROVIDER_BRANDS } from "../shared/ai-provider-brands";
@@ -324,26 +326,79 @@ const TOOL_NAME_ENTRY = [
   "",
 ];
 
-async function writeToolName() {
-  await writeFile(join(out, "tool-name.js"), await toolNameFile());
-  console.log("Wrote mobile/src/shared-copy/tool-name.js");
-}
+/**
+ * The files in mobile/src/shared-copy/ kept by hand, never written by this script, each with why. Everything else in
+ * the folder is this script's.
+ */
+export const KEPT_BY_HAND: Readonly<Record<string, string>> = {
+  "tool-name.d.ts":
+    "the types of what tool-name.js exports, which a bundle doesn't carry",
+};
 
-async function writeAiProviders() {
+/** Every file this script writes, by its path in mobile/src/shared-copy/, with what it holds. */
+export async function generatedFiles(): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  files.set("tool-name.js", await toolNameFile());
   for (const file of COPIED) {
-    const source = await readFile(join(root, "shared", file), "utf8");
     // A file in a folder of shared/ (the templates) keeps its folder, so its imports still reach.
-    await mkdir(dirname(join(out, file)), { recursive: true });
-    await writeFile(join(out, file), copiedFile(file, source));
-    console.log(`Wrote mobile/src/shared-copy/${file}`);
+    files.set(
+      file,
+      copiedFile(file, await readFile(join(root, "shared", file), "utf8")),
+    );
   }
-  await writeFile(join(out, "ai-provider-marks.ts"), await marksFile());
-  console.log("Wrote mobile/src/shared-copy/ai-provider-marks.ts");
+  files.set("ai-provider-marks.ts", await marksFile());
+  return files;
 }
 
-// Run as a script (`bun run mobile:shared`); imported by the copy's test, it writes nothing.
+/** Every file in mobile/src/shared-copy/ now, by its path there. */
+export function committedFiles(): string[] {
+  return [...new Bun.Glob("**/*").scanSync({ cwd: out })].sort();
+}
+
+/**
+ * What differs between the copies as committed and as this script writes them now: a copy that isn't what shared/
+ * says today, one never written, and a file nobody generates or keeps by hand. Empty when the copies are fresh.
+ */
+export async function staleCopies(): Promise<string[]> {
+  const fresh = await generatedFiles();
+  const problems: string[] = [];
+  for (const [file, text] of fresh) {
+    const path = join(out, file);
+    if (!existsSync(path)) problems.push(`${file} is missing`);
+    else if ((await readFile(path, "utf8")) !== text)
+      problems.push(`${file} is out of date`);
+  }
+  for (const file of committedFiles()) {
+    if (!fresh.has(file) && !(file in KEPT_BY_HAND)) {
+      problems.push(
+        `${file} is in the folder, but nothing writes it and it isn't kept by hand`,
+      );
+    }
+  }
+  return problems;
+}
+
+// Run as a script: `bun run mobile:shared` writes the copies; `bun run mobile:shared:check` writes nothing and fails
+// when a committed copy isn't what this script would write now. Imported by the copy tests, it does neither.
 if (import.meta.main) {
-  await mkdir(out, { recursive: true });
-  await writeToolName();
-  await writeAiProviders();
+  if (process.argv.includes("--check")) {
+    const problems = await staleCopies();
+    if (problems.length > 0) {
+      for (const problem of problems)
+        console.error(`mobile/src/shared-copy/${problem}`);
+      console.error(
+        "The phone's copies of shared/ are stale: run `bun run mobile:shared` and commit the result.",
+      );
+      process.exit(1);
+    }
+    console.log(
+      "The phone's copies of shared/ are what the generator writes now.",
+    );
+  } else {
+    for (const [file, text] of await generatedFiles()) {
+      await mkdir(dirname(join(out, file)), { recursive: true });
+      await writeFile(join(out, file), text);
+      console.log(`Wrote mobile/src/shared-copy/${file}`);
+    }
+  }
 }

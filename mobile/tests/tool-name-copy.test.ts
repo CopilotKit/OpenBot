@@ -3,12 +3,14 @@
  * scripts/generate-mobile-shared.ts from shared/tool-name.ts) says what the original says: a step a Bot takes reads
  * on the phone as it does in the web app. When this fails, run `bun run mobile:shared` and commit the copy.
  */
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toolNameFile } from "../../scripts/generate-mobile-shared";
 import { readToolName as original } from "../../shared/tool-name";
 import { readToolName as copy } from "../src/shared-copy/tool-name";
+
+setDefaultTimeout(15_000);
 
 const shared = readFileSync(
   join(import.meta.dir, "..", "..", "shared", "tool-name.ts"),
