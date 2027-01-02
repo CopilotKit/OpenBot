@@ -201,15 +201,24 @@ test("a pass pointing at an unlisted gateway is refused by the policy's list the
 
 test("onPolicyChanged reports the new policy on a managed change, ignores other areas, and unsubscribes", async () => {
   const seen: RecorderPolicy[] = [];
-  const stop = onPolicyChanged((policy) => seen.push(policy));
+  const pending: Promise<unknown>[] = [];
+  const drain = async () => {
+    while (pending.length > 0) await Promise.all(pending.splice(0));
+  };
+  const stop = onPolicyChanged(
+    (policy) => seen.push(policy),
+    readPolicy,
+    (work) => pending.push(work),
+  );
   await chrome.storage.local.set({
     OpenBotUrl: "https://ignored.example.test",
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await drain();
   expect(seen).toEqual([]);
 
   fake.storage.setManaged({ OpenBotUrl: "https://openbot.example.test" });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await until(() => seen.length === 1, "the managed policy change");
+  await drain();
   expect(seen).toEqual([
     {
       openbotUrl: "https://openbot.example.test",
@@ -220,7 +229,7 @@ test("onPolicyChanged reports the new policy on a managed change, ignores other 
 
   stop();
   fake.storage.setManaged({ OpenBotUrl: "https://other.example.test" });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await drain();
   expect(seen).toHaveLength(1);
 });
 
@@ -264,16 +273,14 @@ async function storeConnection(openbotUrl: string) {
   });
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-
 test("a policy change to another origin forgets the stored connection and says the Recorder moved", async () => {
   await storeConnection("https://openbot.example.test");
-  installConnection({ readPolicy });
-  await settle();
+  const connection = installConnection({ readPolicy });
+  await connection.settled();
   expect(await currentConnection()).not.toBeNull();
 
   fake.storage.setManaged({ OpenBotUrl: "https://moved.example.test" });
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toMatchObject({
     kind: "policy-moved",
@@ -284,8 +291,8 @@ test("a policy change to another origin forgets the stored connection and says t
 test("a policy that pinned another origin while the browser was closed is reconciled at start", async () => {
   await storeConnection("https://openbot.example.test");
   fake.storage.setManaged({ OpenBotUrl: "https://moved.example.test" });
-  installConnection({ readPolicy });
-  await settle();
+  const connection = installConnection({ readPolicy });
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toMatchObject({
     kind: "policy-moved",
@@ -295,14 +302,14 @@ test("a policy that pinned another origin while the browser was closed is reconc
 
 test("an invalid policy forgets the connection with an empty origin, and a matching policy keeps it", async () => {
   await storeConnection("https://openbot.example.test");
-  installConnection({ readPolicy });
+  const connection = installConnection({ readPolicy });
   fake.storage.setManaged({ OpenBotUrl: "https://openbot.example.test" });
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).not.toBeNull();
   expect(await readLocal("notice")).toBeUndefined();
 
   fake.storage.setManaged({ OpenBotUrl: "http://openbot.example.test" });
-  await settle();
+  await connection.settled();
   expect(await currentConnection()).toBeNull();
   expect(await readLocal("notice")).toMatchObject({
     kind: "policy-moved",
