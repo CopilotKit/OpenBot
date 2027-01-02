@@ -45,6 +45,7 @@ import {
   githubBindingsQueryOptions,
   removeGithubBindingMutationOptions,
 } from "@/lib/responsibilities";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -84,8 +85,15 @@ export function GithubSources() {
           {failureSaid(error)}
         </p>
       ) : null}
-      {bindings.isPending || !bindings.data ? null : bindings.data.length ===
-        0 ? (
+      {bindings.isPending || !bindings.data ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your repositories"
+          read={bindings}
+          said="Couldn't load your repositories. Try again in a moment."
+          saidElsewhere
+        />
+      ) : bindings.data.length === 0 ? (
         <PageEmpty
           action={
             <Button onClick={() => setAdding(true)} size="sm" variant="outline">

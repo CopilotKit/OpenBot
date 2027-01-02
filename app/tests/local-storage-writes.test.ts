@@ -132,6 +132,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person opens or closes a Bot in the sidebar",
   },
+  "app/src/lib/channels/start-try.ts": {
+    calls: 1,
+    when: "a person sends a new conversation's first message, and once more as its request's body is built: the try, under the person and the organization, until the conversation opens or the server refuses it (sessionStorage)",
+  },
   "app/src/lib/chunk-recovery.ts": {
     calls: 1,
     when: "once, when a new release's code fails to load",

@@ -3,6 +3,7 @@ import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import type { BotTab } from "./bot-tabs";
 
 /** Each tab's address, as `BotTabs` links to it. */
@@ -52,7 +53,15 @@ export function BotSubpage({
       description={description}
       title={title}
     >
-      {agent.isPending ? null : agent.error ? (
+      {agent.isPending ? (
+        <NotReadYet
+          className="mt-6"
+          loading="Opening this Bot"
+          read={agent}
+          rows={3}
+          said="Couldn't open this Bot. Try again in a moment."
+        />
+      ) : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
           {loadFailure(
             agent.error,

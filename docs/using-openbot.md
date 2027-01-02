@@ -228,7 +228,8 @@ the group can take others out, and anyone else can leave. The person who started
 others are in it.
 
 Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
-**Back to** its first Bot before it. Press the line at the top of the conversation saying who is in
+**Back to** its first Bot you can use before it, or **Back to Home** when none of its Bots is yours:
+every conversation you can open has a way back, and it only ever goes somewhere you can open. Press the line at the top of the conversation saying who is in
 it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
@@ -359,11 +360,12 @@ the list to continue from the first new row.
   owner in **People in this conversation** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
-  Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
-  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
+  Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
+  **People in this group**, **Pin**, **Bot settings** (only for a Bot you can use), **Global
+  settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
   which takes it off your list only, as Delete does, and **Leave group** beside it, as its row in the
   list has. If someone else owns it you get **Leave group** instead of Delete, which asks first, as
-  Leave conversation does.
+  Leave conversation does. It works the same on a phone.
 
 ### Start a group
 
@@ -542,8 +544,8 @@ instructions, else what it does. You can change them before you create the copy,
 included, and what you change goes to the copy alone, never to the Bot you copied. The copy is made
 once its instructions have loaded. It starts with none of your connectors: turn on the ones it needs in New Bot, then create it. A
 connector you connect after that goes to all your Bots, the copy included. The copy is yours and private, whoever the Bot is shared
-with. Duplicate Bot is there for a Bot you may change that runs on OpenBot; a Bot connected from
-outside OpenBot can't be copied this way.
+with. Duplicate Bot is there for every Bot you use, whoever may change it. A Bot connected from
+outside OpenBot is copied at once, as on its page in the earlier design, and the copy opens.
 
 **Setup** also shows what the Bot is told (its INSTRUCTIONS.md where it keeps one, as Bot Admin
 shows it, else its own instructions, else what it does), **Edit setup** for its name, title and
@@ -3185,7 +3187,10 @@ It asks before each of these:
   connector's page.
 - **Take Notion off a team?**, when you press **Save** in a connector's **Teams** dialog after
   unticking a team. **Back** returns to the teams as you ticked them. A save that only adds teams
-  takes nothing and asks nothing.
+  takes nothing and asks nothing, except the first:
+- **Give Notion to a team?**, when you press **Save** after ticking the first teams of a connector
+  no team had. Every Bot owner could give it before; after, only those teams' people can, so it
+  comes off the Bots of owners in none of them. Taking the teams off again doesn't give it back.
 - **Delete team**, on a team's page.
 - **Stop giving Notion to every Bot?**, when you turn off **Every Bot** on a connector's page. It
   comes off every Bot that switch gave it to, an admin's included, as no owner gave it; a Bot given
@@ -3206,7 +3211,8 @@ In the team edition an admin can let the people in chosen teams do more without 
 
 - **A connector:** open Admin → **Connectors**, choose the connector, and press **Teams**. Tick each
   team whose people can give it to Bots they own, and press **Save**. Nobody else's Bot can use it
-  unless an admin gives it. Unticking a team asks first and says how many Bots lose it (above).
+  unless an admin gives it. Unticking a team, or ticking the first ones, asks first and says how
+  many Bots lose it (above).
 - **A skill:** open Admin → **Skills**, choose the skill, and under **Manage** press **Teams**. Tick
   each team whose people can put it on Bots they own, and press **Save**. Unticking a team closes it
   to them, and takes it off each Bot whose owner put it there through that team and is in no team
@@ -3625,7 +3631,9 @@ and offers **Retry**.
 
 **What a Bot is waiting on you for** sits just above the message box in its chat: a question, an approval, or work
 that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a
-reply** to answer a question in your own words in the message box. **Later** puts a request behind the others without
+reply** to answer a question in your own words in the message box. A question asked in parts shows one part at a
+time, as on the web: the card says where you are ("Question 1 of 2"), **Next** moves on once you've answered, **Back**
+returns to the part before, and **Send answers** on the last part sends them all. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
 or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes

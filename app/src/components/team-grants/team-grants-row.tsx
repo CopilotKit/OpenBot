@@ -28,6 +28,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   useOffersAppsNarrowingPreview,
+  useOffersAppsNarrowingPreviewFirstTeams,
   useOffersSkillsNarrowingPreview,
 } from "@/lib/deployment/queries";
 import {
@@ -60,6 +61,8 @@ import { queryClient } from "@/query-client";
  * asking an admin. More than one value, so the row is a summary and a chevron and the teams are
  * ticked in a dialog, the way a Bot's Publish dialog ticks them. Taking teams off either takes it off
  * the Bots only those teams let their owners give it to, so a save that does asks first how many.
+ * So does giving a connector its first teams: open to every owner before, it comes off the Bots of
+ * owners in none of them.
  */
 
 /** How the row sits in the card it is drawn in. */
@@ -80,17 +83,24 @@ export function AppTeamGrantsRow({
   const granted = useQuery(appTeamGrantsQueryOptions(appId));
   const replace = useMutation(changeAppTeamGrantsMutationOptions(queryClient));
   const offers = useOffersAppsNarrowingPreview();
+  const offersFirstTeams = useOffersAppsNarrowingPreviewFirstTeams();
   return (
     <TeamGrantsRow
       {...placement}
       granted={granted}
       kind="app"
       offers={offers}
-      narrowing={(change) => ({
-        app: appId,
-        removeTeams: change.remove,
-        ...(change.add.length > 0 ? { addTeams: change.add } : {}),
-      })}
+      offersFirstTeams={offersFirstTeams}
+      narrowing={(change) =>
+        // Its first teams, given to a connector no team had: the teams added alone.
+        change.remove.length === 0
+          ? { app: appId, addTeams: change.add }
+          : {
+              app: appId,
+              removeTeams: change.remove,
+              ...(change.add.length > 0 ? { addTeams: change.add } : {}),
+            }
+      }
       onOpen={replace.reset}
       onSave={(change, done) =>
         replace.mutate({ appId, change }, { onSuccess: done })
@@ -119,6 +129,9 @@ export function SkillTeamGrantsRow({
       granted={granted}
       kind="skill"
       offers={offers}
+      // A skill no team had is only its author's and admins' to give, and both keep it: its first
+      // teams take it from nobody.
+      offersFirstTeams={false}
       narrowing={(change) => ({
         skill: skillId,
         removeTeams: change.remove,
@@ -159,6 +172,11 @@ type RowProps = Placement & {
   narrowing: (change: ListChange<string>) => AppsNarrowingChange;
   /** Whether the server says that count for this kind: undefined while that is on its way. */
   offers: boolean | undefined;
+  /**
+   * Whether it says it for the first teams given to one no team had, which was open to every owner
+   * and is kept to those teams' people after: undefined while that is on its way.
+   */
+  offersFirstTeams: boolean | undefined;
 };
 
 /** A connector or a skill. */
@@ -174,6 +192,7 @@ function TeamGrantsRow({
   kind,
   narrowing,
   offers,
+  offersFirstTeams,
   separator,
 }: RowProps) {
   // Only the granted teams are read, each by its id, never the whole organization.
@@ -230,6 +249,7 @@ function TeamGrantsRow({
             kind={kind}
             narrowing={narrowing}
             offers={offers}
+            offersFirstTeams={offersFirstTeams}
             onClose={() => setOpen(false)}
             onSave={onSave}
             saving={saving}
@@ -270,6 +290,7 @@ function TeamGrantsDialog({
   kind,
   narrowing,
   offers,
+  offersFirstTeams,
   onClose,
 }: {
   title: string;
@@ -280,6 +301,7 @@ function TeamGrantsDialog({
   kind: TeamGrantKind;
   narrowing: (change: ListChange<string>) => AppsNarrowingChange;
   offers: boolean | undefined;
+  offersFirstTeams: boolean | undefined;
   onClose: () => void;
 }) {
   // A save that takes teams off, waiting on the admin to see who loses it (`ConfirmTeamsOff`).
@@ -304,6 +326,12 @@ function TeamGrantsDialog({
         ? previous.filter((one) => one !== teamId)
         : [...previous, teamId],
     );
+  /*
+   * Its first teams, given to one no team had: open to every owner before, kept to those teams'
+   * people after, so it comes off the Bots of owners in none of them.
+   */
+  const firstTeams = (change: ListChange<string>) =>
+    opened.length === 0 && change.remove.length === 0 && change.add.length > 0;
   if (confirming)
     return (
       <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -313,7 +341,8 @@ function TeamGrantsDialog({
             error={error}
             kind={kind}
             narrowing={narrowing(confirming)}
-            offers={offers}
+            offers={firstTeams(confirming) ? offersFirstTeams : offers}
+            first={firstTeams(confirming)}
             onBack={() => setConfirming(null)}
             onSave={() => onSave(confirming, onClose)}
             saving={saving}
@@ -361,6 +390,9 @@ function TeamGrantsDialog({
               // While the capability is on its way it asks too, and that step's Save waits.
               if (asksFirst(offers) && change.remove.length > 0)
                 return setConfirming(change);
+              // So does giving it its first teams, where the server says who loses it.
+              if (asksFirst(offersFirstTeams) && firstTeams(change))
+                return setConfirming(change);
               onSave(change, onClose);
             }}
             size="sm"
@@ -385,6 +417,7 @@ function ConfirmTeamsOff({
   kind,
   narrowing,
   offers,
+  first,
   saving,
   error,
   onBack,
@@ -395,6 +428,8 @@ function ConfirmTeamsOff({
   kind: TeamGrantKind;
   narrowing: AppsNarrowingChange;
   offers: boolean | undefined;
+  /** Its first teams, given to one no team had, rather than teams taken off. */
+  first: boolean;
   saving: boolean;
   error: Error | null;
   onBack: () => void;
@@ -404,17 +439,22 @@ function ConfirmTeamsOff({
     offers,
     appsNarrowingPreviewQueryOptions(narrowing),
   );
-  const teams = change.remove.length;
+  const teams = first ? change.add.length : change.remove.length;
+  const someTeams = teams === 1 ? "a team" : `${teams} teams`;
   return (
     <>
       <DialogHeader>
         <DialogTitle>
-          Take {title} off {teams === 1 ? "a team" : `${teams} teams`}?
+          {first
+            ? `Give ${title} to ${someTeams}?`
+            : `Take ${title} off ${someTeams}?`}
         </DialogTitle>
         <DialogDescription>
-          {kind === "app"
-            ? `People in the teams you unticked can no longer put ${title} on their Bots without asking an admin.`
-            : `People in the teams you unticked can no longer put ${title} on their Bots.`}
+          {first
+            ? "Nobody else's Bot in the organization can use it."
+            : kind === "app"
+              ? `People in the teams you unticked can no longer put ${title} on their Bots without asking an admin.`
+              : `People in the teams you unticked can no longer put ${title} on their Bots.`}
         </DialogDescription>
       </DialogHeader>
       {loss.takesAway || error ? (
@@ -422,7 +462,11 @@ function ConfirmTeamsOff({
           <BotsLoseAccess
             failedNoun={kind === "app" ? "connectors" : "skills"}
             loss={loss}
-            notBack="Giving it to those teams again won't give it back."
+            notBack={
+              first
+                ? "Letting Bot owners give it again won't give it back."
+                : "Giving it to those teams again won't give it back."
+            }
           />
           {error ? (
             <p className="text-destructive text-sm" role="alert">

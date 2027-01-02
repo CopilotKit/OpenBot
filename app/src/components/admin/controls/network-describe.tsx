@@ -25,6 +25,7 @@ import {
   networkReplayQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /** What came back for one description, kept beside the words it came from. */
 export type WrittenAllowlist = NetworkAllowlistTranslation & { text: string };
@@ -124,7 +125,7 @@ export function AllowlistPreview({
     placeholderData: keepPreviousData,
   });
 
-  if (!settled || preview.isPending) return null;
+  if (!settled) return null;
   /*
    * A fieldset laid out as a field, not a Field: a Field holding the host rows' horizontal separators
    * balances its descriptions, which squeezed the headline and the honest line to half the dialog.
@@ -136,7 +137,14 @@ export function AllowlistPreview({
       className="flex w-full min-w-0 flex-col gap-2 *:w-full"
     >
       <FieldLabel id="network-preview">On recent page visits</FieldLabel>
-      {preview.error ? (
+      {preview.isPending ? (
+        <NotReadYet
+          loading="Checking recent page visits"
+          read={preview}
+          said="Couldn't check recent page visits. Try again in a moment."
+          shape="line"
+        />
+      ) : preview.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(preview.error)}
         </p>

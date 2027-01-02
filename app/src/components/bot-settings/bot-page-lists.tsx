@@ -74,6 +74,7 @@ import {
   teamBotsQueryOptions,
   unpublishTeamBotMutationOptions,
 } from "@/lib/team-bots";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import type { BotPageScreen } from "./bot-pages";
 import {
@@ -467,7 +468,16 @@ export function GrantsPage({
   back: () => void;
 }) {
   const list = useQuery(teamBotsQueryOptions());
-  if (list.isPending) return null;
+  if (list.isPending)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading="Loading who this Bot is published to"
+        read={list}
+        rows={3}
+        said="Couldn't load who this Bot is published to. Try again in a moment."
+      />
+    );
   if (list.error)
     return (
       <p className="bot-settings-refused" role="alert">
@@ -711,7 +721,16 @@ export function BotConversations({ bot }: { bot: AgentProfile }) {
     // Which list to read is the server's word: asked once it has said.
     enabled: capabilities.data !== undefined || capabilities.isError,
   });
-  if (read.isPending) return null;
+  if (read.isPending)
+    return (
+      <NotReadYet
+        className="bot-settings-refused"
+        loading="Loading this Bot's conversations"
+        read={read}
+        rows={3}
+        said="Couldn't load this Bot's conversations. Try again in a moment."
+      />
+    );
   if (read.error)
     return (
       <p className="bot-settings-refused" role="alert">
@@ -813,7 +832,15 @@ function ChangesSection({ bot }: { bot: AgentProfile }) {
       <h3 className="bot-settings-subhead" id={`${bot.id}-changes`}>
         Changes
       </h3>
-      {log.isPending ? null : log.error && entries.length === 0 ? (
+      {log.isPending ? (
+        <NotReadYet
+          className="bot-settings-refused"
+          loading="Loading this Bot's changes"
+          read={log}
+          rows={3}
+          said="Couldn't load this Bot's changes. Try again in a moment."
+        />
+      ) : log.error && entries.length === 0 ? (
         <p className="bot-settings-refused" role="alert">
           {failureSaid(log.error)}
         </p>

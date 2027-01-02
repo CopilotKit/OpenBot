@@ -63,6 +63,7 @@ import {
 } from "@/lib/plugins/queries";
 import { toolName } from "@/lib/plugins/tool-words";
 import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -166,6 +167,10 @@ export function SkillsSections({ agent }: { agent: AgentProfile }) {
  * AN APP AN ADMIN GAVE THIS BOT is drawn switched on and locked. Taking it away is the admin's, and
  * the server would refuse it.
  */
+const CONNECTORS_UNREAD =
+  "Couldn't load your connectors. Try again in a moment.";
+const SKILLS_UNREAD = "Couldn't load your skills. Try again in a moment.";
+
 function YourApps({ agent }: { agent: AgentProfile }) {
   const giveable = useQuery(giveableAppsQueryOptions());
   const held = useQuery(botAppsQueryOptions(agent.id));
@@ -173,7 +178,28 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   const whole = useQuery(agentPluginsQueryOptions(agent.id));
   // The last switch the server refused, said once for the section. Each switch writes on its own.
   const [error, setError] = useState<Error | null>(null);
-  if (giveable.isPending || held.isPending) return null;
+  if (giveable.isPending || held.isPending)
+    return (
+      <PageSection title="Your connectors">
+        {giveable.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading your connectors"
+            read={giveable}
+            rows={2}
+            said={CONNECTORS_UNREAD}
+          />
+        ) : (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading your connectors"
+            read={held}
+            rows={2}
+            said={CONNECTORS_UNREAD}
+          />
+        )}
+      </PageSection>
+    );
   if (
     isHeld([giveable.error, held.error]) &&
     whole.data === undefined &&
@@ -194,10 +220,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
       {/* Without what it holds, every switch would be drawn off: said as a failure instead. */}
       {giveable.error || held.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            [giveable.error, held.error],
-            "Couldn't load your connectors. Try again in a moment.",
-          )}
+          {loadFailure([giveable.error, held.error], CONNECTORS_UNREAD)}
         </p>
       ) : rows.length === 0 ? (
         <PageEmpty
@@ -417,12 +440,25 @@ function YourSkills({ agentId }: { agentId: string }) {
           {failureSaid(error)}
         </p>
       ) : null}
-      {page.isPending || held.isPending ? null : page.error || held.error ? (
+      {page.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your skills"
+          read={page}
+          rows={2}
+          said={SKILLS_UNREAD}
+        />
+      ) : held.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your skills"
+          read={held}
+          rows={2}
+          said={SKILLS_UNREAD}
+        />
+      ) : page.error || held.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            [page.error, held.error],
-            "Couldn't load your skills. Try again in a moment.",
-          )}
+          {loadFailure([page.error, held.error], SKILLS_UNREAD)}
         </p>
       ) : skills.length === 0 ? (
         <PageEmpty
