@@ -233,6 +233,13 @@ it ("3 people · 2 Bots") to open **People in this conversation** beside it: the
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 
+To add a Bot to a group, open **People in this group** from its options menu (or the line at the
+top), press **Add a Bot** under its Bots, tick one or more of your Bots, and press **Add**. It's
+listed with the others at once, and everyone in the group who can use it can ask it. The person who
+started the group, or a Bot's owner, can take a Bot out with the × on its row, as long as two Bots
+stay. **Add a Bot** shows where your OpenBot offers shared conversations, and always in a subthread
+of your own.
+
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
 to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
@@ -353,7 +360,7 @@ the list to continue from the first new row.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
-  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
   which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
   instead, which asks first, as Leave conversation does. It works the same on a phone.
 
@@ -462,11 +469,12 @@ At the top are the Bot's orb, its name and what it does. Under them:
   artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
   who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
-  you, or nothing but badges. While this browser's notifications are off, **Browser notifications**
-  comes next, with **Turn on**: the same as turning them on in a conversation or in Settings, so
-  you hear when a Bot needs you (on an iPhone or iPad, it says what to do first). Under it are where
-  updates go for every Bot, and the places outside OpenBot where you can continue a conversation
-  with the Bot.
+  you, or nothing but badges. **Notifications in this browser** comes next, the same row as in
+  Settings → Notifications: its switch turns them on or off, so you hear when a Bot needs you. When
+  your browser blocks them, it says to allow them in the browser's settings for this site; on an
+  iPhone or iPad, it says to add OpenBot to the Home Screen first; and in a browser that can't show
+  them, it says so. Under it are where updates go for every Bot, and the places outside OpenBot
+  where you can continue a conversation with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
@@ -918,7 +926,9 @@ latest message**) above the message box to return to the newest reply.
   Afterwards the card in your chat lists each piece of work where it stands now, read from the
   work itself: still working until the stop reaches it, then **Stopped** (or **Already
   finished**), and each opens its subthread. Only this chat's work is stopped: work the Bot starts
-  later, other Bots' work, and routines aren't touched.
+  later, other Bots' work, and routines aren't touched. When none of it is still running, nothing is
+  asked, and the card reads **Nothing to change**, not an error. Any change you ask a Bot for that is
+  already so (a conversation already pinned, a setting already set that way) reads the same.
 - **Answer a Bot that's driving.** In a subthread the Bot drives, the message box is locked, but you
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
@@ -1145,14 +1155,16 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, it says "Your
-  message wasn't sent. Try again." When nothing answered, every screen says "Couldn't reach OpenBot,
-  so your message wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your
-  connection and try again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot
-  is busy, it says so calmly and when to try again.
+  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, every screen
+  says "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps
+  happening." When nothing answered, every screen says "Couldn't reach OpenBot, so your message
+  wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your connection and try
+  again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot is busy, it says so
+  calmly and when to try again.
 - An answer to a Bot's request or question (approve or deny, a choice, a file, a reply) that didn't
-  send says so under it: OpenBot's reason when it gave one, otherwise "Your answer wasn't sent. Try
-  again."
+  send says so under it, the same way: OpenBot's reason when it gave one; "Something went wrong, so
+  your answer wasn't sent." when OpenBot itself failed; and "Couldn't reach OpenBot, so your answer
+  wasn't sent." when nothing answered, with the same next step as a message.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -2366,8 +2378,17 @@ Choose **Light**, **Dark** or **System** under **Appearance** in **General**. **
 your device. In the new design, the Bot rail and the subthread list have their own controls.
 See [Your Bots and their subthreads](#your-bots-and-their-subthreads-the-new-design).
 
-In the earlier design, **Skin** changes the layout and **Conversation list** chooses between
-**Compact** and **Detailed**. Your saved choices are kept.
+Under Appearance, still in General's Preferences:
+
+- **Skin** changes how OpenBot looks for you, on every device you sign in from: OpenBot's own look,
+  OpenDuet, OpenDots or OpenFuse. Every skin keeps everything OpenBot does.
+- **Conversation list** chooses **Compact** or **Detailed** for this browser. Compact lists each
+  subthread on one line. Detailed adds each subthread's Bot under its title wherever the list shows
+  every Bot's subthreads together, as Home does. On a phone, Home always shows both lines.
+- **Message list emphasis**, shown with Detailed, chooses which of the two lines stands out: the
+  **Conversation title** or the **Bot name**. It's kept on your account.
+
+You can also ask any Bot to change your skin or the emphasis for you.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
@@ -3590,7 +3611,11 @@ else in a shared conversation shows you only who it waits on, with nothing to pr
 **When a request closes somewhere else**, it leaves the dock with a short line that says how it closed: what was
 decided ("Allowed once", "Denied", or that it ran out of time or closed when its work was stopped), who answered and
 where ("By you in Slack", "By someone else in Teams", "By a standing rule"), when, and what came of it: **Done**,
-**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. Press the **×** beside it to put it
+**Not done**, **Nothing was done**, **Still in progress** or **Outcome unknown**. A request OpenBot closed before
+anyone answered says why, and nothing more: **Closed when you took over** (Take over closes the questions the job
+asked; its approvals stay open on their own cards), **Closed when its work was stopped**, **Closed when its work
+ended**, **Closed when the conversation went on**, **Closed when you changed its work**, **Closed when it was deleted**
+or **Closed when you lost access**. Only a request you dismissed says **Dismissed**. Press the **×** beside it to put it
 away. Inbox shows the same line under a row that closed, and, opened, says so and offers no answer. An approval's card
 in a subthread shows it under its answer. When the work was stopped while an allowed action ran, and the app that ran
 it later said what happened, the line says the outcome was corrected and when. A request you answer in this window
@@ -3767,8 +3792,8 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   from there. It can't move while a Bot is still answering; it says so, and you try again when it's done.
 - **Schedule a routine**, which opens a new routine for the subthread's Bot that reports in this subthread; where one
   already does, **Edit routine** opens it.
-- **Archive**, below a line, and then **Delete subthread** if you started it, or **Leave group** if someone else did.
-  Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
+- **Archive**, below a line, and then **Delete subthread** if you started it (**Delete group** in a group or a shared
+  conversation), or **Leave group** if someone else did. Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
 Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread

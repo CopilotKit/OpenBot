@@ -16,10 +16,7 @@ import {
   styleConversation,
 } from "./conversation-browser-scene";
 import { setDefaultTimeout, test } from "./renderer-crash";
-import {
-  NONE_RUNNING,
-  STOP_ARGS,
-} from "./settings-tool-cards-stop-jobs.calls";
+import { NONE_RUNNING, STOP_ARGS } from "./settings-tool-cards-stop-jobs.calls";
 
 setDefaultTimeout(60_000);
 
@@ -296,9 +293,7 @@ describe.skipIf(!asked)("what OpenBot closed, or had nothing to do", () => {
 
           // Told, in the neutral tone, never raised as an alert or drawn as a refusal.
           expect(await card.getByRole("alert").count()).toBe(0);
-          expect(await card.getByRole("status").innerText()).toBe(
-            NONE_RUNNING,
-          );
+          expect(await card.getByRole("status").innerText()).toBe(NONE_RUNNING);
           expect(
             await card.locator("[data-badge]").getAttribute("data-badge"),
           ).toBe("neutral");

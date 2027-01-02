@@ -5,6 +5,7 @@ import {
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { getShortenedToolNames } from "@/lib/api/generated/apps/apps";
 import { organizationId } from "@/lib/api/request";
+import { tooManyRequests } from "@/lib/load-failure";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
 
 /**
@@ -36,7 +37,14 @@ export const shortenedToolNamesQueryOptions = () =>
         if (body.titles && typeof body.titles === "object")
           knowToolTitles(body.titles);
         return names;
-      } catch {
+      } catch (error) {
+        /*
+         * Refused 429 ("try again shortly"): thrown, so the query client waits it out and asks
+         * again, as every read is (query-client.ts). Taken as no names, the empty answer stood for a
+         * minute and steps read by their cut names meanwhile. The gate still waits no longer than
+         * it did (`learnShortenedToolNames`).
+         */
+        if (tooManyRequests(error)) throw error;
         return {};
       }
     },

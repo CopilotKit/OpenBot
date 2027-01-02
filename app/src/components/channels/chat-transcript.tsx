@@ -255,6 +255,7 @@ import {
   researchRoleOfCall,
 } from "@/lib/plugins/research-results";
 import {
+  alreadySoOf,
   asText,
   cutOffStep,
   desktopStepEnding,
@@ -3799,11 +3800,15 @@ export function ServerToolLine({
   const answer = result === undefined ? undefined : asText(result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
   const reason = refusalOf(answer);
-  const refused = reason !== undefined;
+  // Nothing needed doing (already so): neither refused nor failed, in either form a server says it.
+  const already =
+    answer === undefined ? undefined : alreadySoOf(reason ?? answer);
+  const refused = reason !== undefined && already === undefined;
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   const failed =
-    !refused &&
+    reason === undefined &&
+    already === undefined &&
     !interrupted &&
     (unoffered || toolResultFailed(result) || desktop === "failed");
   /*

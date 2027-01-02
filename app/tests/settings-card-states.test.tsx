@@ -20,7 +20,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { OUTCOME_WORDS } from "@/components/settings-tools/change-tense";
 import {
@@ -30,6 +30,7 @@ import {
   UNREADABLE_ANSWER,
 } from "@/components/settings-tools/registry";
 import { UPDATE_KIND_TITLES } from "@/lib/bot-lifecycle/update-words";
+import { toolResultFailed } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { ranResult } from "./settings-tool-cards-bots.calls";
@@ -270,7 +271,11 @@ function messagesOf(calls: readonly Call[]): Message[] {
   ]);
 }
 
-function draw(scene: string) {
+/*
+ * Drawn inside an awaited async act: the transcript draws each card once the settings cards have
+ * loaded (lazy-cards.tsx), and a plain render's act would drop that render (./dropped-suspense.ts).
+ */
+async function draw(scene: string) {
   const root = createRootRoute({
     component: () => (
       <ChatTranscript
@@ -284,12 +289,14 @@ function draw(scene: string) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: root,
   });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider>
-        <RouterProvider router={router as never} />
-      </CopilotKitProvider>
-    </QueryClientProvider>,
+  return act(async () =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CopilotKitProvider>
+          <RouterProvider router={router as never} />
+        </CopilotKitProvider>
+      </QueryClientProvider>,
+    ),
   );
 }
 
@@ -318,14 +325,24 @@ test("every way a call can end is read as its own state, with the server's reaso
   // said plainly as the server says it, or behind the refusal marker.
   for (const said of [
     "Nothing to change. Ops is already archived.",
+    "Error: Nothing to change. Ops is already archived.",
     "Refused. Nothing to change. Ops is already archived.",
     '{"error":true,"content":"Nothing to change. Ops is already archived."}',
-  ])
+  ]) {
     expect(settingsResult(said)).toEqual({
       state: "unchanged",
       output: null,
       reason: "Ops is already archived.",
     });
+    // Every other reader (a step's line, the turn's issues) reads it as no failure either.
+    expect(toolResultFailed(said)).toBe(false);
+  }
+  // An older server's no-op answer, saved before the change, reads as it always has: refused.
+  expect(
+    settingsResult(
+      "Refused. Nothing was stopped: none of those jobs is still running.",
+    ).state,
+  ).toBe("refused");
   expect(settingsResult("Refused. Ops can't be archived.").state).toBe(
     "refused",
   );
@@ -469,7 +486,7 @@ test("a change that worked is drawn done when its answer is too long to come who
     result: answer,
   });
   try {
-    const view = draw("long-answer");
+    const view = await draw("long-answer");
     const status = await view.findByRole("status");
     const [card] = cardsOf(view.container);
     expect(card).toBeDefined();
@@ -509,7 +526,7 @@ test("a name from a call's arguments is said, an id never", () => {
 });
 
 test("a change withdrawn while it waited says so, titled in words, never by its id", async () => {
-  const view = draw("withdrawn");
+  const view = await draw("withdrawn");
   const status = await view.findByRole("status");
   const [card] = cardsOf(view.container);
   expect(card?.dataset.state).toBe("stopped");
@@ -520,7 +537,7 @@ test("a change withdrawn while it waited says so, titled in words, never by its 
 });
 
 test("a failure says the app's reason where it gave one, and a readable line where it didn't", async () => {
-  const view = draw("failed");
+  const view = await draw("failed");
   const alerts = await view.findAllByRole("alert");
   expect(cardsOf(view.container).map((card) => card.dataset.state)).toEqual([
     "failed",
@@ -533,7 +550,7 @@ test("a failure says the app's reason where it gave one, and a readable line whe
 });
 
 test("a change waiting on the person says what will happen, never that it has", async () => {
-  const view = draw("waiting");
+  const view = await draw("waiting");
   // Each card is drawn once its tool's own body has loaded with the settings cards (lazy-cards.tsx).
   await view.findAllByText(OUTCOME_WORDS.removed.proposed, { exact: false });
   await view.findAllByText(OUTCOME_WORDS.learning.proposed, { exact: false });
@@ -550,7 +567,7 @@ test("a change waiting on the person says what will happen, never that it has", 
 });
 
 test("a deleted agent's card says who it reached once, as the server counted it", async () => {
-  const view = draw("deleted");
+  const view = await draw("deleted");
   await view.findByText("No Bot works with it.");
   const [card] = cardsOf(view.container);
   expect(card?.dataset.state).toBe("done");
@@ -562,7 +579,7 @@ test("a deleted agent's card says who it reached once, as the server counted it"
 });
 
 test("a settings card names every kind of update as the Notifications screen does, never by its key", async () => {
-  const view = draw("settings");
+  const view = await draw("settings");
   await view.findByText("Where updates go");
   const [card] = cardsOf(view.container);
   const rows = [
@@ -579,7 +596,7 @@ test("a settings card names every kind of update as the Notifications screen doe
 });
 
 test("memory read for two Bots draws two cards that each say which Bot", async () => {
-  const view = draw("memories");
+  const view = await draw("memories");
   await view.findAllByText(/Scout|Writer/);
   const cards = cardsOf(view.container);
   expect(cards.length).toBe(2);
