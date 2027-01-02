@@ -28,6 +28,7 @@ import {
   type EndpointPreset,
   shownFirst,
 } from "./shared-copy/ai-providers";
+import { pressSaid } from "./unsent";
 
 /** What one question to the server came back with. */
 export type Answer<T> =
@@ -84,7 +85,7 @@ export async function ask<T>(question: () => Promise<T>): Promise<Answer<T>> {
     const retryAfterMs = retryAfterOf(error);
     return {
       kind: "failed",
-      message: error instanceof Error ? error.message : String(error),
+      message: pressSaid(error),
       ...(status === undefined ? {} : { status }),
       ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     };

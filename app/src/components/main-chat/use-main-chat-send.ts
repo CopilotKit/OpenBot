@@ -11,7 +11,7 @@ import {
   holdsMessage,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
-import { failureToastType, loadFailureText } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { createSubthreadMutationOptions } from "@/lib/main-chat/mutations";
 import type { SendScope } from "@/lib/main-chat/send-scope";
 import { newId } from "@/lib/new-id";
@@ -178,7 +178,7 @@ export function useMainChatSend() {
             error instanceof Error ? error : new Error(String(error));
           toast.add({
             type: failureToastType(failed),
-            description: loadFailureText(failed, failed.message),
+            description: failureWords(failed),
           });
         });
         return true;

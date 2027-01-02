@@ -1,3 +1,4 @@
+import { pressSaid } from "../unsent";
 /**
  * The decision dock, above the message box in a Bot's conversation on the phone, in the new design: what the Bot waits
  * on the person for, one request at a time (focus), all of them (list), folded to one line (folded), or a reply being
@@ -562,9 +563,7 @@ export function RequestDockShown({
       setProblem(
         error instanceof ApiError && error.code === "DRIVER_CHANGED"
           ? "Someone else changed who drives this work. Look again."
-          : error instanceof Error
-            ? error.message
-            : "Couldn't take it over. Try again.",
+          : pressSaid(error, "Couldn't take it over. Try again."),
       );
     }
   };
@@ -584,7 +583,7 @@ export function RequestDockShown({
       void client.invalidateQueries({ queryKey: ["requests", "open"] });
     } catch (error) {
       setStopping(null);
-      setProblem(error instanceof Error ? error.message : "Couldn't stop it.");
+      setProblem(pressSaid(error, "Couldn't stop it."));
     }
   };
   const putOff = async (request: BotRequest, back: boolean) => {

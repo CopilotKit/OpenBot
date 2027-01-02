@@ -42,6 +42,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { queries } from "../queries";
+import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import { usePickableBots } from "../use-pickable-bots";
 import { useRedesign } from "../use-redesign";
@@ -489,8 +490,11 @@ export function RedesignedPeople({
         failure={
           failure
             ? sharedFailureSaid(failure.code, failure.message)
-            : members.error instanceof Error
-              ? members.error.message
+            : members.error
+              ? pressSaid(
+                  members.error,
+                  "Couldn't load the people here. Try again in a moment.",
+                )
               : undefined
         }
         people={personRows(list, { me, busy, offered }).map(

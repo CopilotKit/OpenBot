@@ -43,6 +43,7 @@ import {
 import { deleteKindOf } from "../shared-copy/conversation-actions";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
+import { pressSaid } from "../unsent";
 import { useListedBots, useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
@@ -266,7 +267,7 @@ export function SubthreadList({
   );
 
   const failed = (failure: unknown, fallback: string) =>
-    setError(failure instanceof Error ? failure.message : fallback);
+    setError(pressSaid(failure, fallback));
 
   /** Write a subthread's change into every list that shows it, then read them again for what the server made of it. */
   const changed = (id: string, change: Partial<ConversationSummary>) => {
