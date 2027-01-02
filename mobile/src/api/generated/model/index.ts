@@ -1271,6 +1271,7 @@ export * from "./taskResponse";
 export * from "./taskStatus";
 export * from "./taskStatusFilter";
 export * from "./taskSteer";
+export * from "./taskStoppedBy";
 export * from "./taskSuccessLimit";
 export * from "./taskSuccessRecord";
 export * from "./taskTurn";

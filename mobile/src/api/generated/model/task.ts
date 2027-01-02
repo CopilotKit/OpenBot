@@ -9,6 +9,7 @@ import type { TaskOrigin } from "./taskOrigin";
 import type { TaskReconnect } from "./taskReconnect";
 import type { TaskStatus } from "./taskStatus";
 import type { TaskSteer } from "./taskSteer";
+import type { TaskStoppedBy } from "./taskStoppedBy";
 import type { TaskSuccessRecord } from "./taskSuccessRecord";
 import type { TaskWith } from "./taskWith";
 
@@ -84,6 +85,8 @@ export interface Task {
    * @nullable
    */
   stoppedAt?: string | null;
+  /** Who stopped the task's job, while its `jobState` is stopped. Null otherwise, and absent from a server that predates it. */
+  stoppedBy?: TaskStoppedBy | null;
   jobState?: TaskJobState;
   /** The steps of the task's work that the person's take over cut off, by their tool call ids. Each reads as held in the task's own conversation, never as interrupted, whatever came after it. Empty when none was, and absent from a server that predates it. */
   heldSteps?: string[];

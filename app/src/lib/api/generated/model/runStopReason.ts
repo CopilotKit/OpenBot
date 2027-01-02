@@ -3,6 +3,6 @@
  */
 
 /**
- * Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. An app reads a value it doesn't know as stopped for a reason it can't name.
+ * Why OpenBot stopped a run before its Bot finished. step_limit: a run nobody watches (a routine, a goal, a task, a check-in) reached the most steps one run takes; the limit is fixed, and a reply in its conversation carries the work on. repeating: the Bot kept making the same call and getting the same answer. no_progress: the Bot's last steps kept turning up nothing new. bot_paused: a task's Bot was paused, so its turn was not run or not finished; Try again runs it once the Bot is resumed. An app reads a value it doesn't know as stopped for a reason it can't name.
  */
 export type RunStopReason = string;

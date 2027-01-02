@@ -3,6 +3,6 @@
  */
 
 /**
- * Where a task stands as a job: handed out and not yet started, at work, waiting for the person, held (the person took its conversation over and has not handed it back: nothing of its Bot runs there, and handing back carries it on; its status reads working), finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.
+ * Where a task stands as a job: handed out and not yet started, at work, waiting for the person, held (the person took its conversation over and has not handed it back: nothing of its Bot runs there, and handing back carries it on; its status reads working), finished with its result, failed (a reply or trying again carries it on), or stopped, by the person when `stoppedAt` is set and by OpenBot when `stopReason` is; `stoppedBy` says which. Unlike `status`, a task the person stopped reads stopped here. Absent from a server that does not say. An app reads a value it doesn't know as nothing to say.
  */
 export type TaskJobState = string;
