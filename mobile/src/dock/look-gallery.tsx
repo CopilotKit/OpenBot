@@ -2,7 +2,8 @@
  * The dock's hard cases, one gallery part each, for a headless screenshot of the real card: a question written as a
  * list with bold (beside the chat's reply of the same words, and the question card's "why"), a long Keep going? whose
  * words scroll under pinned answers, an approval with a line break, two questions at once, one question in parts
- * (asked a part at a time), and the dock in place on the message box.
+ * (asked a part at a time, one whose first part is its field, and one whose controls need more than a short phone's
+ * room), and the dock in place on the message box.
  */
 import type { ReactNode } from "react";
 import { View } from "react-native";
@@ -86,6 +87,54 @@ const PARTS_QUESTION = {
         header: "Regions",
         question: "Which regions should the comparison cover?",
         options: ["All regions", "EMEA only"],
+      },
+    ],
+  },
+} as unknown as BotRequest;
+
+/** A question in parts whose first part takes words only: its field is drawn at once, whole under the words. */
+const WORDS_PARTS_QUESTION = {
+  ...SAMPLE_QUESTIONS[0],
+  id: "look-parts-words",
+  subject: "Two things before I start",
+  message: null,
+  options: null,
+  question: {
+    parts: [
+      {
+        header: "Accounts",
+        question: "Which accounts should the pipeline comparison leave out?",
+      },
+      {
+        header: "Regions",
+        question: "Which regions should the comparison cover?",
+        options: ["All regions", "EMEA only"],
+      },
+    ],
+  },
+} as unknown as BotRequest;
+
+/** A question in parts whose controls need more than an SE's room: the room grows to hold them whole. */
+const LONG_PARTS_QUESTION = {
+  ...SAMPLE_QUESTIONS[0],
+  id: "look-parts-long",
+  subject: "Three things before I start the pipeline comparison",
+  message:
+    "The comparison covers the last two quarters. A few deals closed early or changed owner, so I'd rather ask than guess.",
+  options: null,
+  question: {
+    parts: [
+      {
+        header: "Renewals",
+        question:
+          "Should I include renewals, expansions and the two multi-year deals that closed early?",
+        options: ["Yes, all of them", "Only renewals", "Leave them all out"],
+      },
+      { header: "Regions", question: "Which regions?" },
+      {
+        header: "Owner",
+        question: "Who should get it?",
+        options: ["Me", "The team"],
       },
     ],
   },
@@ -189,6 +238,12 @@ export function DockLookGallery({
         <View className="-mx-4">
           <GalleryDock sample="look-parts" requests={[PARTS_QUESTION]} />
         </View>
+      </Part>
+      <Part only={only} title="Dock look: parts, words" redesign>
+        <DockInPlace sample="look-parts-words" request={WORDS_PARTS_QUESTION} />
+      </Part>
+      <Part only={only} title="Dock look: parts, long" redesign>
+        <DockInPlace sample="look-parts-long" request={LONG_PARTS_QUESTION} />
       </Part>
       <Part only={only} title="Dock look: in place" redesign>
         <DockInPlace sample="look-place" request={PARTS_QUESTION} />
