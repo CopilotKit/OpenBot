@@ -230,7 +230,7 @@ others are in it.
 Where your OpenBot shows its new look, a group or a shared conversation is headed by its title, with
 **Back to** its first Bot you can use before it, or **Back to Home** when none of its Bots is yours:
 every conversation you can open has a way back, and it only ever goes somewhere you can open. Press the line at the top of the conversation saying who is in
-it ("3 people · 2 Bots") to open **People in this conversation** beside it: the same list for a
+it ("3 people · 2 Bots"), or **People in this group** in its options, to open **People in this group** beside it: the same list for a
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 

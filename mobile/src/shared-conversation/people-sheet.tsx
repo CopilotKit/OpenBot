@@ -42,6 +42,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { queries } from "../queries";
+import { PEOPLE_IN_GROUP } from "../shared-copy/people-actions";
 import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import { usePickableBots } from "../use-pickable-bots";
@@ -67,7 +68,6 @@ import {
   iStarted,
   mayRemoveBot,
   memberKeys,
-  PEOPLE_TITLE,
   peopleOf,
   personName,
 } from "./people-rules";
@@ -605,7 +605,8 @@ export function PeopleSheetView({
 }) {
   return (
     <View className="gap-4">
-      <SheetTitle title={PEOPLE_TITLE} />
+      {/* The options menu's row that opens it says the same (chat-menu.ts): one wording. */}
+      <SheetTitle title={PEOPLE_IN_GROUP} />
       <Text
         className="text-muted"
         style={{ fontSize: 16, lineHeight: 26, marginHorizontal: 10 }}
