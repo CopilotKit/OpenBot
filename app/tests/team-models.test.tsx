@@ -48,6 +48,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+import { atTestEnd } from "../../tests/support/wait-until";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -542,17 +543,12 @@ test("Save closes on the server's answer and the row shows the saved list, with 
       return undefined;
     }),
   );
-  try {
-    await person.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(
-        view.queryByRole("dialog", { name: "Models for Sales" }),
-      ).toBeNull(),
-    );
-    await modelsRow(view, "GPT-6 Sol");
-  } finally {
-    release();
-  }
+  atTestEnd(() => release());
+  await person.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(view.queryByRole("dialog", { name: "Models for Sales" })).toBeNull(),
+  );
+  await modelsRow(view, "GPT-6 Sol");
 });
 
 test("a model the organization no longer allows stays on the team's list greyed, says why, and comes off on save", async () => {

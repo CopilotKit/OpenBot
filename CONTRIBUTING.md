@@ -167,3 +167,6 @@ reads itself or through a helper; `bun scripts/ci-of-ci.ts` lists it. Merge only
 
 Locally, `bun install` and then `bun run test` runs the suite, `bun run lint` and `bun run format:check`
 run the linters, and `bun run typecheck` checks the types.
+
+A page test that is cut off in a wait never reaches its `finally`, so a cleanup that matters to other
+tests goes in `atTestEnd` (`tests/support/wait-until.ts`), which runs however the test ended.
