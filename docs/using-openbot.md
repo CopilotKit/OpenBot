@@ -2340,10 +2340,11 @@ from an organization you're no longer in opens nothing: the app stays where you 
 organization". If the app can't check (you're offline, say), it says "Couldn't open that notification", with **Try
 again**. It never opens a notification in an organization it didn't come from.
 
-In the new design, OpenBot doesn't switch while a message box still holds attached files you haven't
-sent, or while you're on a voice call. The menu says why under the list: send or remove the files,
-or end the call, then switch. Your words and files stay where they were, and the words you leave
-unsent in each organization are kept for when you come back.
+In the new design, choosing **Switch organization** in the rail during a call or with files in
+the open message box keeps you in the chat. The menu asks you to end the call or send or remove
+the files first. If another draft holds files, the warning appears under the organization list.
+Your words and files stay where they were. OpenBot keeps your unsent words in each organization
+for when you come back.
 
 If you switch while a message or approval is on its way, it stays with the organization where you
 sent it. A reply from there won't open a chat or clear a draft in the organization you switched to.

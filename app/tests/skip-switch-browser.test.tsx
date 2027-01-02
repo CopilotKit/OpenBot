@@ -290,13 +290,18 @@ async function follow(page: Page, index: number) {
   expect(new URL(page.url()).hash).toBe("");
 }
 
-/** The account menu's list of organizations, open, and `name` chosen in it by the keyboard. */
-async function chooseOrganization(page: Page, name: string) {
+/** The rail opens the Switch organization page. Use its keyboard path throughout. */
+async function openSwitch(page: Page) {
   await page.locator("#railAccount").press("Enter");
-  await page.locator('[data-slot="organization-switcher"]').press("ArrowRight");
   await page
-    .locator('[role="menuitemradio"]')
-    .filter({ hasText: name })
+    .getByRole("menuitem", { name: /Switch organization/ })
+    .press("Enter");
+}
+
+async function choosePersonal(page: Page) {
+  await openSwitch(page);
+  await page
+    .getByRole("button", { name: "Personal", exact: true })
     .press("Enter");
 }
 
@@ -311,7 +316,9 @@ describe.skipIf(!asked)("skip links in the new design", () => {
       await styleConversation(page);
       await tabsThrough(page, ["Skip to composer"]);
       await follow(page, 0);
-      expect(await focused(page)).toMatchObject({ name: "Message" });
+      await expectSettled(() =>
+        box(page).and(page.locator(":focus")).count(),
+      ).toBe(1);
     });
 
     test(`a conversation: messages, requests, then the box, each where it says, in ${engine}`, async () => {
@@ -331,7 +338,9 @@ describe.skipIf(!asked)("skip links in the new design", () => {
       await follow(page, 1);
       expect((await focused(page)).inDock).toBe(true);
       await follow(page, 2);
-      expect(await focused(page)).toMatchObject({ name: "Message" });
+      await expectSettled(() =>
+        box(page).and(page.locator(":focus")).count(),
+      ).toBe(1);
     });
 
     test(`Settings and Inbox: the first Tab reaches the skip to their content, which takes the focus to its heading, in ${engine}`, async () => {
@@ -394,15 +403,16 @@ describe.skipIf(!asked)(
           const remove = page.getByRole("button", { name: "Remove brief.txt" });
           await remove.waitFor();
 
-          await chooseOrganization(page, "Personal");
+          const home = page.url();
+          await openSwitch(page);
+          await still(page);
+          expect(page.url()).toBe(home);
           await refusal(page).waitFor();
           await expectSettled(() => refusal(page).innerText()).toBe(
             SWITCH_REFUSED.files,
           );
-          // The menu stays open, with the words under its list, and nothing was asked of the server.
-          await expectSettled(() =>
-            page.locator('[role="menuitemradio"]').count(),
-          ).toBe(2);
+          // A file still uploading might have no saved copy. Keep its box and menu mounted.
+          expect(await remove.isVisible()).toBe(true);
           await styleConversation(page);
           await shoot(
             page,
@@ -412,7 +422,6 @@ describe.skipIf(!asked)(
           expect(switched).toEqual([]);
 
           // Cancelled: the draft and its file are where they were.
-          await page.keyboard.press("Escape");
           await page.keyboard.press("Escape");
           await expectSettled(() => remove.isVisible()).toBe(true);
           await expectSettled(async () =>
@@ -424,7 +433,7 @@ describe.skipIf(!asked)(
           await expectSettled(() =>
             page.getByRole("button", { name: /^Remove / }).count(),
           ).toBe(0);
-          await chooseOrganization(page, "Personal");
+          await choosePersonal(page);
           await expectSettled(() => switched).toEqual([OTHER]);
           await page.close();
         }
@@ -433,8 +442,15 @@ describe.skipIf(!asked)(
       test(`during a call the switch says to end the call first, in ${engine}`, async () => {
         const page = await open(engine, `/channel/${CONVERSATION}`);
         await box(page).waitFor();
-        await page.getByRole("button", { name: "Start voice call" }).click();
-        await chooseOrganization(page, "Personal");
+        await page.getByRole("button", { name: "Call", exact: true }).click();
+        const end = page.getByRole("button", { name: "End voice call" });
+        await end.waitFor();
+        const chatUrl = page.url();
+        await openSwitch(page);
+        await still(page);
+        // Even navigating to the switcher would unmount and hang up the live conversation.
+        expect(page.url()).toBe(chatUrl);
+        expect(await end.isVisible()).toBe(true);
         await refusal(page).waitFor();
         await expectSettled(() => refusal(page).innerText()).toBe(
           SWITCH_REFUSED.call,
@@ -442,6 +458,11 @@ describe.skipIf(!asked)(
         await styleConversation(page);
         await shoot(page, shots, `switch-refused-call-1440-light-${engine}`);
         expect(switched).toEqual([]);
+        await page.keyboard.press("Escape");
+        await end.click();
+        await end.waitFor({ state: "detached" });
+        await choosePersonal(page);
+        await expectSettled(() => switched).toEqual([OTHER]);
       });
     }
   },
