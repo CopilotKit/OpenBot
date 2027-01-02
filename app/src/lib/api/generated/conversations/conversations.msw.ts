@@ -200,14 +200,31 @@ export const getHandBackConversationResponseMock =
 export const getListConversationMembersResponseMock =
   (): ConversationMemberPage => ({
     members: [
-      { kind: "bot", id: "general-assistant", name: "General Assistant" },
-      { kind: "bot", id: "research-helper", name: "Research Helper" },
+      {
+        kind: "bot",
+        id: "general-assistant",
+        name: "General Assistant",
+        canUse: false,
+      },
+      {
+        kind: "bot",
+        id: "research-helper",
+        name: "Research Helper",
+        canUse: true,
+      },
       {
         kind: "person",
         id: "usr_9b1c6f0e",
         name: "Ada Lovelace",
         email: "ada@example.com",
         creator: true,
+      },
+      {
+        kind: "person",
+        id: "usr_2f4a8c1b",
+        name: "Grace Hopper",
+        email: "grace@example.com",
+        creator: false,
       },
     ],
     nextCursor: null,

@@ -582,7 +582,7 @@ export const getListConversationMembersUrl = (
 };
 
 /**
- * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: every Bot in it, in the order they answer, then its people, in the order they joined. The first person started the group. Every member is listed every Bot in it, a Bot only another member may use included, and each Bot's canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembers = async (

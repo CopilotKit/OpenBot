@@ -27,4 +27,6 @@ export interface ConversationMember {
   /** For a Bot: the seed its orb is drawn from, the same for everyone in the conversation, whether or not they may use the Bot elsewhere. Absent for a person, for a Bot with none (its orb is then drawn from its id), and from a server older than this field. */
   avatarSeed?: string;
   finish?: BotFinish;
+  /** For a Bot: whether the caller may use it themselves, as their own list of Bots offers it: pick it, mention it in a plain group, open a conversation with it and open its settings. False for a Bot another member brought in that only they may use: the caller reads what it says here and can use it nowhere. In a shared conversation anyone in it may still ask every Bot in it. Absent for a person, and from a server older than this field, which listed a plain group only the Bots the caller can use. */
+  canUse?: boolean;
 }

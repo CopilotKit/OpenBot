@@ -5201,7 +5201,7 @@ paths:
         - Conversations
       operationId: listConversationMembers
       summary: List who is in a group conversation
-      description: 'Return one page of a group conversation''s members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of a group conversation''s members: every Bot in it, in the order they answer, then its people, in the order they joined. The first person started the group. Every member is listed every Bot in it, a Bot only another member may use included, and each Bot''s canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -49993,6 +49993,9 @@ components:
           description: 'For a Bot: the seed its orb is drawn from, the same for everyone in the conversation, whether or not they may use the Bot elsewhere. Absent for a person, for a Bot with none (its orb is then drawn from its id), and from a server older than this field.'
         finish:
           $ref: '#/components/schemas/BotFinish'
+        canUse:
+          type: boolean
+          description: 'For a Bot: whether the caller may use it themselves, as their own list of Bots offers it: pick it, mention it in a plain group, open a conversation with it and open its settings. False for a Bot another member brought in that only they may use: the caller reads what it says here and can use it nowhere. In a shared conversation anyone in it may still ask every Bot in it. Absent for a person, and from a server older than this field, which listed a plain group only the Bots the caller can use.'
     ConversationMemberPage:
       type: object
       required:
@@ -91648,20 +91651,27 @@ components:
           unread: false
         created: false
     ConversationMemberPageExample:
-      summary: A group of two Bots and one person.
+      summary: A group of two Bots and two people, one Bot only the other person may use.
       value:
         members:
           - kind: bot
             id: general-assistant
             name: General Assistant
+            canUse: false
           - kind: bot
             id: research-helper
             name: Research Helper
+            canUse: true
           - kind: person
             id: usr_9b1c6f0e
             name: Ada Lovelace
             email: ada@example.com
             creator: true
+          - kind: person
+            id: usr_2f4a8c1b
+            name: Grace Hopper
+            email: grace@example.com
+            creator: false
         nextCursor: null
     AddedConversationMemberExample:
       summary: The person who was added.

@@ -2515,7 +2515,7 @@ export const SignalConversationBusyBody = zod.object({
 export const SignalConversationBusyResponse = zod.void();
 
 /**
- * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: every Bot in it, in the order they answer, then its people, in the order they joined. The first person started the group. Every member is listed every Bot in it, a Bot only another member may use included, and each Bot's canUse says whether the caller may use it themselves. Servers before canUse listed a plain group only the Bots the caller can use. A shared conversation answers its members whatever its number of Bots. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembersPathOrganizationIdMin = 1;
@@ -2620,6 +2620,12 @@ export const ListConversationMembersResponse = zod.object({
           .optional()
           .describe(
             "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+          ),
+        canUse: zod
+          .boolean()
+          .optional()
+          .describe(
+            "For a Bot: whether the caller may use it themselves, as their own list of Bots offers it: pick it, mention it in a plain group, open a conversation with it and open its settings. False for a Bot another member brought in that only they may use: the caller reads what it says here and can use it nowhere. In a shared conversation anyone in it may still ask every Bot in it. Absent for a person, and from a server older than this field, which listed a plain group only the Bots the caller can use.",
           ),
       })
       .describe("A Bot or a person in a group conversation."),
