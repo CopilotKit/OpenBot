@@ -9,7 +9,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { ME_PATH } from "./accounts-api";
@@ -72,8 +72,8 @@ function gmail(): TodayServer {
   };
 }
 
-/** The API as it answers right after a consent the person allowed. */
-function install(connected = true) {
+/** What OpenBot has recorded, and what the broker confirms when asked on arrival. */
+function install({ recorded = true, confirmed = recorded } = {}) {
   const page: AppsFixture = {
     catalogue: [],
     servers: [gmail()],
@@ -97,7 +97,7 @@ function install(connected = true) {
     const teamGrants = answerNoTeamGrants(input, init);
     if (teamGrants) return teamGrants;
     if (path === MY_CONNECTIONS_PATH) {
-      if (!connected) return connectionPage([]);
+      if (!recorded) return connectionPage([]);
       return connectionPage([
         {
           serverId: APP,
@@ -110,7 +110,7 @@ function install(connected = true) {
     }
     if (path.endsWith("/disconnect-preview"))
       return disconnectPreviewResponse({ siblings: [], unanswered: 0 });
-    if (path.endsWith("/confirm")) return confirmationResponse(true);
+    if (path.endsWith("/confirm")) return confirmationResponse(confirmed);
     // No Bots: the app page's grants have nobody to list.
     const bots = answerBotsPage(input, init, []);
     if (bots) return bots;
@@ -204,12 +204,22 @@ for (const where of ["settings", "admin"] as const) {
  * leaves the address.
  */
 test("back on the person's app page from a sign-in the broker reports as failed, the page says it didn't finish", async () => {
-  install(false);
+  install({ recorded: false });
   const { view, router } = renderAt("settings", "?status=failed");
-  await waitFor(() =>
-    expect(view.container.textContent).toContain(
-      "The sign-in didn't finish, so nothing was saved.",
-    ),
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toContain(
+    "The sign-in didn't finish, so nothing was saved.",
   );
+  expect(
+    within(alert).getByRole("button", { name: "Connect again" }),
+  ).toBeTruthy();
   await waitFor(() => expect(router.state.location.search).toEqual({}));
+});
+
+test("the broker confirming a live account clears a failed return, even before a connection was recorded", async () => {
+  install({ recorded: false, confirmed: true });
+  const { view, router } = renderAt("settings", "?status=failed");
+  await view.findByRole("button", { name: "Disconnect" });
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(router.state.location.search).toEqual({});
 });
