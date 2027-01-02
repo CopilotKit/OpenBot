@@ -105,7 +105,7 @@ function stopAll(): Request {
         before,
         after: Object.fromEntries(JOBS.map((job) => [job.taskId, "stopped"])),
         pins: { tasks: JOBS.map((job) => job.taskId) },
-        summary: `Stop ${JOBS.length} jobs in this conversation. What each finished stays done`,
+        summary: `Stop ${JOBS.length} jobs in this conversation. Work they already finished stays done`,
         changes: JOBS.map((job) => ({
           label: job.title,
           before: "Working",

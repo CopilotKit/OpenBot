@@ -10,6 +10,8 @@ import {
   setQueuedIn,
 } from "@/components/channels/composer/queue-store";
 import { ConversationView } from "@/components/channels/conversation-view";
+// Loaded with the app (routes/_authed.tsx): another person answered as signed in forgets the page.
+import "@/lib/auth/person-change";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { turnFinishedAway } from "@/lib/channels/turns-finished-away";
 import { queryClient } from "@/query-client";

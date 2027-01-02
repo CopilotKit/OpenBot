@@ -16,6 +16,12 @@
  * it the real ones.
  */
 import type { ConversationJoinToken } from "./api/generated/model";
+import {
+  FIRST_RUN_WAITS_MS,
+  type RunStatusForJoin,
+  runStatusUnserved,
+  threadToJoin,
+} from "./shared-copy/live-join";
 import { fullJitter } from "./shared-copy/retry-wait";
 
 /** One AG-UI event as the gateway sends it: a type, and whatever members that type has. */
@@ -48,11 +54,11 @@ const HEARTBEAT_MS = 25_000;
  */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /**
- * After a message is sent, how long to wait before asking again for a token the server refused as "nothing to join
- * yet" (409): the Bot's run starts a moment after the message is taken, and until it has there is no thread. Asked
- * a few times over the first seconds, so the reply to a conversation's first message is watched from its start.
+ * After a message is sent, how long to wait before reading the run status again while there is nothing to join yet:
+ * the Bot's run starts a moment after the message is taken, and until it has there is no thread. Read a few times over
+ * the first seconds, so the reply to a conversation's first message is watched from its start (shared/live-join.ts).
  */
-const JOIN_SOON_MS = [300, 600, 1_000, 1_500, 2_500, 4_000];
+const JOIN_SOON_MS = FIRST_RUN_WAITS_MS;
 /** Statuses that mean this server will never give this conversation a join token: stop asking. */
 const NEVER = new Set([404, 405, 501]);
 /**
@@ -105,6 +111,11 @@ export type LiveDeps = {
   /** The conversation's join token (createConversationJoinToken); a refusal carries the HTTP status as `status`, and
    * the API's problem code as `code` when the server gave one. */
   joinToken(conversationId: string): Promise<ConversationJoinToken>;
+  /**
+   * The conversation's run status (getConversationRunStatus): asked before the token, which a conversation no Bot has
+   * run in yet refuses (409). "No run yet" is its ordinary answer. Left out, the token is asked for straight away.
+   */
+  runStatus?(conversationId: string): Promise<RunStatusForJoin>;
   /** Why a run failed, as the conversation said it when it did, or null when the server doesn't say. */
   whyFailed?(conversationId: string, runId: string): Promise<string | null>;
   /** Opens a socket with headers on the upgrade, as React Native's WebSocket does: how the access token reaches it. */
@@ -198,9 +209,51 @@ export function watchConversation(
     retry = setTimeout(() => void open(), wait);
   };
 
+  // No Bot has run here yet: nothing to join until a message is sent, which opens it again. Just after one is sent the
+  // run may not have started: asked again shortly, a few times.
+  const notYet = () => {
+    if (soon < joinSoon.length) {
+      const wait = joinSoon[soon];
+      soon += 1;
+      retry = setTimeout(() => void open(), wait);
+    }
+  };
+
+  /** Whether the status read says there is a thread to join; a server without the read is asked for the token. */
+  const ready = async (): Promise<boolean | "failed"> => {
+    if (!deps.runStatus) return true;
+    try {
+      return threadToJoin(await deps.runStatus(conversationId));
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (
+        runStatusUnserved(
+          statusOf(error),
+          typeof code === "string" ? code : undefined,
+        )
+      )
+        return true;
+      if (statusOf(error) === 404) {
+        given = true;
+        return false;
+      }
+      return "failed";
+    }
+  };
+
   async function open() {
     if (stopped || given || socket) return;
     if (!deps.inFront()) return;
+    const canJoin = await ready();
+    if (stopped || given || socket) return;
+    if (canJoin === "failed") {
+      later();
+      return;
+    }
+    if (!canJoin) {
+      notYet();
+      return;
+    }
     let token: ConversationJoinToken;
     try {
       token = await deps.joinToken(conversationId);
@@ -209,14 +262,9 @@ export function watchConversation(
         given = true;
         return;
       }
-      // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again. Just after one
-      // is sent the run may not have started: asked again shortly, a few times.
+      // Refused as not started after all (a server that answered no status): the same as no thread yet.
       if (statusOf(error) === 409) {
-        if (soon < joinSoon.length) {
-          const wait = joinSoon[soon];
-          soon += 1;
-          retry = setTimeout(() => void open(), wait);
-        }
+        notYet();
         return;
       }
       later();

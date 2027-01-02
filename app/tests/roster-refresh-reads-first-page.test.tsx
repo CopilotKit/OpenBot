@@ -30,10 +30,8 @@ import {
   newestRosterRows,
   rosterOffsetOf,
 } from "@/lib/channels/queries";
-import {
-  RECOVERY_READ_SPREAD_MS,
-  useChannelEvents,
-} from "@/lib/channels/use-channel-events";
+import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { RESYNC_SPREAD_MS } from "@/lib/live/resync";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -262,14 +260,14 @@ async function scrollTo(
   );
 }
 
-/** The socket opens, as it does once the page has drawn: it reads the roster's first page. */
+/** The socket opens, as it does once the page has drawn: its first opening reads nothing again. */
 async function connect(roster: () => Roster) {
   await waitFor(() => expect(ServerSocket.opened.length).toBeGreaterThan(0));
   const socket = ServerSocket.opened.at(-1) as ServerSocket;
   act(() => socket.onopen?.(new Event("open")));
-  // The page's own read, then the one the opening asks for, both landed.
+  // The page's own read, landed.
   await waitFor(() =>
-    expect(reads.filter((cursor) => cursor === "")).toHaveLength(2),
+    expect(reads.filter((cursor) => cursor === "")).toHaveLength(1),
   );
   await act(settleReactWork);
   await waitFor(() => expect(roster().isFetching).toBe(false));
@@ -293,7 +291,7 @@ test("after a reconnect the roster reads its first page once, however many pages
   const second = ServerSocket.opened[1] as ServerSocket;
   act(() => second.onopen?.(new Event("open")));
   await waitFor(() => expect(reads).toHaveLength(1), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
   // A moment more: nothing else is read after it.
   await new Promise((resolve) => setTimeout(resolve, 200));

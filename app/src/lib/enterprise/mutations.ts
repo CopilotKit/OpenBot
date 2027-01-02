@@ -285,14 +285,17 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
       },
     ),
     // The setting as saved: the whole answer of an allowlist's own address, or its key of every setting.
+    // An answer without it leaves the setting as drawn, and the read after the write brings it.
     onSuccess: (saved, { key }) =>
       queryClient.setQueryData<EnterpriseOverview>(
         enterpriseKeys.overview(),
         (overview) =>
-          overview && {
-            ...overview,
-            settings: { ...overview.settings, [key]: saved.value },
-          },
+          overview && saved.value !== undefined
+            ? {
+                ...overview,
+                settings: { ...overview.settings, [key]: saved.value },
+              }
+            : overview,
       ),
   });
 }

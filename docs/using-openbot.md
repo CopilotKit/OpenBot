@@ -887,8 +887,13 @@ latest message**) above the message box to return to the newest reply.
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
   comes back, and the Bot keeps driving.
-- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+- **Hand back.** In a subthread or a job's thread you took over, the message box's **+** menu has
+  **Hand back to** the Bot (on a computer, pointing at the **+** says "Attach a file or hand back to"
+  the Bot).
+  It's there in every tab and on your phone, and after a reload, until you hand it back. If the Bot
+  asked you something before you took over, you can still answer it while you drive; once you hand
+  back, the Bot carries on with your answer. The box that opens names the work and the Bot ("Hand
+  back Pricing page draft to Ledger?").
   Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. Handing back decides nothing: an approval still waits for you, a
   question stays open, and if the work waits on you at the Bot's computer, who controls the computer
@@ -981,6 +986,10 @@ message box stays **Send**. While the call is on, the bar shows what the call is
 it has run, with **Show captions**, **Mute** and **End voice call**. Call waits while you dictate
 ("Finish dictation to call"), and the message box's microphone waits while you're on a call ("End
 the call to dictate a message").
+
+If OpenBot is busy when you call, the bar says so calmly, with **Try again** to call again; the call
+doesn't fail. A call starts even when your earlier calls in the conversation can't be read yet: it
+just starts without them.
 
 ### Dictate a message
 
@@ -2170,6 +2179,10 @@ a Bot that was deleted or isn't shared with you. The back link takes you to the 
 or to Home when you opened the link from outside OpenBot. Without the new design, an address
 OpenBot has no page for takes you to Home.
 
+A link to a conversation in another of your organizations opens it there. If OpenBot is busy while it
+looks, the page says so calmly, with **Try again**; it never says the conversation was deleted until
+every organization has answered. A file you open while OpenBot is busy says so the same way.
+
 When a page fails to show, the same place says so, with **Reload**, **Report a bug**, **Copy
 details** and, in OpenBot Desktop, **Open log folder**.
 
@@ -2427,7 +2440,9 @@ stays where it is, with what you typed. Press **Continue**: your CopilotKit sign
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
 sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
-goes to the sign-in and comes back, and your change goes through then.
+goes to the sign-in and comes back, and your change goes through then. If you sign in there as a
+different account, your change isn't made, what you typed is cleared, and OpenBot says a different
+account is signed in.
 
 ## Report a bug
 

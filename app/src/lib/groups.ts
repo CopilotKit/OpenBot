@@ -1,4 +1,5 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
+import { FIRST_RUN_WAITS_MS, threadReady } from "@openbot/shared/live-join";
 import {
   type PersonInConversation,
   type RowOffers,
@@ -16,6 +17,7 @@ import {
   createConversation,
   createConversationJoinToken,
   decideConversationApproval,
+  getConversationRunStatus,
   listConversationMembers,
   listConversationMessages,
   listConversationWaits,
@@ -1305,13 +1307,33 @@ export type SharedTurnJoin = {
   topic: string;
 };
 
+/** A Bot's first run here hadn't begun after every wait: its turn grows by the transcript's reads. */
+export class TurnNotStartedError extends Error {
+  constructor() {
+    super("This Bot's turn hasn't started yet.");
+    this.name = "TurnNotStartedError";
+  }
+}
+
 /**
  * A join token for one Bot's thread in a shared conversation (createConversationJoinToken with
- * `botId`). Asked for afresh for every connection: a token opens one socket.
+ * `botId`). Asked for afresh for every connection: a token opens one socket. Asked for only once the
+ * Bot's thread has a run (getConversationRunStatus with `botId`, shared/live-join.ts): a first
+ * turn's line is running a moment before its run begins, and a token asked for then was refused
+ * (409) and the turn never followed live (FOUND ON STAGING, 1.5, 351 and 358). `waits` between reads
+ * of the status, short in a test.
  */
-export function joinSharedTurnMutationOptions(channelId: string) {
+export function joinSharedTurnMutationOptions(
+  channelId: string,
+  waits: readonly number[] = FIRST_RUN_WAITS_MS,
+) {
   return mutationOptions({
     mutationFn: async (botId: string): Promise<SharedTurnJoin> => {
+      const ready = await threadReady(
+        () => getConversationRunStatus(organizationId(), channelId, { botId }),
+        waits,
+      );
+      if (!ready) throw new TurnNotStartedError();
       const joined = await createConversationJoinToken(
         organizationId(),
         channelId,

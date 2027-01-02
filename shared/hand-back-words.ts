@@ -8,9 +8,27 @@
  * nothing and gives no computer back. The person's unsent draft stays theirs, where it is.
  */
 
-/** The dialog's title: "Hand back {work} to {Bot}?", or the Bot alone where the work has no name. */
+/**
+ * THE WORK A HAND BACK NAMES, for every Bot and job: the first of `names` that is a name of its own, in the order
+ * given (the job's own name, then the thread's), never the Bot's own name. A job's thread can be named after its Bot,
+ * and the dialog read "Hand back General Assistant to General Assistant?" (found on staging, 1.5). Null where none
+ * is: the dialog then names the Bot alone.
+ */
+export function handBackWork(
+  bot: string,
+  ...names: readonly (string | null | undefined)[]
+): string | null {
+  const botName = bot.trim().toLowerCase();
+  for (const name of names) {
+    const named = name?.trim();
+    if (named && named.toLowerCase() !== botName) return named;
+  }
+  return null;
+}
+
+/** The dialog's title: "Hand back {work} to {Bot}?", or the Bot alone where the work has no name of its own. */
 export function handBackTitle(bot: string, work?: string | null): string {
-  const named = work?.trim();
+  const named = handBackWork(bot, work);
   return named ? `Hand back ${named} to ${bot}?` : `Hand back to ${bot}?`;
 }
 
@@ -45,6 +63,17 @@ export function handBackDetail({
 /** The dialog's sentence under its title: the Bot reports back, and what stays as it is. */
 export function handBackSummary(bot: string, detail: string): string {
   return `${bot} will report back in your chat.${detail ? ` ${detail}` : ""}`;
+}
+
+/**
+ * What the message box's + says it opens while it offers Hand back (the design's "Attach a file or hand back to
+ * {Bot}"), so the person who took a thread over can see where Hand back is: `row` is the Hand back row's own words,
+ * after Attach a file where files can be attached there.
+ */
+export function plusOffersHandBack(row: string, attachments: boolean): string {
+  return attachments
+    ? `Attach a file or ${row.charAt(0).toLowerCase()}${row.slice(1)}`
+    : row;
 }
 
 /** The longest note a person can leave when handing back. */
