@@ -94,17 +94,21 @@ function cut(text: string, most: number): string {
 /** The earlier messages as one transcript for the summarizer. */
 export function transcriptOf(said: readonly Said[]): string {
   return said
-    .map((entry) => {
+    .flatMap((entry) => {
       const text = entry.text.trim();
+      if (!text) return [];
       if (entry.role === "user")
-        return `Person: ${cut(text, ENTRY_CHARS.user)}`;
+        return [`Person: ${cut(text, ENTRY_CHARS.user)}`];
       if (entry.role === "tool")
-        return `Result of ${entry.tool ?? "a tool"}: ${cut(text, ENTRY_CHARS.result)}`;
+        return [
+          `Result of ${entry.tool ?? "a tool"}: ${cut(text, ENTRY_CHARS.result)}`,
+        ];
       if (entry.tool)
-        return `Assistant called ${entry.tool}: ${cut(text, ENTRY_CHARS.call)}`;
-      return `Assistant: ${cut(text, ENTRY_CHARS.assistant)}`;
+        return [
+          `Assistant called ${entry.tool}: ${cut(text, ENTRY_CHARS.call)}`,
+        ];
+      return [`Assistant: ${cut(text, ENTRY_CHARS.assistant)}`];
     })
-    .filter((line) => !/:\s*$/.test(line))
     .join("\n\n");
 }
 
