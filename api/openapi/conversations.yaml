@@ -1137,7 +1137,7 @@ paths:
       description: >-
         Make the caller the driver of a subthread the Bot drives. Give the run
         the caller last read on it as expectedRun: when it has moved on since
-        (another tab or person took it over, the Bot was handed it back), the
+        (another person took it over, the Bot was handed it back), the
         change is refused with 409 DRIVER_CHANGED and nothing changes, so two
         takeovers never both win. On success the run goes up by one and
         tookOver is true; the Bot's turn under way there is stopped, keeping
@@ -1146,7 +1146,10 @@ paths:
         Bot asked there unanswered: each request reads withdrawn, with reason
         taken_over. An approval it asked stays open, and is decided only on its
         own card. The Bot's computer is neither taken nor given back. A
-        subthread the caller already drives is answered as it stands. A
+        subthread the caller already drives is answered as it stands. A take
+        over the caller repeats (a second press, another of their tabs) is
+        answered as it stands, whatever run it names, while they still drive
+        it: 200, nothing changes, and no run is stopped again. A
         conversation that is not a subthread (a main chat, or one with no
         originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it
         is a shared conversation. A shared conversation is taken over the same way, on the same run: any
