@@ -1,4 +1,5 @@
 import type { CopilotKitCore } from "@copilotkit/react-core/v2";
+import { deferred } from "@/lib/older-browsers";
 import { followLastRun, type TurnEnding } from "./stopped-turn";
 
 /** How long a run's events are waited for before the turn is left as it was said without them. */
@@ -50,7 +51,7 @@ async function listen(
   agent.threadId = threadId;
   const story = followLastRun(agent);
   const ending = () => (story.runId() === runId ? story.ending() : null);
-  const over = Promise.withResolvers<TurnEnding | null>();
+  const over = deferred<TurnEnding | null>();
   const giveUp = () => over.resolve(null);
   // After `story`, which has read the event by the time this is told of it.
   const ended = agent.subscribe({
