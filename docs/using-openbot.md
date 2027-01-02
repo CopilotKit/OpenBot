@@ -1946,9 +1946,10 @@ press it more than once before more rows appear. Where OpenBot can't delete a Wi
 computers** offers **Forget**, which takes it off OpenBot's list and leaves the VM in Azure: a VM
 forgotten that way isn't listed here, so delete it in Azure yourself.
 
-Delete the VM in the Azure portal: OpenBot keeps checking and takes each one off this list once it's
-gone. Where OpenBot isn't set up to manage Windows computers on Azure anymore, nothing checks them
-again, so after you delete them in the Azure portal they stay on this list.
+Delete the VM in the Azure portal. OpenBot keeps checking and takes each one off this list once it's
+gone. The page reads the list again when you return to its window and every five minutes while
+it shows VMs that OpenBot keeps checking. Where OpenBot no longer manages Windows computers on
+Azure, it can't check them, so deleted VMs stay on the list.
 
 The section shows when OpenBot has VMs it couldn't delete, or to say the list couldn't load, with
 **Try again**. When it couldn't check the list again, it keeps the rows it last read and says the
