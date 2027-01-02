@@ -48,6 +48,10 @@ const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
 const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
 const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
+// One step's three questions, as the server lists them: raised at one moment, in the order asked, whatever the ids.
+const stepCity = item("rq_zz_city", "2027-01-02T09:05:00.000Z");
+const stepDay = item("rq_mm_day", "2027-01-02T09:05:00.000Z");
+const stepTime = item("rq_aa_time", "2027-01-02T09:05:00.000Z");
 
 /** Every scenario: the steps the person and the server take, from an empty dock. */
 const SCENARIOS: Record<string, DockAction[]> = {
@@ -209,6 +213,31 @@ const SCENARIOS: Record<string, DockAction[]> = {
       { type: "sync", items: [offsiteCity] },
       { type: "sync", items: [] },
     ],
+  /*
+   * The server raises a step's requests at one moment and lists them in the order the model asked them: the dock keeps
+   * that order and opens on the first. A card it chose that waits its turn gives way to the live one; one the person
+   * paged to stays.
+   */
+  "a step's requests, raised together, keep the server's order": [
+    { type: "sync", items: [stepCity, stepDay, stepTime] },
+    {
+      type: "sync",
+      items: [
+        stepCity,
+        { ...stepDay, waitsItsTurn: true },
+        { ...stepTime, waitsItsTurn: true },
+      ],
+    },
+    { type: "page", step: 1 },
+    {
+      type: "sync",
+      items: [
+        stepCity,
+        { ...stepDay, waitsItsTurn: true },
+        { ...stepTime, waitsItsTurn: true },
+      ],
+    },
+  ],
 };
 
 const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
@@ -222,6 +251,22 @@ const run = (reducer: typeof dockReducer, steps: DockAction[]) => {
 };
 
 describe("the dock's order", () => {
+  test("a step's requests keep the server's order and open on the first; what the person paged to stays", () => {
+    const [read, live, paged, after] = run(
+      dockReducer,
+      SCENARIOS[
+        "a step's requests, raised together, keep the server's order"
+      ] ?? [],
+    );
+    const ids = [stepCity.id, stepDay.id, stepTime.id];
+    expect(read?.order).toEqual(ids);
+    expect(read?.selectedId).toBe(stepCity.id);
+    expect(live?.order).toEqual(ids);
+    expect(live?.selectedId).toBe(stepCity.id);
+    expect(paged?.selectedId).toBe(stepDay.id);
+    expect(after?.selectedId).toBe(stepDay.id);
+  });
+
   test("arrivals newest first, the first waiting selected", () => {
     const [state] = run(
       dockReducer,

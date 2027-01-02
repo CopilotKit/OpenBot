@@ -35,6 +35,12 @@ export type DockItem = {
    * drives.
    */
   botDriven?: boolean;
+  /**
+   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after another. Where the
+   * dock chose it itself, it gives way to the one raised with it that can take an answer now. The web app's rule; the
+   * phone draws no card that takes an answer, so it never sets it.
+   */
+  waitsItsTurn?: boolean;
 };
 
 /** Where a request goes among those that arrive together: lower first. */
@@ -62,6 +68,8 @@ export type DockState = {
   replyId: string | null;
   /** What the chat the person is in asked while they wrote a reply to something else: named, one press away. */
   heldHere?: string;
+  /** The person chose what is shown (paged, picked from the list, brought back): nothing moves it. */
+  picked?: boolean;
 };
 
 export const EMPTY_DOCK: DockState = {
@@ -198,6 +206,24 @@ function sync(
     } else if (items.get(selectedId)?.here !== true && waitingHere[0])
       selectedId = waitingHere[0];
   }
+  /*
+   * What the dock chose itself, a card that waits its turn, gives way to the one raised with it that can take an answer
+   * now. Never what the person chose: a card they paged to stays.
+   */
+  const shownItem = selectedId ? items.get(selectedId) : undefined;
+  const picked = selectedId === state.selectedId && state.picked === true;
+  if (shownItem?.waitsItsTurn && !picked) {
+    const now = order.find((id) => {
+      const one = items.get(id);
+      return (
+        one !== undefined &&
+        one.at === shownItem.at &&
+        !one.waitsItsTurn &&
+        !later.has(id)
+      );
+    });
+    if (now) selectedId = now;
+  }
   // Only Later was left, folded away; a request that needs the person arrived: show it.
   const onlyLaterBefore =
     state.order.length > 0 &&
@@ -232,6 +258,7 @@ function sync(
     view,
     autoFold,
     heldHere: undefined,
+    picked: selectedId === state.selectedId && state.picked === true,
   };
 }
 
@@ -247,6 +274,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
         selectedId: action.id,
         view: "focus",
         openView: "focus",
+        picked: true,
       };
     }
     case "page": {
@@ -257,7 +285,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
       const group = state.order.filter((id) => later.has(id) === inLater);
       const at = group.indexOf(state.selectedId);
       const next = group[(at + action.step + group.length) % group.length];
-      return next ? { ...state, selectedId: next } : state;
+      return next ? { ...state, selectedId: next, picked: true } : state;
     }
     case "show":
       if (state.view === "reply") return state;
@@ -335,6 +363,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
         view: state.view === "reply" ? "reply" : "focus",
         openView: "focus",
         autoFold: "none",
+        picked: true,
       };
     }
     case "keyboard":
