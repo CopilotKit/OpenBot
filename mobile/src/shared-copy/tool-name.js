@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts, shared/desktop-step.ts and shared/client-capabilities.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -11095,6 +11095,7 @@ var timezone_default = {
   }
 };
 
+var TIME_ZONE_HEADER = "OpenBot-Time-Zone";
 var MAX_TIME_ZONE_LENGTH = 64;
 var IANA_TIME_ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 function intlZone(zone) {
@@ -11199,6 +11200,7 @@ function deviceTimeZone() {
     return;
   }
 }
+var CAPABILITIES_HEADER = "OpenBot-Capabilities";
 function resolve(clock = {}) {
   const now = clock.now ?? new Date;
   const device = clock.device === undefined ? deviceTimeZone() : clock.device ?? undefined;
@@ -11346,11 +11348,13 @@ function activityLookRun(look) {
   };
 }
 export {
+  CAPABILITIES_HEADER,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  TIME_ZONE_HEADER,
   TOLD_IT,
   activityLookRun,
   appName,

@@ -1,5 +1,6 @@
 import { Button } from "heroui-native/button";
 import { View } from "react-native";
+import { heldImageLabel, showImageWords } from "../held-images";
 import { IconPhoto } from "../icons";
 import { Icon } from "./icon";
 import { Text } from "./text";
@@ -7,7 +8,8 @@ import { Text } from "./text";
 /**
  * A picture from another host in a Bot's reply, held until the person asks for it, as the web app's held tile
  * draws it (app/src/components/web-image.tsx): a quiet tile in the scheme's muted fill saying what it is and where
- * it is from, with one button that loads it. Nothing is requested before the tap (../held-images.ts says why).
+ * it is from, with one button that loads it. Nothing is requested before the tap (../held-images.ts says why, and
+ * holds its words, which tests/held-images-parity.test.ts holds to the web app's).
  */
 export function HeldImage({
   alt,
@@ -20,7 +22,7 @@ export function HeldImage({
   host: string | undefined;
   onShow: () => void;
 }) {
-  const label = alt.trim() || "A picture from the web";
+  const label = heldImageLabel(alt);
   return (
     <View
       accessible={false}
@@ -38,7 +40,7 @@ export function HeldImage({
         variant="outline"
         className="mt-1 h-8 rounded-full px-3.5"
         hitSlop={8}
-        accessibilityLabel={host ? `Show image from ${host}` : "Show image"}
+        accessibilityLabel={showImageWords(host)}
         onPress={onShow}
       >
         <Button.Label className="font-semibold text-[13px]">
