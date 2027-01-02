@@ -522,6 +522,10 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
                 .locator('[data-cut-off="interrupted"]')
                 .count(),
               held: (await page.locator('[data-cut-off="held"]').count()) > 0,
+              // Nothing runs while the person holds it: no turn reads as under way.
+              running: await page
+                .locator('[data-slot="worked-for"][data-running]')
+                .count(),
             };
           };
           const whileHeld = {
@@ -530,8 +534,17 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             stopped: 0,
             interrupted: 0,
             held: held.length > 0,
+            running: 0,
           };
+          // Shot first, its steps opened, so a build where they read otherwise is seen as well as failed.
+          const opened = () =>
+            page
+              .locator('[data-slot="worked-for"] details[open]')
+              .first()
+              .waitFor({ timeout: 4_000 })
+              .catch(() => undefined);
           await reads();
+          await opened();
           await styleConversation(page);
           await shoot(
             page,
@@ -575,6 +588,8 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
             ...(await reads()),
             end: await ended(page).first().getAttribute("data-job-ended"),
           });
+          await reads();
+          await opened();
           await styleConversation(page);
           await shoot(
             page,

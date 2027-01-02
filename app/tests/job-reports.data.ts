@@ -151,24 +151,12 @@ export const HELD_WORDS =
   "You took over. I've paused, and I'll carry on from here when you hand it back.";
 
 /**
- * The main chat after a job finished and another was taken over, as staging drew it (1.5, build
- * 358): the finished job handed out by a reply with no words of its own (its link, gone, left an
- * empty item between the rows), its result; then the job the person took over, and its word.
+ * The main chat with its four jobs (`history`), two of them finished (their links gone), then a job
+ * the person took over, and its word.
  */
 export function heldHistory(): Message[] {
-  const [asked, ack, ...rest] = handedOut(
-    DONE,
-    "Review the signup pull requests.",
-  );
   return [
-    ...(asked ? [asked] : []),
-    ...(ack ? [{ ...ack, content: "" } as Message] : []),
-    ...rest,
-    {
-      id: taskReportMessageId("result", DONE.id, "run-1"),
-      role: "assistant",
-      content: "Two pull requests are ready to merge. One still fails a test.",
-    },
+    ...history(),
     ...handedOut(HELD, "Draft the pricing page."),
     {
       id: taskReportMessageId(

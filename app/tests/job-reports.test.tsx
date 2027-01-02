@@ -455,8 +455,10 @@ describe("a job's report in the new design", () => {
         return {
           held: row?.hasAttribute("data-job-held") ?? false,
           state: row?.getAttribute("data-state") ?? null,
-          receipts: document.querySelectorAll("[data-slot=stop-receipt]")
-            .length,
+          // The held job's report: no Stop receipt (the stopped job above keeps its own).
+          receipts: document.querySelectorAll(
+            `[data-slot=task-report][data-task-id="${HELD.id}"] [data-slot=stop-receipt]`,
+          ).length,
           shape:
             document
               .querySelector(

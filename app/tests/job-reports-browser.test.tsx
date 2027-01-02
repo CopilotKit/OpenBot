@@ -146,7 +146,7 @@ async function open(
       .locator("[data-slot=task-report] a[data-slot=quiet-thread]")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
   ).toEqual(
-    (scene === "held" ? [DONE, HELD] : JOBS).map(
+    (scene === "held" ? [...JOBS, HELD] : JOBS).map(
       (job) => `/channel/${job.thread}`,
     ),
   );
@@ -353,7 +353,12 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
                   state: row.getAttribute("data-state"),
                 })),
               ),
-            receipts: await page.locator("[data-slot=stop-receipt]").count(),
+            // The stopped job's receipt only: none for the held one.
+            receipts: await page
+              .locator(
+                `[data-slot=task-report][data-task-id="${HELD.id}"] [data-slot=stop-receipt]`,
+              )
+              .count(),
             shape: await report(page, HELD.id, "held").count(),
             emptyItems: await page
               .locator("[data-slot=message-scroller-item]")
@@ -367,8 +372,12 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               ),
           });
           await expectSettled(reads).toEqual({
-            // The finished job's link is gone; the held one's says the person holds it.
-            rows: [{ held: true, state: "working" }],
+            // The finished jobs' links are gone; the held one's says the person holds it.
+            rows: [
+              { held: false, state: "failed" },
+              { held: false, state: "stopped" },
+              { held: true, state: "working" },
+            ],
             receipts: 0,
             shape: 1,
             emptyItems: 0,
