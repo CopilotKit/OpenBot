@@ -233,6 +233,13 @@ it ("3 people · 2 Bots") to open **People in this conversation** beside it: the
 group and a shared conversation, with **Add someone**, **Leave** on your own row and, in a group,
 **Start a shared conversation** with everyone in it. **Leave** asks first, naming the conversation.
 
+To add a Bot to a group, open **People in this group** from its options menu (or the line at the
+top), press **Add a Bot** under its Bots, tick one or more of your Bots, and press **Add**. It's
+listed with the others at once, and everyone in the group who can use it can ask it. The person who
+started the group, or a Bot's owner, can take a Bot out with the × on its row, as long as two Bots
+stay. **Add a Bot** shows where your OpenBot offers shared conversations, and always in a subthread
+of your own.
+
 You can also ask a Bot: "list my conversations with Ledger", "call this one Q3 budget", "pin the
 Northwind invoices conversation", "delete the launch plan group", "who's in this group?", "add Ana
 to it", "take Raj out" or "leave this group". The Bot shows each change on a card before it happens,
