@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
+import { RESULT_CARD_REF_PREFIX } from "@openbot/shared/connector-results";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { isLookupCard } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
@@ -192,7 +193,15 @@ const callName = (declared: string) =>
 
 describe("a card the app declares", () => {
   const isDrawn = (name: string) => DRAWN_TOOL_CARDS.includes(name);
-  test.each(drawnCards(EVERYWHERE).tools)(
+  /*
+   * A kind of app answer (`result/events`) is no tool: its card is drawn under whichever app's call
+   * answered with it, folded line or not (`app-answer-cards.test.tsx` holds it in view).
+   */
+  test.each(
+    drawnCards(EVERYWHERE).tools.filter(
+      (declared) => !declared.startsWith(RESULT_CARD_REF_PREFIX),
+    ),
+  )(
     "%s stays in view once its turn has answered, or folds if it is a lookup",
     (declared) => {
       const turn: Message[] = [

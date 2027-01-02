@@ -24,7 +24,7 @@ import { asParagraphs } from "./format";
  * WRITTEN ONCE, THEN CHANGED IN PLACE (speed, 12 Dec 2026). "In stages" is claude.ai's rule for
  * long files. Said for every document, a Bot wrote a short one (three customer briefs, ~1,500 words)
  * as an outline of placeholders, then filled each section with an edit and read the whole back
- * (PX-57, candidate 3): four writes and a read where one would do, ~20-25 s a run. ChatGPT wrote the
+ * (PX-57): four writes and a read where one would do, ~20-25 s a run. ChatGPT wrote the
  * same answer once. So stages are for a long file only, and a change after is made in place; the
  * sentence is no longer than the one it replaced, so the fixed prompt does not grow.
  */

@@ -55,6 +55,24 @@ const TITLE = "[data-head-title]";
 /** The name's group, the one part of the head that shrinks. */
 const START = "[data-head-start]";
 
+/**
+ * The room the name has on one line, and the width it needs there. Measured on one line even where
+ * a phone lets the name take two: a name that wraps has no overflow, so measured as drawn it always
+ * seemed to fit, and the head kept its controls while the name broke over two lines beside them.
+ * Set and put back in one go, before anything paints; a style is no attribute the head watches.
+ */
+function titleOnOneLine(title: HTMLElement): { room: number; need: number } {
+  const wrap = title.style.whiteSpace;
+  const clamp = title.style.display;
+  title.style.whiteSpace = "nowrap";
+  title.style.display = "block";
+  const room = title.clientWidth;
+  const need = title.scrollWidth;
+  title.style.whiteSpace = wrap;
+  title.style.display = clamp;
+  return { room, need };
+}
+
 /** What fits: nothing drawn past the head or past the name's group, and the name readable. */
 function fits(head: HTMLElement): boolean {
   if (head.scrollWidth > head.clientWidth + 1) return false;
@@ -62,9 +80,8 @@ function fits(head: HTMLElement): boolean {
   if (start && start.scrollWidth > start.clientWidth + 1) return false;
   const title = head.querySelector<HTMLElement>(TITLE);
   if (!title) return true;
-  return (
-    title.clientWidth + 1 >= Math.min(title.scrollWidth, HEAD_TITLE_ROOM_PX)
-  );
+  const { room, need } = titleOnOneLine(title);
+  return room + 1 >= Math.min(need, HEAD_TITLE_ROOM_PX);
 }
 
 /** Unfolds the head, then folds in order until it fits: the keys folded, in that order. */

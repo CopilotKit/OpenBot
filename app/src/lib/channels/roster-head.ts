@@ -224,7 +224,7 @@ const MISSED_READS_OFF_ROSTER = 2;
  * are such conversations (they are listed under their Bot, `applyToSubthreadLists`), and nothing said
  * in them brings them onto the roster.
  *
- * FOUND ON STAGING (build 342, 1 Jan 2027): three short turns in a new subthread read the roster's
+ * SEEN IN REAL USE (1 Jan 2027): three short turns in a new subthread read the roster's
  * first page about 20 times, since each event in it (a line, busy, not busy, its name) named a
  * conversation the roster didn't hold, and each was taken as the roster being stale.
  */

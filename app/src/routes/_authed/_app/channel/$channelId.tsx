@@ -90,7 +90,10 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { ConversationOptions } from "@/components/main-chat/conversation-options";
+import {
+  ConversationOptions,
+  optionsBotOf,
+} from "@/components/main-chat/conversation-options";
 import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
@@ -259,7 +262,8 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
   const mainChats = useMainChats();
-  const leadProfile = useQuery(agentListQueryOptions()).data?.find(
+  const agentList = useQuery(agentListQueryOptions());
+  const leadProfile = agentList.data?.find(
     (bot) =>
       channel.data !== undefined && bot.id === botItSitsUnder(channel.data),
   );
@@ -294,7 +298,22 @@ function RouteComponent() {
   const inNewFrame = useInNewFrame();
   const callSlot = useNewCallSlot();
   const phone = useMedia(SMALL_SCREEN);
-  const toolsInOptions = mainHeading !== null && phone;
+  /*
+   * Whom the conversation's options speak for: every conversation drawn here has them (a main chat,
+   * a subthread, an older or an imported one, one whose Bot the person no longer has), never only
+   * the ones a Bot's heading heads (`optionsBotOf`).
+   */
+  const optionsBot = channel.data
+    ? optionsBotOf(
+        channel.data,
+        leadBot,
+        agentList.isSuccess && listedBot.ready,
+      )
+    : undefined;
+  // Where the head ends in its options, what it can't fit folds into them (head-fold.tsx).
+  const optionsShown =
+    inNewFrame && optionsBot !== undefined && channel.data !== undefined;
+  const toolsInOptions = optionsShown && phone;
   /*
    * A Bot's work panels: beside its main chat in the new design, never on a phone (the head's Tasks,
    * Routines and Goals are the way there), and not in a subthread (components/planning/work-panels).
@@ -332,12 +351,6 @@ function RouteComponent() {
   }, [lostAccess, channelId]);
   // The Chief of Staff's own conversation is its page: it adds what it has to this one.
   const chief = useIsChiefOfStaffConversation(channelId);
-  // Where the head ends in its options, what it can't fit folds into them (head-fold.tsx).
-  const optionsShown =
-    inNewFrame &&
-    mainHeading !== null &&
-    leadBot !== undefined &&
-    channel.data !== undefined;
   const fold = useHeadFold(optionsShown);
   /*
    * Under a skin's bar that names this conversation (`SkinVariant.names`), the head's tools are in
@@ -959,13 +972,10 @@ function RouteComponent() {
                         )}
                         {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
                         {workPanels ? <WorkPanelsToggle /> : null}
-                        {/* Chat options on a main chat, Subthread options on a subthread. */}
-                        {inNewFrame &&
-                        mainHeading &&
-                        leadBot &&
-                        channel.data ? (
+                        {/* Chat options on a main chat, Subthread options on any other. */}
+                        {optionsShown && optionsBot && channel.data ? (
                           <ConversationOptions
-                            bot={leadBot}
+                            bot={optionsBot}
                             callSlot={callSlot}
                             channel={channel.data}
                             folded={fold.folded}

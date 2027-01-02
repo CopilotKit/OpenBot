@@ -442,7 +442,7 @@ describe("day labels", () => {
 
   test("a new one-Bot chat starts Today over its first message, sent while it is open, though nothing has a stored time yet", async () => {
     /*
-     * FOUND ON STAGING (1.5, candidate 237): no "Today" over anything, even in a new one-Bot chat.
+     * SEEN IN REAL USE: no "Today" over anything, even in a new one-Bot chat.
      * What lands while the chat is open has no stored time until the store is read again, and the
      * day label started no day before a row with one.
      */

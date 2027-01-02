@@ -24,7 +24,7 @@ import { CHECK_IN_ITEMS_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * EVERY INBOX ROW HAS A MARK WHERE ITS BOT'S ORB GOES, NEVER AN EMPTY SLOT (staging, 1.5 build 351:
+ * EVERY INBOX ROW HAS A MARK WHERE ITS BOT'S ORB GOES, NEVER AN EMPTY SLOT (seen in real use:
  * the checks across Bots' rows had a blank where every other row had an orb). Each kind of row with
  * no Bot of the person's behind it, drawn by the real row over a stand-in server answering in the
  * API's shapes: what the checks across Bots raised (the coordinator's Bot, in the new design), and an

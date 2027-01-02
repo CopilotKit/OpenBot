@@ -35,6 +35,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
 import { familyOf, type RoutePolicy } from "../../shared/model-call-policy.ts";
+import { isWorkingPhase, WORKING_PHASE } from "../../shared/progress-update.ts";
 
 /** The format of this engine's reasoning values. A value of another format is not this engine's. */
 export const REASONING_FORMAT = "openbot.reasoning/1";
@@ -167,6 +168,59 @@ function anthropicPart(
   }
 }
 
+/**
+ * THE STEP'S WORKING LINES GO BACK TO THE MODEL AS IT WROTE THEM. A message the model marked
+ * `phase: "commentary"` is said to the person as a progress line, not as the step's words
+ * (working-lines.ts), so the thread's message for the step no longer holds it. The model still
+ * wrote it, and OpenAI asks for it back as it was: "If you replay assistant history manually,
+ * preserve each original `phase` value. Missing or dropped `phase` can cause preambles to be treated
+ * as final answers" (developers.openai.com/api/docs/guides/reasoning, read 1 Jan 2027). So it rides
+ * in the step's reasoning value, each line a message item marked as commentary, after the step's
+ * reasoning items and before its words and calls, as the model's output has them.
+ */
+const workingLines = new WeakMap<BaseMessage, readonly string[]>();
+
+/** The working lines a step said to the person as progress lines, carried with its reasoning. */
+export function withWorkingLines<T extends BaseMessage>(
+  step: T,
+  lines: readonly string[],
+): T {
+  if (lines.length > 0) workingLines.set(step, [...lines]);
+  return step;
+}
+
+/** A working line as the Responses API's own message item: the model's words, marked as commentary. */
+function commentaryItem(text: string): Part {
+  return {
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text, annotations: [] }],
+    phase: WORKING_PHASE,
+  };
+}
+
+/** A kept message item's words. */
+function wordsOfItem(item: Part): string {
+  const content = Array.isArray(item.content) ? (item.content as Part[]) : [];
+  return content
+    .map((part) => (typeof part?.text === "string" ? part.text : ""))
+    .join("");
+}
+
+/** A commentary message item as it is kept: its words and its phase, nothing of the provider's ids. */
+function keptCommentary(item: Part): Part | undefined {
+  if (item?.type !== "message" || !isWorkingPhase(item.phase)) return undefined;
+  const content = Array.isArray(item.content) ? (item.content as Part[]) : [];
+  const text = content
+    .map((part) =>
+      part?.type === "output_text" && typeof part.text === "string"
+        ? part.text
+        : "",
+    )
+    .join("");
+  return text ? commentaryItem(text) : undefined;
+}
+
 /** A Responses reasoning item as it is sent back, stateless: with its encrypted content. */
 function reasoningItem(item: Part): Part | undefined {
   if (item.type !== "reasoning") return undefined;
@@ -230,18 +284,36 @@ export function reasoningOf(
     // The whole answer's output items, as the stream's `response.completed` gives them; else the one
     // reasoning item LangChain gathers from the stream's deltas.
     const output = (answer.response_metadata as { output?: unknown })?.output;
+    const listed = Array.isArray(output) ? (output as Part[]) : [];
     const gathered = (
       answer.additional_kwargs as { reasoning?: Part } | undefined
     )?.reasoning;
-    const items: Part[] = Array.isArray(output)
-      ? (output as Part[]).filter((item) => item?.type === "reasoning")
+    const items: Part[] = listed.some((item) => item?.type === "reasoning")
+      ? listed.filter((item) => item?.type === "reasoning")
       : gathered && typeof gathered === "object"
         ? [{ ...gathered, type: "reasoning" }]
         : [];
-    parts = items.flatMap((item) => {
-      const part = reasoningItem(item);
-      return part ? [part] : [];
-    });
+    const working = workingLines.get(answer) ?? [];
+    // In the order the output lists them where it does; the Codex backend lists none, so there the
+    // reasoning first and then the lines, as the stream said them.
+    const inOrder =
+      working.length > 0 &&
+      listed.filter((item) => keptCommentary(item)).length === working.length;
+    parts = inOrder
+      ? listed.flatMap((item) => {
+          const part =
+            item?.type === "reasoning"
+              ? reasoningItem(item)
+              : keptCommentary(item);
+          return part ? [part] : [];
+        })
+      : [
+          ...items.flatMap((item) => {
+            const part = reasoningItem(item);
+            return part ? [part] : [];
+          }),
+          ...working.map(commentaryItem),
+        ];
     if (parts.length === 0) return undefined;
   }
   const artefact: Artefact = {
@@ -318,11 +390,24 @@ export function withReasoning(
       response_metadata: step.response_metadata,
     });
   }
-  // Encrypted reasoning goes back only to a model of the maker that wrote it.
-  if (!sameMaker(artefact.model, modelOf(model))) return step;
+  const working = artefact.parts.filter((part) => part.type === "message");
+  // Encrypted reasoning goes back only to a model of the maker that wrote it. The working lines are
+  // the model's words, so they go back to any model: as words before the step's own, as they were
+  // sent before the lines were marked.
+  if (!sameMaker(artefact.model, modelOf(model))) {
+    if (working.length === 0) return step;
+    const said = typeof step.content === "string" ? step.content : step.text;
+    return new AIMessage({
+      ...(step.id ? { id: step.id } : {}),
+      content: [...working.map(wordsOfItem), said].join(""),
+      tool_calls: calls,
+      additional_kwargs: step.additional_kwargs,
+      response_metadata: step.response_metadata,
+    });
+  }
   const items = artefact.parts.filter((part) => part.type === "reasoning");
-  if (items.length === 0) return step;
-  if (items.length === 1)
+  if (items.length === 0 && working.length === 0) return step;
+  if (items.length === 1 && working.length === 0)
     return new AIMessage({
       ...(step.id ? { id: step.id } : {}),
       content: step.content as never,
@@ -330,11 +415,13 @@ export function withReasoning(
       additional_kwargs: { ...step.additional_kwargs, reasoning: items[0] },
       response_metadata: step.response_metadata,
     });
-  // Several reasoning items: the step as the Responses API's own output, which LangChain sends as
-  // it is, every item in order.
+  // Several reasoning items, or working lines: the step as the Responses API's own output, which
+  // LangChain sends as it is, every item in order.
   const said = typeof step.content === "string" ? step.content : step.text;
   const output: Part[] = [
-    ...items,
+    ...artefact.parts.filter(
+      (part) => part.type === "reasoning" || part.type === "message",
+    ),
     ...(said
       ? [
           {

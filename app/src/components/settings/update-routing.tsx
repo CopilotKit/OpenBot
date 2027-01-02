@@ -158,6 +158,19 @@ function useUpdateRouting() {
 }
 
 /**
+ * Where one kind of update goes, as its row on Notifications says it ("Push · Slack", or "OpenBot
+ * only"), for a row elsewhere that opens that kind's page: undefined until it is read, and the
+ * failure when it couldn't be.
+ */
+export function useUpdateKindSummary(kind: UpdateKind) {
+  const { routing, transports, summary } = useUpdateRouting();
+  return {
+    summary: routing.data && !transports.isPending ? summary(kind) : undefined,
+    error: routing.error,
+  };
+}
+
+/**
  * Which channels each kind of update may use, for every one of the person's Bots at once. How much
  * a given Bot sends is that Bot's own Notifications setting, on its page.
  *

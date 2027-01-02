@@ -250,7 +250,7 @@ export function HandRow({
   /*
    * HELD BY THE PERSON (`jobHeld`): they took the job over, and it is theirs until they hand it back.
    * A quiet citation, as the design draws work a person took over, saying so, never "Stopped" and
-   * never working. FOUND ON STAGING (1.5, build 358): the row read "Stopped" for a job taken over.
+   * never working. SEEN IN REAL USE: the row read "Stopped" for a job taken over.
    */
   const held = !refusal && Boolean(taskId) && jobHeld(data);
   const live = !citation && !refusal && !held && isLive(state);
