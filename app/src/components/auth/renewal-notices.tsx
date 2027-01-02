@@ -11,6 +11,8 @@ import {
 import { toast } from "@/components/ui/toast";
 import { restoreTyping, watchTyping } from "@/lib/auth/kept-typing";
 import {
+  ANOTHER_PERSON_SAID,
+  backFromTrip,
   finishRenewal,
   onRenewalNeedsClick,
   onRenewedInWindow,
@@ -20,6 +22,7 @@ import {
   sayRenewedInWindow,
   settleRenewal,
   takePendingWrite,
+  tookAnotherPersonNote,
 } from "@/lib/auth/renewal";
 import {
   type ReplayOutcome,
@@ -50,6 +53,11 @@ function sayRenewed(outcome: ReplayOutcome | null) {
   );
 }
 
+/** The renewal signed in another account than the page's: nothing of the last one's was sent. */
+function sayAnotherPerson() {
+  toast.add({ id: RENEWAL_TOAST, type: "info", title: ANOTHER_PERSON_SAID });
+}
+
 /** Whether the window is waiting to have the focus again, to ask again then. */
 let waitingForFocus = false;
 
@@ -60,7 +68,8 @@ let waitingForFocus = false;
  */
 async function askAgain() {
   const answer = await askAgainAfterRenewal(queryClient);
-  if (!answer.renewed) return;
+  // Another person: the window opens afresh, and says so there.
+  if (!answer.renewed || answer.another) return;
   toast.close(SIGN_IN_AGAIN_TOAST);
   sayRenewed(answer.outcome);
 }
@@ -139,19 +148,20 @@ function putAside(offer: RenewalOffer) {
   if (onOffer !== offer) return;
   onOffer = null;
   show(null);
-  settleRenewal(false);
+  void settleRenewal(false);
 }
 
 /**
- * A renewal's window came back signed in: every tab reads everything again, who is signed in
- * included, and the page's writes go on. Only the tab that offered the renewal says so; another tab
- * open on OpenBot hears it too, and has nothing to be told.
+ * A renewal's window came back signed in: the page's writes go on, once OpenBot says it is still the
+ * same person (lib/auth/renewal.ts), and every tab reads everything again, who is signed in included.
+ * Another person, and the page opens afresh instead. Only the tab that offered the renewal says so;
+ * another tab open on OpenBot hears it too, and has nothing to be told.
  */
-function renewedInWindow() {
+async function renewedInWindow() {
   const offered = onOffer !== null;
   onOffer = null;
   show(null);
-  settleRenewal(true);
+  if ((await settleRenewal(true)) === "another person") return;
   void readEverythingAgain(queryClient);
   if (!offered) return;
   toast.add({
@@ -193,15 +203,18 @@ export function RenewalNotices() {
         title: "You're signed in again.",
         description: "You can close this window.",
       });
-    } else if (finished === "page") {
-      restoreTyping(renewalDeps.storage());
-      const write = takePendingWrite();
-      if (!write) sayRenewed(null);
-      else
-        void replayPendingWrite(write, queryClient).then((outcome) =>
-          sayRenewed(outcome),
-        );
-    }
+    } else if (finished === "page")
+      void backFromTrip().then((who) => {
+        // Another person: the last one's write and typing are gone, unsent and not put back.
+        if (who === "another") return sayAnotherPerson();
+        // OpenBot couldn't say who: nothing is sent or put back, and the page says so.
+        if (who === "unknown") return;
+        restoreTyping(renewalDeps.storage());
+        const write = takePendingWrite();
+        if (!write) return sayRenewed(null);
+        return replayPendingWrite(write, queryClient).then(sayRenewed);
+      });
+    else if (tookAnotherPersonNote()) sayAnotherPerson();
     const stopHearing = onRenewalNeedsClick((offer) => {
       // In place of "signed in again", which this answers.
       toast.close(RENEWAL_TOAST);
@@ -211,7 +224,7 @@ export function RenewalNotices() {
       }
       offerInPlace(offer);
     });
-    const stopListening = onRenewedInWindow(renewedInWindow);
+    const stopListening = onRenewedInWindow(() => void renewedInWindow());
     return () => {
       stopWatching();
       stopHearing();
