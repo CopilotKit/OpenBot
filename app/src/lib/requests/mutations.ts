@@ -64,7 +64,8 @@ function settle(queryClient: QueryClient, request: BotRequest) {
   );
 }
 
-function readAgain(queryClient: QueryClient) {
+/** Every list of requests read again, in the background: after a Stop that closed some, too. */
+export function readAgain(queryClient: QueryClient) {
   inBackground(
     queryClient.invalidateQueries({ queryKey: ["requests", "open"] }),
     queryClient.invalidateQueries({ queryKey: ["requests", "closed"] }),

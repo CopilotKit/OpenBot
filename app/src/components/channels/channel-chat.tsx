@@ -363,7 +363,10 @@ import {
   heldForRun,
   heldOnThePage,
 } from "@/lib/requests/held-for";
-import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
+import {
+  readAgain as readRequestsAgain,
+  stopRequestWorkMutationOptions,
+} from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
 import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
@@ -5307,6 +5310,8 @@ export function ChannelChat({
   });
   /** Whether the turn waits on the person here (`waitsHere`), as of the last draw, for `stopTask`. */
   const waitsHereRef = useRef(false);
+  /** The person stopped the turn while it waited on them, until what waited is read as closed. */
+  const [stoppedWaiting, setStoppedWaiting] = useState(false);
   const stopTask = (stop?: { forNext?: boolean }) => {
     awaitingReply.current = false;
     stoppedHere.current = true;
@@ -5362,8 +5367,14 @@ export function ChannelChat({
      * at its browser, so a hand back or an answer later never carries it on. A Stop it refused says so.
      */
     if (!carried && waitsHereRef.current) {
-      stopCarriedTurn(routed, agent.threadId).catch(() =>
-        setRunError({ message: STOP_FAILED }),
+      // Stop goes at once; what waited is read again once the server has closed it.
+      setStoppedWaiting(true);
+      stopCarriedTurn(routed, agent.threadId).then(
+        () => readRequestsAgain(queries),
+        () => {
+          setStoppedWaiting(false);
+          setRunError({ message: STOP_FAILED });
+        },
       );
       return;
     }
@@ -5900,9 +5911,16 @@ export function ChannelChat({
       (request) => request.conversationId === channel.id,
     ) || botWaitsHere;
   waitsHereRef.current = waitsHere;
+  // Read as closed: a later wait offers Stop again.
+  useEffect(() => {
+    if (!waitsHere) setStoppedWaiting(false);
+  }, [waitsHere]);
   const stopShown =
     !endsTurn &&
-    (agentWorking || runsInFlight > 0 || carriedByServer || waitsHere);
+    (agentWorking ||
+      runsInFlight > 0 ||
+      carriedByServer ||
+      (waitsHere && !stoppedWaiting));
   /*
    * A Bot the person can no longer use is said once, by the notice over the box that names it and who
    * to ask (`unavailableBot`). The turn it refused says nothing of its own under the messages then:
@@ -6775,7 +6793,12 @@ export function ChannelChat({
                */
               // A turn the server carries on counts, between its runs too: see `stopTask`.
               stoppable={stopShown}
-              waitsOnPerson={waitsHere && !agentWorking && runsInFlight === 0}
+              waitsOnPerson={
+                waitsHere &&
+                !stoppedWaiting &&
+                !agentWorking &&
+                runsInFlight === 0
+              }
               /*
                * At the END OF THE TRANSCRIPT rather than above the composer, which is where this used to
                * be. A turn that ends without an answer leaves a gap exactly where the reply was going to
