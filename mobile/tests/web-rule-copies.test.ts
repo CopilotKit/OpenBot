@@ -48,9 +48,9 @@ const NOT_A_RULE: Readonly<Record<string, string>> = {
 };
 
 /**
- * A phone file's export that shares only its name with a web file's, or passes straight to the generated copy of the
- * same rule, as "file#name", with what each one is. The phone's `isRunning` about an import is not the web's
- * `isRunning` about a routine.
+ * A phone file's export that shares only its name with one web file's, or passes straight to the generated copy of the
+ * same rule, as "phone file#name@web file", with what each one is. The phone's `isRunning` about an import is not the
+ * web's `isRunning` about a routine. Only that one web file is let off: another that exports the name is still owed.
  */
 const SAME_NAME_ONLY: Readonly<Record<string, string>> = {};
 
@@ -80,11 +80,6 @@ function exportedNames(file: string): string[] {
   return [...text.matchAll(EXPORTED)]
     .map((match) => match[1] as string)
     .filter((name) => !NOT_LOGIC.test(name) && !(name in NOT_A_RULE));
-}
-
-/** A phone file's exports that name a rule of the web's, less those that only share its name. */
-function phoneNames(file: string): string[] {
-  return exportedNames(file).filter((name) => !(`${file}#${name}` in SAME_NAME_ONLY));
 }
 
 /** Who exports each name: the web app's files and shared/'s, generated code and tests left out. */
@@ -145,8 +140,9 @@ function owed(): Map<string, Owed> {
   const out = new Map<string, Owed>();
   for (const file of files(PHONE, /^mobile\/src\/(shared-copy|api\/generated)\//)) {
     const sources = new Map<string, string[]>();
-    for (const name of phoneNames(file)) {
+    for (const name of exportedNames(file)) {
       for (const source of owners.get(name) ?? []) {
+        if (`${file}#${name}@${source}` in SAME_NAME_ONLY) continue;
         sources.set(source, [...(sources.get(source) ?? []), name]);
       }
     }
@@ -195,10 +191,11 @@ test("every allowed file and name still needs its place, with a reason", () => {
   const owners = webExports();
   const stale: string[] = [];
   for (const [key, reason] of Object.entries(SAME_NAME_ONLY)) {
-    const [file = "", name = ""] = key.split("#");
+    const [file = "", rest = ""] = key.split("#");
+    const [name = "", source = ""] = rest.split("@");
     if (reason.trim().split(/\s+/).length < 4) stale.push(`${key}: say why in a sentence`);
     const exported = existsSync(join(ROOT, file)) && exportedNames(file).includes(name);
-    if (!exported || !owners.has(name)) {
+    if (!exported || !(owners.get(name) ?? []).includes(source)) {
       stale.push(`${key}: the two no longer share the name, so take it off SAME_NAME_ONLY`);
     }
   }
