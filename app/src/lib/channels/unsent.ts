@@ -23,6 +23,14 @@ import { isHeld } from "@/lib/load-failure";
  */
 export const NOT_SENT = FAILURE_WORDS.notSent.words;
 
+/**
+ * Said when a message sent again as itself (Try again, Send again) was turned away: the server says
+ * a run already took it (another tab's, a moment ago), or this Bot is still working in the
+ * conversation. Said, never swallowed: a press that does nothing and says nothing reads as broken.
+ */
+export const NOT_SENT_AGAIN =
+  "This message didn't go again. It's already been sent, or this Bot is still working on it.";
+
 export type Unsent = {
   /** What the notice says, with the server's code where it refused. */
   readonly ending: RunFailure;
