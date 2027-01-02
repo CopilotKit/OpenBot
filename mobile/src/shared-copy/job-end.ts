@@ -13,11 +13,14 @@
  * as an older server says it.
  */
 
-/** A job as far as this rule cares: the fields of the server's `Task` it reads. */
+/**
+ * A job as far as this rule cares: the fields of the server's `Task` it reads, or of a task's entry on
+ * the Tasks list, whose `jobState` a server that predates it leaves out.
+ */
 export type JobLike = {
   status?: string;
   stoppedAt?: string | null;
-  jobState?: string;
+  jobState?: string | null;
 };
 
 /** The job states the apps know (`TaskJobState`), in the order a job moves through them. */
@@ -37,7 +40,7 @@ export type KnownJobState = (typeof JOB_STATES)[number];
  * state a newer server added: every reader then goes by `status`, as before.
  */
 export function jobStateOf(
-  task: { jobState?: string } | null | undefined,
+  task: { jobState?: string | null } | null | undefined,
 ): KnownJobState | undefined {
   const said = task?.jobState;
   return JOB_STATES.find((known) => known === said);
@@ -70,8 +73,62 @@ export function stoppedByYou(task: JobLike | null | undefined): boolean {
  * SEEN IN REAL USE: a job taken over read "Stopped", with the Stop mark, and the
  * cut step "interrupted" after it finished.
  */
-export function jobHeld(task: { jobState?: string } | null | undefined) {
+export function jobHeld(
+  task: { jobState?: string | null } | null | undefined,
+) {
   return jobStateOf(task) === "held";
+}
+
+/**
+ * WHERE A JOB STANDS, ON EVERY SURFACE THAT SHOWS IT: working, waiting on the person (`needs`), held
+ * by the person who took it over, done, couldn't finish (`failed`), stopped by the person, or stopped
+ * by OpenBot before its Bot finished (`stopped_short`: a reply carries it on). Its card, its row in
+ * the chat that handed it out, the task lists, Inbox and the phone's Tasks tab all read this, so no
+ * screen says a job is working that another says the person took over. A Tasks-list entry's status
+ * keeps saying working for a held job, so an app that reads no job state shows it as before.
+ * FOUND IN 1.5: a held job read "Working" on the task list, in Inbox and on the phone.
+ */
+export type JobStanding =
+  | "working"
+  | "needs"
+  | "held"
+  | "done"
+  | "failed"
+  | "stopped"
+  | "stopped_short";
+
+/** Where the job stands (`JobStanding`), by its job state, else by its status. */
+export function jobStanding(task: JobLike | null | undefined): JobStanding {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+      return "working";
+    case "waiting_for_you":
+      return "needs";
+    case "held":
+      return "held";
+    case "succeeded":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return stoppedByYou(task) ? "stopped" : "stopped_short";
+    case undefined:
+      break;
+  }
+  switch (task?.status) {
+    case "needs_input":
+      return "needs";
+    case "failed":
+      return task.stoppedAt ? "stopped" : "failed";
+    case "ready_for_review":
+    case "resolved":
+      return "done";
+    case "stopped":
+      return "stopped_short";
+    default:
+      return "working";
+  }
 }
 
 /**
