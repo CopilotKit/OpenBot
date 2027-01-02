@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionGlobalConfig } from "motion/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { type ReactNode, useState } from "react";
@@ -99,6 +100,11 @@ const server = setupServer(
 );
 
 beforeAll(() => {
+  /*
+   * happy-dom runs no animation, so a word leaving a card never goes: the card's badge swaps its word
+   * in place, and the word it had from its own call ("Not answered") would stay beside the receipt's.
+   */
+  MotionGlobalConfig.skipAnimations = true;
   GlobalRegistrator.register({ url: "http://localhost/" });
   server.listen({ onUnhandledRequest: "bypass" });
 });
@@ -113,6 +119,7 @@ afterEach(() => {
   queryClient.clear();
 });
 afterAll(async () => {
+  MotionGlobalConfig.skipAnimations = false;
   server.close();
   await settleReactWork();
   await GlobalRegistrator.unregister();
@@ -399,6 +406,9 @@ test("a question that ended reads the same on its card and on Inbox, however it 
       return found;
     });
     // One state, said one way: the card's badge is what Inbox's receipt says it ended as.
+    await waitFor(() =>
+      expect(card.querySelectorAll("[data-badge]")).toHaveLength(1),
+    );
     const said = badgeOf(card);
     expect(said.length).toBeGreaterThan(0);
     const label = receipt.getAttribute("aria-label") ?? "";
