@@ -160,17 +160,25 @@ export function readSavedDraft(key: string): SavedDraft | undefined {
   }
 }
 
-/** Keep `draft` under `key`, or forget it when there is nothing in it. */
-export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
+/**
+ * Keep `draft` under `key`, or forget it when there is nothing in it. Answers whether it is so now:
+ * false when the browser refused it, for a caller holding the only other copy of the words.
+ */
+export function writeSavedDraft(
+  key: string,
+  draft: SavedDraft | undefined,
+): boolean {
   try {
     if (!draft || isEmptyDraft(draft)) {
       localStore().removeItem(key);
-      return;
+      return true;
     }
     localStore().setItem(key, JSON.stringify(draft));
     forgetOldDrafts();
+    return true;
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the composer does. */
+    return false;
   }
 }
 
@@ -193,13 +201,18 @@ export function readTabDraft(key: string): SavedDraft | undefined {
   }
 }
 
-/** Keep `draft` under `key` in this tab only, or forget it when there is nothing in it. */
-export function writeTabDraft(key: string, draft: SavedDraft | undefined) {
+/** Keep `draft` under `key` in this tab only. Otherwise as `writeSavedDraft`, its answer too. */
+export function writeTabDraft(
+  key: string,
+  draft: SavedDraft | undefined,
+): boolean {
   try {
     if (!draft || isEmptyDraft(draft)) sessionStore().removeItem(key);
     else sessionStore().setItem(key, JSON.stringify(draft));
+    return true;
   } catch {
     /* Storage can be full or turned off; the draft then lasts as long as the page does. */
+    return false;
   }
 }
 

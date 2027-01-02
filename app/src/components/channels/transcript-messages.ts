@@ -63,13 +63,14 @@ export type FirstMessage = {
 // The person's words: theirs alone (`personalMemory`), and forgotten with the page when they sign out.
 const firstMessages = personalMemory<FirstMessage>("openbot:first-message:");
 
+/** Hand a new conversation's first message to its screen. Answers whether the browser keeps it too. */
 export function stashFirstMessage(
   channelId: string,
   text: string,
   attachments: readonly Attachment[] = [],
   id?: string,
   firstTaskRun?: FirstTaskRun,
-): void {
+): boolean {
   firstMessages.set(channelId, {
     text,
     attachments,
@@ -81,8 +82,9 @@ export function stashFirstMessage(
    * (`keepUnsent`), so a page reloaded before the thread shows it can tell it arrived after all.
    * Otherwise kept as a first message, until the screen sends it under an id of its own.
    */
-  if (id === undefined) keepFirstMessage(channelId, text, attachments);
-  else keepUnsent(channelId, text, attachments, id);
+  return id === undefined
+    ? keepFirstMessage(channelId, text, attachments)
+    : keepUnsent(channelId, text, attachments, id);
 }
 
 /** Read the pending first message and forget it. Null for a channel opened any other way. */
