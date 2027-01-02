@@ -26,7 +26,8 @@ setDefaultTimeout(60_000);
  * words as one run-on paragraph ("- Job 1: … - Job 2: …"). Here, on the real conversation with the
  * app's stylesheet, the dock's card shows real list items and bold, the same as the chat's reply of
  * the same words, for a Bot of OpenBot's own and for a Bot connected over AG-UI (its interrupt, as the
- * requests API hands it on), and an approval's line break stays a line break.
+ * requests API hands it on), and an approval's line break stays a line break. The box that answers a
+ * question outside a conversation draws it the same way, in the heading that names the box.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/request-dock-words-browser.test.tsx
  *
@@ -176,7 +177,12 @@ async function requestsAt(path: string): Promise<Response | undefined> {
   return found ? json(found) : json({ title: "No such request." }, 404);
 }
 
+/** The question's reason, with a line break in it, as a Bot writes one. */
+const WHY = "Both are near the end.\nStopping one frees the other.";
+
 let server: ConversationServer;
+/** The page of the box that answers a question outside a conversation (Needs you, Tasks). */
+let answering: ConversationServer;
 const browsers: [string, Browser][] = [];
 
 beforeAll(async () => {
@@ -184,6 +190,10 @@ beforeAll(async () => {
   server = await startConversationServer({
     answer: LISTED,
     also: (incoming) => requestsAt(new URL(incoming.url).pathname),
+  });
+  answering = await startConversationServer({
+    answer: LISTED,
+    fixture: "answer-dialog-words.fixture.tsx",
   });
   await launchBrowserEngines(
     await import("playwright-core"),
@@ -195,6 +205,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
   await server?.stop();
+  await answering?.stop();
 }, BROWSER_TEARDOWN_MS);
 
 beforeEach(() => {
@@ -223,6 +234,30 @@ async function open(
     document.documentElement.setAttribute("data-redesign", ""),
   );
   await box(page).waitFor();
+  return page;
+}
+
+/** The answer box, open on LISTED and its reason. */
+async function openAnswering(
+  engine: string,
+  window: { width: number; height: number },
+  theme: "light" | "dark",
+): Promise<Page> {
+  const browser = browsers.find(([name]) => name === engine)?.[1];
+  if (!browser) throw new Error(`no ${engine}`);
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
+    reducedMotion: "reduce",
+  });
+  atTestEnd(() => page.close());
+  page.on("pageerror", (error) => console.error(error));
+  const words = new URLSearchParams({ theme, question: LISTED, why: WHY });
+  await page.goto(`${answering.origin}/?${words}`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
+  await page.getByRole("dialog").waitFor({ timeout: 20_000 });
   return page;
 }
 
@@ -334,6 +369,41 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
       await expectSettled(() => page.evaluate(() => "raw" in window)).toBe(
         false,
       );
+    });
+
+    test(`the answer box draws the Bot's list and bold in the question that heads it, in ${engine}`, async () => {
+      for (const theme of ["light", "dark"] as const)
+        for (const window of [WIDE, PHONE]) {
+          const shown = await openAnswering(engine, window, theme);
+          await shoot(
+            shown,
+            shots,
+            `words-answer-box-${engine}-${theme}-${window.width}`,
+          );
+        }
+      const page = await openAnswering(engine, WIDE, "light");
+      await styleConversation(page);
+      // Still a heading, and still what names the box for a screen reader.
+      const question = page
+        .getByRole("dialog", { name: /These jobs are running now/ })
+        .getByRole("heading", { level: 2 });
+      await expectSettled(() =>
+        question.getByRole("listitem").allTextContents(),
+      ).toEqual(ITEMS);
+      await expectSettled(() =>
+        question.locator("strong").allTextContents(),
+      ).toEqual(BOLD);
+      await expectSettled(async () => {
+        const said = (await question.textContent()) ?? "";
+        return said.includes("**") || said.includes("- Invoices");
+      }).toBe(false);
+      // The reason's line break stays a line break.
+      await expectSettled(() =>
+        page
+          .getByRole("dialog")
+          .locator("[data-slot=dialog-description] br")
+          .count(),
+      ).toBe(1);
     });
   }
 });
