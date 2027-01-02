@@ -853,9 +853,8 @@ export function settingsAsk(
         typeof given === "number" && Number.isInteger(given) && given >= 0
           ? given
           : Array.isArray(named)
-            ? new Set(
-                named.filter((id) => typeof id === "string" && id.trim()),
-              ).size
+            ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
+                .size
             : 0;
       if (count === 1) return "stop a job in this conversation";
       return count > 1

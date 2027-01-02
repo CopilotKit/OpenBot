@@ -1,5 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   APPROVAL_CHOICES,
   choiceWords,
@@ -28,6 +26,8 @@ import {
   IconX,
 } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
+import { MetaLine } from "@/components/meta-line";
 import {
   BoardRow,
   ROW_MENU_WIDTH,
@@ -37,7 +37,6 @@ import {
   approvalChangeOf,
   SettingsChangeRows,
 } from "@/components/settings-tools/settings-change-card";
-import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,7 +71,6 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalQueueData,
@@ -81,6 +79,8 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
