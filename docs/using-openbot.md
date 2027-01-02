@@ -1620,6 +1620,18 @@ Disconnecting stops the sync and deletes the key; the conversations already brou
 their people. Connecting a source, or giving it a new key, is done on the screen, because the key
 never goes through a conversation.
 
+One conversation that can't come in doesn't stop the others. Open the import under **Your imports**
+on Settings → Import: **What came in** counts what was skipped, and **Notes** names each
+conversation that was left out, and why:
+
+- **Very long**: the longest tool output in it is shortened, with a line saying how much was left
+  out. Everything you and the assistant said is kept.
+- **Too large even then, or it couldn't be saved**: it's left out. OpenBot tries it again when you
+  import it with something new in it.
+
+Notes names a left-out conversation once, not at every import. It isn't in your conversations until
+it comes in.
+
 After an import, OpenBot reminds you every 30 days to import a fresh export. To stop it, turn off
 **Remind me to import again** under **Reminder** on Settings → Import, or ask your Bot to stop
 reminding you.
@@ -1635,7 +1647,8 @@ Your yes counts for that server only. Connected to another one, or to the same o
 address, the app sends nothing until you say yes there too. After a no, OpenBot's page can't ask
 again: choose **Sync Coding Agents…** in the app's menu when you change your mind. To stop, turn
 the coding agent off in Settings, or choose **Stop Syncing Coding Agents** in the menu. What was
-already sent stays in OpenBot.
+already sent stays in OpenBot. Each sync that sent something is under **Your imports** on Settings →
+Import too, with its notes.
 
 In the team edition you can also bring over what another assistant knows about you. Open **Memory**
 and press **Bring memory from another assistant**: copy the prompt, paste it into a new chat in
