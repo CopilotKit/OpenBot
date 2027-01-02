@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import type { AGUIMock } from "@copilotkit/aimock";
+import type { AGUIMock, AGUIRunAgentInput } from "@copilotkit/aimock";
 import type { Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { selectedEngines } from "./browser-engines";
@@ -14,7 +14,12 @@ import {
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
 import { startStandInAgent } from "./stand-in-agent";
-import { ASKED, BUDGET_ID, BUDGET_TITLE } from "./stand-in-agent-words";
+import {
+  ASKED,
+  BUDGET_ID,
+  BUDGET_TITLE,
+  PREVIOUS_CALL,
+} from "./stand-in-agent-words";
 
 /**
  * Whole ways through the new design, on a slow server, raise no error: no uncaught error or
@@ -115,14 +120,21 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
       test(`a Bot's drawing, made an artifact and opened from its card, raises no error, in ${engine}`, async () => {
-        const path = `/channel/main-ledger?slow=${SLOW_MS}&agent=${encodeURIComponent(agentAddress())}`;
+        const path = `/channel/main-ledger?slow=${SLOW_MS}&called=1&agent=${encodeURIComponent(agentAddress())}`;
         await walk(engine, path, async (page) => {
           const box = messageBox(page);
           await box.waitFor({ timeout: STEP_MS });
           await styled(page);
           await box.click();
           await box.fill(ASKED);
-          await box.press("Enter");
+          const [sent] = await Promise.all([
+            page.waitForRequest(
+              (request) =>
+                new URL(request.url()).pathname === "/stand-in-agent",
+              { timeout: STEP_MS },
+            ),
+            box.press("Enter"),
+          ]);
 
           // The Bot draws in the canvas, and the canvas opens by itself in the side panel.
           const canvas = page.locator('#side-panel[data-panel="canvas"]');
@@ -138,6 +150,13 @@ describe.skipIf(!asked)(
           await expectSettled(() =>
             page.locator("[data-newer-messages=failed]").count(),
           ).toBe(0);
+
+          // A quick first Send still carries the saved call to the stock agent.
+          const input = sent.postDataJSON() as AGUIRunAgentInput;
+          expect(
+            input.context?.some(({ value }) => value.includes(PREVIOUS_CALL)),
+          ).toBe(true);
+
           await make.click();
 
           // The Bot answers with artifact_create, and its card is drawn in the conversation.

@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import type { VoiceSession } from "@/lib/api/generated/model";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import {
@@ -14,7 +15,7 @@ import {
   MY_ORGANIZATIONS_PATH,
   OrganizationsServed,
 } from "./organizations-served";
-import { budgetArtifact } from "./stand-in-agent-words";
+import { budgetArtifact, PREVIOUS_CALL } from "./stand-in-agent-words";
 
 /**
  * The whole app, as main.tsx mounts it, on the real route tree, for nav-errors-browser.test.tsx:
@@ -405,7 +406,7 @@ async function answer(
   if (method === "GET" && messagesOf)
     return Response.json({ messages: [], nextCursor: null });
   // The runtime reads the same empty history as the conversation and its join.
-  // The turns sent here come through the live stream. No voice calls are stored.
+  // The turns sent here come through the live stream.
   if (
     method === "GET" &&
     CONVERSATIONS.some(
@@ -413,13 +414,25 @@ async function answer(
     )
   )
     return Response.json({ messages: [] });
-  if (
-    method === "GET" &&
-    CONVERSATIONS.some(
-      (one) => path === `${O}/conversations/${one.id}/voice-sessions`,
-    )
-  )
-    return Response.json({ sessions: [], nextCursor: null });
+  const callsOf = CONVERSATIONS.find(
+    (one) => path === `${O}/conversations/${one.id}/voice-sessions`,
+  );
+  if (method === "GET" && callsOf) {
+    const sessions: VoiceSession[] = [];
+    if (callsOf.id === "main-ledger" && params.get("called") === "1")
+      sessions.push({
+        id: "trip-call",
+        conversationId: callsOf.id,
+        anchorMessageId: null,
+        startedAt: "2026-12-30T09:59:00.000Z",
+        endedAt: "2026-12-30T10:00:00.000Z",
+        durationSeconds: 60,
+        transcript: [{ id: "question", role: "user", text: PREVIOUS_CALL }],
+        summary: PREVIOUS_CALL,
+        summaryStatus: "ready",
+      });
+    return Response.json({ sessions, nextCursor: null });
+  }
   // Nothing has run in any of them: no run going, and no last run.
   const statusOf = CONVERSATIONS.find(
     (one) => path === `${O}/conversations/${one.id}/run-status`,
