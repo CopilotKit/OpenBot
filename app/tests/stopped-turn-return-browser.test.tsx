@@ -125,8 +125,8 @@ type Scene = {
   first: readonly unknown[];
   /** Holds every join's replay back until it resolves, as a slow link does. */
   replayHeld: PromiseWithResolvers<void> | null;
-  /** How many joins are waiting on `replayHeld` with the page still there for them. */
-  joinsWaiting: number;
+  /** The joins asked for while `replayHeld` was set, in order, and whether each is over or let go. */
+  heldJoins: { over: boolean }[];
   /** Whether every join is answered with a server error, so the page never hears the run's events. */
   joinFails: boolean;
 };
@@ -167,7 +167,7 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   atOnce: false,
   first: [],
   replayHeld: null,
-  joinsWaiting: 0,
+  heldJoins: [],
   joinFails: false,
   ...over,
 });
@@ -435,9 +435,10 @@ async function answer(
     if (scene.replayHeld) {
       const gone = Promise.withResolvers<void>();
       request.signal.addEventListener("abort", () => gone.resolve());
-      scene.joinsWaiting += 1;
+      const join = { over: false };
+      scene.heldJoins.push(join);
       await Promise.race([scene.replayHeld.promise, gone.promise]);
-      scene.joinsWaiting -= 1;
+      join.over = true;
     }
     return stream(scene.recorded, scene.recorded.length, 0);
   }
@@ -1132,11 +1133,15 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
       });
       const opensSlow = async () => {
         scene.replayHeld = Promise.withResolvers<void>();
+        scene.heldJoins = [];
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await stopped.waitFor({ timeout: 20_000 });
         await composer(page);
-        await expectSettled(() => scene.joinsWaiting).toBeGreaterThan(0);
-        expect(await stopped.innerText()).toContain(MAY_HAVE_STARTED);
+        // The conversation's own join, cut at its deadline, then the one that listens.
+        await expectSettled(() => scene.heldJoins.length).toBe(2);
+        await expectSettled(() => stopped.innerText()).toContain(
+          MAY_HAVE_STARTED,
+        );
         expect(await tries()).toBe(0);
       };
       const once = { answers: 1, first: 1, second: 1 };
@@ -1157,12 +1162,13 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         scene.replayHeld?.resolve();
         await expectSettled(tries).toBe(1);
         expect(await drawn()).toEqual(once);
-        await expectSettled(() => scene.joinsWaiting).toBe(0);
+        // At once: the page has settled, and asked for no join but those two.
+        expect(scene.heldJoins).toHaveLength(2);
 
         // Somewhere else in OpenBot: nothing is left listening.
         await opensSlow();
         await go(page, "/somewhere-else");
-        await expectSettled(() => scene.joinsWaiting).toBe(0);
+        await expectSettled(() => scene.heldJoins[1]?.over).toBe(true);
 
         // A message sent: it goes, and the turn before it is no longer listened for.
         await opensSlow();
@@ -1171,7 +1177,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         await send(page, "Never mind, thanks.");
         await expectSettled(() => scene.runs).toBe(3);
         await expectSettled(() => page.getByText(ANSWERED).count()).toBe(2);
-        await expectSettled(() => scene.joinsWaiting).toBe(0);
+        await expectSettled(() => scene.heldJoins[1]?.over).toBe(true);
       } finally {
         scene.replayHeld?.resolve();
         await page.close();
@@ -1223,7 +1229,7 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         await stopped.waitFor({ timeout: 20_000 });
         await composer(page);
         await expectSettled(ways).toEqual(wayOn);
-        expect(await stopped.innerText()).toContain(
+        await expectSettled(() => stopped.innerText()).toContain(
           "Start a new conversation to keep going.",
         );
         await shoot(page, `way-on-join-fails-2-reloaded-${engine}`);
