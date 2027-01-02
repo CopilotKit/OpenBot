@@ -25,6 +25,18 @@ import type {
 } from "./api/generated/model";
 import type { ChecksWords } from "./checks-words";
 import {
+  kindOf,
+  SUGGEST_NEXT_STEP_TOOL,
+  suggestedItemOf,
+} from "./shared-copy/next-step";
+import {
+  type CoverageRoute,
+  NEW_BOTS_JOIN,
+  NOT_USEFUL_REASONS,
+  routeOf,
+  wakeUpTitle,
+} from "./shared-copy/proactivity-words";
+import {
   activityLookRun,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
@@ -33,7 +45,6 @@ import {
   lookSentences,
   lookWaitsOnYou,
   lookWakeSentence,
-  withoutOpenBotNotes,
   zoneName,
 } from "./shared-copy/tool-name";
 import { momentWhen, shortWhen } from "./when";
@@ -48,64 +59,12 @@ export function workOnMessage(work: CheckInItemWork): string | null {
   return work.conversation.message;
 }
 
-/** The tool a Bot raises an item with. Its call, in a conversation the person watches, is drawn as the item's card. */
-export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
-
-/** The server's answer to a call, decoded however many times it was encoded as JSON text. */
-function decoded(result: unknown): unknown {
-  // Without OpenBot's notes to the model (shared/openbot-notes.ts), which would leave the answer no JSON at all.
-  let value = typeof result === "string" ? withoutOpenBotNotes(result) : result;
-  for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }
-  return value;
-}
-
 /**
- * The id of the item a `suggest_next_step` call opened (`{"suggested": "<id>"}`), or undefined for a refusal or any
- * other step's answer. A step read back carries only its answer, so this is how its card is told apart.
+ * The tool a Bot raises an item with (its call is drawn as the item's card), the item a call opened, and what an item
+ * asks of the person (Decision, Action or For information): the web app's rule, read from shared/next-step.ts.
  */
-export function suggestedItemOf(result: unknown): string | undefined {
-  const value = decoded(result);
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    return undefined;
-  const { suggested } = value as Record<string, unknown>;
-  return typeof suggested === "string" &&
-    suggested.trim() &&
-    suggested.length <= 200
-    ? suggested
-    : undefined;
-}
-
-/** What an item asks of the person, as the Chief of Staff's instructions have every detail start. */
-export type ItemKind = "Decision" | "Action" | "For information";
-
-const KIND =
-  /^\s*(?:\*\*)?(decision|action|for information)(?:\*\*)?\s*(?::|\.|-|–|—)(?:\*\*)?\s*/i;
-
-/**
- * The kind a detail starts with, and the detail after it. A detail that starts with none of the three has no kind, and
- * is kept whole.
- */
-export function kindOf(detail: string): {
-  kind: ItemKind | null;
-  rest: string;
-} {
-  const match = KIND.exec(detail);
-  if (!match?.[1]) return { kind: null, rest: detail };
-  const word = match[1].toLowerCase();
-  const kind: ItemKind =
-    word === "decision"
-      ? "Decision"
-      : word === "action"
-        ? "Action"
-        : "For information";
-  return { kind, rest: detail.slice(match[0].length) };
-}
+export { kindOf, SUGGEST_NEXT_STEP_TOOL, suggestedItemOf };
+export type { NextStepKind as ItemKind } from "./shared-copy/next-step";
 
 /** "From Sales, Support": the Bots an item came from, in the order the server gave them. Empty for none. */
 export function originWords(
@@ -114,12 +73,8 @@ export function originWords(
   return bots?.length ? `From ${bots.map((bot) => bot.name).join(", ")}` : "";
 }
 
-/** The reasons offered for Not useful, in the web app's order, and what each says. */
-export const NOT_USEFUL_REASONS = [
-  { value: "already_knew", label: "I already knew" },
-  { value: "not_my_job", label: "Not my job" },
-  { value: "too_small", label: "Too small to raise" },
-] as const;
+/** The reasons offered for Not useful, in the web app's order and words (shared/proactivity-words.ts). */
+export { NOT_USEFUL_REASONS };
 export type NotUsefulReason = (typeof NOT_USEFUL_REASONS)[number]["value"];
 
 /** As long as the server keeps a person's own words for Not useful. */
@@ -204,9 +159,11 @@ export function itemConversationToOpen(
 
 /**
  * Where a covered Bot's items go: the two a person can pick, in the words of the design they see (./checks-words.ts).
- * A route the server names that this app doesn't know is "other".
+ * A route the server names that this app doesn't know reads as reporting, as on the web app (`routeOf`,
+ * shared/proactivity-words.ts).
  */
-export type Route = "reports" | "direct";
+export type Route = CoverageRoute;
+export { routeOf };
 export function routes(
   words: ChecksWords,
 ): readonly { value: Route; label: string }[] {
@@ -215,15 +172,16 @@ export function routes(
     { value: "direct", label: "Reaches me directly" },
   ];
 }
-export function routeOf(route: string): Route | "other" {
-  return route === "reports" || route === "direct" ? route : "other";
-}
 export function routeLabel(route: string, words: ChecksWords): string {
+  const read = routeOf(route);
   return (
-    routes(words).find((each) => each.value === route)?.label ??
-    "Set on the web app"
+    routes(words).find((each) => each.value === read)?.label ?? words.reportsTo
   );
 }
+
+/** Whether a route is one of the two a person can pick, so it may be sent. */
+const pickable = (route: string): route is Route =>
+  route === "reports" || route === "direct";
 
 /** One Bot on the setup screen as the person has it now: switched on or off, and where its items go. */
 export type CoverageDraft = Record<string, { enabled: boolean; route: string }>;
@@ -252,10 +210,10 @@ export function coverageChanges(
   for (const bot of saved) {
     const now = draft[bot.botId];
     if (!now) continue;
-    const route = routeOf(now.route);
     const change: ChiefOfStaffCoverageChange = { botId: bot.botId };
     if (now.enabled !== bot.enabled) change.enabled = now.enabled;
-    if (route !== "other" && route !== bot.route) change.route = route;
+    if (pickable(now.route) && now.route !== bot.route)
+      change.route = now.route;
     if (change.enabled !== undefined || change.route !== undefined)
       changes.push(change);
   }
@@ -354,7 +312,8 @@ export function followsChiefOfStaff(
       checkIn.botId === botId && checkIn.followsChiefOfStaff === true,
   );
 }
-export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
+/** What the Bots section says of new Bots, in the web app's words (shared/proactivity-words.ts). */
+export { NEW_BOTS_JOIN };
 
 /**
  * A Bot's Proactivity switch, said in the present tense as the web app's tab says it: how often it looks while it is
@@ -608,8 +567,9 @@ export const BRIEF_TIMES = Array.from(
 );
 
 /**
- * One event that wakes a check (listEventWakeUps), as its row says it: the event in the server's plain words ("A new
- * email arrives in Gmail"), and under it the person's condition as they wrote it, or that every such event wakes it.
+ * One event that wakes a check (listEventWakeUps), as the web app's row says it: the event in the server's plain words
+ * and the person's condition as one line ("A new email arrives in Gmail · only if it's from my manager",
+ * shared/proactivity-words.ts), and under it whether it is off or waiting for its signing secret, or what it does.
  */
 export function wakeUpLine(
   wakeUp: Pick<
@@ -617,15 +577,19 @@ export function wakeUpLine(
     "eventName" | "condition" | "enabled" | "waitingForSecret"
   >,
 ): { title: string; description: string } {
+  const status = [
+    wakeUp.enabled ? null : "Off",
+    wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
+  ].filter(Boolean);
   return {
-    title: wakeUp.eventName.trim() || "A connector event",
-    description: [
-      wakeUp.condition?.trim() || "Every time",
-      wakeUp.enabled ? null : "Off",
-      wakeUp.waitingForSecret ? "Waiting for its signing secret" : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    // An event a newer server names with nothing still reads as an event, not as a blank row.
+    title: wakeUpTitle({
+      eventName: wakeUp.eventName.trim() || "A connector event",
+      condition: wakeUp.condition,
+    }),
+    description: status.length
+      ? status.join(" · ")
+      : "Wakes it when this happens",
   };
 }
 

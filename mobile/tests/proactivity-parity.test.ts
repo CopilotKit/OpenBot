@@ -42,8 +42,7 @@ test("the item a suggest_next_step call raised is read the same from every answe
     );
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("an answer with OpenBot's note after it, or an id of spaces or over 200 characters, reads as the web app reads it", () => {
+test("an answer with OpenBot's note after it, or an id of spaces or over 200 characters, reads as the web app reads it", () => {
   for (const answer of [
     `{"suggested":"${ITEM}"}\n\n[OpenBot: you are repeating yourself] Stop and answer.`,
     '{"suggested":"   "}',
@@ -84,8 +83,7 @@ test("Not useful offers the same reasons, in the same order", () => {
   );
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("Not useful's reasons are said in the web app's words", () => {
+test("Not useful's reasons are said in the web app's words", () => {
   expect(phone.NOT_USEFUL_REASONS.map((reason) => reason.label)).toEqual(
     WEB_NOT_USEFUL_REASONS.map((reason) => reason.label),
   );
@@ -96,13 +94,11 @@ test("where a covered Bot's items go is read the same for the routes both know",
     expect(phone.routeOf(route)).toBe(coverage.routeOf(route));
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("a route neither app knows is read as the web app reads it", () => {
+test("a route neither app knows is read as the web app reads it", () => {
   expect(phone.routeOf("team_channel")).toBe(coverage.routeOf("team_channel"));
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("the Bots section says what Bots joining does in the web app's words", () => {
+test("the Bots section says what Bots joining does in the web app's words", () => {
   expect(phone.NEW_BOTS_JOIN).toBe(coverage.NEW_BOTS_JOIN);
 });
 
@@ -160,8 +156,7 @@ test("an event that wakes a check every time is named as the web app names it", 
       );
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("an event with the person's condition is named as the web app names it", () => {
+test("an event with the person's condition is named as the web app names it", () => {
   const one = wakeUp("A new email arrives in Gmail", "It's from my manager.");
   expect(phone.wakeUpLine(one).title).toBe(webWakeUpLine(one));
 });

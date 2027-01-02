@@ -46,6 +46,8 @@
  * - affirmation-words.ts: shared/affirmation-words.ts, word for word: the one list of what only agrees ("yes",
  *   "ok", "go ahead"), which the server holds a send by while a request waits on the person, so no app keeps a
  *   second list of its own.
+ * - app-asks.ts: shared/app-asks.ts, word for word, so the phone's directory marks an app Requested exactly where the
+ *   web app's does: the person's request still waits on an admin to turn it on, for no Bot in particular.
  * - app-note.ts: shared/app-note.ts, word for word, so a message OpenBot made for a Bot's model is never drawn
  *   on the phone as the person's own, as the web app never draws it.
  * - person-answer.ts: shared/person-answer.ts, word for word, so a person's answer to a Bot's question shows on the
@@ -122,12 +124,16 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - next-step.ts: shared/next-step.ts, word for word, so the item a Bot's `suggest_next_step` call opened, and what
+ *   the item asks of the person, are read from its answer on the phone as in the web app. It imports only
+ *   openbot-notes.ts, copied beside it.
  * - live-join.ts: shared/live-join.ts, word for word, so the phone reads a conversation's run status before asking
  *   for a join token, and joins only once a Bot's run has begun, as the web app does. Both asked too early, and the
  *   server refused with 409 (staging, 1 Jan 2027).
  * - open-requests-read.ts: shared/open-requests-read.ts, word for word, so the phone reads the person's open requests
  *   as the web app does: a later page that fails keeps what was read, with what was known, and says some may be
  *   missing. Both dropped every page read when a later one failed.
+ * - openbot-notes.ts: shared/openbot-notes.ts, word for word, for next-step.ts to import beside it.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - participants.ts: shared/participants.ts, word for word, so a subthread's Participants on the phone lists the Bots
@@ -140,6 +146,10 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - plan-trial.ts: shared/plan-trial.ts, word for word, so the phone's plan chip says the trial is ending, or ended,
  *   exactly when the web app's message box and Plan row do. The phone kept its own copy of the rule.
+ * - proactivity-words.ts: shared/proactivity-words.ts, word for word, so Not useful's reasons, where a covered Bot's
+ *   items go, what the Bots section says of new Bots and how an event that wakes a check is named read on the phone as
+ *   in the web app. The phone kept its own words for each, which said "I already knew" where the web said "Already
+ *   knew".
  * - run-paused.ts: shared/run-paused.ts, word for word, so the call a paused run ends on is named on the phone by the
  *   one declaration the server, the web app and every chat surface read, never a second spelling of its own.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
@@ -156,6 +166,8 @@
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
+ * - skill-form.ts: shared/skill-form.ts, word for word, so a skill's form on the phone takes what the web app's takes
+ *   and refuses the rest in the web app's words. The phone kept its own words, which said "Give the skill a name."
  * - title-once.ts: shared/title-once.ts, word for word, so the line under an approval's title on the phone leaves out
  *   a first sentence that says the title again, by the rule the web app's card, dock and Inbox use. The stop-all card
  *   said "Stop 2 jobs in this conversation" twice, once as its title and again as its body's first line (1 Jan 2027).
@@ -194,6 +206,7 @@ const TOOL_NAME_HEADER = `/**
 export const COPIED = [
   "account-places.ts",
   "affirmation-words.ts",
+  "app-asks.ts",
   "app-note.ts",
   "person-answer.ts",
   "ai-providers.ts",
@@ -234,13 +247,16 @@ export const COPIED = [
   "message-box-words.ts",
   "new-bot.ts",
   "new-conversation-words.ts",
+  "next-step.ts",
   "old-design-words.ts",
   "open-requests-read.ts",
+  "openbot-notes.ts",
   "outside-steps.ts",
   "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
   "plan-trial.ts",
+  "proactivity-words.ts",
   "reply-model.ts",
   "retry-wait.ts",
   "run-paused.ts",
@@ -248,6 +264,7 @@ export const COPIED = [
   "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
+  "skill-form.ts",
   "swap-press.ts",
   "template-skills.ts",
   "title-once.ts",

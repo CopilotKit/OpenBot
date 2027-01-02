@@ -1,3 +1,4 @@
+import { NOT_USEFUL_REASONS as SHARED_NOT_USEFUL_REASONS } from "@openbot/shared/proactivity-words";
 import {
   mutationOptions,
   type QueryClient,
@@ -163,15 +164,14 @@ export type NotUsefulReason = NonNullable<
   CheckInItemFeedbackRequest["reasons"]
 >[number];
 
-/** The reasons offered under Not useful, in the order they are shown. */
+/**
+ * The reasons offered under Not useful, in the order they are shown: one list with OpenBot Mobile
+ * (shared/proactivity-words.ts).
+ */
 export const NOT_USEFUL_REASONS: readonly {
   value: NotUsefulReason;
   label: string;
-}[] = [
-  { value: "already_knew", label: "Already knew" },
-  { value: "not_my_job", label: "Not my job" },
-  { value: "too_small", label: "Too small" },
-];
+}[] = SHARED_NOT_USEFUL_REASONS;
 
 export const proactivityNoteQueryOptions = (botId: string) =>
   queryOptions({

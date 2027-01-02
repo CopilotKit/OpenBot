@@ -41,6 +41,7 @@ import {
   lookLine,
   proactiveLine,
   routeLabel,
+  routeOf,
   routes,
   SCHEDULES,
   scheduleLabel,
@@ -275,7 +276,7 @@ export default function BotProactivityScreen() {
                       id: route.value,
                       title: route.label,
                       on: covered.enabled
-                        ? route.value === covered.route
+                        ? route.value === routeOf(covered.route)
                         : route.value === "direct",
                     })),
                   },

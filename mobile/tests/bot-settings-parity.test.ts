@@ -98,8 +98,7 @@ test("the Sharing row says who can use it as the web app's does", () => {
         ).toBe(webSharing(published, visibility, organizationName));
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("a Bot published to named people, none named yet, is not shared, as the web app says", () => {
+test("a Bot published to named people, none named yet, is not shared, as the web app says", () => {
   const nobodyYet: Published = {
     audience: "people",
     visibleToTeam: true,

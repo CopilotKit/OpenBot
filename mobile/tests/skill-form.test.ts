@@ -3,6 +3,7 @@
  * limits, and who may change which skill.
  */
 import { expect, test } from "bun:test";
+import { SKILL_FORM_WORDS } from "../src/shared-copy/skill-form";
 import {
   EMPTY_SKILL_FORM,
   formOf,
@@ -81,20 +82,23 @@ test("a new skill never takes a command already in use, which would quietly repl
 test("the form says what is missing or too long before anything is sent", () => {
   const without = (patch: Partial<typeof form>) =>
     skillRequest({ ...form, ...patch }, { creating: true });
-  expect(without({ title: " " })).toEqual({ error: "Give the skill a name." });
-  expect(without({ title: "x".repeat(121) })).toEqual({
-    error: "The name must be 120 characters or fewer.",
+  expect(without({ title: " " })).toEqual({
+    error: SKILL_FORM_WORDS.titleRequired,
   });
-  expect(without({ slug: "" })).toEqual({ error: "Give the skill a command." });
+  expect(without({ title: "x".repeat(121) })).toEqual({
+    error: SKILL_FORM_WORDS.titleTooLong,
+  });
+  expect(without({ slug: "" })).toEqual({
+    error: SKILL_FORM_WORDS.commandRequired,
+  });
   expect(without({ slug: "Stand Up" })).toEqual({
-    error:
-      "The command can use lower-case letters, numbers and hyphens, 2 to 40 characters.",
+    error: SKILL_FORM_WORDS.commandShape,
   });
   expect(without({ summary: "x".repeat(201) })).toEqual({
-    error: "The one-line summary must be 200 characters or fewer.",
+    error: SKILL_FORM_WORDS.summaryTooLong,
   });
   expect(without({ instructions: "  " })).toEqual({
-    error: "Write the instructions. They are what the Bot follows.",
+    error: SKILL_FORM_WORDS.instructionsRequired,
   });
 });
 

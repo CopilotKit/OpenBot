@@ -9,7 +9,7 @@
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
 import { INBOX_WORDS } from "./shared-copy/inbox-words";
-import { jobHeld } from "./shared-copy/job-end";
+import { jobHeld, stoppedByYou } from "./shared-copy/job-end";
 import {
   JOB_DONE_WORD,
   JOB_HELD_LABEL,
@@ -63,17 +63,18 @@ export function kindLabel(kind: string): string | undefined {
   return KIND_LABEL[kind];
 }
 
-/** Whether the person stopped a task: it reads Stopped, not Failed. */
-export function stoppedByYou(task: Pick<Task, "status" | "stoppedAt">) {
-  return task.status === "failed" && Boolean(task.stoppedAt);
-}
+/**
+ * Whether the person stopped a task, so it reads Stopped, not Failed: the web app's rule
+ * (shared/job-end.ts), which goes by the job's state where the server says one.
+ */
+export { stoppedByYou };
 
 /**
  * Where a task stands. One whose Bot has finished is done. A status this app doesn't know is not
  * waiting on the person, and is listed as done, as the web app lists it.
  */
 export function taskGroup(
-  task: Pick<Task, "status" | "stoppedAt">,
+  task: Pick<Task, "status" | "stoppedAt"> & Partial<Pick<Task, "jobState">>,
 ): ActivityGroupId {
   if (task.status === "needs_input") return "needs_you";
   if (task.status === "working") return "working";

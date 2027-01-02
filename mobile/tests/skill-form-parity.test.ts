@@ -77,8 +77,7 @@ test("a change to a skill sends only what the person changed, as the web app's d
   }
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("a refused form says why in the web app's words", () => {
+test("a refused form says why in the web app's words", () => {
   for (const [, form] of FORMS) {
     const phone = skillRequest(form, { creating: true });
     const web = skillFormSchema.safeParse({ ...form, tools: [] });

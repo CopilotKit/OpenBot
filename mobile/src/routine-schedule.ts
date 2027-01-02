@@ -47,8 +47,9 @@ export type Schedule = {
   monthDay: number;
 };
 
+/** What a new routine starts on: the web app's, every weekday at 9:00. */
 export const DEFAULT_SCHEDULE: Schedule = {
-  repeat: "daily",
+  repeat: "weekdays",
   time: "09:00",
   weekday: 1,
   monthDay: 1,

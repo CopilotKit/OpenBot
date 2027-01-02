@@ -1,5 +1,12 @@
 import { WorkButton } from "@/components/licence/work-button";
 import { useRenderTool } from "@copilotkit/react-core/v2";
+import {
+  decodedAnswer,
+  kindOf,
+  type NextStepKind,
+  SUGGEST_NEXT_STEP_TOOL,
+  suggestedItemOf,
+} from "@openbot/shared/next-step";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -43,7 +50,8 @@ import { queryClient } from "@/query-client";
  *
  * Nothing in it is a Chief of Staff's own: any Bot's `suggest_next_step` in a conversation draws it.
  */
-export const SUGGEST_NEXT_STEP_TOOL = "suggest_next_step";
+export { kindOf, SUGGEST_NEXT_STEP_TOOL, suggestedItemOf };
+export type { NextStepKind };
 
 const parameters = z.object({
   title: z.string().optional(),
@@ -60,57 +68,10 @@ const parameters = z.object({
   speed: z.string().optional(),
 });
 
-/** The server's answer, decoded however many times it was encoded: a JSON string of `{suggested}`. */
-function decoded(result: unknown): unknown {
-  let value = result;
-  for (let depth = 0; depth < 3 && typeof value === "string"; depth++) {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }
-  return value;
-}
-
-/** The id of the item the call opened, or undefined for a refusal or anything else. */
-export function suggestedItemOf(result: unknown): string | undefined {
-  const value = decoded(result);
-  if (!value || typeof value !== "object") return undefined;
-  const { suggested } = value as Record<string, unknown>;
-  return typeof suggested === "string" && suggested ? suggested : undefined;
-}
-
 /** Whether the server refused the call ("Refused. …"): nothing was raised. */
 export function refusedSuggestion(result: unknown): boolean {
-  const value = decoded(result);
+  const value = decodedAnswer(result);
   return typeof value === "string" && value.startsWith(REFUSAL_MARKER);
-}
-
-/** What an item asks of the person, as the Chief of Staff's instructions have every detail start. */
-export type NextStepKind = "Decision" | "Action" | "For information";
-
-const KIND =
-  /^\s*(?:\*\*)?(decision|action|for information)(?:\*\*)?\s*(?::|\.|-|–|—)(?:\*\*)?\s*/i;
-
-/**
- * The kind an item's detail starts with, and the detail after it. A detail that starts with none of
- * the three has no kind, and is kept whole.
- */
-export function kindOf(detail: string): {
-  kind: NextStepKind | null;
-  rest: string;
-} {
-  const match = KIND.exec(detail);
-  if (!match?.[1]) return { kind: null, rest: detail };
-  const word = match[1].toLowerCase();
-  const kind: NextStepKind =
-    word === "decision"
-      ? "Decision"
-      : word === "action"
-        ? "Action"
-        : "For information";
-  return { kind, rest: detail.slice(match[0].length) };
 }
 
 /**

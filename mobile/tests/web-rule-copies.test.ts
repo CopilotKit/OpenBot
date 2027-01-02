@@ -153,7 +153,7 @@ const SAME_NAME_ONLY: Readonly<Record<string, string>> = {
   "mobile/src/personal-order/rail-order.ts#sectionOf@app/src/components/settings-frame/places.ts":
     "The web's finds a settings section from a path; the phone's is a Bot's section of the rail, held by rail-order-parity.",
   // Shared chats and runs.
-  "mobile/src/run-steps.ts#kindOf@app/src/lib/copilot/next-step-tool.tsx":
+  "mobile/src/run-steps.ts#kindOf@shared/next-step.ts":
     "The phone's is the kind of a Bot's step as tool-activity.tsx sorts them, held by run-steps-parity; the web's is a Next Step's kind.",
   "mobile/src/shared-conversation/offered.ts#noteSharedRefusal@app/src/lib/groups.ts":
     "The phone's is only the wiring to its own query cache; the rule it follows is words.ts sharedRefusalRereads, which shared-conversation-parity holds to the web's noteSharedRefusal.",
@@ -195,10 +195,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "mobile/src/brand-logo.tsx":
     "It draws each provider's mark from the generated copy of shared/ai-provider-brands.ts.",
   // Bots and routines.
-  "mobile/src/directory.ts":
-    "It searches the directory, adds an app and asks an admin with the web's own requests through the phone's generated client.",
   "mobile/src/new-bot-settle.ts":
-    "It gives a new Bot its apps and template skills through the phone's generated client; where and how often to try is the generated copy.",
+    "It gives a new Bot its apps and template skills through the phone's generated client; where and how often to try is the generated copy, and which failure is tried again is held to the web's mayPass by new-bot-retry-parity.",
   // Dock and chat.
   "mobile/src/main-chat/job-ended.tsx":
     "It draws the web's job-ended strip in the phone's own components; how the job ended is read by the generated copy of shared/job-end.ts.",

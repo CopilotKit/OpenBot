@@ -14,6 +14,7 @@ import {
   coversLine,
   offLine,
   routeLabel,
+  routeOf,
   routes,
   SCHEDULE_REACHES,
   SCHEDULES,
@@ -343,7 +344,7 @@ export function CoverageRows({
                       choices: routes(words).map((route) => ({
                         id: route.value,
                         title: route.label,
-                        on: route.value === shown.route,
+                        on: route.value === routeOf(shown.route),
                       })),
                     },
                   ]}
