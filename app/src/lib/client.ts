@@ -59,7 +59,16 @@ import {
   laneLimit,
   laneNow,
   laneOfRequest,
+  onPromoted,
 } from "@/lib/request-lanes";
+import {
+  countTabs,
+  countTabsForTests,
+  hiddenRead,
+  onShareChange,
+  READS_UNCOUNTED,
+  readsForThisTab,
+} from "@/lib/tab-share";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -242,15 +251,16 @@ function answeredByAPage(response: Response): boolean {
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 4. So two tabs together stay well inside what a server takes from one person at once, and a
- * third tab or OpenBot Desktop beside them still fits. Below the browsers' own number over
- * HTTP/1.1 (Chrome queues a request while "there are already six TCP connections open for this
- * origin": its DevTools network reference). A safety net only: a screen keeps its load small by asking each
- * thing once (`SAME_SCREEN_MS`, query-client.ts), so few wait their turn.
+ * HOW MANY. This tab's share of one budget this browser's OpenBot tabs split between them, by which
+ * are in use (`readsForThisTab`, lib/tab-share.ts): 8 for a tab alone, 6 for the one in use beside
+ * hidden ones. This number, 4, is a tab's share where it can't count its tabs (no Web Locks): as if one
+ * more tab were open, so two tabs together stay well inside what a server takes from one person at
+ * once, and OpenBot Desktop beside them still fits.
  *
- * SEEN IN REAL USE (1 Jan 2027): at 12, with two tabs a Bot's chat and its
- * computer page were refused on reads at random ("Try again in a second"), with 30 in flight at once
- * across the two.
+ * SEEN IN REAL USE (1 Jan 2027): at 12 each, with two tabs a Bot's chat and its computer page were
+ * refused on reads at random ("Try again in a second"), with 30 in flight at once across the two. At 4
+ * each, a tab alone read its screen 4 at a time, and on a cold load its list of chats waited seconds
+ * behind the open chat's reads.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
@@ -262,7 +272,7 @@ function answeredByAPage(response: Response): boolean {
  * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
  * (seen in real use). What the person presses never waits for these at all ({@link ACTIONS_AT_ONCE}).
  */
-export const REQUESTS_AT_ONCE = 4;
+export const REQUESTS_AT_ONCE = READS_UNCOUNTED;
 
 /**
  * The most of the person's writes (a send, Stop, Take over, Hand back, Allow, an answer) in flight at
@@ -291,8 +301,12 @@ export const ACTIONS_AT_ONCE = 2;
  */
 export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
 
-let inFlight = laneLimit(REQUESTS_AT_ONCE, ACTIONS_AT_ONCE);
+let inFlight = laneLimit(readsForThisTab, ACTIONS_AT_ONCE);
 let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
+
+// This tab's share of the reads grows or shrinks as tabs open, close, hide and show.
+countTabs();
+onShareChange(() => inFlight.wake());
 
 /**
  * Every place free again, as on a page just loaded: what is in flight goes on, uncounted, and what
@@ -303,7 +317,8 @@ let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 export function freeEveryPlace(): void {
   resetPagePersonForTests();
   inFlight.clearQueue();
-  inFlight = laneLimit(REQUESTS_AT_ONCE, ACTIONS_AT_ONCE);
+  inFlight = laneLimit(readsForThisTab, ACTIONS_AT_ONCE);
+  countTabsForTests();
   uploadsInFlight.clearQueue();
   uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 }
@@ -353,8 +368,17 @@ export function whenFree<T>(
   lane: Lane = laneNow(signal),
   askedIn = pageEra(),
 ): Promise<T> {
-  return within((go) => inFlight(go, lane), send, signal, askedIn);
+  return within(
+    // A read from a hidden tab also takes its turn among the hidden tabs' few (lib/tab-share.ts).
+    (go) => inFlight(lane === "act" ? go : () => hiddenRead(go), lane, signal),
+    send,
+    signal,
+    askedIn,
+  );
 }
+
+// A read a press waits on moves from the reads' places to the press's (`forThePress`).
+onPromoted((signal) => inFlight.promote(signal));
 
 /**
  * `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}), and then in

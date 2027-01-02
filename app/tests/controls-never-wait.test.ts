@@ -4,7 +4,9 @@ import {
   type FetchQueryOptions,
   MutationObserver,
 } from "@tanstack/react-query";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { decideApproval } from "@/lib/approvals";
+import { setChannelBusy } from "@/lib/channels/mutations";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { ACTIONS_AT_ONCE, REQUESTS_AT_ONCE, tryClient } from "@/lib/client";
 import { stopCarriedTurn } from "@/lib/copilot/carried-turn";
@@ -16,7 +18,7 @@ import {
 } from "@/lib/main-chat/mutations";
 import { askedIn } from "@/lib/request-lanes";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
-import { queryClient } from "@/query-client";
+import { fetchForAPress, queryClient } from "@/query-client";
 
 /**
  * WHAT THE PERSON PRESSES NEVER WAITS BEHIND READS. The page sends only `REQUESTS_AT_ONCE` reads at
@@ -273,6 +275,58 @@ test("the app's own reports that hang never take a press's place", async () => {
   ).toBe(true);
   for (let round = 0; round < 50 && server.held.length > 0; round += 1)
     await server.answer();
+});
+
+/*
+ * A READ A PRESS WAITS ON (the facts a run is sent with, say) is a read, but the person is waiting on
+ * it as on the press: fetched for the press (`fetchForAPress`), it rides the press's places.
+ */
+test("a read a press waits on, and the press's own writes, go out while every page read hangs", async () => {
+  const server = holdingServer();
+  openAScreen();
+  await settle();
+  expect(server.held.filter(reads)).toHaveLength(REQUESTS_AT_ONCE);
+
+  // The send: the busy signal and a read it waits on, not known yet.
+  void setChannelBusy({ channelId: "channel_open", busy: true });
+  void fetchForAPress(queryClient, agentQueryOptions("bot_facts")).catch(
+    () => undefined,
+  );
+  await settle();
+  expect(
+    server.wentOut(
+      "POST",
+      `${ORGANIZATION}/conversations/channel_open/signal-busy`,
+    ),
+  ).toBe(true);
+  expect(server.wentOut("GET", `${ORGANIZATION}/bots/bot_facts`)).toBe(true);
+  // No page read was answered, and none went out in the press's places.
+  expect(
+    server.held
+      .filter(reads)
+      .filter((one) => one.path !== `${ORGANIZATION}/bots/bot_facts`),
+  ).toHaveLength(REQUESTS_AT_ONCE);
+  for (let round = 0; round < 50 && server.held.length > 0; round += 1)
+    await server.answer();
+});
+
+test("a read the screen asked, still waiting its turn, goes out once a press waits on it, asked once", async () => {
+  const server = holdingServer();
+  openAScreen();
+  await settle();
+  const last = `${ORGANIZATION}/conversations/channel_loading_${REQUESTS_AT_ONCE + 7}`;
+  expect(server.wentOut("GET", last)).toBe(false);
+
+  void fetchForAPress(
+    queryClient,
+    channelQueryOptions(`channel_loading_${REQUESTS_AT_ONCE + 7}`),
+  ).catch(() => undefined);
+  await settle();
+  expect(server.reached.filter((one) => one.path === last)).toHaveLength(1);
+  for (let round = 0; round < 50 && server.held.length > 0; round += 1)
+    await server.answer();
+  // Still asked once: the press took the screen's fetch, it didn't ask again.
+  expect(server.reached.filter((one) => one.path === last)).toHaveLength(1);
 });
 
 test("a write that can wait (the app's own reports) still waits for the screen's reads", async () => {

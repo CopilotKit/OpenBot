@@ -97,6 +97,16 @@ const { getServiceTerms } = await import(
   "../../src/api/generated/people/people"
 );
 const { readSetupFacts } = await import("../../src/setup-api");
+const { stopTask } = await import("../../src/api/generated/tasks/tasks");
+const { takeOverConversation, handBackConversation } = await import(
+  "../../src/api/generated/conversations/conversations"
+);
+const { decideApproval } = await import(
+  "../../src/api/generated/approvals/approvals"
+);
+const { answerRequest } = await import(
+  "../../src/api/generated/requests/requests"
+);
 const { askAgainAfter, nextSetupStep } = await import("../../src/setup");
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,6 +167,37 @@ test("the server's Retry-After is waited out to the end", async () => {
   );
   expect(reached).toBe(2);
 });
+
+/*
+ * WHAT THE PERSON PRESSES IS NEVER HELD BY THE PHONE (shared/person-controls.ts). A Stop, a Take over,
+ * a Hand back, an Allow and an answer go to the server while the phone waits out a refusal: the person
+ * pressed once, and waiting would let a Bot go on doing what they asked it to stop. Reads stay held.
+ */
+test("refused as too many, the person's controls still reach the server, and reads wait", async () => {
+  refusing = true;
+  retryAfter = "3";
+  await getServiceTerms(ORGANIZATION_ID, ME).catch(() => {});
+  expect(reached).toBe(1);
+  refusing = false;
+
+  const body = {} as never;
+  const presses = [
+    () => stopTask(ORGANIZATION_ID, "task_working"),
+    () => takeOverConversation(ORGANIZATION_ID, "conversation_open", body),
+    () => handBackConversation(ORGANIZATION_ID, "conversation_open", body),
+    () => decideApproval(ORGANIZATION_ID, ME, "approval_waiting", body),
+    () => answerRequest(ORGANIZATION_ID, ME, "request_waiting", body),
+  ];
+  for (const press of presses) await press().catch(() => {});
+  // Each reached the server, inside the 3 seconds the server asked the phone to wait.
+  expect(reached).toBe(1 + presses.length);
+
+  // A read still waits: refused on the phone, never sent.
+  await expect(getServiceTerms(ORGANIZATION_ID, ME)).rejects.toMatchObject({
+    status: 429,
+  });
+  expect(reached).toBe(1 + presses.length);
+}, 20_000);
 
 test("terms refused as too many say what the server said, and are asked for again by themselves", async () => {
   refusing = true;

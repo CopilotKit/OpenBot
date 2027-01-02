@@ -31,7 +31,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
-import { afterFirstContent } from "@/lib/request-lanes";
+import { afterFirstContent, SHOWN_ON_EVERY_SCREEN } from "@/lib/request-lanes";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -569,6 +569,8 @@ export function channelListQueryOptions() {
   return infiniteQueryOptions({
     queryKey: channelKeys.list(),
     staleTime: CONVERSATION_LIST_FRESH_MS,
+    // On every screen, beside what it opens: read ahead of that screen's own reads (lib/request-lanes.ts).
+    meta: SHOWN_ON_EVERY_SCREEN,
     initialPageParam: FIRST_ROSTER_PAGE as unknown,
     queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
       readRosterPage(rosterPageParam(pageParam).cursors.at(-1), signal),

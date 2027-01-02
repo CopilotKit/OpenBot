@@ -72,10 +72,27 @@ export function afterFirstContent<Options extends object>(
   return { ...options, meta: { ...options.meta, ...AFTER_FIRST_CONTENT } };
 }
 
+/**
+ * The `meta` of a read that every screen shows at once, beside its own content (the list of chats on
+ * the left): it goes out ahead of what the screen asked before it (`now`), as a conversation's messages
+ * do. On a cold load the list of chats used to wait seconds behind the open chat's reads.
+ */
+export const SHOWN_ON_EVERY_SCREEN = { [READ_LANE]: "now" } as const;
+
+/**
+ * The `meta` of one fetch of a read that a press waits on (the facts a run is sent with, say): that
+ * fetch rides the press's own places (`act`), past every read the screen asked before it. Given to the
+ * fetch, never to the read's options, so the screen's own reads of the same thing keep their lane
+ * (`fetchForAPress`, query-client.ts).
+ */
+export const FOR_A_PRESS = { [READ_LANE]: "act" } as const;
+
 /** The lane a read's `meta` asks for. */
 export function laneOfRead(meta: Record<string, unknown> | undefined): Lane {
   const asked = meta?.[READ_LANE];
-  return asked === "later" || asked === "now" ? asked : "first";
+  return asked === "later" || asked === "now" || asked === "act"
+    ? asked
+    : "first";
 }
 
 /** The lane of whatever is being asked right now, synchronously (`askedIn`); none outside it. */
@@ -107,6 +124,8 @@ const signalLanes = new WeakMap<AbortSignal, Lane>();
 export function withLane<Context extends object>(
   context: Context,
   lane: Lane,
+  /** Told the signal when the query function reads it, so a press can call the read its own. */
+  onSignal?: (signal: AbortSignal) => void,
 ): Context {
   const descriptors = Object.getOwnPropertyDescriptors(context);
   const signal = descriptors.signal;
@@ -121,12 +140,33 @@ export function withLane<Context extends object>(
           const read: unknown = signal.get
             ? signal.get.call(context)
             : signal.value;
-          if (read instanceof AbortSignal) signalLanes.set(read, lane);
+          if (read instanceof AbortSignal) {
+            signalLanes.set(read, lane);
+            onSignal?.(read);
+          }
           return read;
         },
       },
     },
   ) as Context;
+}
+
+/** Who is told when a read becomes a press's (`forThePress`): the page's places (lib/client.ts). */
+let promoted: ((signal: AbortSignal) => void) | undefined;
+
+/** Where a read that becomes a press's is moved to the press's places: set by lib/client.ts. */
+export function onPromoted(move: (signal: AbortSignal) => void): void {
+  promoted = move;
+}
+
+/**
+ * A read already asked, by its signal, becomes a press's: what it sends from now on goes in `act`, and
+ * what it has waiting for a place moves to the press's places. For a press that waits on a read the
+ * screen asked a moment before (`fetchForAPress`, query-client.ts). What is already in flight goes on.
+ */
+export function forThePress(signal: AbortSignal): void {
+  signalLanes.set(signal, "act");
+  promoted?.(signal);
 }
 
 /**
@@ -185,7 +225,16 @@ export const FIRST_HOLDS_LATER_MS = 2_000;
 
 /** A page's places in flight, shared by two lanes. */
 export type LaneLimit = {
-  <T>(send: () => Promise<T>, lane: Lane): Promise<T>;
+  <T>(
+    send: () => Promise<T>,
+    lane: Lane,
+    /** The read it is sent for, so a press that waits on it can move it to its places. */
+    signal?: AbortSignal | null,
+  ): Promise<T>;
+  /** What the read with this signal has waiting moves to the press's places (`forThePress`). */
+  promote(signal: AbortSignal): void;
+  /** The reads' places may have grown: what waits goes, as far as they now allow. */
+  wake(): void;
   /** What was waiting is never sent. What is in flight goes on. */
   clearQueue(): void;
 };
@@ -199,8 +248,16 @@ export type LaneLimit = {
  * the moment it is asked while fewer are in flight, however many reads wait or are in flight, and
  * frees no read's place nor takes one.
  */
-export function laneLimit(places: number, actPlaces: number): LaneLimit {
-  const waiting: Record<Lane, (() => void)[]> = {
+export function laneLimit(
+  /** The reads' places: a number, or asked each time (this tab's share, lib/tab-share.ts). */
+  readPlaces: number | (() => number),
+  actPlaces: number,
+): LaneLimit {
+  const places = () =>
+    typeof readPlaces === "number" ? readPlaces : readPlaces();
+  /** A request waiting for a place: sent in the lane it is told, and known by its read's signal. */
+  type Waiting = { go: (lane: Lane) => void; signal?: AbortSignal | null };
+  const waiting: Record<Lane, Waiting[]> = {
     act: [],
     now: [],
     first: [],
@@ -211,17 +268,21 @@ export function laneLimit(places: number, actPlaces: number): LaneLimit {
   let holding = 0;
   const next = () => {
     while (acting < actPlaces) {
-      const go = waiting.act.shift();
-      if (!go) break;
-      go();
+      const one = waiting.act.shift();
+      if (!one) break;
+      one.go("act");
     }
-    while (active < places) {
-      const go =
-        waiting.now.shift() ??
-        waiting.first.shift() ??
-        (holding === 0 ? waiting.later.shift() : undefined);
-      if (!go) return;
-      go();
+    while (active < places()) {
+      const lane: Lane | undefined =
+        waiting.now.length > 0
+          ? "now"
+          : waiting.first.length > 0
+            ? "first"
+            : holding === 0 && waiting.later.length > 0
+              ? "later"
+              : undefined;
+      if (!lane) return;
+      waiting[lane].shift()?.go(lane);
     }
   };
   /** A `first` request in flight, holding the `later` lane until it is answered or has held it long enough. */
@@ -238,9 +299,13 @@ export function laneLimit(places: number, actPlaces: number): LaneLimit {
     const timer = setTimeout(release, FIRST_HOLDS_LATER_MS);
     return release;
   };
-  const limit = <T>(send: () => Promise<T>, lane: Lane): Promise<T> =>
+  const limit = <T>(
+    send: () => Promise<T>,
+    asked: Lane,
+    signal?: AbortSignal | null,
+  ): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-      waiting[lane].push(() => {
+      const go = (lane: Lane) => {
         const act = lane === "act";
         if (act) acting += 1;
         else active += 1;
@@ -258,10 +323,26 @@ export function laneLimit(places: number, actPlaces: number): LaneLimit {
           release?.();
           next();
         });
-      });
+      };
+      waiting[asked].push({ go, signal });
       next();
     });
   return Object.assign(limit, {
+    /** The reads' places may have grown: what waits goes, as far as they now allow. */
+    wake: () => next(),
+    promote: (signal: AbortSignal) => {
+      let moved = false;
+      for (const lane of ["now", "first", "later"] as const) {
+        const kept = waiting[lane].filter((one) => one.signal !== signal);
+        if (kept.length === waiting[lane].length) continue;
+        waiting.act.push(
+          ...waiting[lane].filter((one) => one.signal === signal),
+        );
+        waiting[lane] = kept;
+        moved = true;
+      }
+      if (moved) next();
+    },
     clearQueue: () => {
       waiting.act.length = 0;
       waiting.now.length = 0;

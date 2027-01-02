@@ -50,7 +50,14 @@ import {
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
-import { askedIn, type Lane, laneOfRead, withLane } from "@/lib/request-lanes";
+import {
+  askedIn,
+  FOR_A_PRESS,
+  forThePress,
+  type Lane,
+  laneOfRead,
+  withLane,
+} from "@/lib/request-lanes";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
@@ -256,6 +263,59 @@ function refusedTooMany(query: AnyQuery, error: unknown): Refusals {
  * nothing for it. With the deployment read refused, the calm sentence came after about 60 seconds,
  * and after it each answer was asked again on its own, one request per answer at every step.
  */
+/** The signal of each read's fetch under way, once its query function has read it (`fetchForAPress`). */
+const fetchingWith = new WeakMap<object, AbortSignal>();
+/** Reads a press waits on whose fetch under way has not read its signal yet. */
+const pressWaits = new WeakSet<object>();
+
+/**
+ * A read a press waits on: `fetchQuery`, with this fetch in the press's own places (`FOR_A_PRESS`,
+ * lib/request-lanes.ts), so it never waits behind the screen's reads. What is known and fresh is
+ * answered at once, as `fetchQuery` answers it. Where the screen already asked for the same read and it
+ * waits for a place, the press takes that fetch as its own: what it has waiting moves to the press's
+ * places, and the two share one answer. The read's options, and every other fetch of it, keep their
+ * lane.
+ *
+ * For what a send needs before it can leave (the facts a run is sent with), where the screen opening
+ * beside it asks for dozens of reads.
+ */
+export function fetchForAPress<
+  TQueryFnData,
+  TError = DefaultError,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  client: QueryClient,
+  options: FetchQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+): Promise<TData> {
+  const defaulted = client.defaultQueryOptions(
+    options as QueryObserverOptions<
+      TQueryFnData,
+      TError,
+      TData,
+      TQueryFnData,
+      TQueryKey
+    >,
+  );
+  // As `fetchQuery`: a read a press waits on is not asked again on its own when it fails.
+  if (defaulted.retry === undefined) defaulted.retry = false;
+  const query = client.getQueryCache().build(client, defaulted);
+  const staleTime =
+    typeof defaulted.staleTime === "function"
+      ? defaulted.staleTime(query)
+      : defaulted.staleTime;
+  if (!query.isStaleByTime(staleTime))
+    return Promise.resolve(query.state.data as TData);
+  if (query.state.fetchStatus !== "idle") {
+    const under = fetchingWith.get(query);
+    if (under) forThePress(under);
+    else pressWaits.add(query);
+  }
+  // The lane rides with this one fetch (`fetchMeta`), as a resync's does (lib/live/resync.ts).
+  const forPress = { meta: FOR_A_PRESS } as Parameters<typeof query.fetch>[1];
+  return query.fetch(defaulted, forPress) as unknown as Promise<TData>;
+}
+
 export class OpenBotQueryClient extends QueryClient {
   override defaultQueryOptions<
     TQueryFnData = unknown,
@@ -310,18 +370,19 @@ export class OpenBotQueryClient extends QueryClient {
     const queryFn = resolved.queryFn;
     /*
      * What this read shows goes out first, and what can wait after it (lib/request-lanes.ts): by its
-     * options, or by the one fetch that says so (`fetchMeta`, as a resync's reads do, lib/live/resync.ts).
+     * options, or by the one fetch that says so (`fetchMeta`, as a resync's reads do, lib/live/resync.ts),
+     * and a press's places by the one fetch a press waits on (`fetchForAPress`).
      */
     const readLane = laneOfRead(resolved.meta);
-    const laneOfFetch = (): Lane =>
-      laneOfRead(
+    const laneOfFetch = (): Lane => {
+      const asked = laneOfRead(
         (read()?.state.fetchMeta as
           | Record<string, unknown>
           | null
           | undefined) ?? undefined,
-      ) === "later"
-        ? "later"
-        : readLane;
+      );
+      return asked === "later" || asked === "act" ? asked : readLane;
+    };
     const retries = retryWhileConnectionLost<TError>(
       this,
       (failureCount, error) => {
@@ -375,8 +436,17 @@ export class OpenBotQueryClient extends QueryClient {
         ? {
             queryFn: (context: Parameters<typeof queryFn>[0]) => {
               const lane = laneOfFetch();
+              const query = read();
+              if (query) fetchingWith.delete(query);
               return askedIn(lane, () =>
-                queryFn(withLane(withCancellationNoted(context), lane)),
+                queryFn(
+                  withLane(withCancellationNoted(context), lane, (signal) => {
+                    if (!query) return;
+                    fetchingWith.set(query, signal);
+                    // A press came to wait on it before it had asked for anything.
+                    if (pressWaits.delete(query)) forThePress(signal);
+                  }),
+                ),
               );
             },
           }
