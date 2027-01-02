@@ -356,7 +356,13 @@ export function SearchMenuBody({
     label: string,
     icon: Action["icon"],
     run: () => void,
-  ): Action => ({ id, label, aliases: SEARCH_KEYWORDS[id], icon, run: go(run) });
+  ): Action => ({
+    id,
+    label,
+    aliases: SEARCH_KEYWORDS[id],
+    icon,
+    run: go(run),
+  });
   // A page the navigation lists, where the design puts it; none where this person can't open it.
   const placed = new Set<NavigationLink["id"]>();
   const page = (id: NavigationLink["id"]): Action[] => {

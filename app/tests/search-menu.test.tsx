@@ -32,10 +32,7 @@ import {
 import { authKeys } from "@/lib/auth/queries";
 import { closeBotMaker, useBotMakerRequest } from "@/lib/bot-maker";
 import type { ChannelSummary } from "@/lib/channels/queries";
-import {
-  botAdminQueryOptions,
-  deploymentKeys,
-} from "@/lib/deployment/queries";
+import { botAdminQueryOptions, deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";

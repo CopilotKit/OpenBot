@@ -128,12 +128,7 @@ const DESIGN: [
     ["feedback", "help", "problem"],
   ],
   ["artifacts", page("artifacts"), "saved answers", ["saved answers"]],
-  [
-    "connections",
-    CONNECTORS,
-    "connections apps",
-    ["connections", "apps"],
-  ],
+  ["connections", CONNECTORS, "connections apps", ["connections", "apps"]],
   [
     "proactivity",
     entry("proactivity", "Proactivity"),

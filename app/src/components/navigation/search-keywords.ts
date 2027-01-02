@@ -39,7 +39,13 @@ export const SEARCH_KEYWORDS = {
    * than the design's entry (AI providers for "Model connections"), the entry keeps the page's heading
    * and the design's name is one of its words, so both find it.
    */
-  proactivity: ["proactive checks", "proactivity", "focus", "watch", "triggers"],
+  proactivity: [
+    "proactive checks",
+    "proactivity",
+    "focus",
+    "watch",
+    "triggers",
+  ],
   home: ["openbot home"],
   workspace: [],
   // The navigation's Connectors page, beside its own words (lib/navigation.ts), in this search only.

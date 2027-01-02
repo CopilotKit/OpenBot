@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type {
-  PlanBot,
-  PlanPanelOpeners,
-} from "@/components/planning/openers";
+import type { PlanBot, PlanPanelOpeners } from "@/components/planning/openers";
 
 /*
  * What the new design's frame opens, while it is drawn (search-menu-bridge.tsx): the plan panel, the
