@@ -61,11 +61,12 @@ type Screen = {
   check: (page: Page) => Promise<void>;
 };
 
-const visible = async (page: Page, role: "combobox" | "button", name: string) =>
+type Role = "combobox" | "button" | "link";
+const visible = async (page: Page, role: Role, name: string) =>
   await expectSettled(() =>
     page.getByRole(role, { name, exact: true }).isVisible(),
   ).toBe(true);
-const absent = async (page: Page, role: "combobox" | "button", name: string) =>
+const absent = async (page: Page, role: Role, name: string) =>
   await expectSettled(() =>
     page.getByRole(role, { name, exact: true }).count(),
   ).toBe(0);

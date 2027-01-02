@@ -95,7 +95,10 @@ test("a button drawn as a link through the function form is a link too", () => {
 
 /** An anchor with no address goes nowhere: it acts, so it stays a button. */
 test("an anchor with no address stays a button", () => {
-  const { element } = drawing(<Button render={<a />}>Menu</Button>);
+  const { element } = drawing(
+    // biome-ignore lint/a11y/useValidAnchor: an anchor with no address is the case under test.
+    <Button render={<a />}>Menu</Button>,
+  );
 
   expect(element.tagName).toBe("A");
   expect(element.getAttribute("role")).toBe("button");
