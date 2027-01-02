@@ -596,6 +596,8 @@ export type OlderMessages = {
   reading: boolean;
   /** The last page couldn't be read: said at the top, with a way to try again. */
   failed: boolean;
+  /** What the next older page is read before: another one each time a page comes in. */
+  before: string;
   /** Read the next older page. Does nothing while one is on its way or a turn is going. */
   load: () => void;
 };
@@ -4865,6 +4867,7 @@ export function ChatTranscript({
   const loadOlderRef = useRef(older?.load);
   loadOlderRef.current = older?.load;
   const olderToRead = older !== undefined && !olderReading && !olderFailed;
+  const olderBefore = older?.before;
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
@@ -4890,14 +4893,19 @@ export function ChatTranscript({
    * which past about fifty pages is more nested updates than React allows. A frame later the
    * position is the restored one, and a page is only drawn if the reader really is still near the
    * top. Each extra page lands above the fold and is held in place, so the wait is never seen.
+   *
+   * And after every older page read, by what the next one is read before (`olderBefore`). A page
+   * answered before React drew "reading" changed nothing else here, and a reader resting at the top
+   * got no more until they scrolled.
    */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `olderBefore` says a page came in, which is when to check again.
   useLayoutEffect(() => {
     if (restoring) return;
     const frame = window.requestAnimationFrame(() =>
       drawEarlierNearTop(pagesFrom),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [pagesFrom, restoring, drawEarlierNearTop]);
+  }, [pagesFrom, restoring, drawEarlierNearTop, olderBefore]);
 
   /* Activities that may be waiting on their renderers; see `LateRenderersWatch`. */
   const [renderersVersion, setRenderersVersion] = useState(0);
