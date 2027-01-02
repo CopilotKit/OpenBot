@@ -15,6 +15,8 @@ import { BotRail } from "@/components/redesign-shell/bot-rail/bot-rail";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
+import { channelListQueryOptions } from "@/lib/channels/queries";
+import { refreshRoster } from "@/lib/channels/roster-head";
 import { useDeploymentCapabilities } from "@/lib/deployment/capabilities-read";
 import {
   askWhetherOpenBotAnswers,
@@ -506,11 +508,16 @@ test("the browser offline for half a minute: nothing is asked, and every list st
     let offline = false;
     serve({ name: "offline", fail: noAnswer, planned: 0 }, () => offline);
     drawLists();
+    // The sidebar's roster held too, as Settings and today's design hold it.
+    void queryClient.prefetchInfiniteQuery(channelListQueryOptions());
     await pass(3_000);
     expect(listsMissing()).toEqual([]);
+    expect(queryClient.getQueryData(channelListQueryOptions().queryKey)).toBeDefined();
     offline = true;
     await act(async () => browserOnline(false));
     asked = new Map();
+    // The conversation socket's word that the roster changed, as it came while offline on staging.
+    await act(() => refreshRoster(queryClient));
     await pass(WINDOW_MS);
     expect([...asked.keys()]).toEqual([]);
     expect(connectionLine()).not.toBeNull();
