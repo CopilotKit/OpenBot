@@ -9,8 +9,9 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { Popover, type PopoverTriggerRef } from "heroui-native/popover";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { useCSSVariable } from "uniwind";
 import type { BotRequest } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
 import {
@@ -32,6 +33,7 @@ import {
   IconShieldCheck,
   type TablerIcon,
 } from "../icons";
+import { useRedesignColors } from "../use-redesign-colors";
 import { approvalDecisions, partsAnswer, runChoices } from "./dock-words";
 import {
   answer as answerRequest,
@@ -39,6 +41,14 @@ import {
   type RequestAnswer,
   type WriteOutcome,
 } from "./request-writes";
+import {
+  clearOf,
+  FADE_BOTTOM,
+  FADE_TOP,
+  NO_EDGES,
+  type ScrollEdges,
+  scrollEdges,
+} from "./scroll-edges";
 
 /** The mark a request carries in the dock: what kind of thing waits. */
 export function requestMark(request: Pick<BotRequest, "kind">): TablerIcon {
@@ -212,6 +222,75 @@ function QuestionParts({
   );
 }
 
+/**
+ * What a card says, scrolling in the room the dock gives it, with each edge that has more beyond it
+ * faded into the dock's own fill (`scrollEdges`, the web app's rule and sizes), as iOS and the web app
+ * fade a scroll edge: a list cut mid-row reads as one that goes on. A body that fits, or is scrolled
+ * to its end, is drawn as before.
+ */
+function FadingBody({ children }: { children: ReactNode }) {
+  const colors = useRedesignColors();
+  const surface = useCSSVariable("--color-surface") as string | undefined;
+  const fill = colors?.["dock-fill"] ?? surface ?? "#ffffff";
+  const [edges, setEdges] = useState<ScrollEdges>(NO_EDGES);
+  const sizes = useRef({ offset: 0, viewport: 0, content: 0 });
+  const measure = (next: Partial<typeof sizes.current>) => {
+    sizes.current = { ...sizes.current, ...next };
+    const now = scrollEdges(sizes.current);
+    setEdges((was) =>
+      was.above === now.above && was.below === now.below ? was : now,
+    );
+  };
+  const fade = (to: "top" | "bottom") =>
+    `linear-gradient(to ${to}, ${clearOf(fill)}, ${fill})`;
+  return (
+    <View style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }}>
+      <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(event) =>
+          measure({ offset: event.nativeEvent.contentOffset.y })
+        }
+        onLayout={(event) =>
+          measure({ viewport: event.nativeEvent.layout.height })
+        }
+        onContentSizeChange={(_, height) => measure({ content: height })}
+      >
+        {children}
+      </ScrollView>
+      {edges.above ? (
+        <View
+          pointerEvents="none"
+          testID="dock-card-more-above"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: FADE_TOP,
+            experimental_backgroundImage: fade("top"),
+          }}
+        />
+      ) : null}
+      {edges.below ? (
+        <View
+          pointerEvents="none"
+          testID="dock-card-more-below"
+          style={{
+            position: "absolute",
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: FADE_BOTTOM,
+            experimental_backgroundImage: fade("bottom"),
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /** Why the last answer didn't go, as the card says it. */
 type Trouble =
   | { kind: "lost" }
@@ -316,10 +395,7 @@ export function RequestCard({
    */
   return (
     <View accessibilityLabel={request.subject} className="shrink py-1">
-      <ScrollView
-        style={{ flexGrow: 0, flexShrink: 1 }}
-        keyboardShouldPersistTaps="handled"
-      >
+      <FadingBody>
         <View className="mb-[9px] flex-row items-center gap-1.5">
           <AccentIcon icon={requestMark(request)} color={paint.accent} />
           <Text
@@ -362,7 +438,7 @@ export function RequestCard({
           </Text>
         ) : null}
         {questionParts}
-      </ScrollView>
+      </FadingBody>
 
       {request.answeredIn === "conversation" ? (
         <View className={choicesClass}>

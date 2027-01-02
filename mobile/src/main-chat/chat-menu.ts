@@ -6,15 +6,15 @@
  * - A main chat ("Chat options"): New subthread, Add people where the server offers shared conversations, Files and
  *   links where it lists a conversation's files; then Tasks, Routines and Goals; then Bot settings, Global settings and
  *   OpenBot home.
- * - A subthread ("Subthread options"): Back to {Bot}, People in this group for a group (its details) or Add people
- *   likewise, Files and links likewise; then the subthread's
- *   own rows (src/subthreads/menu.ts): Rename, Pin, Move to…, Schedule a routine, with Bot settings and Global settings
- *   after them; then Archive, and Delete subthread or Leave group.
+ * - A subthread ("Subthread options"): Back to {Bot}, Participants (its Bots, each to mention there, and Mention a Bot
+ *   or Take over, app/participants.tsx), People in this group for a group (its details) or Add people likewise, Files
+ *   and links likewise; then the subthread's own rows (src/subthreads/menu.ts): Rename, Pin, Move to…, Schedule a
+ *   routine, with Bot settings and Global settings after them; then Archive, and Delete subthread or Leave group.
  *
  * Left out, with the reasons the design brief asks for: calls (the phone has no voice calls), the Bot's computer and
- * the canvas (not phone jobs, docs/app-guidelines.md), Participants (the People sheet, from the names at the top), and
- * the prototype's own Preview controls.
+ * the canvas (not phone jobs, docs/app-guidelines.md), and the prototype's own Preview controls.
  */
+import { PARTICIPANTS_WORDS } from "../shared-copy/participants";
 import {
   type MenuItem,
   type SubthreadMenuId,
@@ -28,6 +28,7 @@ export type ChatPlaceKind = "main" | "subthread";
 export type ChatMenuRowId =
   | "new-subthread"
   | "back-to-bot"
+  | "participants"
   | "add-people"
   | "people-in-group"
   | "bot-settings"
@@ -69,6 +70,13 @@ export function chatMenuRows({
           image: "chevron.backward",
         },
   ];
+  // A subthread's Bots, as the web app's Subthread options opens them (the design's `teamContent`), group or not.
+  if (kind === "subthread")
+    rows.push({
+      id: "participants",
+      title: PARTICIPANTS_WORDS.title,
+      image: "person.2",
+    });
   // The design's people row: a group's own people and Bots (its details), else starting one where offered.
   if (group)
     rows.push({

@@ -1,0 +1,65 @@
+/**
+ * A MESSAGE THAT WASN'T SENT, SAID THE SAME WAY BY EVERY SEND, in the web app and on the phone.
+ *
+ * Every way a person's message goes (a Bot's main chat, a subthread, a group, Home, a reply in the
+ * dock, OpenBot Mobile's chats) says a send that failed through this one rule, so the same failure
+ * reads the same wherever it happened:
+ *
+ * - nothing answered (no connection, or OpenBot not there): {@link UNREACHED_NOT_SENT};
+ * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail` on
+ *   a refusal of the request, or on one for now, 503): that sentence, never a status;
+ * - OpenBot answered with nothing to say, or failed itself (a server error, 500, or a gateway's, 502
+ *   and 504, whatever words came with it): {@link NOT_SENT}.
+ *
+ * A refusal for good (one the same words can only meet again) and a hold (too many requests, said
+ * calmly with its wait) are each app's own to draw around this; the sentence is still the server's.
+ *
+ * FOUND ON STAGING E2E (build 328): a Bot's main chat said "OpenBot's backend couldn't start this
+ * turn..." for a run the server refused 503 with its own sentence, while a group and Home said the
+ * sentence. And Home said "Couldn't reach OpenBot. Check your connection and try again." where a
+ * chat said "OpenBot couldn't reach its backend, so your message wasn't sent..." for the same
+ * failure. Each screen had its own words.
+ *
+ * Said in the web app (app/src/lib/channels/unsent.ts, and the chat's map of failure words,
+ * app/src/lib/copilot/failure-words.ts, names these two) and on the phone (its copy in
+ * mobile/src/shared-copy/, written by `bun run mobile:shared`). It imports nothing, so the phone's
+ * copy is this file word for word.
+ */
+
+/** Said when OpenBot answered a send and said nothing the person can use. */
+export const NOT_SENT = "Your message wasn't sent. Try again.";
+
+/** Said when nothing answered a send at all: the connection, or OpenBot not there. */
+export const UNREACHED_NOT_SENT =
+  "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+
+/** A send that failed, as far as the rule needs to know it. */
+export type UnsentFailure = {
+  /** Whether OpenBot answered at all. */
+  readonly reached: boolean;
+  /** The answer's status, when it answered. */
+  readonly status?: number;
+  /** The sentence the server wrote for the person, when it wrote one (a problem's `detail`). */
+  readonly said?: string;
+};
+
+/**
+ * Whether an answer with this status carries the server's sentence for the person: a refusal of the
+ * request (4xx) or a refusal for now (503). Never a sign-in's refusal (401), which has its own way
+ * on, and never a server error or a gateway's (any other 5xx): those are OpenBot failing, and their
+ * words ("Couldn't start the run.") say nothing of the message, which wasn't sent.
+ *
+ * FOUND ON THE FUSE (desktop-problems.test.ts): a Bot's first run refused 500 with a problem reading
+ * "Couldn't start the run." said that in place of the message not being sent.
+ */
+export function saysServerSentence(status: number | undefined): boolean {
+  if (status === 401) return false;
+  return status === undefined || status < 500 || status === 503;
+}
+
+/** The sentence a send that failed says. */
+export function unsentSentence(failure: UnsentFailure): string {
+  if (!failure.reached) return UNREACHED_NOT_SENT;
+  const said = failure.said?.trim();
+  return said && saysServerSentence(failure.status) ? said : NOT_SENT;
+}

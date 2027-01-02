@@ -5,6 +5,7 @@ import { loadNewBuildOnNextPage } from "./lib/chunk-recovery";
 import { reportRoutesOf } from "./lib/error-context";
 import { ReportedErrorComponent } from "./lib/error-reporting";
 import { followHistory } from "./lib/history-trail";
+import { keepListPlaces } from "./lib/list-place";
 import { loadCodeEarly } from "./lib/route-code";
 import { parseSearchText } from "./lib/search-text";
 import type { RouterContext } from "./router-context";
@@ -56,6 +57,9 @@ reportRoutesOf(router);
 
 // Where this window has been, so a Back link goes back to where the person came from (lib/history-trail.ts).
 followHistory(router);
+
+// Back to a list comes back to where the person was in it, on the row they opened (lib/list-place.ts).
+keepListPlaces(router);
 
 declare module "@tanstack/react-router" {
   interface Register {

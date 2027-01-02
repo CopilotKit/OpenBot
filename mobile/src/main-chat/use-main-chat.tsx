@@ -10,7 +10,7 @@
  *   screen, and in a subthread its Bot drives the bar with Take over in place of the box, or in one the person took
  *   over, Hand back on the box's + menu.
  */
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   type ReactNode,
   useCallback,
@@ -31,6 +31,7 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
+import { takeMention } from "../shared-conversation/mention-request";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
@@ -298,6 +299,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     setTagged([]);
     setDivider((held) => nextDivider(held, { type: "sent" }));
   }, []);
+  // Back from a subthread's Participants with a Bot to mention (app/participants.tsx): it is tagged in the box, as
+  // the web app's row puts it there. Taken only where the box takes tags, so a shared conversation's pick stays its own.
+  const channelId = input.channelId;
+  useFocusEffect(
+    useCallback(() => {
+      if (!on) return;
+      const pick = takeMention(channelId);
+      if (pick?.kind !== "bot") return;
+      setTagged((held) => (held.includes(pick.id) ? held : [...held, pick.id]));
+    }, [on, channelId]),
+  );
 
   const off: MainChat = {
     on: false,

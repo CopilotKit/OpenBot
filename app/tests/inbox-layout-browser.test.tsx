@@ -1220,6 +1220,63 @@ describe.skipIf(!asked)("the Inbox", () => {
       ).toEqual([]);
     }, 120_000);
 
+    /*
+     * Back from a finding opened far down the Inbox comes back to the same place in the list, with
+     * focus on the row that was opened (lib/list-place.ts): before, it landed at the top, focus
+     * nowhere. As Gmail's Back to the thread list and Linear's list after an issue do.
+     */
+    test(`Back from a finding opened far down the Inbox keeps the list's place and focuses its row, in ${engine}`, async () => {
+      const { page } = await open(engine, "/inbox", {
+        view: "desktop",
+        theme: "light",
+        world: { ...WORLD, additionalTasks: 30, additionalNow: true },
+      });
+      await rowsDrawn(page);
+      const body = page.locator(`${REGION} .inbox-body`);
+      const row = page.locator(
+        `${REGION} article.inbox-row[data-entry-key="${FINDING_ENTRY}"]`,
+      );
+      const link = row.locator(".inbox-row-main");
+      // Down the list to the finding, below the first screen of rows.
+      await body.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await link.waitFor();
+      await link.scrollIntoViewIfNeeded();
+      await still(page);
+      // at once: the place the list was left at, once it is still, to come back to.
+      const top = await body.evaluate((el) => el.scrollTop);
+      expect(top).toBeGreaterThan(200);
+      await link.click();
+      await page.waitForURL(`${ORIGIN}/inbox/findings/${FINDING_ID}`);
+      await page.locator(`${REGION} .inbox-finding`).waitFor();
+      await still(page);
+      await page.goBack();
+      await page.waitForURL(/\/inbox(\?.*)?$/);
+      await rowsDrawn(page);
+      await expectSettled(() =>
+        body.evaluate((el) => Math.round(el.scrollTop)),
+      ).toBeWithin(Math.round(top) - 2, Math.round(top) + 3);
+      await expectSettled(() =>
+        row
+          .locator(".inbox-row-main")
+          .evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      // The row is on screen, inside the list's own visible part.
+      await expectSettled(() =>
+        page.evaluate((key) => {
+          const list = document.querySelector(".inbox-body");
+          const opened = document.querySelector(
+            `article.inbox-row[data-entry-key="${key}"]`,
+          );
+          if (!list || !opened) return false;
+          const a = opened.getBoundingClientRect();
+          const b = list.getBoundingClientRect();
+          return a.top >= b.top && a.bottom <= b.bottom;
+        }, FINDING_ENTRY),
+      ).toBe(true);
+    }, 120_000);
+
     test(`Work on it, with the free trial used up and no card, stops at the card and sends nothing, in ${engine}`, async () => {
       const { page, asked: requests } = await open(
         engine,
@@ -1268,6 +1325,43 @@ describe.skipIf(!asked)("the Inbox", () => {
         `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
         "POST /api/v2/organizations/default/conversations/conv_fix_link/mark-read",
       ]);
+    }, 120_000);
+
+    /*
+     * FOUND ON STAGING (1.5, E2E 354): a subthread the checks across Bots worked a finding in opened
+     * in their Bot's own list, headed "Chat with Checks across Bots", a chat the new design has
+     * nowhere. Their Bot leads no list: the subthread opens in Home's, with no Bot's head over it.
+     */
+    test(`a subthread the checks across Bots work in opens in Home's list, never a list of their own${suffix}`, async () => {
+      const { page } = await open(
+        engine,
+        `/channel/${WORK_TASK.conversationId}`,
+        {
+          view: "desktop",
+          theme: "light",
+          world: {
+            ...WORLD,
+            acrossBots: true,
+            checksWork: true,
+            work: "working",
+            worked: true,
+          },
+          // The list is drawn: its New Subthread is there.
+          ready: "#newTopic",
+        },
+      );
+      // The conversation is read, and whose it is known: its message box, or the line in its
+      // place, names the checks across Bots. The list it opens in is decided by then.
+      await page
+        .locator(
+          '[placeholder*="Checks across Bots"], :text-matches("checks across Bots", "i")',
+        )
+        .first()
+        .waitFor();
+      await expectSettled(() => page.locator("#botConversation").count()).toBe(
+        0,
+      );
+      await expectSettled(() => page.locator("#railDetails").count()).toBe(0);
     }, 120_000);
 
     /*

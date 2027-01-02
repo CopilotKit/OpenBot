@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { noteAnswered } from "@/lib/computers/activity";
+import { edgeFades } from "@/lib/edge-fades";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { noteAnsweredHere, requestNames } from "@/lib/requests/answered-here";
@@ -279,7 +280,7 @@ function RequestCardDrawn({
         ) : (
           /* What the card says, in a box of its own: taller than the dock's room, it scrolls there and
              the answers below it stay in view (request-dock.css). */
-          <div className="rd-said">
+          <div className="rd-said" ref={edgeFades}>
             <h3 id={titleId} tabIndex={-1}>
               {request.subject}
             </h3>

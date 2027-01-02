@@ -482,6 +482,13 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               await expectSettled(() =>
                 support.locator("[data-cell=spend]").textContent(),
               ).toBe("$412.50");
+              // A Bot that ran only on models with no known price is not priced, never $0.00.
+              await expectSettled(() =>
+                page
+                  .getByRole("row", { name: /Payroll/ })
+                  .locator("[data-cell=spend]")
+                  .textContent(),
+              ).toBe("Not priced");
               // The requests waiting on the Bots the admin looks after.
               await expectSettled(() =>
                 page

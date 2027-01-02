@@ -17,6 +17,7 @@
  * on." offers Continue (`asksToCarryOn`, which the server's own sentences use). So only an entry that
  * already offers Continue ends that way.
  */
+import { NOT_SENT, UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
 
 /** The one thing a failure notice tells the person they can do. */
 export type FailureWay =
@@ -93,10 +94,12 @@ export const FAILURE_WORDS = {
       "OpenBot couldn't open this conversation. Try again, or ask an admin if it keeps happening.",
     way: "try-again",
   },
-  /** The message never reached OpenBot. Offers Try again. */
+  /**
+   * The message never reached OpenBot. Offers Try again. Every send says it, Home's, a group's and
+   * OpenBot Mobile's too, so it lives with the phone's copy (shared/unsent-words.ts).
+   */
   runUnreached: {
-    words:
-      "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+    words: UNREACHED_NOT_SENT,
     way: "try-again",
   },
   /** Opening the conversation never reached OpenBot. */
@@ -156,9 +159,12 @@ export const FAILURE_WORDS = {
       "Part of this answer didn't come through. Open the conversation again, or ask the Bot to carry on.",
     way: "carry-on",
   },
-  /** A message that never left the browser, its words back in the box. Offers Try again. */
+  /**
+   * A message that never left the browser, its words back in the box. Offers Try again. Shared with
+   * OpenBot Mobile (shared/unsent-words.ts).
+   */
   notSent: {
-    words: "Your message wasn't sent. Try again.",
+    words: NOT_SENT,
     way: "try-again",
   },
   /** An answer to a Bot's question that never left the browser. */

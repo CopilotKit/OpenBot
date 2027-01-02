@@ -29,6 +29,7 @@ import {
   approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { edgeFades } from "@/lib/edge-fades";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
@@ -233,6 +234,7 @@ export function QuestionParts({
         <QuestionnaireItem
           className="-mx-1 max-h-[min(35dvh,14rem)] gap-2 overflow-y-auto px-1 pb-1"
           key={fieldOf(index)}
+          ref={edgeFades}
           name={fieldOf(index)}
           required
         >
