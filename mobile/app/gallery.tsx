@@ -103,6 +103,8 @@ import { InboxGallery } from "../src/inbox/inbox-gallery";
 import { REPLY_STOPPED } from "../src/live-run";
 import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
+import { JobEndedStrip, JobEndingLine } from "../src/main-chat/job-ended";
+import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
 import {
   BotColorGallery,
   NewBotGallery,
@@ -836,6 +838,33 @@ export default function Gallery() {
               tone="danger"
               text={REPLY_STOPPED}
             />
+          </View>
+        </Part>
+
+        {/* A subthread whose job the person stopped (src/main-chat/job-ended.tsx): then after they wrote again. */}
+        <Part only={params.only} title="Ended job" redesign>
+          <View className="gap-5">
+            <Message from="person" text="List the home folder" />
+            <StepsLine
+              steps={[
+                {
+                  label: "Running a command, stopped",
+                  detail: "ls ~",
+                  kind: "command",
+                  outcome: "interrupted",
+                },
+              ]}
+            />
+            <JobEndingLine text="Stopped, as you asked. It hadn't finished a step yet." />
+            <JobEndedStrip
+              end="stopped"
+              label={JOB_STOPPED_WORD}
+              bot={{ name: "General Assistant", seed: "general", finish: null }}
+            />
+            <MessageDay label="After writing again" />
+            <JobEndingLine text="Stopped, as you asked. It hadn't finished a step yet." />
+            <Message from="person" text="Try the desktop folder instead" />
+            <Message from="bot" text="Your desktop has 3 items." />
           </View>
         </Part>
 

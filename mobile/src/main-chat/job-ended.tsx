@@ -11,48 +11,9 @@ import { View } from "react-native";
 import { BotOrb } from "../components/bot-orb";
 import { Message } from "../components/message";
 import { Text } from "../components/text";
-import { stoppedLabel } from "../routines";
 import type { JobEnd } from "../shared-copy/job-end";
-import {
-  JOB_COULD_NOT_FINISH_WORD,
-  JOB_DONE_WORD,
-  JOB_STOPPED_WORD,
-} from "../shared-copy/job-end-words";
 
-/** A subthread's job, as its screen reads it (`useMainChat`). */
-export type SubthreadJob = {
-  /** Its Bot still drives the subthread: the job is under way, or there is none. */
-  driving: boolean;
-  /** The person stopped it: the step their Stop cut off says Stopped. */
-  stoppedByYou: boolean;
-  /** How it ended, while that is where the subthread stands; null once it moved on. */
-  end: JobEnd | null;
-  /** The strip's word for `end`. */
-  label: string | null;
-  botId: string;
-  /** Each line it ended on, oldest first, with the message it sits above (null: under the last thing said). */
-  endings: readonly { text: string; at: string; before: string | null }[];
-};
-
-/**
- * How a job ended, in a word or two, as the web app's strip says it (`jobEndedLabel`): the shared words, and one
- * OpenBot stopped says why ("Stopped at the step limit").
- */
-export function jobEndWord(
-  end: JobEnd,
-  stopReason: string | null | undefined,
-): string {
-  switch (end) {
-    case "done":
-      return JOB_DONE_WORD;
-    case "stopped":
-      return JOB_STOPPED_WORD;
-    case "stopped_short":
-      return stoppedLabel(stopReason);
-    case "failed":
-      return JOB_COULD_NOT_FINISH_WORD;
-  }
-}
+export { jobEndWord, placeEndings, type SubthreadJob } from "./job-end-rows";
 
 /** A line the job ended on, as the Bot's reply. */
 export const JobEndingLine = memo(function JobEndingLine({

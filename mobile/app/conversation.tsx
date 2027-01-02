@@ -162,6 +162,7 @@ import { withoutHidden } from "../src/main-chat/hidden-messages";
 import {
   JobEndedStrip,
   JobEndingLine,
+  placeEndings,
   type SubthreadJob,
 } from "../src/main-chat/job-ended";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
@@ -429,28 +430,20 @@ function withEndings(
   read: readonly Item[],
   job: SubthreadJob | undefined,
 ): readonly Item[] {
-  if (!job || job.endings.length === 0) return read;
-  const out = [...read];
-  const atEnd: Item[] = [];
-  job.endings.forEach((ending, index) => {
-    const row: Item = {
+  if (!job) return read;
+  return placeEndings(
+    read,
+    job.endings,
+    (item, id) =>
+      item.kind === "message"
+        ? item.message.id === id
+        : item.kind === "steps" && item.steps.some((step) => step.id === id),
+    (ending, index) => ({
       kind: "jobEnding",
       key: `ending:${index}:${ending.at}`,
       text: ending.text,
-    };
-    if (ending.before === null) {
-      atEnd.unshift(row);
-      return;
-    }
-    const at = out.findIndex((item) =>
-      item.kind === "message"
-        ? item.message.id === ending.before
-        : item.kind === "steps" &&
-          item.steps.some((step) => step.id === ending.before),
-    );
-    if (at !== -1) out.splice(at + 1, 0, row);
-  });
-  return [...atEnd, ...out];
+    }),
+  );
 }
 
 /**

@@ -31,16 +31,6 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
-import {
-  endingPlaces,
-  jobEndStands,
-  jobEnded,
-  jobEndings,
-  jobKeepsItsBotDriving,
-  type SaidLine,
-  stoppedByYou,
-  subthreadJob,
-} from "../shared-copy/job-end";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
@@ -49,7 +39,7 @@ import type { ChatMenuRowId } from "./chat-menu";
 import { canHandBack, composerLocked, type Waiting } from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
-import { jobEndWord, type SubthreadJob } from "./job-ended";
+import { readSubthreadJob, type SubthreadJob } from "./job-end-rows";
 import { type ChatPaint, useChatPaint } from "./paint";
 import { chatPlaceOf, drivenChat } from "./place";
 import { backToBot as backToBotOf, runChatRow } from "./run-chat-row";
@@ -248,51 +238,14 @@ export function useMainChat(input: MainChatInput): MainChat {
     queries.tasks(),
     inSubthread && Boolean(session),
   ).data;
-  const jobs = useMemo(
+  const lead = place?.lead ?? "";
+  const job = useMemo<SubthreadJob | undefined>(
     () =>
-      subthreadJob(
-        (tasks ?? []).filter(
-          (task) => task.conversationId === input.channelId,
-        ),
-      ),
-    [tasks, input.channelId],
+      inSubthread
+        ? readSubthreadJob(tasks ?? [], input.channelId, input.messages, lead)
+        : undefined,
+    [inSubthread, tasks, input.channelId, input.messages, lead],
   );
-  // Oldest first, as the rules read them: everything said here, and when.
-  const said = useMemo<SaidLine[]>(
-    () =>
-      input.messages
-        .filter(
-          (message) =>
-            message.role === "person" ||
-            message.role === "bot" ||
-            message.role === "tool",
-        )
-        .map((message) => ({
-          id: message.id,
-          person: message.role === "person",
-          ...(message.createdAt ? { at: message.createdAt } : {}),
-        }))
-        .reverse(),
-    [input.messages],
-  );
-  const job = useMemo<SubthreadJob | undefined>(() => {
-    if (!inSubthread) return undefined;
-    const latest = jobs.latest;
-    const endings = jobEndings(latest);
-    const end = jobEndStands(latest, said) ? jobEnded(latest) : null;
-    return {
-      driving: jobKeepsItsBotDriving(latest),
-      stoppedByYou: stoppedByYou(latest ?? undefined),
-      end,
-      label: end ? jobEndWord(end, latest?.stopReason) : null,
-      botId: latest?.botId ?? place?.lead ?? "",
-      endings: endingPlaces(endings, said).map((before, at) => ({
-        text: endings[at]?.text ?? "",
-        at: endings[at]?.at ?? "",
-        before,
-      })),
-    };
-  }, [inSubthread, jobs, said, place?.lead]);
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
   // further up, and gone once they send.
