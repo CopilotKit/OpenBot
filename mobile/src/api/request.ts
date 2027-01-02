@@ -35,6 +35,7 @@ import {
 } from "../renewal";
 import { frameUri } from "../screenshot-ask";
 import { reportSessionRefused } from "../session-refused";
+import { isPersonControl } from "../shared-copy/person-controls";
 import { openBotAnswered } from "../shared-copy/unsent-words";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
@@ -372,8 +373,13 @@ export async function apiRequest<T>(
     ...init
   } = options;
   if (!url.startsWith("/api/")) throw new Error("Use an OpenBot API path.");
-  // Refused as too many a moment ago: nothing is sent until the wait is over, so a loop can't keep the phone shut out.
-  const waitLeft = hold.left();
+  const method = (init.method ?? "GET").toUpperCase();
+  /*
+   * Refused as too many a moment ago: nothing is sent until the wait is over, so a loop can't keep the phone shut out.
+   * Except what the person pressed (a send, Stop, Take over, Hand back, Allow, an answer: shared/person-controls.ts):
+   * one press is never a loop, and a Stop held for a minute lets the Bot go on.
+   */
+  const waitLeft = isPersonControl(method, url) ? 0 : hold.left();
   if (waitLeft > 0)
     throw new ApiError(
       hold.said() ?? TOO_MANY,
@@ -385,7 +391,6 @@ export async function apiRequest<T>(
     );
   // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
   const renewalsAtSend = renewals();
-  const method = (init.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((value, name) => {
     headers[name] = value;

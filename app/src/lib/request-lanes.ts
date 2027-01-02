@@ -31,13 +31,26 @@
  *   screen's asked a moment before it (the approval mode, the approvals, the questions, the Bot's
  *   components, the Bot, what the person may use, the voice chats), each answered slower there than
  *   in Chromium. The place it waited for was ours, not the browser's.
- * - `first`: what a screen shows. Every request is in it unless it says otherwise.
+ * - `first`: what a screen shows. Every read is in it unless it says otherwise.
  * - `later`: what nobody looks at yet (a read marked {@link AFTER_FIRST_CONTENT}, telemetry). It goes
  *   out only when no `now` or `first` request is waiting or in flight, and goes to the browser as
  *   `priority: "low"`.
+ * - `act`: what the person pressed: a send, Stop, Take over, Hand back, Allow, an answer. Every write
+ *   is in it unless it says otherwise ({@link laneOfRequest}). It has places of its own, so it never
+ *   waits behind a read, and goes to the browser as `priority: "high"`.
+ *
+ * WHY `act` HAS PLACES OF ITS OWN (2 Jan 2027). A screen opens with about 35 reads, and the page sends
+ * only a few at once, so a Stop, a send or a Take over pressed while it loaded waited first in first
+ * out behind every read asked before it: on a slow server, seconds before the press left the page,
+ * and a Stop that lands late lets the Bot go on. A lane ahead of the reads is not enough: while every
+ * place is held by a read the server is slow to answer, the press still waits for one of them. So the
+ * person's writes are counted apart, as Chrome counts its requests: it holds back only "delayable"
+ * ones (below medium priority) and starts every other at once ("high-priority requests are never
+ * marked delayable", services/network/resource_scheduler/resource_scheduler.cc, read 2 Jan 2027), and
+ * HTTP's own priorities put what is urgent ahead of the rest on one connection (RFC 9218, urgency).
  */
 
-export type Lane = "now" | "first" | "later";
+export type Lane = "act" | "now" | "first" | "later";
 
 /** Where a read says it can wait: its query's `meta`. */
 export const READ_LANE = "readLane";
@@ -65,8 +78,8 @@ export function laneOfRead(meta: Record<string, unknown> | undefined): Lane {
   return asked === "later" || asked === "now" ? asked : "first";
 }
 
-/** The lane of whatever is being asked right now, synchronously (`askedIn`). */
-let asking: Lane = "first";
+/** The lane of whatever is being asked right now, synchronously (`askedIn`); none outside it. */
+let asking: Lane | undefined;
 
 /**
  * Runs `ask` with every request it sends before its first `await` in `lane`. For telemetry and the
@@ -88,13 +101,13 @@ const signalLanes = new WeakMap<AbortSignal, Lane>();
 /**
  * A query function's context, whose `signal` is known as `lane`'s when the query function reads it.
  * Read lazily, as TanStack Query's own getter is, so a read that never reads its signal is still not
- * cancelled when its screen closes.
+ * cancelled when its screen closes. A `first` read's signal is known too, so a read sent as a POST (a
+ * batch of Bots, `readBots`) stays a read past an `await`, and never takes a press's place.
  */
 export function withLane<Context extends object>(
   context: Context,
   lane: Lane,
 ): Context {
-  if (lane === "first") return context;
   const descriptors = Object.getOwnPropertyDescriptors(context);
   const signal = descriptors.signal;
   if (!signal) return context;
@@ -121,7 +134,46 @@ export function withLane<Context extends object>(
  * (`askedIn`), else `first`.
  */
 export function laneNow(signal?: AbortSignal | null): Lane {
+  return askedLane(signal) ?? "first";
+}
+
+/** The lane a request's read or its asker said, if either did. */
+function askedLane(signal?: AbortSignal | null): Lane | undefined {
   return (signal ? signalLanes.get(signal) : undefined) ?? asking;
+}
+
+/**
+ * Writes the app sends by itself, that nobody pressed and nobody waits on: they go in the `later`
+ * lane, whoever sends them, and never take a press's place. The app's own reports (a product event,
+ * an app opened) and the "I have this open" heartbeat of a shared conversation or an artifact. SEEN
+ * ON A RELOAD (2 Jan 2027): a product event's POST got no answer for a minute; in a press's place it
+ * would have held it all that time. Chrome's guidance is the same: ask for telemetry at low priority
+ * (developer.chrome.com/docs/modern-web-guidance/guides/performance/deprioritize-background-fetches).
+ */
+const SENT_BY_ITSELF: readonly { method: string; path: RegExp }[] = [
+  { method: "POST", path: /\/product-events$/ },
+  { method: "POST", path: /\/app-opens$/ },
+  { method: "PUT", path: /\/presence$/ },
+];
+
+/**
+ * The lane of a request about to be sent: what its read or its asker said (`askedIn`, a read's
+ * signal), else `later` for a write the app sends by itself ({@link SENT_BY_ITSELF}), else `act` for
+ * any other write (a method other than GET or HEAD: what the person pressed), else `first`.
+ */
+export function laneOfRequest(
+  method: string | undefined,
+  path: string,
+  signal?: AbortSignal | null,
+): Lane {
+  const asked = askedLane(signal);
+  if (asked) return asked;
+  const verb = (method ?? "GET").toUpperCase();
+  if (verb === "GET" || verb === "HEAD") return "first";
+  const bare = path.split("?")[0] ?? path;
+  if (SENT_BY_ITSELF.some((one) => one.method === verb && one.path.test(bare)))
+    return "later";
+  return "act";
 }
 
 /**
@@ -139,19 +191,30 @@ export type LaneLimit = {
 };
 
 /**
- * At most `places` requests in flight at once. When one place frees, the longest-waiting `now`
+ * At most `places` reads in flight at once. When one place frees, the longest-waiting `now`
  * request goes, else the longest-waiting `first` one; a `later` request goes only when no `now` or
  * `first` request is waiting or in flight (for up to {@link FIRST_HOLDS_LATER_MS} each).
+ *
+ * And at most `actPlaces` of the person's writes (`act`) at once, in places of their own: one goes
+ * the moment it is asked while fewer are in flight, however many reads wait or are in flight, and
+ * frees no read's place nor takes one.
  */
-export function laneLimit(places: number): LaneLimit {
+export function laneLimit(places: number, actPlaces: number): LaneLimit {
   const waiting: Record<Lane, (() => void)[]> = {
+    act: [],
     now: [],
     first: [],
     later: [],
   };
   let active = 0;
+  let acting = 0;
   let holding = 0;
   const next = () => {
+    while (acting < actPlaces) {
+      const go = waiting.act.shift();
+      if (!go) break;
+      go();
+    }
     while (active < places) {
       const go =
         waiting.now.shift() ??
@@ -178,8 +241,11 @@ export function laneLimit(places: number): LaneLimit {
   const limit = <T>(send: () => Promise<T>, lane: Lane): Promise<T> =>
     new Promise<T>((resolve, reject) => {
       waiting[lane].push(() => {
-        active += 1;
-        const release = lane === "later" ? undefined : hold();
+        const act = lane === "act";
+        if (act) acting += 1;
+        else active += 1;
+        // A press holds nothing back: what can wait waits for the screen's reads, not for it.
+        const release = lane === "later" || act ? undefined : hold();
         let sent: Promise<T>;
         try {
           sent = send();
@@ -187,7 +253,8 @@ export function laneLimit(places: number): LaneLimit {
           sent = Promise.reject(error);
         }
         sent.then(resolve, reject).finally(() => {
-          active -= 1;
+          if (act) acting -= 1;
+          else active -= 1;
           release?.();
           next();
         });
@@ -196,6 +263,7 @@ export function laneLimit(places: number): LaneLimit {
     });
   return Object.assign(limit, {
     clearQueue: () => {
+      waiting.act.length = 0;
       waiting.now.length = 0;
       waiting.first.length = 0;
       waiting.later.length = 0;

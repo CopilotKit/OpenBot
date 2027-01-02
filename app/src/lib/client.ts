@@ -54,7 +54,12 @@ import {
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
-import { type Lane, laneLimit, laneNow } from "@/lib/request-lanes";
+import {
+  type Lane,
+  laneLimit,
+  laneNow,
+  laneOfRequest,
+} from "@/lib/request-lanes";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -255,9 +260,26 @@ function answeredByAPage(response: Response): boolean {
  * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
  * first, and a conversation's messages ahead of the rest of what it shows (`lib/request-lanes.ts`): at
  * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
- * (seen in real use).
+ * (seen in real use). What the person presses never waits for these at all ({@link ACTIONS_AT_ONCE}).
  */
 export const REQUESTS_AT_ONCE = 4;
+
+/**
+ * The most of the person's writes (a send, Stop, Take over, Hand back, Allow, an answer) in flight at
+ * once, in places of their own beside the {@link REQUESTS_AT_ONCE} reads' (`act`,
+ * lib/request-lanes.ts).
+ *
+ * WHY. A press used to wait its turn behind every read asked before it, and a screen opening asks for
+ * about 35: reproduced locally, with four reads held by a slow server, a Stop, a send, a Take over and
+ * an Allow each waited for one of them to be answered before it left the page. Controls never wait.
+ *
+ * WHY 2, BESIDE THE READS' 4. The reads keep the number that keeps two tabs well inside what a server
+ * takes from one person at once (12 on OpenBot Cloud), so a screen opening is never refused. A press
+ * adds to that only while it is in flight, and a person presses one thing at a time: a second place
+ * covers a send's two steps, or a Stop pressed while a send is still on its way. A third press waits
+ * for one of those, never for a read.
+ */
+export const ACTIONS_AT_ONCE = 2;
 
 /**
  * The most of the page's {@link REQUESTS_AT_ONCE} places that requests sending a file may hold.
@@ -269,7 +291,7 @@ export const REQUESTS_AT_ONCE = 4;
  */
 export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
 
-let inFlight = laneLimit(REQUESTS_AT_ONCE);
+let inFlight = laneLimit(REQUESTS_AT_ONCE, ACTIONS_AT_ONCE);
 let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 
 /**
@@ -281,7 +303,7 @@ let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 export function freeEveryPlace(): void {
   resetPagePersonForTests();
   inFlight.clearQueue();
-  inFlight = laneLimit(REQUESTS_AT_ONCE);
+  inFlight = laneLimit(REQUESTS_AT_ONCE, ACTIONS_AT_ONCE);
   uploadsInFlight.clearQueue();
   uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 }
@@ -465,9 +487,12 @@ async function attempt(
    * a last report or "I closed it"). Given up as a cancelled read is (`lib/cancelled-reads.ts`).
    */
   if (pageGone() && !init.keepalive) throw leftWithThePage();
-  // Its lane, known now, before anything here waits (`lib/request-lanes.ts`); a file's is `later`.
+  /*
+   * Its lane, known now, before anything here waits (`lib/request-lanes.ts`): a file's is `later`, a
+   * write the person pressed is `act`, in places of its own, and never waits behind a read.
+   */
   const file = sendsFile(init, onUploadProgress);
-  const lane = file ? "later" : laneNow(init.signal);
+  const lane = file ? "later" : laneOfRequest(init.method, path, init.signal);
   try {
     const sent: RequestInit = {
       ...init,
@@ -475,10 +500,10 @@ async function attempt(
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
       // What can wait goes after the page's own at the browser too, and what the screen is there to
-      // show ahead of it (the Fetch Priority API).
+      // show, or the person pressed, ahead of it (the Fetch Priority API).
       ...(lane === "later"
         ? { priority: "low" as const }
-        : lane === "now"
+        : lane === "now" || lane === "act"
           ? { priority: "high" as const }
           : {}),
     };
