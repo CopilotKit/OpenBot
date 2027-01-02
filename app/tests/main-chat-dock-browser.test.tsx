@@ -1007,42 +1007,55 @@ describe.skipIf(!asked)(
  * words happen to fit; the next message, typed in the box, carries no such mark.
  */
 describe.skipIf(!asked)("a reply in the dock to a task's request", () => {
-  test("names the task in that one run, and only that one", async () => {
-    try {
-      waitingNow = [TASK_ASKS];
-      server.reset();
-      const page = await open("chromium", LAPTOP, "light");
-      const dock = page.getByRole("region", { name: "Pending requests" });
-      await dock.waitFor({ timeout: 20_000 });
-      await dock.getByRole("button", { name: "Write a reply" }).click();
-      const reply = page.getByRole("textbox", {
-        name: `Reply to ${TASK_ASKS.subject}`,
+  for (const engine of engines)
+    for (const window of [LAPTOP, PHONE])
+      test(`names the task in that one run, and only that one in ${engine} at ${window.width}px`, async () => {
+        try {
+          waitingNow = [TASK_ASKS];
+          server.reset();
+          const page = await open(engine, window, "light");
+          const send = () =>
+            window === PHONE
+              ? page.locator('[data-slot="composer-send"]').click()
+              : page.keyboard.press("Enter");
+          const dock = page.getByRole("region", { name: "Pending requests" });
+          await dock.waitFor({ timeout: 20_000 });
+          await shoot(page, shots, `task-approval-${engine}-${window.width}`);
+          await dock.getByRole("button", { name: "Write a reply" }).click();
+          const reply = page.getByRole("textbox", {
+            name: `Reply to ${TASK_ASKS.subject}`,
+          });
+          await reply.click();
+          await page.keyboard.type("Use the EU prices instead");
+          await shoot(page, shots, `task-reply-${engine}-${window.width}`);
+          await send();
+          await expectSettled(() => server.scene().posted.length).toBe(1);
+          const marked = server.scene().posted[0] as {
+            forwardedProps?: Record<string, unknown>;
+          };
+          expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
+            taskId: "task-billing",
+          });
+          // The correction left the approval waiting and its own buttons in charge.
+          await dock.getByRole("button", { name: "Allow once" }).waitFor();
+          await expectSettled(() =>
+            dock.getByRole("heading").textContent(),
+          ).toBe(TASK_ASKS.subject);
+          // The next message, from the box, is the person's own: no task named for them.
+          waitingNow = [];
+          await box(page).click();
+          await page.keyboard.type("And thanks");
+          await send();
+          await expectSettled(() => server.scene().posted.length).toBe(2);
+          const plain = server.scene().posted[1] as {
+            forwardedProps?: Record<string, unknown>;
+          };
+          expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
+          await page.close();
+        } finally {
+          waitingNow = [WAITING];
+        }
       });
-      await reply.click();
-      await page.keyboard.type("Use the EU prices instead");
-      await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().posted.length).toBe(1);
-      const marked = server.scene().posted[0] as {
-        forwardedProps?: Record<string, unknown>;
-      };
-      expect(marked.forwardedProps?.[REPLY_TO_PROP]).toEqual({
-        taskId: "task-billing",
-      });
-      // The next message, from the box, is the person's own: no task named for them.
-      waitingNow = [];
-      await box(page).click();
-      await page.keyboard.type("And thanks");
-      await page.keyboard.press("Enter");
-      await expectSettled(() => server.scene().posted.length).toBe(2);
-      const plain = server.scene().posted[1] as {
-        forwardedProps?: Record<string, unknown>;
-      };
-      expect(plain.forwardedProps?.[REPLY_TO_PROP]).toBeUndefined();
-      await page.close();
-    } finally {
-      waitingNow = [WAITING];
-    }
-  });
 });
 
 /** Whether the header is out of the way: the layer says it is reading. */

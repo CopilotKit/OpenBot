@@ -131,6 +131,7 @@ export function RequestCard(props: ComponentProps<typeof RequestCardDrawn>) {
 }
 
 function RequestCardDrawn({
+  canMessageTask,
   request,
   source,
   onReply,
@@ -139,6 +140,8 @@ function RequestCardDrawn({
   finish,
   inThisConversation,
 }: {
+  /** The main chat can send a correction to just this task without deciding its approval. */
+  canMessageTask: boolean;
   request: BotRequest;
   /** The finish of the Bot that asks (`finishAttributes`), so its answers are in that Bot's colour. */
   finish: { "data-finish"?: string };
@@ -400,6 +403,13 @@ function RequestCardDrawn({
                   >
                     {deny.label}
                   </button>
+                ) : null}
+                {canMessageTask ? (
+                  <WriteAReply
+                    begun={replyBegun}
+                    disabled={busy}
+                    onReply={onReply}
+                  />
                 ) : null}
                 {more.length > 0 ? (
                   <DropdownMenu>

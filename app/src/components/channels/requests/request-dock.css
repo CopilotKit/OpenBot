@@ -374,10 +374,11 @@
 }
 
 /* These plain buttons share the quick replies’ type. Only Write a reply has a pencil. */
-.request-dock
-  [data-kind="question"]
-  .rd-choices
-  :is(.rd-ask-other, .rd-cancel) {
+.request-dock [data-kind] .rd-choices :is(.rd-ask-other, .rd-cancel) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 13px;
   font-weight: 550;
   color: var(--rd-muted);
@@ -803,7 +804,7 @@
    * Cancel for a task choice shares the button style, but has no icon to stand in for its label.
    */
   .request-dock
-    [data-kind="question"]
+    [data-kind]
     .rd-choices:has(> :not(.rd-ask-other))
     .rd-ask-other {
     padding: 0;
@@ -811,7 +812,7 @@
     flex-shrink: 0;
   }
   .request-dock
-    [data-kind="question"]
+    [data-kind]
     .rd-choices:has(> :not(.rd-ask-other))
     .rd-ask-other
     span {

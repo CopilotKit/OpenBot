@@ -382,11 +382,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     })),
   });
   // Only what the server says is closed, with its receipt: one read again since is dropped.
-  const closed = closedReads.flatMap((read) =>
-    read.data && read.data.state !== "open" && read.data.receipt
-      ? [read.data]
-      : [],
-  );
+  // Several can close between reads. The last one answered goes first, regardless of ask order
+  // or a later correction to an older outcome.
+  const closed = closedReads
+    .flatMap((read) =>
+      read.data && read.data.state !== "open" && read.data.receipt
+        ? [read.data]
+        : [],
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.receipt?.closedAt ?? "") -
+        Date.parse(a.receipt?.closedAt ?? ""),
+    );
   const newestClosed = closed[0];
   const newestClosedSaid = newestClosed?.receipt
     ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
@@ -1481,6 +1489,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             </fieldset>
           ) : selected ? (
             <RequestCard
+              canMessageTask={Boolean(options.allWork && selected.job?.taskId)}
               key={`${selected.id}@${selected.version}`}
               inThisConversation={
                 (selected.conversationId ?? conversationId) === conversationId
