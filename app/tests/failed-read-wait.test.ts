@@ -39,6 +39,28 @@ const answers: Answer[] = [
     reply: html(401),
     stops: false,
   },
+  {
+    name: "an identity-aware proxy's empty 401 (oauth2-proxy on an API route)",
+    reply: () => new NativeResponse(null, { status: 401 }),
+    stops: false,
+  },
+  {
+    // AWS API Gateway's default UNAUTHORIZED gateway response, as it sends it.
+    name: "an API gateway's JSON 401 (AWS API Gateway)",
+    reply: () =>
+      NativeResponse.json({ message: "Unauthorized" }, { status: 401 }),
+    stops: false,
+  },
+  {
+    // Kong's key-auth plugin on a request without its key, as it sends it.
+    name: "an API gateway's JSON 401 (Kong)",
+    reply: () =>
+      NativeResponse.json(
+        { message: "No API key found in request" },
+        { status: 401, headers: { "WWW-Authenticate": 'Key realm="kong"' } },
+      ),
+    stops: false,
+  },
   { name: "a proxy's 403 page", reply: html(403), stops: false },
   {
     name: "a gateway's 403 with a bare message",

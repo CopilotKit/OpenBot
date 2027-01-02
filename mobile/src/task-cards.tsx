@@ -165,7 +165,12 @@ export function ApprovalCard({
   showTitle?: boolean;
 }) {
   const { busy, decide } = answering;
-  const change = approvalChange(request.action.target, request.action.toolRef);
+  // Under the title (this card's, or the Inbox row's over it), never the title said again.
+  const change = approvalChange(
+    request.action.target,
+    request.action.toolRef,
+    request.action,
+  );
   // A share says what, with whom and why in its caption, and its text on request, never its fields.
   const shared = approvalShareText(request.action);
   const details =

@@ -2,8 +2,6 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { forgetAgents } from "@/lib/copilot/kept-agents";
-import { forgetTranscripts } from "@/lib/copilot/kept-transcripts";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
@@ -20,13 +18,11 @@ import {
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
 import { inBackground } from "@/lib/in-background";
-import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
-import { forgetThePage } from "@/lib/page-memory";
 import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
-import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
 import { hostedSignOutAddress } from "./hosted";
+import { forgetThePerson } from "./person-change";
 import { type AuthenticatedUser, authKeys } from "./queries";
 import { forgetSignedIn } from "./was-signed-in";
 
@@ -223,20 +219,16 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       return { leaving: true };
     },
     onSuccess: () => {
-      clearOnboardingAttempts();
-      clearSkin();
       forgetSignedIn();
-      // What was on screen of each conversation, kept in memory, goes with the person.
-      forgetTranscripts();
-      // And each conversation's agent, kept so it could pick its thread up where it left off.
-      forgetAgents();
       /*
-       * And everything else the page keeps in memory for them, as a reload forgets it
-       * (`keptByThePage`): a first message's kept try with its words and run, a start that failed,
-       * queued and outgoing messages. The next person signed in on this tab never reads or sends any of it.
+       * Everything the page and this browser keep of the person goes with them, the one step another
+       * person arriving takes too (lib/auth/person-change.ts): what they queued, a first message's
+       * kept try with its words and run, a start that failed, outgoing messages, what was on screen
+       * of each conversation and its agent, every cached answer, their onboarding tries and skin.
+       * A sign-out that stays on the page (embedded, or a server of their own) leaves none of it for
+       * whoever is next.
        */
-      forgetThePage();
-      queryClient.removeQueries({ queryKey: authKeys.all });
+      void forgetThePerson(queryClient, { leaving: true });
     },
   });
 }

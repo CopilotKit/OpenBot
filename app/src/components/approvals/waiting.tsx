@@ -1,5 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   APPROVAL_CHOICES,
   choiceWords,
@@ -28,16 +26,17 @@ import {
   IconX,
 } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
+import { MetaLine } from "@/components/meta-line";
 import {
   BoardRow,
   ROW_MENU_WIDTH,
   RowMenu,
 } from "@/components/needs-you/board-row";
 import {
+  approvalChangeOf,
   SettingsChangeRows,
-  settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
-import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,7 +71,6 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalQueueData,
@@ -81,6 +79,8 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -206,18 +206,15 @@ function ApprovalWords({
    * conversation does. FOUND IN THE END-TO-END TEST: a Bot adding a memory source was listed here by
    * its arguments, "Bot ID agent_…", "Action add_source", "Source composio-github/GITHUB_LIST_…".
    */
-  const change = settingsChangeOf(
-    action.target && typeof action.target === "object"
-      ? (action.target as { change?: unknown }).change
-      : undefined,
-  );
+  // Under its title, never the title again (`approvalChangeOf`, as every approval body reads it).
+  const change = approvalChangeOf(action);
   if (change)
     return (
       <section
         aria-label="What it would change"
         className={cn("flex flex-col gap-2", className)}
       >
-        <p className="text-sm">{change.summary}</p>
+        {change.summary ? <p className="text-sm">{change.summary}</p> : null}
         <SettingsChangeRows change={change} state="waiting" />
       </section>
     );

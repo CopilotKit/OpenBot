@@ -13,12 +13,13 @@
  * testable without React Native.
  */
 import { APPROVAL_CHOICES, choiceWords } from "./shared-copy/approval-choices";
+import { withoutTitle } from "./shared-copy/title-once";
 import {
   approvalPhrase,
   formatDateTime,
   settingsAsk,
-  shareWords,
   appName as sharedAppName,
+  shareWords,
 } from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
@@ -322,19 +323,28 @@ const RUN_ROUTINE_REF = `${ROUTINES_APP}/run_routine`;
 
 /**
  * The change a settings approval would make, or null when it isn't one. `toolRef` names the tool:
- * a routine's Run now carries values, not a change.
+ * a routine's Run now carries values, not a change. `titled` is the approval the card heads with its
+ * action: the summary under it never says that action again (shared/title-once.ts, as the web's
+ * `approvalChangeOf`). The stop-all card read "Stop 2 jobs in this conversation" over "Stop 2 jobs in
+ * this conversation. What each finished stays done".
  */
 export function approvalChange(
   target: unknown,
   toolRef?: string,
+  titled?: ApprovalActionWords,
 ): ApprovalChange | null {
   const value =
     target && typeof target === "object"
       ? (target as { change?: unknown }).change
       : undefined;
   if (!value || typeof value !== "object") return null;
-  const change = value as Record<string, unknown>;
-  if (typeof change.summary !== "string") return null;
+  const sent = value as Record<string, unknown>;
+  const said = sent.summary;
+  if (typeof said !== "string") return null;
+  const change: Record<string, unknown> & { summary: string } = {
+    ...sent,
+    summary: titled ? withoutTitle(approvalPhrase(titled), said) : said,
+  };
   const given = Array.isArray(change.changes)
     ? change.changes.flatMap((row): ChangeRow[] => {
         if (!row || typeof row !== "object") return [];
@@ -798,16 +808,18 @@ export function approvalCard(action: ApprovalActionWords): {
       ...(shareForBot(action) ? { forBot: true as const } : {}),
     };
   }
-  const change = approvalChange(action.target, action.toolRef);
+  const change = approvalChange(action.target, action.toolRef, action);
   if (!change)
     return {
       caption,
       lines: actionDetails(action.target, action.args, action.pictures),
     };
-  if (!change.values) return { caption: caption ?? change.summary, lines: [] };
+  // A summary that only said the title again is empty: nothing is drawn for it.
+  const summary = change.summary || undefined;
+  if (!change.values) return { caption: caption ?? summary, lines: [] };
   return {
-    caption: caption ?? change.summary,
-    ...(caption ? { lead: change.summary } : {}),
+    caption: caption ?? summary,
+    ...(caption && summary ? { lead: summary } : {}),
     stacked: true,
     lines: change.rows.map((row) => ({
       label: row.label,

@@ -5,6 +5,7 @@ import { midTurnMessageId } from "@openbot/shared/mid-turn-message";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
+import { forgetQueuedMessages } from "@/components/channels/composer/queue-store";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { conversationPath, problem } from "./conversations-api";
@@ -87,6 +88,8 @@ afterEach(() => {
   handPending = undefined;
   withdrawAnswer = "returned";
   sessionStorage.clear();
+  // A fresh conversation each time: what a step read is drawn until the conversation holds it.
+  forgetQueuedMessages();
 });
 afterAll(async () => {
   await settleReactWork();
@@ -244,6 +247,8 @@ test("a message read just as the turn ended is not sent again", async () => {
   );
   await settleReactWork();
   expect(sent).toEqual([]);
+  // The conversation has it: it is drawn as sent, never gone from the screen (`keepReadByTheBot`).
+  expect(view.getByText(STEER)).toBeDefined();
 });
 
 test("Remove takes a handed message back from the Bot", async () => {

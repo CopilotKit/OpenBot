@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { MutationObserver } from "@tanstack/react-query";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+// Loaded with the app (routes/_authed.tsx): another person answered as signed in forgets the page.
+import "@/lib/auth/person-change";
 import { authKeys } from "@/lib/auth/queries";
 import {
   stashFailedStart,
@@ -42,6 +44,9 @@ test("nobody else signed in on the tab reads a person's try back, nor do they in
   signIn("northwind", "dana");
   const dana = startTry("home", OF);
   await dana.body(async () => ({ context: "Dana's calendar" }));
+  // Her send came back with no answer: only then may Send pressed again be its try again.
+  dana.failed(new TypeError("Failed to fetch"));
+  dana.settled();
 
   signIn("acme", "dana");
   const elsewhere = startTry("home", OF);

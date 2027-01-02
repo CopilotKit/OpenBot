@@ -20,7 +20,9 @@ import {
 } from "@/components/channels/conversation-files";
 import {
   ConversationGone,
+  ConversationHeld,
   type ConversationNotHere,
+  heldLooking,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -301,8 +303,9 @@ function GroupBody({
           : agentIds.map((agentId) => (
               <BotPausedBanner agentId={agentId} key={agentId} />
             ))}
-        {notHere === "looking" ? null : notHere === "gone" ||
-          (offered && notHere === "unknown") ? (
+        {notHere === "looking" ? null : heldLooking(notHere) ? (
+          <ConversationHeld notHere={notHere} />
+        ) : notHere === "gone" || (offered && notHere === "unknown") ? (
           /*
            * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
            * was taken out of and one that was deleted, and a reload no longer knows it was shared. To
