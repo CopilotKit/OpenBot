@@ -91,6 +91,7 @@ import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines, working } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { useSharingWords } from "./bot-page-lists";
 import { type BotPageScreen, BotSectionPage } from "./bot-pages";
@@ -387,6 +388,12 @@ function Profile({
         }}
         sub={paused ? "Work is paused for you." : undefined}
         title="Active"
+      />
+      {/* Not known (failed, offline or being asked again): why Active can't be turned. */}
+      <ValueUnknownLine
+        className="bot-settings-refused"
+        read={lifecycle}
+        said={`Couldn't load whether ${bot.name} is active. Try again in a moment.`}
       />
       <ButtonRow
         icon={IconRepeat}

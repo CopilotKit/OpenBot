@@ -3,6 +3,6 @@
  */
 
 /**
- * For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.
+ * For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation); driver is always person there. Absent while nobody drives it yet: before its first message, unless somebody took it over first. An app then names no driver and offers no Take over, as nothing has happened in it to take over. The first message names the driver to everybody in it, on the conversation events channel (driverPersonId and run, as a take over is told). Absent for a conversation that isn't shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.
  */
 export type ConversationDriverPerson = string;

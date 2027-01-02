@@ -60,6 +60,7 @@ from reasoning_carry import (  # noqa: E402
     artefact,
     binds_thinking,
     bot_route,
+    commentary_text,
     family_for,
     install_thinking_binding,
     read_artefact,
@@ -68,6 +69,7 @@ from reasoning_carry import (  # noqa: E402
     route_at,
     same_model,
 )
+from progress_update import WORKING_PHASE  # noqa: E402
 from model_call_policy import family_of, route_policy  # noqa: E402
 
 
@@ -91,8 +93,21 @@ def carried(value: Any, family: str | None, model: str) -> list[dict[str, Any]] 
         return None
     parts = [part for part in parsed["parts"] if isinstance(part, dict)]
     if family == "responses":
-        parts = [part for part in parts if part.get("type") == "reasoning"]
+        # Its reasoning items, and the lines it marked as commentary, in order.
+        parts = [part for part in parts if part.get("type") == "reasoning" or commentary_text(part)]
     return parts or None
+
+
+def working_words(value: Any) -> str:
+    """The lines a step's value carries that the model marked as commentary, as words.
+
+    They are the model's words, so a model of another maker is sent them too: as words ahead of the
+    step's own, as every model was before the lines were marked (agent-langgraph-ts `withReasoning`).
+    """
+    parsed = read_artefact(value)
+    if parsed is None:
+        return ""
+    return "".join(commentary_text(part) for part in parsed["parts"])
 
 
 @dataclass
@@ -175,13 +190,23 @@ def for_model(carry: ReasoningCarry, model) -> None:
     carry.binds = bool(route) and carry.family == "anthropic" and binds_thinking(route, carry.model)
 
 
-def value_of(message, carry: ReasoningCarry) -> str | None:
-    """The reasoning value of one finished step, as the model answered it, or None."""
+def value_of(message, carry: ReasoningCarry, spoken: bool = False) -> str | None:
+    """The reasoning value of one finished step, as the model answered it, or None.
+
+    `spoken`: the step ended the turn on its commentary alone, said as its words (working_lines.py),
+    so its words carry that line and the value doesn't carry it a second time."""
     from langchain_core.messages import AIMessage
 
     if not isinstance(message, AIMessage) or not isinstance(message.content, list):
         return None
-    return artefact(carry.family, carry.model, message.content)
+    content = message.content
+    if spoken:
+        content = [
+            block
+            for block in content
+            if not (isinstance(block, dict) and block.get("type") == "text")
+        ]
+    return artefact(carry.family, carry.model, content)
 
 
 def said_of(message) -> str:
@@ -200,8 +225,10 @@ def said_of(message) -> str:
 
 def with_reasoning(messages, carry: ReasoningCarry):
     """The messages, each step the thread brought a value of the run's family for sent back with its
-    reasoning, in the provider's own form. Every other message as it is."""
-    if not carry.thread or carry.family is None:
+    reasoning, in the provider's own form, its commentary lines marked as the model marked them.
+    Every other message as it is, less reasoning, with any commentary lines as words ahead of its
+    own."""
+    if not carry.thread:
         return messages
     from langchain_core.messages import AIMessage
 
@@ -210,6 +237,10 @@ def with_reasoning(messages, carry: ReasoningCarry):
         value = carry.thread.get(message.id) if isinstance(message, AIMessage) else None
         parts = carried(value, carry.family, carry.model) if value else None
         if parts is None:
+            # Another maker's step: its reasoning stays, and its working lines go as words.
+            working = working_words(value) if value else ""
+            if working:
+                message = message.model_copy(update={"content": working + said_of(message)})
             result.append(message)
             continue
         calls = message.tool_calls or []
@@ -220,9 +251,22 @@ def with_reasoning(messages, carry: ReasoningCarry):
             )
         else:
             said = said_of(message)
-            content = [*parts, *([{"type": "text", "text": said}] if said else [])]
+            content = [
+                *(_as_block(part) for part in parts),
+                *([{"type": "text", "text": said}] if said else []),
+            ]
         result.append(message.model_copy(update={"content": content}))
     return result
+
+
+def _as_block(part: dict[str, Any]) -> dict[str, Any]:
+    """A carried Responses part as langchain-openai sends it: a reasoning item as it is, and a
+    commentary message as a text block with its mark, which it sends as a message item with its
+    `phase`."""
+    text = commentary_text(part)
+    if not text:
+        return part
+    return {"type": "text", "text": text, "annotations": [], "phase": WORKING_PHASE}
 
 
 def in_snapshot(snapshot, carry: ReasoningCarry):

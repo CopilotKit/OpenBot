@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useState,
 } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,23 +13,40 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { ownsConversation } from "@/lib/channels/owner";
 import { countSaid } from "@/lib/channels/unread";
+import { isUnmodifiedClick } from "@/lib/link-clicks";
 import { ATTENTION_WORDS } from "@/lib/sidebar-layout/review-waits";
 import {
   type Attention,
   inReview,
 } from "@/lib/sidebar-layout/subthread-sections";
+import type { FROM_HOME } from "../shell-state";
 import { ListIcon } from "./icons";
 import { type ListRow, rowFinish } from "./rows";
 
 /** Which section a row is drawn in. */
 export type Group = "pinned" | "review" | "rest";
 
+/**
+ * Where a row goes: its conversation's own address, with the list it was opened from. The row is a
+ * link to it, so it opens in a new tab or window, and its address copies, as any link's does.
+ */
+export type RowAddress = {
+  to: "/channel/$channelId" | "/group/$channelId";
+  params: { channelId: string };
+  state?: typeof FROM_HOME;
+};
+
 /** What a row's tools and menu can do. Each acts on the row it was asked from. */
 export type RowActions = {
+  /** Its address, which the row links to. */
+  address: (row: ListRow) => RowAddress;
+  /** Open it here: its address, then what leaving the list does (a phone's panel closes). */
   open: (row: ListRow) => void;
+  /** What leaving the list does, after the row's link was followed here. */
+  followed: (row: ListRow) => void;
   togglePin: (row: ListRow) => void;
   rename: (row: ListRow) => void;
   options: (row: ListRow) => void;
@@ -95,19 +113,17 @@ export function ownedByOther(row: ListRow): boolean {
  * beside Delete.
  */
 export function offersLeave(row: ListRow): boolean {
-  return (
-    ownedByOther(row) ||
-    (row.channel.shared === true && ownsConversation(row.channel) === true)
-  );
+  return conversationEndingsOf(row.channel).leave;
 }
 
 /**
- * Whether Delete is in its menu: never for somebody who doesn't own it (Leave says plainly what that
- * does). In a shared conversation its owner's Delete, like anybody's, takes only them out: the others
- * keep it (deleteConversation). Nobody deletes a shared conversation for everyone in it.
+ * Whether Delete is in its menu: never on a main chat, and never for somebody who doesn't own it
+ * (Leave says plainly what that does). In a shared conversation its owner's Delete, like anybody's,
+ * takes only them out: the others keep it (deleteConversation). Nobody deletes a shared conversation
+ * for everyone in it. Both ask the one rule every menu asks (`conversationEndingsOf`).
  */
 function offersDelete(row: ListRow): boolean {
-  return !ownedByOther(row) && mayDeleteConversation(row.channel);
+  return conversationEndingsOf(row.channel).delete;
 }
 
 /** A row's options, in its menu's order: the one list the menu and a phone's preview both draw. */
@@ -261,7 +277,26 @@ export type WrapRow = (
 ) => ReactNode;
 
 /**
- * ONE SUBTHREAD IN THE LIST. A button that opens it, its title on one line, then what it's doing:
+ * Whether a row draws its Bot's name on a second line. Only where the list mixes Bots (Home): a
+ * Bot's own list names its Bot above it. There, always on a phone, as the design's phone list of every
+ * Bot draws it; on a wider screen, when the person chose Detailed for the Conversation list
+ * (Settings > General), as today's detailed rows drew the Bot's name with the title. Compact, where
+ * everybody starts, is the design's one-line row.
+ */
+export function drawsBotLine({
+  home,
+  phone,
+  view,
+}: {
+  home: boolean;
+  phone: boolean;
+  view: "compact" | "detailed";
+}): boolean {
+  return home && (phone || view === "detailed");
+}
+
+/**
+ * ONE SUBTHREAD IN THE LIST. A link that opens it, its title on one line, then what it's doing:
  * typing dots while a Bot works, a flag (what it waits on, or a draft), a dot while unread. Options
  * and Pin sit over the end of the row, shown on hover or focus; the same menu opens on a right-click,
  * the menu key or Shift+F10. A pinned row moves with Alt+Up and Alt+Down, and by dragging.
@@ -280,6 +315,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   draft,
   botName,
   botLine = false,
+  emphasis = "thread",
   seed,
   finish,
   archive,
@@ -310,6 +346,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
    * ("Atlas · Needs a reply"), as the design's phone list of every Bot does.
    */
   botLine?: boolean;
+  /**
+   * Which of the two lines stands out where `botLine` draws both (the person's Message list emphasis):
+   * `thread`, the title, as the design draws it; `agent`, the Bot's name.
+   */
+  emphasis?: "agent" | "thread";
   /** Its Bot's seed, for the Bot's finish: its open fill and unread dot. */
   seed: string | undefined;
   /** Its Bot's saved finish, which wins over its seed's. */
@@ -350,7 +391,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
     .filter(Boolean)
     .join(", ");
 
-  const keys = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const keys = (event: KeyboardEvent<HTMLAnchorElement>) => {
     if (
       (event.key === "F10" && event.shiftKey) ||
       event.key === "ContextMenu"
@@ -386,23 +427,34 @@ export const SubthreadRowView = memo(function SubthreadRowView({
           <ListIcon.grip />
         </span>
       ) : null}
-      <button
+      {/*
+       * A link to the subthread, as every row that opens a page is (`rowLinks` in the shell's
+       * guard): a press opens it here, and Cmd/Ctrl-click, a middle click and the browser's own
+       * "Open link in new tab" and "Copy link" work as on any link. The router follows a plain
+       * press in place and leaves a modified one to the browser.
+       */}
+      <Link
+        {...actions.address(row)}
         aria-current={current ? "page" : undefined}
         aria-keyshortcuts={canMove ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
         aria-label={name}
         className={unread ? "is-unread" : undefined}
         data-driver={row.driver}
+        data-emphasis={secondLine ? emphasis : undefined}
         data-ref={row.id}
         data-state-key={mark}
         data-topic=""
-        onClick={() => actions.open(row)}
+        // A pinned row moves by dragging it, which a link's own drag would take over.
+        draggable={false}
+        onClick={(event) => {
+          if (isUnmodifiedClick(event)) actions.followed(row);
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           setMenu(true);
         }}
         onKeyDown={keys}
         title={name}
-        type="button"
       >
         {secondLine ? (
           // The design's phone row (prototype chatRow): the title, and under it the Bot's name with
@@ -450,7 +502,7 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             ) : null}
           </span>
         ) : null}
-      </button>
+      </Link>
       <div className="row-tools">
         <DropdownMenu modal={false} onOpenChange={setMenu} open={menu}>
           <DropdownMenuTrigger

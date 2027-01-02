@@ -49,11 +49,6 @@ import {
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import {
-  changesAnything,
-  type ListChange,
-  listChange,
-} from "@/lib/list-change";
 import { describeConnection } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
 import {
@@ -69,6 +64,11 @@ import {
   enterpriseOverviewQueryOptions,
   modelUsageQueryOptions,
 } from "@/lib/enterprise/queries";
+import {
+  changesAnything,
+  type ListChange,
+  listChange,
+} from "@/lib/list-change";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
 import { effortLabel } from "@/lib/models/effort";
@@ -83,6 +83,7 @@ import {
   teamListQueryOptions,
   teamModelsQueryOptions,
 } from "@/lib/teams/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { ControlsSection } from "./controls-section";
 
 /** Who serves the models, by the name an admin knows it by. */
@@ -987,7 +988,14 @@ export function ModelUsageSection({ team }: { team: boolean }) {
       }
       title="Usage"
     >
-      {usage.isPending ? null : usage.error ? (
+      {usage.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading model usage"
+          read={usage}
+          said="Couldn't load model usage. Try again in a moment."
+        />
+      ) : usage.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             usage.error,

@@ -50,7 +50,7 @@ import {
   waitingOnQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
-import { answerLine } from "@/lib/channels/unsent";
+import { answerLine, serverSentence } from "@/lib/channels/unsent";
 import {
   deploymentCapabilitiesQueryOptions,
   useRedesign,
@@ -327,7 +327,23 @@ type Orphan = {
   request: BotRequest;
   draftKey: string;
   why: "closed" | "changed";
+  /** OpenBot's own sentence, where it refused the answer with one (`serverSentence`). */
+  said?: string;
 };
+
+/**
+ * What the dock says over an answer that wasn't sent because its request was answered or changed
+ * elsewhere: OpenBot's sentence when it refused the answer with one, as every send says a refusal
+ * (lib/channels/unsent.ts), else the dock's own, which name it an answer as every failed answer does.
+ */
+function orphanSaid(orphan: Orphan, withdrawn: string | null | undefined) {
+  if (orphan.said) return orphan.said;
+  if (orphan.why === "changed")
+    return "The Bot changed this request. Your answer wasn't sent.";
+  if (withdrawn === "changed")
+    return `${withdrawnSaid(withdrawn)}. Your answer wasn't sent.`;
+  return "This request was answered or closed. Your answer wasn't sent.";
+}
 
 /**
  * The decision dock for one conversation: what its Bot waits on the person for, one request at a
@@ -1043,6 +1059,9 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                       conflict.code === "REQUEST_CHANGED"
                         ? "changed"
                         : "closed",
+                    ...(serverSentence(error)
+                      ? { said: serverSentence(error) }
+                      : {}),
                   });
                 throw error;
               } finally {
@@ -1434,11 +1453,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       {orphan ? (
         <>
           <p className="rd-context-prompt">
-            {orphan.why === "changed"
-              ? "The Bot changed this request. Your reply wasn't sent."
-              : orphanWithdrawn === "changed"
-                ? `${withdrawnSaid(orphanWithdrawn)}. Your reply wasn't sent.`
-                : "This request was answered or closed. Your reply wasn't sent."}
+            {orphanSaid(orphan, orphanWithdrawn)}
           </p>
           {orphanClosed ? (
             <RequestReceipt className="rd-receipt" request={orphanClosed} />
