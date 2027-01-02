@@ -62,13 +62,15 @@ test("the stop-all title counts the jobs the server says it stops, not every id 
   );
   /*
    * A request made before the server gave the count is counted by the jobs its preview lists, never
-   * by the ids the Bot named (FOUND ON BUILD 362: the chat's step line said "Stop 3 jobs" over a card
+   * by the ids the Bot named (FOUND IN TESTING: the chat's step line said "Stop 3 jobs" over a card
    * that said 2). With neither, no number.
    */
   expect(
     approvalTitle({
       ...action,
-      target: { change: { before: { "task-1": "at_work", "task-2": "at_work" } } },
+      target: {
+        change: { before: { "task-1": "at_work", "task-2": "at_work" } },
+      },
     }),
   ).toBe("Stop 2 jobs in this conversation");
   expect(approvalTitle({ ...action, target: { change: {} } })).toBe(
@@ -80,9 +82,7 @@ test("the stop-all title counts the jobs the server says it stops, not every id 
       scope: stopAll.scope,
       args: { tasks: named },
     }),
-  ).toBe(
-    "Stop jobs in this conversation",
-  );
+  ).toBe("Stop jobs in this conversation");
 });
 
 test("every count of the jobs a stop-all stops reads the server's, from a target or a change", () => {

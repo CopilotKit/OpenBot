@@ -409,7 +409,7 @@ export function StopJobsCard({
   const jobs = jobsOf(output?.jobs);
   const done = state === "done";
   /*
-   * THE STEP LINE COUNTS WHAT THE CARD COUNTS. FOUND ON BUILD 362: three jobs named, one already
+   * THE STEP LINE COUNTS WHAT THE CARD COUNTS. FOUND IN TESTING: three jobs named, one already
    * finished, the card, rows and receipt said 2 and this line said "Stop 3 jobs · Changing" above
    * them, and "Stop 3 jobs · Not changed" with nothing running at all. It counted the ids the Bot
    * named. It reads the server's count from the approval this call asked for, live and after a

@@ -479,8 +479,8 @@ const SETTINGS_APP = "openbot-settings";
  * when neither is there, so nothing claims a number.
  *
  * NEVER THE JOBS THE BOT NAMED. A job it named that had already ended is stopped by nobody. FOUND IN
- * THE END-TO-END TEST (1 Jan 2027): the title said "Stop 11 jobs" over a card that stopped 4, and on
- * build 362 the chat's step line said "Stop 3 jobs" over a card, rows and receipt that said 2, and
+ * THE END-TO-END TEST (1 Jan 2027): the title said "Stop 11 jobs" over a card that stopped 4, and
+ * later the chat's step line said "Stop 3 jobs" over a card, rows and receipt that said 2, and
  * "Stop 3 jobs" again when nothing was running at all. Every surface that gives the number reads it
  * here: the approval's title, the server's request and receipt, and the chat card.
  */

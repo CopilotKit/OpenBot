@@ -254,10 +254,12 @@ window.fetch = (async (
   if (/\/people\/me\/conversations\/[^/]+\/approvals$/.test(path))
     return Response.json({ approvals: APPROVALS, nextCursor: null });
   if (path === `${API}/people/me/requests`) {
-    const requests = url.searchParams.get("state") === "closed" ? [] : OPEN;
+    // Only the waiting page has a request open: the others' was answered, or never asked.
+    const open = stageOf() === "waiting" ? OPEN : [];
+    const requests = url.searchParams.get("state") === "closed" ? [] : open;
     return Response.json({
       requests,
-      counts: { open: OPEN.length, later: 0 },
+      counts: { open: open.length, later: 0 },
       nextCursor: null,
     });
   }
@@ -368,7 +370,7 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider>
+      <CopilotKitProvider runtimeUrl="/api/copilotkit">
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>

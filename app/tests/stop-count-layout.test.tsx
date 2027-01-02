@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import {
   bundle,
   ORIGIN,
@@ -21,7 +22,7 @@ setDefaultTimeout(30_000);
 /**
  * "STOP EVERYTHING" COUNTS ONLY THE JOBS IT STOPS, ON EVERY SURFACE, THE CHAT'S STEP LINE INCLUDED.
  *
- * FOUND ON BUILD 362: the Bot named three jobs, one already finished. The approval card, its rows and
+ * FOUND IN TESTING: the Bot named three jobs, one already finished. The approval card, its rows and
  * the receipt said 2, and the chat's step line for the same call said "Stop 3 jobs · Changing" above
  * them; asked again with nothing running, it said "Stop 3 jobs · Not changed". The line counted the
  * ids the Bot named. Every surface now reads the server's one count (shared/tool-name.ts
@@ -97,35 +98,27 @@ async function open(engine: string, theme: Theme, window: Window, at: string) {
 }
 
 /** The chat's step line for the call: its card's title, as the person reads it. */
-const STEP_TITLE =
-  "section[aria-label^='Chat with'] [data-settings-card] figcaption p";
-
-/**
- * The step line's title once it has settled on `expected`, or what it says when it never does: a
- * line that counts the wrong set keeps its wrong number, and the assertion below names it.
- */
-async function stepTitle(page: Page, expected: string): Promise<string> {
-  const title = page.locator(STEP_TITLE).first();
-  await title.waitFor({ timeout: 15_000 });
-  await page
-    .waitForFunction(
-      ([selector, want]) =>
-        document.querySelector(selector as string)?.textContent === want,
-      [STEP_TITLE, expected],
-      { timeout: 5_000 },
-    )
-    .catch(() => undefined);
-  return (await title.innerText()).trim();
-}
+const stepTitle = (page: Page) => async () =>
+  (
+    await page
+      .locator(
+        "section[aria-label^='Chat with'] [data-settings-card] figcaption p",
+      )
+      .first()
+      .innerText()
+  ).trim();
 
 /** Every number of jobs the page gives, anywhere: "2 jobs", "3 jobs". */
-async function countsOn(page: Page): Promise<string[]> {
-  const text = await page.locator("body").innerText();
-  return [...text.matchAll(/(\d+) jobs?\b/g)].map((match) => match[1] ?? "");
-}
+const countsOn = (page: Page) => async () =>
+  [...(await page.locator("body").innerText()).matchAll(/(\d+) jobs?\b/g)].map(
+    (match) => match[1] ?? "",
+  );
 
 const chat = (page: Page) =>
   page.getByRole("region", { name: "Chat with General Assistant" });
+
+const STOPPED =
+  "Stopped 2 jobs in this conversation. Work they already finished stays done";
 
 describe.skipIf(!asked)("stop everything counts only what it stops", () => {
   for (const engine of engines)
@@ -152,15 +145,12 @@ describe.skipIf(!asked)("stop everything counts only what it stops", () => {
                 name: "Stop 2 jobs in this conversation",
               })
               .waitFor({ timeout: 15_000 });
-            await dock
-              .locator("[data-stop-job]")
-              .nth(1)
-              .waitFor({ timeout: 15_000 });
-            const title = await stepTitle(page, "Stop 2 jobs");
+            await expectSettled(() =>
+              dock.locator("[data-stop-job]").count(),
+            ).toBe(2);
+            await expectSettled(stepTitle(page)).toBe("Stop 2 jobs");
+            await expectSettled(countsOn(page)).not.toContain("3");
             await save(page, "waiting");
-            expect(title).toBe("Stop 2 jobs");
-            expect(await dock.locator("[data-stop-job]").count()).toBe(2);
-            expect(await countsOn(page)).not.toContain("3");
           } finally {
             await page.close();
           }
@@ -170,26 +160,16 @@ describe.skipIf(!asked)("stop everything counts only what it stops", () => {
           const page = await open(engine, theme, size, "/channel/conv-allowed");
           try {
             const card = chat(page).locator("[data-settings-card]").first();
-            await card
-              .locator("[data-stop-job]")
-              .nth(1)
-              .waitFor({ timeout: 15_000 });
             await chat(page)
               .getByText("Stop 2 jobs in this conversation")
               .first()
               .waitFor({ timeout: 15_000 });
-            const title = await stepTitle(
-              page,
-              "Stopped 2 jobs in this conversation. Work they already finished stays done",
-            );
+            await expectSettled(() =>
+              card.locator("[data-stop-job]").count(),
+            ).toBe(2);
+            await expectSettled(stepTitle(page)).toBe(STOPPED);
+            await expectSettled(countsOn(page)).toEqual(["2", "2"]);
             await save(page, "allowed");
-            expect(title).toBe(
-              "Stopped 2 jobs in this conversation. Work they already finished stays done",
-            );
-            expect(await card.locator("[data-stop-job]").count()).toBe(2);
-            const counts = await countsOn(page);
-            expect(counts.length).toBeGreaterThan(0);
-            expect(counts.every((count) => count === "2")).toBe(true);
           } finally {
             await page.close();
           }
@@ -200,11 +180,12 @@ describe.skipIf(!asked)("stop everything counts only what it stops", () => {
           try {
             const card = chat(page).locator("[data-settings-card]").first();
             await card.getByRole("alert").waitFor({ timeout: 15_000 });
-            const title = await stepTitle(page, "Stop jobs");
+            await expectSettled(() => card.getAttribute("data-state")).toBe(
+              "refused",
+            );
+            await expectSettled(stepTitle(page)).toBe("Stop jobs");
+            await expectSettled(countsOn(page)).toEqual([]);
             await save(page, "nothing");
-            expect(await card.getAttribute("data-state")).toBe("refused");
-            expect(title).toBe("Stop jobs");
-            expect(await countsOn(page)).toEqual([]);
           } finally {
             await page.close();
           }
