@@ -74063,6 +74063,10 @@ components:
           type: number
           minimum: 0
           description: Its estimated spend, in US dollars, as BotUsageSpend says.
+        unpricedRequests:
+          type: integer
+          minimum: 0
+          description: 'How many of its model requests added nothing to estimatedUsd, because their model has no known price or they reported no token counts, as BotUsageSpend says. So an estimatedUsd of 0 with some here is not priced, rather than free. Absent from a server older than it: read that as 0.'
         lastActiveAt:
           type: string
           format: date-time
@@ -95199,11 +95203,13 @@ components:
             conversations: 182
             people: 17
             estimatedUsd: 96.46
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T15:02:11Z'
           - botId: research-assistant
             conversations: 120
             people: 23
             estimatedUsd: 61.1
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T14:40:03Z'
     BotSpendLimitExample:
       value:
