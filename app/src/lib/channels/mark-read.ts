@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { inSight } from "@/lib/notifications/show";
+import { readSettled } from "@/lib/settled-read";
 import { markChannelReadMutationOptions } from "./mutations";
 import { useConversationOnScreen } from "./on-screen";
 import {
@@ -216,7 +217,7 @@ export function useMarkOpenChannelRead(channelId: string) {
   }
   useEffect(() => onRunEndedIn(channelId, () => setMarked(null)), [channelId]);
   // Marked once the roster is in, so its first page doesn't arrive after the mark saying "unseen".
-  const loaded = roster.status !== "pending";
+  const loaded = readSettled(roster);
   const markReadMutate = markRead.mutate;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `seen` re-runs it when the person comes back
   useEffect(() => {

@@ -68,10 +68,11 @@ import { isAdmin } from "../bot-settings";
 import { type CarryOnGroup, noteBlocked, wasSeenBlocked } from "../carry-on";
 import { type ConnectSteps, connectAccount, returnToFor } from "../connect-app";
 import { searchDirectory } from "../directory";
-import { readOrganizationAdmins } from "../organization-admins";
 import { IconClock, IconPlug } from "../icons";
+import { readOrganizationAdmins } from "../organization-admins";
 import { PHONE_CONNECT } from "../phone-connect";
 import { queries } from "../queries";
+import { pressSaid } from "../unsent";
 import { useFocusRefresh } from "../use-focus-refresh";
 import { useLoad } from "../use-load";
 import { AppLogo } from "./app-logo";
@@ -449,11 +450,7 @@ function useSignIn(setWatching: (watching: boolean) => void) {
         }
         return outcome.kind;
       } catch (failure) {
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Couldn't connect. Try again.",
-        );
+        setError(pressSaid(failure, "Couldn't connect. Try again."));
         return "failed";
       } finally {
         setPhase("");
@@ -509,11 +506,7 @@ function Press({
     try {
       await work();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not complete this action.",
-      );
+      setError(pressSaid(failure, "Could not complete this action."));
     } finally {
       setBusy("");
       await refresh().catch(() => undefined);
@@ -750,11 +743,7 @@ function Request({
       await work();
       return true;
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not complete this action.",
-      );
+      setError(pressSaid(failure, "Could not complete this action."));
       return false;
     } finally {
       setBusy("");
@@ -957,11 +946,7 @@ function AnotherAccountCard({ prompt }: { prompt: AnotherAccountPrompt }) {
               newest.id,
             )
               .catch((failure: unknown) =>
-                setError(
-                  failure instanceof Error
-                    ? failure.message
-                    : "Could not complete this action.",
-                ),
+                setError(pressSaid(failure, "Could not complete this action.")),
               )
               .finally(() => {
                 setBusy(false);
@@ -1032,11 +1017,7 @@ export function TeamBotConsentCard({
     answerTeamBotConsent(ORGANIZATION_ID, botId, { serverId, decision })
       .then(() => setChosen(decision))
       .catch((failure: unknown) =>
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Could not complete this action.",
-        ),
+        setError(pressSaid(failure, "Could not complete this action.")),
       )
       .finally(() => setBusy(false));
   };

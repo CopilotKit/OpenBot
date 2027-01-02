@@ -74,6 +74,10 @@
  *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
  * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
  *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
+ * - dock-order.ts: shared/dock-order.ts, word for word, so the decision dock on the phone shows the requests waiting,
+ *   and in the order, the web app's dock does, and keeps what the person picked as it does. The phone kept a hand
+ *   copy, which fell behind each time the web's rule changed: it had neither the person's pick nor the order a
+ *   reopened chat remembers (2 Jan 2027).
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -82,9 +86,11 @@
  * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
  *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
  *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
- *   job, so an ended one kept its Bot driving with no line saying how it ended.
- * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
- *   reads on the phone as in the web app, on its row and in its subthread.
+ *   job, so an ended one kept its Bot driving with no line saying how it ended. It also says where a job stands
+ *   (`jobStanding`, held by the person who took it over above all) on the phone's Inbox and Activity as on every
+ *   web surface. Each read its status, and a held job said Working there while its thread said the person had it.
+ * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish),
+ *   and that the person took it over, reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -192,6 +198,7 @@ export const COPIED = [
   "conversation-state.ts",
   "conversation-title.ts",
   "coordinator.ts",
+  "dock-order.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",

@@ -5,8 +5,9 @@ import { type RefObject, useLayoutEffect } from "react";
  *
  * In a conversation the messages scroll on behind the message box, so the glass has something to
  * blur. The overlap is the stack's own layout height plus 8px (`--composer-height`, written here; the
- * rest is message-box.css): the transcript reaches that far under the box, and ends in a spacer of
- * the same height, so at the end the newest message sits above the glass, fully readable.
+ * rest is message-box.css): the transcript reaches that far under the box, and ends in room of the
+ * same height (its content's end padding, chat-transcript.tsx, which the scroller measures), so at the
+ * end the newest message sits above the glass, fully readable.
  *
  * Its LAYOUT height (`offsetHeight`), never a measured box: an animation's transform scales the box
  * and not the room it takes.

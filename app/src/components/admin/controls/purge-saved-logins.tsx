@@ -141,7 +141,10 @@ export function PurgeSavedLogins() {
           </DialogHeader>
           {purge.error ? (
             <p className="text-destructive text-sm" role="alert">
-              {failureSaid(purge.error)}
+              {failureSaid(
+                purge.error,
+                "The saved logins couldn't be deleted. Try again.",
+              )}
             </p>
           ) : null}
           <DialogFooter>

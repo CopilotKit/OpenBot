@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -815,7 +816,7 @@ test("Find someone clears with its × and with Escape, and Escape in it doesn't 
   expect(dialog().getByRole("heading", { name: "Add someone" })).not.toBeNull();
 });
 
-test("the context line counts people and Bots and opens People in this conversation in the side panel; pressed again it closes", async () => {
+test("the context line counts people and Bots and opens People in this group in the side panel; pressed again it closes", async () => {
   me = PRIYA;
   people = [PRIYA, MARCUS];
   const router = createRouter({
@@ -841,7 +842,7 @@ test("the context line counts people and Bots and opens People in this conversat
   fireEvent.click(line);
 
   const panel = await view.findByRole("complementary", {
-    name: "People in this conversation",
+    name: PEOPLE_IN_GROUP,
   });
   await within(panel).findByRole("list", { name: "People" });
   await waitFor(() => expect(line.getAttribute("aria-expanded")).toBe("true"));
@@ -849,9 +850,7 @@ test("the context line counts people and Bots and opens People in this conversat
   fireEvent.click(line);
   await waitFor(() =>
     expect(
-      view.queryByRole("complementary", {
-        name: "People in this conversation",
-      }),
+      view.queryByRole("complementary", { name: PEOPLE_IN_GROUP }),
     ).toBeNull(),
   );
 });

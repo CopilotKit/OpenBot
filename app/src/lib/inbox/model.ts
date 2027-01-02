@@ -1,3 +1,5 @@
+import { jobHeld } from "@openbot/shared/job-end";
+import { JOB_HELD_LABEL } from "@openbot/shared/job-end-words";
 import { formatDateTime } from "@openbot/shared/time-text";
 import type {
   TaskListDay,
@@ -65,7 +67,7 @@ export function rowNote(
     TaskListEntry,
     "state" | "kind" | "ask" | "looksDone" | "reconnect"
   > &
-    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt">>,
+    Partial<Pick<TaskListEntry, "waitingOn" | "tryingAgainAt" | "jobState">>,
   day?: TaskListDay | null,
 ): string {
   if (entry.state === "being_handled") {
@@ -75,7 +77,12 @@ export function rowNote(
      */
     const again = tryingAgainWords(entry.tryingAgainAt, day?.timeZone);
     if (again) return again;
-    // In progress: what it is on, in the words the Bot's Tasks tab and the old list say it.
+    /*
+     * In progress: that the person took it over, as its job's state says (`jobState`, from a server
+     * that sends it), else what its Bot is on, in the words the Bot's Tasks tab and the old list say
+     * it. Held by the one rule the phone reads (`jobHeld`).
+     */
+    if (jobHeld(entry)) return JOB_HELD_LABEL;
     return entry.waitingOn ? (WAITING_WORDS[entry.waitingOn] ?? "") : "";
   }
   if (entry.state !== "needs_you" || entry.kind !== "task") return "";
