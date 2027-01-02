@@ -13,7 +13,12 @@ import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
-import { CALLS, type Call } from "./settings-tool-cards-bot-usage.calls";
+import {
+  CALLS,
+  type Call,
+  ORGANIZATION_ANSWER,
+} from "./settings-tool-cards-bot-usage.calls";
+import { readResult } from "./settings-tool-cards-skills.calls";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -205,6 +210,49 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
   expect(within(refused as HTMLElement).getByRole("status").textContent).toBe(
     "Only the Bot's owner, its Bot admins and your organization's admins can see how it's used.",
   );
+});
+
+/*
+ * A Bot that ran only on models with no known price (an organization's own or self-hosted ones) is
+ * "Not priced" in the list, never $0.00, which reads as free; a Bot whose spend really rounds to
+ * nothing still reads $0.00; and an answer from a server older than the per-Bot count reads as before.
+ */
+test("each Bot that ran only on models with no known price reads Not priced, never $0.00", async () => {
+  const [first, second] = ORGANIZATION_ANSWER.organization.byBot;
+  const answer = {
+    ...ORGANIZATION_ANSWER,
+    organization: {
+      ...ORGANIZATION_ANSWER.organization,
+      byBot: [
+        { ...first, estimatedUsd: 0, unpricedRequests: 12 },
+        { ...second, estimatedUsd: 0, unpricedRequests: 0 },
+        {
+          ...second,
+          botId: "older-server",
+          estimatedUsd: 0,
+          unpricedRequests: undefined,
+        },
+      ],
+    },
+  };
+  const view = draw([
+    {
+      ...CALLS[1],
+      result: readResult(answer),
+    } as Call,
+  ]);
+  await view.findAllByRole("group");
+  const [card] = cardsOf(view.container);
+  expect(
+    [...(card?.querySelectorAll("[data-bot]") ?? [])].map((row) => [
+      row.getAttribute("data-bot"),
+      row.querySelector("[data-spend]")?.textContent,
+    ]),
+  ).toEqual([
+    ["deal-desk", "Not priced"],
+    ["research-assistant", "$0.00"],
+    ["older-server", "$0.00"],
+  ]);
 });
 
 test("a card drawn again from history is the same card", async () => {

@@ -19,6 +19,8 @@ export type BotUsageBotRow = {
   conversations: number;
   people: number;
   estimatedUsd: number;
+  /** Its requests with no known price: 0 from a server older than the per-Bot count. */
+  unpricedRequests: number;
   lastActiveAt: string;
 };
 
@@ -128,6 +130,7 @@ function organizationOf(value: unknown): BotUsageResult["organization"] {
             conversations: number(row.conversations),
             people: number(row.people),
             estimatedUsd: number(row.estimatedUsd),
+            unpricedRequests: number(row.unpricedRequests),
             lastActiveAt: text(row.lastActiveAt) ?? "",
           }
         : null;
