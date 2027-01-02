@@ -104,12 +104,18 @@ function Orb({
   );
 }
 
-/** Another Bot the work went to: one of the person's Bots it asked, else one of the Bot's own agents. */
+/**
+ * Another Bot the work went to: one of the person's Bots it asked, else one of the Bot's own agents.
+ * The Bot the person tagged is known from the hand-off itself (`helper`); any Bot the task reached on
+ * its own, untagged or added to the person's Bots after the chat began, from the task as the server
+ * reads it now (`with`), once the task has reached it (the design's "Add the collaborator to the live
+ * work reference only when confirmed").
+ */
 function partnerOf(
   task: BotTask | undefined,
   helper: HandRowProps["helper"],
 ): { id: string; name: string } | undefined {
-  return helper ?? task?.agent ?? undefined;
+  return helper ?? task?.with ?? task?.agent ?? undefined;
 }
 
 /** The Bot that handed the work out, and the one it went to when it went to another. */
