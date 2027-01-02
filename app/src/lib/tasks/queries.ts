@@ -16,6 +16,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
 
 /*
@@ -196,6 +197,8 @@ export const taskListQueryOptions = () =>
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
         : hintedInterval("needsYou"),
+    // After what a screen shows: its messages never wait for the task list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 
 /**

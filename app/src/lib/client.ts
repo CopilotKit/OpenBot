@@ -50,6 +50,7 @@ import {
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { type Lane, laneLimit, laneNow } from "@/lib/request-lanes";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -235,6 +236,10 @@ function answeredByAPage(response: Response): boolean {
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
+ *
+ * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
+ * first (`lib/request-lanes.ts`): at 4, a Bot's chat opened cold had its messages wait behind about 35
+ * reads of panels that were closed (staging build 345).
  */
 export const REQUESTS_AT_ONCE = 4;
 
@@ -248,7 +253,7 @@ export const REQUESTS_AT_ONCE = 4;
  */
 export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
 
-let inFlight = pLimit(REQUESTS_AT_ONCE);
+let inFlight = laneLimit(REQUESTS_AT_ONCE);
 let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 
 /**
@@ -259,23 +264,23 @@ let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
  */
 export function freeEveryPlace(): void {
   inFlight.clearQueue();
-  inFlight = pLimit(REQUESTS_AT_ONCE);
+  inFlight = laneLimit(REQUESTS_AT_ONCE);
   uploadsInFlight.clearQueue();
   uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 }
 
-/** `send` through `limit`, failing at once, unsent, when its caller gives up while it waits. */
+/** `send` through `run`, failing at once, unsent, when its caller gives up while it waits. */
 function within<T>(
-  limit: () => ReturnType<typeof pLimit>,
+  run: (send: () => Promise<T>) => Promise<T>,
   send: () => Promise<T>,
   signal?: AbortSignal | null,
 ): Promise<T> {
-  if (!signal) return limit()(send);
+  if (!signal) return run(send);
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const gaveUp = () => reject(signal.reason);
     signal.addEventListener("abort", gaveUp, { once: true });
-    limit()(async () => {
+    run(async () => {
       if (signal.aborted) throw signal.reason;
       return send();
     })
@@ -285,9 +290,9 @@ function within<T>(
 }
 
 /**
- * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free. A request its caller gives
- * up on while it waits fails at once with the signal's reason, and is never sent: its place goes to
- * the next.
+ * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free, in its `lane`
+ * (`lib/request-lanes.ts`): by default its read's, or `first`. A request its caller gives up on while
+ * it waits fails at once with the signal's reason, and is never sent: its place goes to the next.
  *
  * For the few requests the app makes to its OpenBot without `client` (a file's bodyless probe), so
  * they wait their turn with everything else.
@@ -295,18 +300,23 @@ function within<T>(
 export function whenFree<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
+  lane: Lane = laneNow(signal),
 ): Promise<T> {
-  return within(() => inFlight, send, signal);
+  return within((go) => inFlight(go, lane), send, signal);
 }
 
-/** `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}). */
+/**
+ * `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}), and then in
+ * the `later` lane: a file's part holds its place until the whole part has gone out, so it never goes
+ * ahead of the reads a screen shows, which are answered in a moment (`lib/request-lanes.ts`).
+ */
 function whenFreeForFile<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
 ): Promise<T> {
   return within(
-    () => uploadsInFlight,
-    () => whenFree(send, signal),
+    (go) => uploadsInFlight(go),
+    () => whenFree(send, signal, "later"),
     signal,
   );
 }
@@ -422,26 +432,31 @@ async function attempt(
    * a last report or "I closed it"). Given up as a cancelled read is (`lib/cancelled-reads.ts`).
    */
   if (pageGone() && !init.keepalive) throw leftWithThePage();
+  // Its lane, known now, before anything here waits (`lib/request-lanes.ts`); a file's is `later`.
+  const file = sendsFile(init, onUploadProgress);
+  const lane = file ? "later" : laneNow(init.signal);
   try {
     const sent: RequestInit = {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
+      // What can wait goes after the page's own at the browser too (the Fetch Priority API).
+      ...(lane === "later" ? { priority: "low" as const } : {}),
     };
     /*
-     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`);
-     * a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
+     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`),
+     * in its lane; a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
      */
-    const place = sendsFile(init, onUploadProgress)
-      ? whenFreeForFile
-      : whenFree;
-    response = await place(() => {
+    const go = () => {
       watch = watchRequest(path, init.method);
       return onUploadProgress
         ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
         : fetch(apiUrl(path), sent);
-    }, init.signal);
+    };
+    response = await (file
+      ? whenFreeForFile(go, init.signal)
+      : whenFree(go, init.signal, lane));
   } catch (error) {
     /*
      * A request given up, by its own signal or by the page leaving, got no answer because nobody
