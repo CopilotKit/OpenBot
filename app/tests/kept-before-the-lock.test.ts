@@ -201,7 +201,7 @@ test("a page that is going keeps every copy, whatever its send makes of its stop
   expect(pageLeaving()).toBe(false);
   window.dispatchEvent(new Event("pagehide"));
   // Its send fails as its requests are stopped: handed back, then let go as queued.
-  handBackUnsent(CONVERSATION);
+  handBackUnsent(CONVERSATION, "message-1");
   forgetUnsent(CONVERSATION);
   forgetFirstMessage("first-conversation");
   // Still on its way, under its id, for the next page: never handed back to a box nobody sees.

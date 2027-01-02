@@ -625,10 +625,20 @@ export function useStartChannel(
         if (ranWithoutPicks) sayFirstRunWithoutPicks();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
+        const keep = () =>
+          stashFirstMessage(
+            channelId,
+            text,
+            attachments,
+            firstId,
+            firstTaskRun,
+          );
+        const kept = keep();
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
+        // No room for both: kept in the room the box's copy left.
+        if (!kept) keep();
         handOnWhatWasTyped(channelId, sentFrom, pendingId);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.

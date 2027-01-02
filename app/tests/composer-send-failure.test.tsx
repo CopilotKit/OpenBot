@@ -1,7 +1,15 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
+import { authKeys } from "@/lib/auth/queries";
+import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -144,4 +152,58 @@ test("a failed send keeps what was typed while it was in flight", async () => {
   expect(restored).toContain("first");
   expect(restored).toContain("second");
   expect(restored.indexOf("first")).toBeLessThan(restored.indexOf("second"));
+});
+
+/*
+ * SEEN IN REAL USE, IN WEBKIT: a Bot's main chat said "your message wasn't sent" over an empty box.
+ * The box that pressed Send is not always the box on screen when the send fails: a conversation's
+ * box opens again on its saved draft (`composerOpening`), and the screen around it can be drawn anew,
+ * while the send is out. The words went back into the box that had gone. They go to the box that is
+ * open now, under the same saved draft, whichever it is, and into that draft.
+ */
+test.each([
+  ["the box is drawn again while the send is out", "again"],
+  ["the box is gone when the send fails, and opened after", "later"],
+] as const)("a failed send's words come back when %s", async (_name, when) => {
+  window.localStorage.clear();
+  queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  const send = deferredSend();
+  const draftKey = "conversation:putback";
+  const { container, getByLabelText, rerender, unmount } = render(
+    <Composer
+      key="first"
+      compact
+      draftKey={draftKey}
+      initialValue="Send the plan to Ana"
+      onSubmit={send.onSubmit}
+    />,
+  );
+  await act(async () => {
+    fireEvent.click(getByLabelText("Send message"));
+  });
+  expect(typedText(container)).toBe("");
+
+  if (when === "again") {
+    rerender(
+      <Composer
+        key="second"
+        compact
+        draftKey={draftKey}
+        onSubmit={async () => {}}
+      />,
+    );
+    await send.reject();
+    await waitFor(() =>
+      expect(typedText(container)).toBe("Send the plan to Ana"),
+    );
+    return;
+  }
+  unmount();
+  await send.reject();
+  const opened = render(
+    <Composer compact draftKey={draftKey} onSubmit={async () => {}} />,
+  );
+  await waitFor(() =>
+    expect(typedText(opened.container)).toBe("Send the plan to Ana"),
+  );
 });
