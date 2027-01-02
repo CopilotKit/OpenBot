@@ -277,7 +277,7 @@ export async function toolNameFile(): Promise<string> {
 /** What tool-name.js exports, each from its file in shared/. */
 const TOOL_NAME_ENTRY = [
   'export { researchRoleOfToolName } from "../../../shared/research";',
-  'export { approvalPhrase, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
+  'export { approvalPhrase, knowShortenedToolNames, knowToolTitles, ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk, shareWords } from "../../../shared/tool-name";',
   'export { desktopStepEnding } from "../../../shared/desktop-step";',
   'export { appName } from "../../../shared/app-name";',
   'export { eventName, eventWords } from "../../../shared/event-name";',
