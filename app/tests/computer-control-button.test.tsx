@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -349,14 +350,16 @@ test("both controls stay disabled while the current browser action drains", asyn
 
 /**
  * A Bot using its computer marks the button and never opens the Computer: opening it by itself
- * took the conversation away from the person reading it, during the very first task too. The mark
- * ends when the Bot has been quiet for a while, or when its last call is taken back (refused, so
- * nothing happened).
+ * took the conversation away from the person reading it, during the very first task too. Against a
+ * server that doesn't say whether its computer is in use (no `activity`, as here), the mark ends when
+ * the Bot has been quiet for a while, or when its last call is taken back (refused, so nothing
+ * happened). Where the server says, it ends the mark (./computer-in-use-dot.test.tsx).
  */
 test("a Bot using its computer marks the button and never opens the Computer", async () => {
   server();
   const { reportComputerActivity, withdrawComputerActivity, QUIET_GAP_MS } =
     await import("@/lib/copilot/computer-activity");
+  const { queryClient } = await import("@/query-client");
   function Chat() {
     const [open, setOpen] = useState(false);
     return (
@@ -370,8 +373,19 @@ test("a Bot using its computer marks the button and never opens the Computer", a
       </>
     );
   }
-  const view = render(<Chat />);
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <Chat />
+    </QueryClientProvider>,
+  );
   await view.findByRole("button", { name: "Open Computer" });
+  // The server's first read of the computer has answered: nothing uses it.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(["computers", "status", "in-use"])
+        ?.dataUpdatedAt,
+    ).toBeGreaterThan(0),
+  );
   expect(view.queryByRole("img", { name: "In use" })).toBeNull();
 
   // Another Bot's computer is not this one.
@@ -409,5 +423,6 @@ test("a Bot using its computer marks the button and never opens the Computer", a
     expect(view.queryByRole("img", { name: "In use" })).toBeNull();
   } finally {
     jest.useRealTimers();
+    queryClient.clear();
   }
 });

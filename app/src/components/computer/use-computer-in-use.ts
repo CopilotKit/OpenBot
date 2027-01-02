@@ -28,9 +28,14 @@ type Reached = { at: number; announcement: number };
  * the status after that call decides from then on. A call taken back (refused, so nothing happened) ends the mark
  * if it was the last one. A server that sends no `computers` hint is read again a quiet gap after the last call,
  * so the mark never stays on for good.
+ *
+ * A SERVER THAT DOESN'T SAY (no `activity` in its status, as before it did) leaves the mark to this browser's own
+ * calls, as it always was: on with each, and off a quiet gap after the last.
  */
 export function useComputerInUse(botId: string | undefined): boolean {
   const [reached, setReached] = useState<Reached | null>(null);
+  /** Lit by this browser's calls alone, for a server that doesn't say: off a quiet gap after the last. */
+  const [quietLit, setQuietLit] = useState(false);
   const status = useQuery({
     ...computerStatusQueryOptions(botId ?? ""),
     enabled: Boolean(botId),
@@ -40,24 +45,38 @@ export function useComputerInUse(botId: string | undefined): boolean {
 
   useEffect(() => {
     setReached(null);
+    setQuietLit(false);
     if (!botId) return;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let latest: number | null = null;
     const stopActivity = onComputerActivity((activity) => {
       if (activity.botId !== botId) return;
+      latest = activity.announcement;
       setReached({ at: Date.now(), announcement: activity.announcement });
+      setQuietLit(true);
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        latest = null;
+        setQuietLit(false);
+      }, QUIET_GAP_MS);
     });
     const stopWithdrawals = onComputerActivityWithdrawn((withdrawal) => {
-      if (withdrawal.botId !== botId) return;
-      setReached((last) =>
-        last?.announcement === withdrawal.announcement ? null : last,
-      );
+      if (withdrawal.botId !== botId || latest !== withdrawal.announcement)
+        return;
+      clearTimeout(quiet);
+      latest = null;
+      setQuietLit(false);
+      setReached(null);
     });
     return () => {
+      clearTimeout(quiet);
       stopActivity();
       stopWithdrawals();
     };
   }, [botId]);
 
   if (!botId) return false;
+  if (!status.data?.activity) return quietLit;
   if (computerStanding(status.data) === "in-use") return true;
   // Lit by this browser's own call until a read of the status taken after it answers, or is refused.
   const answeredAt = Math.max(status.dataUpdatedAt, status.errorUpdatedAt);
