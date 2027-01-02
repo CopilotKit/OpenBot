@@ -44,6 +44,7 @@ import {
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
+import { JobEnded, type JobEndedView } from "@/components/main-chat/job-ended";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -170,12 +171,15 @@ export function ConversationView({
   finish,
   transcriptLabel,
   jobStoppedByYou,
+  jobEnded,
 }: {
   /**
    * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
    * (`JobStoppedByYou`). Redesign only.
    */
   jobStoppedByYou?: boolean;
+  /** How this conversation's job ended, drawn at the end of its transcript (`JobEnded`). */
+  jobEnded?: JobEndedView;
   /**
    * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
    * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
@@ -1210,6 +1214,9 @@ export function ConversationView({
                   ? { onStopResume }
                   : {})}
                 working={working}
+                {...(jobEnded && !busy
+                  ? { closing: <JobEnded view={jobEnded} /> }
+                  : {})}
                 reconnecting={reconnecting}
                 {...(modelFallbacks ? { modelFallbacks } : {})}
                 {...(partsNotLoaded ? { partsNotLoaded } : {})}

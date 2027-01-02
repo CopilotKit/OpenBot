@@ -223,6 +223,8 @@ export function ToolLine({
 
   const text = (
     <span
+      // How a step that never finished ended, for what reads the line: "stopped" or "interrupted".
+      data-cut-off={interrupted ? cutOffWord : undefined}
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
         running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}

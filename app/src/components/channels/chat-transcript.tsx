@@ -65,9 +65,11 @@ import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import {
+  askStoppedByYou,
   CutOffWordContext,
   cutOffSentence,
   JobStoppedByYou,
+  STOPPED_ASK_SENTENCE,
   useCutOffWord,
 } from "@/components/channels/cut-off-word";
 import {
@@ -534,6 +536,10 @@ type ChatTranscriptProps = {
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * What closes the conversation, under the last thing said: how its job ended (`JobEnded`).
+   */
+  closing?: React.ReactNode;
   /**
    * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
    * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
@@ -3650,12 +3656,17 @@ export function ServerToolLine({
   // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
   const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
-  const interrupted = cutOffStep(result) || desktop === "unknown";
+  // An ask put to the person that their Stop ended unanswered: named as done, and said Stopped.
+  const askStopped = askStoppedByYou(name, result, cutOffWord);
+  const interrupted = cutOffStep(result) || desktop === "unknown" || askStopped;
   // Waiting for its computer to start: what was asked, not done yet ("Open program, not done yet").
   const starting = desktop === "starting";
   // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
   const held = heldForCheck(result);
-  const named = readToolName(name, running || interrupted || held);
+  const named = readToolName(
+    name,
+    running || (interrupted && !askStopped) || held,
+  );
   const role = researchRoleOfCall(name);
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
@@ -3748,23 +3759,25 @@ export function ServerToolLine({
   const shown =
     name === SHOW_APP_ACCESS_TOOL || folderRefusal !== undefined
       ? undefined
-      : interrupted
-        ? // What the Bot was told is for the Bot. The person is told what happened.
-          cutOffSentence(cutOffWord)
-        : held
-          ? HELD_FOR_CHECK_SENTENCE
-          : unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : refused && body
-              ? outcomeForPerson(body)
-              : answersTheModel(name)
-                ? // Written for the model. A tool search opens to the tools it found, in words.
-                  name === SEARCH_TOOLS
-                  ? foundToolsInWords(answer)
-                  : undefined
-                : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
-                  // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
-                  ownStepBody(name, folderStepBody(name, body));
+      : askStopped
+        ? STOPPED_ASK_SENTENCE
+        : interrupted
+          ? // What the Bot was told is for the Bot. The person is told what happened.
+            cutOffSentence(cutOffWord)
+          : held
+            ? HELD_FOR_CHECK_SENTENCE
+            : unoffered
+              ? UNOFFERED_TOOL_SENTENCE
+              : refused && body
+                ? outcomeForPerson(body)
+                : answersTheModel(name)
+                  ? // Written for the model. A tool search opens to the tools it found, in words.
+                    name === SEARCH_TOOLS
+                    ? foundToolsInWords(answer)
+                    : undefined
+                  : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                    // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                    ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -4242,6 +4255,7 @@ export function ChatTranscript({
   stoppedDismissed = false,
   onDismissStopped,
   working,
+  closing,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
   partsNotLoaded = NO_PARTS_NOT_LOADED,
@@ -5657,6 +5671,7 @@ export function ChatTranscript({
                           />
                         ) : null}
                         {working}
+                        {closing}
                         {queued.map((message, at) => (
                           <Queued
                             attachments={message.attachments}

@@ -1,8 +1,14 @@
+import {
+  JOB_COULD_NOT_FINISH_WORD,
+  JOB_DONE_WORD,
+  JOB_STOPPED_WORD,
+} from "@openbot/shared/job-end-words";
 import { queryOptions } from "@tanstack/react-query";
 import type {
   Reaction,
   RunStopReason,
   Task,
+  TaskEnding,
   TaskJobState,
   TaskSuccessRecord,
   TaskTurn,
@@ -115,6 +121,11 @@ export type BotTask = {
   runNumber?: number;
   /** What it was handed out to achieve, and the limit OpenBot holds it to. See `TaskSuccessRecord`. */
   successRecord?: TaskSuccessRecord | null;
+  /**
+   * The line its job ended on, as OpenBot said it in its conversation: a notice that conversation's
+   * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
+   */
+  ending?: TaskEnding | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -383,7 +394,7 @@ export function couldNotFinish(failure: string | null): string {
  * A task that couldn't finish, in a word or two: what its card in the conversation says, and its
  * row on the Needs you board, so the two never name one state twice.
  */
-export const TASK_FAILED_LABEL = "Couldn't finish";
+export const TASK_FAILED_LABEL = JOB_COULD_NOT_FINISH_WORD;
 
 /**
  * Why a task couldn't finish, as a line of its own after a status that already says so: a
@@ -489,6 +500,81 @@ export function jobKeepsItsBotDriving(
   return !task || jobUnderWay(task);
 }
 
+/**
+ * HOW A JOB ENDED, BY THE ONE RULE EVERY PLACE THAT SHOWS A JOB READS: done, stopped by the person,
+ * stopped by OpenBot (a reply carries it on), or couldn't finish. Null while it is under way
+ * (`jobUnderWay`), and for no job. Read by the job's state where the server says one this app
+ * knows, else by its status, as an older server says it. The job's subthread, its row under the
+ * reply that handed it out, its card, and the sidebar's For review all read this, so no place says
+ * a job is still going that another says has ended (staging 1.5, build 347: a job the person stopped
+ * said nothing in its subthread, nothing beside its row in the main chat, and sat in For review).
+ */
+export type JobEnd = "done" | "stopped" | "stopped_short" | "failed";
+
+export function jobEnded(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+      }
+    | null
+    | undefined,
+): JobEnd | null {
+  if (!task || jobUnderWay(task)) return null;
+  switch (jobStateOf(task)) {
+    case "succeeded":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return stoppedByYou(task) ? "stopped" : "stopped_short";
+    case undefined:
+      break;
+    default:
+      return null;
+  }
+  if (task.status === "failed")
+    return stoppedByYou(task) ? "stopped" : "failed";
+  if (task.status === "ready_for_review" || task.status === "resolved")
+    return "done";
+  if (stoppedByOpenBot(task)) return "stopped_short";
+  return null;
+}
+
+/**
+ * How a job ended, in a word or two, as every place that shows an ended job says it: Done, Stopped,
+ * Couldn't finish, or why OpenBot stopped it (`taskStateLabel`). Null while it is under way.
+ */
+export function jobEndedLabel(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+        stopReason?: RunStopReason | null;
+      }
+    | null
+    | undefined,
+): string | null {
+  switch (jobEnded(task)) {
+    case "done":
+      return TASK_DONE_LABEL;
+    case "stopped":
+      return TASK_STOPPED_LABEL;
+    case "stopped_short":
+      return (
+        (task?.status
+          ? taskStateLabel({ ...task, status: task.status })
+          : null) ?? TASK_STOPPED_LABEL
+      );
+    case "failed":
+      return TASK_FAILED_LABEL;
+    default:
+      return null;
+  }
+}
+
 /** The limit a task's success record holds it to, as its label; nothing for no limit. */
 const SUCCESS_LIMIT_LABEL: Partial<Record<string, string>> = {
   read_only: "Read only",
@@ -530,10 +616,10 @@ export function successLine(
  * A finished task's status in a word, on its card and on its row under Done on a Bot's Activity
  * page. One name for one state: a row under Done never reads "Ready for review".
  */
-export const TASK_DONE_LABEL = "Done";
+export const TASK_DONE_LABEL = JOB_DONE_WORD;
 
 /** A stopped task's status in a word, on its card and on every row that lists it. */
-export const TASK_STOPPED_LABEL = "Stopped";
+export const TASK_STOPPED_LABEL = JOB_STOPPED_WORD;
 
 /**
  * What a task OpenBot stopped says after its status, when the server gave no sentence of its own:
