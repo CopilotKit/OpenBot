@@ -5,7 +5,7 @@ import {
   getConnection,
 } from "./api/generated/connections/connections";
 import { type ConnectSteps, confirmOrRead } from "./connect-app";
-import { openSignIn } from "./sign-in-browser";
+import { openConnect } from "./sign-in-browser";
 
 /**
  * Connecting an account from the phone, with the steps that need one (src/connect-app.ts `connectAccount`): the
@@ -36,6 +36,6 @@ export function confirmed(appId: string) {
 /** The steps `connectAccount` takes on a phone. */
 export const PHONE_CONNECT: ConnectSteps = {
   start: (id, body) => connectApp(ORGANIZATION_ID, ME, id, body),
-  open: (url, returnTo) => openSignIn(url, returnTo),
+  open: openConnect,
   confirm: confirmed,
 };
