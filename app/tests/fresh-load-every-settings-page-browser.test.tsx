@@ -170,8 +170,9 @@ function settingsPages(): { file: string; address: string }[] {
 
 const PAGES = settingsPages();
 
-/** The four staging named first, for the screenshots. */
+/** Pages named for the screenshots, including the full-width editor. */
 const SHOWN = [
+  "/admin/components/new",
   "/settings/every-bot",
   "/settings/account-access",
   "/settings/billing",
@@ -506,6 +507,19 @@ describe.skipIf(!asked)(
           expect(reads.some((path) => path.endsWith("/app-directory"))).toBe(
             false,
           );
+        }
+        if (address === "/admin/components/new") {
+          expect(loaded.back).toEqual({
+            to: "/admin/components",
+            label: "UI components",
+          });
+          await expectSettled(() =>
+            page.evaluate(
+              () =>
+                document.activeElement ===
+                document.querySelector("h1[data-slot=page-title]"),
+            ),
+          ).toBe(true);
         }
         // Billing's pages, by name (seen landing on Organization): they light Billing, and go back to it.
         if (BILLING_PAGES.includes(address)) {
