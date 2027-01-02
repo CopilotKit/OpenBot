@@ -5871,7 +5871,13 @@ export function ChannelChat({
    * Try again that would be turned away.
    */
   const lastShown = transcript.at(-1);
-  const failedBeforeWork =
+  /*
+   * A turn that failed where sending again would otherwise be offered: not one the person stopped,
+   * one cut off or left after a decision (Continue), one that goes on by itself at a usage limit's
+   * reset, one whose failure says sending again can't go until somebody changes something
+   * (`sendsAgain`), nor one just turned away as sent already.
+   */
+  const failedToSendAgain =
     shownEnding !== null &&
     turnsInFlight === 0 &&
     unsentTurn === null &&
@@ -5884,7 +5890,9 @@ export function ChannelChat({
     shownEnding.message !== NOT_SENT_AGAIN &&
     shownEnding.resumesAt === undefined &&
     !carriesOn(shownEnding.message) &&
-    sendsAgain(shownEnding) &&
+    sendsAgain(shownEnding);
+  const failedBeforeWork =
+    failedToSendAgain &&
     lastShown !== undefined &&
     typedHere(lastShown) &&
     lastShown.id === ask &&
@@ -5895,6 +5903,19 @@ export function ChannelChat({
     failedBeforeWork !== null && !shownEnding?.mayHaveStarted
       ? failedBeforeWork
       : null;
+  /*
+   * A FAILED TURN THAT MAY HAVE STARTED ON THE WORK SAYS TO CHECK, WHEREVER ITS WORK IS ON SCREEN.
+   * Decided by the run's own events (`mayHaveStarted`: a step, a tool call, reasoning, any output
+   * after it began, heard live or in its replay after a reload), never by what is last on screen.
+   * SEEN IN REAL USE: a stock AG-UI Bot ran a step ("Look up order") and then failed; the step sat
+   * after the message, so the notice kept the server's "Send your message again to try again." and
+   * never said to check, live and after a reload. Sent again, a task that had started would run
+   * twice.
+   */
+  const checkFirst =
+    failedToSendAgain &&
+    failedTurn === null &&
+    (shownEnding?.mayHaveStarted === true || failedBeforeWork !== null);
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -6016,7 +6037,7 @@ export function ChannelChat({
       ? null
       : triesAgain !== null
         ? endingSaying(shownEnding, withoutSendAgain(shownEnding.message))
-        : failedBeforeWork !== null
+        : checkFirst
           ? endingSaying(
               shownEnding,
               `${withoutSendAgain(shownEnding.message)} ${MAY_HAVE_STARTED}`,
