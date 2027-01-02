@@ -47,6 +47,11 @@ import { fedBy, tellHint } from "./hinted";
  * and `readsFor` of every hint kind), never a list of its own. Only what is on screen is read, in the
  * background lane (`RESYNC_READ`), once per reconnect, a random moment after it (`resyncDelayMs`), since
  * a deploy brings every tab back at once.
+ *
+ * FOUND IN REVIEW (1 Jan 2027): the socket's first opening is a window too. A read answered before the
+ * socket was live, or under way as it opened, may hold what changed before it and was never told. So
+ * the first opening reads again, the same way, only what was asked before the socket was live
+ * (`askedBefore`); on a page whose reads start once the socket is live, nothing.
  */
 
 /** Marks a read asked for by a resync: it goes out after what the screen asks for itself. */
@@ -71,8 +76,7 @@ const ROSTER = channelKeys.list();
 /** Every read the conversation events socket keeps current, by the keys its handler patches. */
 export function keptBySocket(query: Pick<Query, "queryKey" | "meta">): boolean {
   const key = query.queryKey;
-  if (partialMatchKey(key, ROSTER) && key.length === ROSTER.length)
-    return false;
+  if (isRoster(query)) return false;
   if (ROW_LISTS.some((list) => partialMatchKey(key, list))) return true;
   if (partialMatchKey(key, channelKeys.details())) return true;
   // A shared conversation's transcript, read again on each of its turn frames.
@@ -90,25 +94,132 @@ export function keptBySocket(query: Pick<Query, "queryKey" | "meta">): boolean {
   );
 }
 
-/**
- * Read again what the socket keeps current, since anything said while it was down was never heard.
- * What is on screen is read once, in the background lane, a read already under way kept; the rest is
- * marked stale and read when it is next shown. The roster reads its first page alone, settling the
- * rows it said were busy. Whatever listens for hints is told every kind was missed.
+/*
+ * WHEN EACH READ WAS ASKED, AGAINST WHEN THE SOCKET WAS LIVE.
+ *
+ * A read's answer holds what the server knew as it answered, and the socket tells only what changes
+ * after it is live (its `open`: this socket has no ready message). So a read asked before the socket
+ * was live may hold a picture older than the first thing the socket tells, with what changed between
+ * never told at all; a read asked after it can't. That is so even for a read answered after the
+ * socket opened: it may have been answered from before. TanStack Query keeps only when a read was
+ * answered (`dataUpdatedAt`), so when each was asked is noted here, from the cache's own word that a
+ * read started (its `fetch` action), counted in order rather than timed.
  */
-export function resync(queryClient: QueryClient): Promise<unknown> {
+
+/** Reads started so far, in every cache watched: the order, never a clock. */
+let readsStarted = 0;
+/** Where in that order each read's latest whole read started. */
+const startedAt = new WeakMap<Query, number>();
+
+/**
+ * Notes where in the order each of this cache's reads starts, from now until the returned function is
+ * called. A next page's read (`fetchMore`) reads only that page, so it is not noted: the pages held
+ * before it are as old as they were.
+ */
+export function noteReadStarts(queryClient: QueryClient): () => void {
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "fetch") return;
+    const meta = event.action.meta as { fetchMore?: unknown } | undefined;
+    if (meta?.fetchMore !== undefined) return;
+    readsStarted += 1;
+    startedAt.set(event.query, readsStarted);
+  });
+}
+
+/** Where in the order of reads started the socket is live now. */
+export function liveNow(): number {
+  return readsStarted;
+}
+
+/**
+ * Whether a read the socket keeps current may hold what is older than the socket being live (`live`):
+ * its latest whole read started no later than that, or started where it wasn't watched.
+ */
+function askedBefore(query: Query, live: number): boolean {
+  // A read never asked (one waiting to be enabled) holds nothing that could be old.
+  const holds =
+    query.state.dataUpdatedAt > 0 || query.state.fetchStatus === "fetching";
+  return holds && (startedAt.get(query) ?? 0) <= live;
+}
+
+/** The roster itself, or anything else the socket keeps current, read before the socket was live. */
+function staleSince(live: number) {
+  return (query: Query) =>
+    (isRoster(query) || keptBySocket(query)) && askedBefore(query, live);
+}
+
+function isRoster(query: Pick<Query, "queryKey">): boolean {
+  const key = query.queryKey;
+  return partialMatchKey(key, ROSTER) && key.length === ROSTER.length;
+}
+
+/** Whether anything the socket keeps current was read before it was live (`live`). */
+export function readBeforeLive(
+  queryClient: QueryClient,
+  live: number,
+): boolean {
+  return (
+    queryClient.getQueryCache().findAll({ predicate: staleSince(live) })
+      .length > 0
+  );
+}
+
+/**
+ * Read again what the socket keeps current and was read before it was live (`live`: `liveNow` as it
+ * opened, or as the server said it may have missed something), since what changed before then was
+ * never heard. A read asked after is left alone: it already holds what the socket was live for.
+ *
+ * What is on screen is read once, in the background lane; the rest is marked stale and read when it
+ * is next shown. A read still under way, asked before, is read again once it is answered, as its
+ * answer may be as old as its asking. The roster reads its first page alone, settling the rows it
+ * said were busy. After a reconnect (`missed`), whatever listens for hints is told every kind was
+ * missed.
+ */
+export function resync(
+  queryClient: QueryClient,
+  live: number,
+  { missed }: { missed: boolean },
+): Promise<unknown> {
   // The read's lane rides with the fetch it asks for (`fetchMeta`), as a next page's `fetchMore` does.
   const options = {
     cancelRefetch: false,
     meta: RESYNC_READ,
   } as RefetchOptions;
-  const read = Promise.all([
-    refreshRoster(queryClient, { settleBusy: true }),
+  const stale = staleSince(live);
+  const cache = queryClient.getQueryCache();
+  const reads: Promise<unknown>[] = [];
+  const roster = cache.findAll({ predicate: isRoster });
+  if (roster.some((query) => askedBefore(query, live)))
+    reads.push(refreshRoster(queryClient, { settleBusy: true }));
+  const underWay = cache.findAll({
+    predicate: (query) => keptBySocket(query) && askedBefore(query, live),
+    fetchStatus: "fetching",
+  });
+  reads.push(
     queryClient.invalidateQueries(
-      { predicate: keptBySocket, refetchType: "active" },
+      {
+        predicate: (query) =>
+          !isRoster(query) &&
+          stale(query) &&
+          query.state.fetchStatus !== "fetching",
+        refetchType: "active",
+      },
       options,
     ),
-  ]);
-  tellHint({ changed: missedHintKinds() });
-  return read;
+  );
+  for (const query of underWay)
+    reads.push(
+      (query.promise ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(() =>
+          askedBefore(query, live)
+            ? queryClient.invalidateQueries(
+                { predicate: (one) => one === query, refetchType: "active" },
+                options,
+              )
+            : undefined,
+        ),
+    );
+  if (missed) tellHint({ changed: missedHintKinds() });
+  return Promise.all(reads);
 }

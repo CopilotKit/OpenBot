@@ -31,7 +31,13 @@ import {
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
-import { resync, resyncDelayMs } from "@/lib/live/resync";
+import {
+  liveNow,
+  noteReadStarts,
+  readBeforeLive,
+  resync,
+  resyncDelayMs,
+} from "@/lib/live/resync";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
 import { nudgeMoment } from "@/lib/notices";
@@ -1095,22 +1101,30 @@ export function useChannelEvents() {
       }, retryLater);
     };
 
+    /** Where in the order of reads started the socket was last live (`liveNow`). */
+    let live = 0;
+    /** Whether the read waiting follows a reconnect or the server's resync, not the first opening. */
+    let missed = false;
     /**
-     * After a reconnect or the server's resync, nothing said while the socket wasn't heard was heard:
-     * everything it keeps current is read again (`lib/live/resync.ts`), an artifact open on screen
-     * with it. Not on the first opening, which follows the page's own first reads.
+     * Nothing said while the socket wasn't live was heard: everything it keeps current that was read
+     * before it was live is read again (`lib/live/resync.ts`). After a reconnect or the server's resync,
+     * an artifact open on screen is read again with it, and the hint listeners are told.
      */
     const readAgain = () => {
       readTimer = undefined;
-      resyncArtifacts();
-      void resync(queryClient);
+      if (missed) resyncArtifacts();
+      void resync(queryClient, live, { missed });
+      missed = false;
     };
     /**
      * That read, after a random moment (`resyncDelayMs`): what every open tab does at once, after a
      * deploy or a resync, is spread out rather than sent together. One wait at a time, so a socket that
-     * drops and comes back again before it reads reads once.
+     * drops and comes back again before it reads, or does so before its first opening's read, reads
+     * once, as of the latest time it was live.
      */
-    const readAgainSoon = () => {
+    const readAgainSoon = (after: { missed: boolean }) => {
+      live = liveNow();
+      missed ||= after.missed;
       if (readTimer !== undefined) return;
       readTimer = window.setTimeout(readAgain, resyncDelayMs());
     };
@@ -1145,11 +1159,17 @@ export function useChannelEvents() {
          */
         forgetHeardBusy();
         /*
-         * Recover events missed while the socket was disconnected, after a random moment, since a
-         * deploy brings every tab back. Not on the first opening: the page's own reads, asked as it
-         * loads, are the read afresh, and reading them again as the socket opens read everything twice.
+         * Recover events missed while the socket was not live, after a random moment, since a deploy
+         * brings every tab back. On the first opening, only if something was read before it: a page
+         * whose reads start once the socket is live reads nothing again. An artifact open on screen
+         * reads again as it always has.
          */
-        if (wasOpen) readAgainSoon();
+        if (wasOpen) readAgainSoon({ missed: true });
+        else {
+          resyncArtifacts();
+          if (readBeforeLive(queryClient, liveNow()))
+            readAgainSoon({ missed: false });
+        }
         wasOpen = true;
       };
 
@@ -1193,7 +1213,7 @@ export function useChannelEvents() {
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
           // The server may have missed telling what changed, hints among it.
-          readAgainSoon();
+          readAgainSoon({ missed: true });
           return;
         }
 
@@ -1324,10 +1344,13 @@ export function useChannelEvents() {
       };
     };
 
+    // Noted before the socket is asked for, so a read asked once it is live is known to be (`resync`).
+    const stopNoting = noteReadStarts(queryClient);
     connect();
 
     return () => {
       stopped = true;
+      stopNoting();
       stopWaiting?.();
       stopTellingView?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);

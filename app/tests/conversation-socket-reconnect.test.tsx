@@ -12,6 +12,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
   reconnectDelayMs,
@@ -118,6 +119,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  reading = true;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -128,9 +130,29 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/**
+ * Whether the tabs read their conversations yet. Held back until their sockets are live, the first
+ * opening reads nothing again (`lib/live/resync.ts`), so what is measured is the reconnect alone.
+ */
+let reading = true;
+const readingListeners = new Set<() => void>();
+const onReading = (listener: () => void) => {
+  readingListeners.add(listener);
+  return () => {
+    readingListeners.delete(listener);
+  };
+};
+function startReading() {
+  reading = true;
+  act(() => {
+    for (const listener of readingListeners) listener();
+  });
+}
+
 function Tab() {
   useChannelEvents();
-  useInfiniteQuery(channelListQueryOptions());
+  const on = useSyncExternalStore(onReading, () => reading);
+  useInfiniteQuery({ ...channelListQueryOptions(), enabled: on });
   return null;
 }
 
@@ -147,6 +169,7 @@ function busiestSlot(values: number[], width: number): number {
 test("after a deploy, the tabs it dropped reconnect and read their conversations spread over time, not all at once", async () => {
   ServerSocket.opened = [];
   listReads = 0;
+  reading = false;
   const clients = Array.from(
     { length: TABS },
     () =>
@@ -175,10 +198,12 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
   act(() => {
     for (const socket of first) socket.onopen?.(new Event("open"));
   });
-  // Each tab reads as it loads, and not again as its socket first opens.
+  // Each tab reads as it loads, once its socket is live, and not again for its first opening.
+  startReading();
   await waitFor(() => expect(listReads).toBe(TABS));
   await act(settleReactWork);
   expect(listReads).toBe(TABS);
+  expect(waits.filter((wait) => wait.name === "readAgain")).toEqual([]);
 
   // The deploy: every socket closes in the same moment.
   waits = [];

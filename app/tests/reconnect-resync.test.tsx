@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   type InvalidateQueryFilters,
-  QueryClient,
   QueryClientProvider,
   type QueryKey,
   useInfiniteQuery,
@@ -14,6 +13,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, within } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import {
   channelKeys,
   subthreadListInfiniteQueryOptions,
@@ -22,23 +22,29 @@ import {
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { REQUESTS_AT_ONCE } from "@/lib/client";
 import { missedHintKinds } from "@/lib/live/apply-hints";
-import { keptBySocket, RESYNC_READ, RESYNC_SPREAD_MS } from "@/lib/live/resync";
+import { keptBySocket, RESYNC_SPREAD_MS } from "@/lib/live/resync";
 import { taskKeys } from "@/lib/tasks/queries";
+import { OpenBotQueryClient } from "@/query-client";
 import { CONVERSATIONS_PATH, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * WHAT WAS SAID WHILE THE SOCKET WAS DOWN SHOWS ONCE IT IS BACK, IN EVERY TAB, READ ONCE.
+ * WHAT WAS SAID WHILE THE SOCKET WASN'T LIVE SHOWS ONCE IT IS, IN EVERY TAB, READ ONCE.
  *
- * The server replays nothing a dropped socket missed (api/asyncapi.yaml). A take over and an archive
+ * The server replays nothing a socket wasn't live for (api/asyncapi.yaml). A take over and an archive
  * made while two tabs' sockets were down must still show in both: in the request dock's list of what
  * waits on the person, and in the list of subthreads. After each socket reopens, at a random moment,
  * what it keeps current on screen is read again once, in the background lane, within the page's cap
- * of requests at once; the first opening, which follows the page's own reads, reads nothing again.
+ * of requests at once.
  *
- * Driven through the real socket hook, the real list reads and their query caches, with only the
- * socket and the server stood in. The hook's waits (reconnecting, and the random moment before
- * reading again) are held by the test and run by hand, so nothing waits in real time.
+ * The first opening is a window too: a list answered before the socket was live, or still being
+ * answered as it opened, may hold what changed before it. So it is read again after the first opening
+ * as well; a page whose reads start once the socket is live reads nothing again.
+ *
+ * Driven through the real socket hook, the real list reads, the page's real query client (its lanes)
+ * and the page's real request limiter, with only the socket and the server stood in. The hook's waits
+ * (reconnecting, and the random moment before reading again) are held by the test and run by hand, so
+ * nothing waits in real time.
  */
 
 const NativeResponse = globalThis.Response;
@@ -101,16 +107,15 @@ const row = (one: Subthread) => ({
   archivedAt: one.archived ? "2026-12-31T09:00:00.000Z" : null,
 });
 
-/** Every read the server answered, requests in flight now and at most, and refusals for too many. */
-let reads = 0;
-/** What each read asked for. */
-let asked: string[] = [];
-/** The reads of the two lists, as opposed to what the socket's hook asks of the server for itself. */
-const listReads = () =>
-  asked.filter((path) => path.startsWith(`${CONVERSATIONS_PATH}?`)).length;
+/** A read of one of the two lists, and whether it went to the browser in the background lane. */
+type ListRead = { list: "waiting" | "subthreads"; low: boolean };
+let listReads: ListRead[] = [];
+/** Requests in flight now and at most, and refusals for too many. */
 let inFlight = 0;
 let mostInFlight = 0;
 let tooMany = 0;
+/** While set, the list of subthreads is answered from the moment it was asked, once this settles. */
+let holdSubthreads: Promise<void> | undefined;
 
 /** The hook's waits, held rather than run: a reconnect (`connect`) and the read after it (`readAgain`). */
 type Held = { name: string; ms: number; run: () => void };
@@ -121,15 +126,25 @@ let originalWebSocket: typeof WebSocket;
 type Globals = { WebSocket: typeof WebSocket };
 const globals = globalThis as unknown as Globals;
 
+const listOf = (url: URL): ListRead["list"] | undefined =>
+  url.pathname !== CONVERSATIONS_PATH
+    ? undefined
+    : url.searchParams.get("needsInput") === "true"
+      ? "waiting"
+      : url.searchParams.get("subthreads") === "true"
+        ? "subthreads"
+        : undefined;
+
+/** The server's answer, as it stands the moment it is asked. */
 function answer(url: URL): Response {
-  if (url.pathname !== CONVERSATIONS_PATH) return problem(404, "Not here.");
   const all = [...server.values()];
-  if (url.searchParams.get("needsInput") === "true")
+  const list = listOf(url);
+  if (list === "waiting")
     return NativeResponse.json({
       conversations: all.filter((one) => WAITING.includes(one.id)).map(row),
       nextCursor: null,
     });
-  if (url.searchParams.get("subthreads") === "true")
+  if (list === "subthreads")
     return NativeResponse.json({
       conversations: all.filter((one) => !one.archived).map(row),
       nextCursor: null,
@@ -143,7 +158,7 @@ beforeAll(() => {
   globals.WebSocket = ServerSocket;
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
-    async (input: Parameters<typeof fetch>[0]) => {
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(
         typeof input === "string"
           ? input
@@ -152,17 +167,21 @@ beforeAll(() => {
             : input.url,
         "http://localhost",
       );
-      reads += 1;
-      asked.push(`${url.pathname}?${url.searchParams}`);
+      const list = listOf(url);
+      if (list) listReads.push({ list, low: init?.priority === "low" });
       inFlight += 1;
       mostInFlight = Math.max(mostInFlight, inFlight);
       // The page's cap of requests at once, as a server refusing more would.
       const refused = inFlight > REQUESTS_AT_ONCE;
       if (refused) tooMany += 1;
+      const answered = refused
+        ? problem(429, "Too many requests.")
+        : answer(url);
       // Answered on a later turn, so the requests asked together are in flight together.
       await new Promise((resolve) => originalSetTimeout(resolve, 0));
+      if (list === "subthreads" && holdSubthreads) await holdSubthreads;
       inFlight -= 1;
-      return refused ? problem(429, "Too many requests.") : answer(url);
+      return answered;
     },
     { preconnect: () => undefined },
   ) as typeof fetch;
@@ -191,6 +210,7 @@ afterEach(() => {
   cleanup();
   held = [];
   ServerSocket.opened = [];
+  holdSubthreads = undefined;
 });
 
 afterAll(async () => {
@@ -201,9 +221,24 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** A tab on a Bot's main chat: the dock's list of what waits on the person, and the subthreads. */
-function Tab() {
-  useChannelEvents();
+/** Whether the tabs show their lists yet: held back, they are read only once asked to show. */
+let listsShown = true;
+const shownListeners = new Set<() => void>();
+function showLists() {
+  listsShown = true;
+  act(() => {
+    for (const listener of shownListeners) listener();
+  });
+}
+const onShown = (listener: () => void) => {
+  shownListeners.add(listener);
+  return () => {
+    shownListeners.delete(listener);
+  };
+};
+
+/** A Bot's main chat: the dock's list of what waits on the person, and the subthreads. */
+function Lists() {
   const waiting = useInfiniteQuery(waitingOnQueryOptions(LEDGER)).data;
   const subthreads = useInfiniteQuery(
     subthreadListInfiniteQueryOptions(LEDGER, undefined),
@@ -224,6 +259,13 @@ function Tab() {
   );
 }
 
+/** A tab: the app's one socket, and the chat's lists once they are shown. */
+function Tab() {
+  useChannelEvents();
+  const shown = useSyncExternalStore(onShown, () => listsShown);
+  return shown ? <Lists /> : null;
+}
+
 /** Let every read asked for answer, and what it draws be drawn. */
 async function settle() {
   for (let turn = 0; turn < 20; turn += 1)
@@ -239,21 +281,16 @@ async function runHeld(name: string) {
   await settle();
 }
 
+const readsAgainHeld = () => held.filter((wait) => wait.name === "readAgain");
+
 type OpenTab = {
   view: ReturnType<typeof render>;
-  client: QueryClient;
-  /** Every read the resync asked for in this tab, with the lane it asked in. */
-  resyncReads: unknown[];
+  client: OpenBotQueryClient;
 };
 
 function openTab(): OpenTab {
-  const client = new QueryClient({
+  const client = new OpenBotQueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
-  const resyncReads: unknown[] = [];
-  client.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "fetch")
-      resyncReads.push(event.action.meta);
   });
   const router = createRouter({
     routeTree: createRootRoute({
@@ -266,7 +303,7 @@ function openTab(): OpenTab {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const view = render(<RouterProvider router={router} />);
-  return { view, client, resyncReads };
+  return { view, client };
 }
 
 const driverOf = (tab: OpenTab, id: string) =>
@@ -280,32 +317,40 @@ const subthreadsOf = (tab: OpenTab) =>
     .queryAllByRole("listitem")
     .map((item) => item.getAttribute("aria-label"));
 
-function seed() {
+/** A fresh server, and the tabs' lists shown at once (`shown`) or only once asked to. */
+function seed({ shown }: { shown: boolean }) {
   server = new Map(
     ["sa", "sb", "sc"].map((id) => [
       id,
       { id, driver: "bot", run: 3, archived: false },
     ]),
   );
-  reads = 0;
-  asked = [];
+  listReads = [];
   inFlight = 0;
   mostInFlight = 0;
   tooMany = 0;
+  listsShown = shown;
 }
 
+const takeOver = (id: string) =>
+  server.set(id, { id, driver: "person", run: 4, archived: false });
+const archive = (id: string) =>
+  server.set(id, { id, driver: "bot", run: 3, archived: true });
+
 test("two tabs whose sockets dropped show a take over and an archive made meanwhile, reading no more than one load did", async () => {
-  seed();
+  // A load whose reads start once the socket is live: the first opening reads nothing again.
+  seed({ shown: false });
   const tabs = [openTab(), openTab()];
   await settle();
   const sockets = [...ServerSocket.opened];
   expect(sockets).toHaveLength(2);
   for (const socket of sockets) socket.open();
   await settle();
-  // The first opening reads nothing again: one load of each tab's two lists.
-  const load = reads;
-  expect(listReads()).toBe(4);
-  expect(held.filter((wait) => wait.name === "readAgain")).toEqual([]);
+  showLists();
+  await settle();
+  const load = listReads.length;
+  expect(load).toBe(4);
+  expect(readsAgainHeld()).toEqual([]);
   for (const tab of tabs) {
     expect(driverOf(tab, "sa")).toBe("bot");
     expect(subthreadsOf(tab)).toEqual(["sa", "sb", "sc"]);
@@ -313,8 +358,8 @@ test("two tabs whose sockets dropped show a take over and an archive made meanwh
 
   // Both sockets drop. Meanwhile the person takes sa over elsewhere and archives sc: no frame comes.
   for (const socket of sockets) socket.drop();
-  server.set("sa", { id: "sa", driver: "person", run: 4, archived: false });
-  server.set("sc", { id: "sc", driver: "bot", run: 3, archived: true });
+  takeOver("sa");
+  archive("sc");
 
   // Each tab reconnects. Nothing is read the moment it opens: after a random moment, within the spread.
   await runHeld("connect");
@@ -322,26 +367,86 @@ test("two tabs whose sockets dropped show a take over and an archive made meanwh
   expect(back).toHaveLength(2);
   for (const socket of back) socket.open();
   await settle();
-  expect(reads).toBe(load);
-  const waits = held.filter((wait) => wait.name === "readAgain");
+  expect(listReads).toHaveLength(load);
+  const waits = readsAgainHeld();
   expect(waits).toHaveLength(2);
   for (const wait of waits) {
     expect(wait.ms).toBeGreaterThanOrEqual(RESYNC_SPREAD_MS / 2);
     expect(wait.ms).toBeLessThanOrEqual(RESYNC_SPREAD_MS);
   }
-  for (const tab of tabs) tab.resyncReads.length = 0;
 
   await runHeld("readAgain");
   // Both tabs show what they missed, with nothing read by hand.
   for (const tab of tabs) {
     expect(driverOf(tab, "sa")).toBe("person");
     expect(subthreadsOf(tab)).toEqual(["sa", "sb"]);
-    // One read of each list on screen, each in the background lane.
-    expect(tab.resyncReads).toEqual([RESYNC_READ, RESYNC_READ]);
   }
-  expect(reads - load).toBeLessThanOrEqual(load);
+  // One read of each list on screen in each tab, each sent to the browser in the background lane.
+  const again = listReads.slice(load);
+  expect(again).toHaveLength(4);
+  expect(again.filter((read) => read.list === "subthreads")).toHaveLength(2);
+  expect(again.every((read) => read.low)).toBe(true);
+  expect(again.length).toBeLessThanOrEqual(load);
   expect(mostInFlight).toBeLessThanOrEqual(REQUESTS_AT_ONCE);
   expect(tooMany).toBe(0);
+});
+
+test("a take over made after the lists were answered but before the socket first opened shows once it has", async () => {
+  // The page's lists are read as it loads, before its socket is live.
+  seed({ shown: true });
+  const tab = openTab();
+  await settle();
+  expect(driverOf(tab, "sa")).toBe("bot");
+  const load = listReads.length;
+  expect(load).toBe(2);
+
+  // Between the lists' answer and the socket opening, sa is taken over: the socket never tells it.
+  takeOver("sa");
+  (ServerSocket.opened[0] as ServerSocket).open();
+  await settle();
+  expect(listReads).toHaveLength(load);
+  const waits = readsAgainHeld();
+  expect(waits).toHaveLength(1);
+  expect(waits[0]?.ms).toBeGreaterThanOrEqual(RESYNC_SPREAD_MS / 2);
+  expect(waits[0]?.ms).toBeLessThanOrEqual(RESYNC_SPREAD_MS);
+
+  await runHeld("readAgain");
+  expect(driverOf(tab, "sa")).toBe("person");
+  // Each list read again once, in the background lane.
+  const again = listReads.slice(load);
+  expect(again.map((read) => read.list).sort()).toEqual([
+    "subthreads",
+    "waiting",
+  ]);
+  expect(again.every((read) => read.low)).toBe(true);
+});
+
+test("a list still being answered as the socket first opens is read again once it is answered", async () => {
+  seed({ shown: true });
+  let release = () => {};
+  holdSubthreads = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tab = openTab();
+  await settle();
+  // The list of subthreads was asked, and its answer taken, before the socket was live.
+  expect(listReads.map((read) => read.list).sort()).toEqual([
+    "subthreads",
+    "waiting",
+  ]);
+  (ServerSocket.opened[0] as ServerSocket).open();
+  archive("sc");
+  await settle();
+  // The random moment passes while the answer is still on its way.
+  await runHeld("readAgain");
+
+  release();
+  await settle();
+  // The answer as it was asked, then the list read again once it came: sc is gone.
+  expect(subthreadsOf(tab)).toEqual(["sa", "sb"]);
+  const subthreadReads = listReads.filter((read) => read.list === "subthreads");
+  expect(subthreadReads).toHaveLength(2);
+  expect(subthreadReads[1]?.low).toBe(true);
 });
 
 /*
@@ -350,10 +455,11 @@ test("two tabs whose sockets dropped show a take over and an archive made meanwh
  * added for a new kind of frame can't leave its reads stale after a reconnect unnoticed.
  */
 test("every read a socket frame patches or marks stale is one a reconnect reads again", async () => {
-  seed();
+  seed({ shown: false });
   const tab = openTab();
   await settle();
   (ServerSocket.opened[0] as ServerSocket).open();
+  showLists();
   await settle();
   const written: QueryKey[] = [];
   const client = tab.client;
@@ -438,14 +544,16 @@ test("every read a socket frame patches or marks stale is one a reconnect reads 
   expect(unread).toEqual([]);
 });
 
-test("a socket that drops and comes back twice before it reads again reads once", async () => {
-  seed();
+test("a socket that drops and comes back twice before its first opening's read reads once", async () => {
+  // Lists read before the socket was live: its first opening will read them again.
+  seed({ shown: true });
   const tab = openTab();
   await settle();
   const first = ServerSocket.opened[0] as ServerSocket;
   first.open();
   await settle();
-  const load = reads;
+  const load = listReads.length;
+  expect(readsAgainHeld()).toHaveLength(1);
 
   first.drop();
   await runHeld("connect");
@@ -456,12 +564,11 @@ test("a socket that drops and comes back twice before it reads again reads once"
   const third = ServerSocket.opened[2] as ServerSocket;
   third.open();
   await settle();
-  expect(held.filter((wait) => wait.name === "readAgain")).toHaveLength(1);
+  expect(readsAgainHeld()).toHaveLength(1);
 
-  server.set("sa", { id: "sa", driver: "person", run: 4, archived: false });
-  tab.resyncReads.length = 0;
+  takeOver("sa");
   await runHeld("readAgain");
   expect(driverOf(tab, "sa")).toBe("person");
-  expect(reads - load).toBe(2);
-  expect(tab.resyncReads).toEqual([RESYNC_READ, RESYNC_READ]);
+  expect(listReads.length - load).toBe(2);
+  expect(listReads.slice(load).every((read) => read.low)).toBe(true);
 });

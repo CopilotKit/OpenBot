@@ -179,9 +179,24 @@ const globals = globalThis as unknown as Globals;
 let originalWebSocket: typeof WebSocket;
 let originalOrganization: string | undefined;
 let wasServer = true;
+let originalSetTimeout: typeof window.setTimeout;
+/** The socket's read after it opens (`readAgain`), held and run by the test, never in real time. */
+const readAgain: (() => void)[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://127.0.0.1:3010" });
+  originalSetTimeout = window.setTimeout;
+  window.setTimeout = ((
+    handler: TimerHandler,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (typeof handler === "function" && handler.name === "readAgain") {
+      readAgain.push(handler as () => void);
+      return 0;
+    }
+    return originalSetTimeout(handler, ms, ...rest);
+  }) as typeof window.setTimeout;
   originalWebSocket = globals.WebSocket;
   globals.WebSocket = ServerSocket;
   globalThis.fetch = serve;
@@ -218,6 +233,7 @@ afterAll(async () => {
     clearInterval: (id) => clearInterval(id as number),
   });
   environmentManager.setIsServer(() => wasServer);
+  window.setTimeout = originalSetTimeout;
   globalThis.fetch = originalFetch;
   globals.WebSocket = originalWebSocket;
   setCurrentOrganization(originalOrganization);
@@ -368,6 +384,16 @@ test("three short turns with the General Assistant read each task once, and the 
   await landed();
   // The conversation opens: each task it handed out is read once, however many parts draw it.
   expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
+  /*
+   * The socket's first opening reads again, once and after a random moment, whatever the socket keeps
+   * current that was asked before it was live (lib/live/resync.ts): the cards were read as the page
+   * drew, before the socket opened, so what changed between their answer and the opening was never
+   * told. Each card is read a second time, and no more.
+   */
+  expect(readAgain).toHaveLength(1);
+  for (const run of readAgain.splice(0)) act(() => run());
+  await landed();
+  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([2, 2, 2]);
 
   await shortTurn("What's 17 times 23?", "391.");
   await shortTurn("Which day is 4 July?", "A Sunday.");
@@ -422,9 +448,11 @@ test("three short turns with the General Assistant read each task once, and the 
     ).toBe("ready_for_review"),
   );
 
-  // The three finished tasks were not read again: nothing of theirs moved.
-  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
-  // The new one: its first read, and once at each edge of its own turn.
+  // The three finished tasks were not read again after the first opening: nothing of theirs moved.
+  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([2, 2, 2]);
+  // The new one: its first read, and once at each edge of its own turn. Asked once the socket was
+  // live, it is never read for the opening.
   expect(readsOf("t4")).toBeLessThanOrEqual(3);
-  expect(allReads()).toBeLessThanOrEqual(6);
+  expect(allReads()).toBeLessThanOrEqual(9);
+  expect(readAgain).toEqual([]);
 }, 30_000);
