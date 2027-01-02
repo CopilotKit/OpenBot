@@ -134,6 +134,10 @@
       "class": "read-here",
       "said": "your approval settings"
     },
+    "approval_team_connector_policies": {
+      "class": "read-here",
+      "said": "the connectors you made read-only for everyone"
+    },
     "approval_team_tool_permissions": {
       "class": "read-here",
       "said": "the app actions you set to ask or blocked for everyone"

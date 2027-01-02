@@ -1108,6 +1108,13 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         column("updated_by", "updatedBy"),
         time("updated_at", "updatedAt"),
     ];
+    const APPROVAL_TEAM_CONNECTOR_POLICIES: &[Column] = &[
+        column("app_id", "appId"),
+        column("read_only", "readOnly"),
+        column("blocked_groups", "blockedGroups"),
+        column("updated_by", "updatedBy"),
+        time("updated_at", "updatedAt"),
+    ];
     const APPROVAL_TEAM_TOOL_PERMISSIONS: &[Column] = &[
         column("tool_ref", "toolRef"),
         column("level", "level"),
@@ -1529,6 +1536,7 @@ fn columns(table: &str) -> Option<&'static [Column]> {
         "memory_sources" => Some(MEMORY_SOURCES),
         "import_reminders" => Some(IMPORT_REMINDERS),
         "approval_team_settings" => Some(APPROVAL_TEAM_SETTINGS),
+        "approval_team_connector_policies" => Some(APPROVAL_TEAM_CONNECTOR_POLICIES),
         "approval_team_tool_permissions" => Some(APPROVAL_TEAM_TOOL_PERMISSIONS),
         "approval_bot_skips" => Some(APPROVAL_BOT_SKIPS),
         "approval_conversation_skips" => Some(APPROVAL_CONVERSATION_SKIPS),
@@ -1709,8 +1717,11 @@ pub fn rows_query(table: &str, person: &str) -> Result<String, String> {
              where t.owner_user_id = {person} union select b.credential_id from \
              responsibility_source_bindings b where b.owner_user_id = {person})"
         ),
-        // The personal OpenBot's own settings for everyone: its one row, or its app actions.
-        "approval_team_settings" | "approval_team_tool_permissions" => "true".to_owned(),
+        // The personal OpenBot's own settings for everyone: its one row, its connectors, or its
+        // app actions.
+        "approval_team_settings"
+        | "approval_team_connector_policies"
+        | "approval_team_tool_permissions" => "true".to_owned(),
         _ => return Err(format!("{table} isn't read from the database")),
     };
     Ok(format!(
@@ -2770,6 +2781,37 @@ mod tests {
                 "id":"r1","ownerUserId":"ada","botId":"*","toolRef":"gmail/send","effect":"write",
                 "scope":"*","behaviour":"ask","revokedAt":null,
                 "createdAt":{"$date":"2026-11-02T10:00:00+00:00"}
+            }})
+        );
+    }
+
+    /// Every `read-here` table has the question that reads it and the columns its rows carry. The
+    /// move reads each of them, so one without either would stop every move.
+    #[test]
+    fn every_table_read_here_can_be_read() {
+        for table in read_here() {
+            if let Err(problem) = rows_query(table, "ada") {
+                panic!("{table}: {problem}");
+            }
+            if let Err(problem) = row_of(table, "{}") {
+                panic!("{table}: {problem}");
+            }
+        }
+    }
+
+    /// What was set for a whole connector goes along as it was saved.
+    #[test]
+    fn a_connector_limited_for_everyone_goes_with_the_move() {
+        let row = row_of(
+            "approval_team_connector_policies",
+            r#"{"organization_id":"default","app_id":"gmail","read_only":false,"blocked_groups":["delete","share"],"updated_by":"ada","updated_at":"2026-12-30T10:00:00+00:00"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            row,
+            json!({"t":"row","table":"approval_team_connector_policies","row":{
+                "appId":"gmail","readOnly":false,"blockedGroups":["delete","share"],
+                "updatedBy":"ada","updatedAt":{"$date":"2026-12-30T10:00:00+00:00"}
             }})
         );
     }

@@ -45,6 +45,9 @@ export const ListAppsQueryParams = zod.object({
     ),
 });
 
+export const listAppsResponseAppsItemToolsItemTitleMin = 1;
+export const listAppsResponseAppsItemToolsItemTitleMax = 200;
+
 export const listAppsResponseNextCursorMax = 4096;
 
 export const listAppsResponseNextCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -222,6 +225,14 @@ export const ListAppsResponse = zod.object({
                     .describe(
                       "The app's id and the action's name, joined by a slash. What a Bot is given.",
                     ),
+                  title: zod
+                    .string()
+                    .min(listAppsResponseAppsItemToolsItemTitleMin)
+                    .max(listAppsResponseAppsItemToolsItemTitleMax)
+                    .optional()
+                    .describe(
+                      "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+                    ),
                   description: zod
                     .string()
                     .describe("What the app says the action does."),
@@ -256,6 +267,27 @@ export const ListAppsResponse = zod.object({
                     .describe(
                       "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
                     ),
+                  group: zod
+                    .string()
+                    .describe(
+                      "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                    )
+                    .optional()
+                    .describe(
+                      "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+                    ),
+                  blockedByReadOnly: zod
+                    .boolean()
+                    .optional()
+                    .describe(
+                      "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+                    ),
+                  blockedByGroup: zod
+                    .boolean()
+                    .optional()
+                    .describe(
+                      "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+                    ),
                 })
                 .describe("One action an app offers."),
             )
@@ -280,6 +312,24 @@ export const ListAppsResponse = zod.object({
             )
             .describe(
               "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+            ),
+          organizationReadOnly: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+            ),
+          organizationBlockedGroups: zod
+            .array(
+              zod
+                .string()
+                .describe(
+                  "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+                ),
+            )
+            .optional()
+            .describe(
+              "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
             ),
         })
         .describe(
@@ -444,6 +494,9 @@ export const CreateAppBody = zod
       .describe("A server added by its address."),
   ])
   .describe("An entry of the app directory, or a server by its address.");
+
+export const createAppResponseToolsItemTitleMin = 1;
+export const createAppResponseToolsItemTitleMax = 200;
 
 export const CreateAppResponse = zod
   .object({
@@ -615,6 +668,14 @@ export const CreateAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(createAppResponseToolsItemTitleMin)
+              .max(createAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -649,6 +710,27 @@ export const CreateAppResponse = zod
               .describe(
                 "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
               ),
+            group: zod
+              .string()
+              .describe(
+                "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+              )
+              .optional()
+              .describe(
+                "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+              ),
+            blockedByReadOnly: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+              ),
+            blockedByGroup: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -673,6 +755,24 @@ export const CreateAppResponse = zod
       )
       .describe(
         "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+      ),
+    organizationReadOnly: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+      ),
+    organizationBlockedGroups: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+          ),
+      )
+      .optional()
+      .describe(
+        "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
       ),
   })
   .describe(
@@ -706,6 +806,9 @@ export const GetAppParams = zod.object({
       "The app's id, as listApps answers it. Percent-encode it in the path.",
     ),
 });
+
+export const getAppResponseToolsItemTitleMin = 1;
+export const getAppResponseToolsItemTitleMax = 200;
 
 export const GetAppResponse = zod
   .object({
@@ -877,6 +980,14 @@ export const GetAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(getAppResponseToolsItemTitleMin)
+              .max(getAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -911,6 +1022,27 @@ export const GetAppResponse = zod
               .describe(
                 "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
               ),
+            group: zod
+              .string()
+              .describe(
+                "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+              )
+              .optional()
+              .describe(
+                "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+              ),
+            blockedByReadOnly: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+              ),
+            blockedByGroup: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -935,6 +1067,24 @@ export const GetAppResponse = zod
       )
       .describe(
         "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+      ),
+    organizationReadOnly: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+      ),
+    organizationBlockedGroups: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+          ),
+      )
+      .optional()
+      .describe(
+        "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
       ),
   })
   .describe(
@@ -1109,6 +1259,9 @@ export const ReplaceAppBody = zod
     "Every field is optional on a server that is already at the id: an absent one keeps what the server has, so a change sends only what changes. Adding a server at a new id needs title and url, and takes who it is for (visibility) in the same write. Where the deployment doesn't say partialAppChanges, the server needs title and url every time.",
   );
 
+export const replaceAppResponseToolsItemTitleMin = 1;
+export const replaceAppResponseToolsItemTitleMax = 200;
+
 export const ReplaceAppResponse = zod
   .object({
     id: zod
@@ -1279,6 +1432,14 @@ export const ReplaceAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(replaceAppResponseToolsItemTitleMin)
+              .max(replaceAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -1313,6 +1474,27 @@ export const ReplaceAppResponse = zod
               .describe(
                 "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
               ),
+            group: zod
+              .string()
+              .describe(
+                "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+              )
+              .optional()
+              .describe(
+                "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+              ),
+            blockedByReadOnly: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+              ),
+            blockedByGroup: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1337,6 +1519,24 @@ export const ReplaceAppResponse = zod
       )
       .describe(
         "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+      ),
+    organizationReadOnly: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+      ),
+    organizationBlockedGroups: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+          ),
+      )
+      .optional()
+      .describe(
+        "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
       ),
   })
   .describe(
@@ -1413,6 +1613,9 @@ export const UpdateAppBody = zod
       ),
   })
   .describe("The changes to make. At least one.");
+
+export const updateAppResponseToolsItemTitleMin = 1;
+export const updateAppResponseToolsItemTitleMax = 200;
 
 export const UpdateAppResponse = zod
   .object({
@@ -1584,6 +1787,14 @@ export const UpdateAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(updateAppResponseToolsItemTitleMin)
+              .max(updateAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -1618,6 +1829,27 @@ export const UpdateAppResponse = zod
               .describe(
                 "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
               ),
+            group: zod
+              .string()
+              .describe(
+                "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+              )
+              .optional()
+              .describe(
+                "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+              ),
+            blockedByReadOnly: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+              ),
+            blockedByGroup: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -1642,6 +1874,24 @@ export const UpdateAppResponse = zod
       )
       .describe(
         "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+      ),
+    organizationReadOnly: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+      ),
+    organizationBlockedGroups: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+          ),
+      )
+      .optional()
+      .describe(
+        "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
       ),
   })
   .describe(
@@ -1757,6 +2007,9 @@ export const ListAppToolsQueryParams = zod.object({
     ),
 });
 
+export const listAppToolsResponseToolsItemTitleMin = 1;
+export const listAppToolsResponseToolsItemTitleMax = 200;
+
 export const listAppToolsResponseNextCursorMax = 4096;
 
 export const listAppToolsResponseNextCursorRegExp = new RegExp(
@@ -1776,6 +2029,14 @@ export const ListAppToolsResponse = zod.object({
             .string()
             .describe(
               "The app's id and the action's name, joined by a slash. What a Bot is given.",
+            ),
+          title: zod
+            .string()
+            .min(listAppToolsResponseToolsItemTitleMin)
+            .max(listAppToolsResponseToolsItemTitleMax)
+            .optional()
+            .describe(
+              "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
             ),
           description: zod
             .string()
@@ -1810,6 +2071,27 @@ export const ListAppToolsResponse = zod.object({
             .optional()
             .describe(
               "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
+            ),
+          group: zod
+            .string()
+            .describe(
+              "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+            )
+            .optional()
+            .describe(
+              "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+            ),
+          blockedByReadOnly: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+            ),
+          blockedByGroup: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
             ),
         })
         .describe("One action an app offers."),
@@ -1871,6 +2153,9 @@ export const RefreshAppHeader = zod.object({
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
+
+export const refreshAppResponseToolsItemTitleMin = 1;
+export const refreshAppResponseToolsItemTitleMax = 200;
 
 export const RefreshAppResponse = zod
   .object({
@@ -2042,6 +2327,14 @@ export const RefreshAppResponse = zod
               .describe(
                 "The app's id and the action's name, joined by a slash. What a Bot is given.",
               ),
+            title: zod
+              .string()
+              .min(refreshAppResponseToolsItemTitleMin)
+              .max(refreshAppResponseToolsItemTitleMax)
+              .optional()
+              .describe(
+                "The app's own title for the action, for people (\"Share calendar\"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.",
+              ),
             description: zod
               .string()
               .describe("What the app says the action does."),
@@ -2076,6 +2369,27 @@ export const RefreshAppResponse = zod
               .describe(
                 "What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions.",
               ),
+            group: zod
+              .string()
+              .describe(
+                "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+              )
+              .optional()
+              .describe(
+                "The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions.",
+              ),
+            blockedByReadOnly: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps.",
+              ),
+            blockedByGroup: zod
+              .boolean()
+              .optional()
+              .describe(
+                "Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off.",
+              ),
           })
           .describe("One action an app offers."),
       )
@@ -2100,6 +2414,24 @@ export const RefreshAppResponse = zod
       )
       .describe(
         "Actions Bots were given that the app no longer offers. Empty for a healthy app.",
+      ),
+    organizationReadOnly: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps.",
+      ),
+    organizationBlockedGroups: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "The kind of an app's action. read is an action confirmed to only read, and not marked as deleting anything. Every other action is a change: deleting, sending, sharing, publishing, payments, credentials (sign-in details) and security_settings where the server recognises it, and other_change for any change it doesn't. The kinds are the server's reading and can miss an action, so they help people pick actions; they never decide what a Bot may do. An app reads a value it doesn't know as other_change.",
+          ),
+      )
+      .optional()
+      .describe(
+        "The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off.",
       ),
   })
   .describe(

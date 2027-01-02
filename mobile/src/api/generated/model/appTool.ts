@@ -3,6 +3,7 @@
  */
 import type { AppToolEffect } from "./appToolEffect";
 import type { OrganizationToolPermissionLevelAnswer } from "./organizationToolPermissionLevelAnswer";
+import type { ToolActionGroup } from "./toolActionGroup";
 import type { ToolPermissionLevelAnswer } from "./toolPermissionLevelAnswer";
 
 /**
@@ -13,6 +14,12 @@ export interface AppTool {
   name: string;
   /** The app's id and the action's name, joined by a slash. What a Bot is given. */
   ref: string;
+  /**
+   * The app's own title for the action, for people ("Share calendar"). Show it in place of name where it is there. Missing when the app gives none, and from a server that doesn't keep titles; an app then makes one from name.
+   * @minLength 1
+   * @maxLength 200
+   */
+  title?: string;
   /** What the app says the action does. */
   description: string;
   /** Whether the action only reads or may change something. Anything not known to be a read is a write. */
@@ -25,4 +32,10 @@ export interface AppTool {
   permission?: ToolPermissionLevelAnswer;
   /** What an administrator set for this action for everybody (setOrganizationToolPermission): members_choose when they set nothing. Where it is anything else it applies whatever the person set, unless the person's own is stricter, and an app shows the person's choice as set by an administrator. Missing from a server without organization tool permissions. */
   organizationPermission?: OrganizationToolPermissionLevelAnswer;
+  /** The kind of action this is, by the server's own reading of the app's catalog, for picking actions to change together. Missing from a server that doesn't group actions. */
+  group?: ToolActionGroup;
+  /** Whether no Bot may use this action because an administrator made the app read-only for everybody (organizationReadOnly) and the action isn't a confirmed read. What was set for the action is kept and applies again when read-only is turned off. Missing from a server without read-only apps. */
+  blockedByReadOnly?: boolean;
+  /** Whether no Bot may use this action because an administrator turned its kind (group) off for everybody (organizationBlockedGroups). What was set for the action is kept and applies again when the kind is turned back on. Missing from a server without kinds turned off. */
+  blockedByGroup?: boolean;
 }

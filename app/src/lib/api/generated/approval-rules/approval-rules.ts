@@ -19,6 +19,11 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  AppNotFoundResponse,
+  ApplyOrganizationToolPermissionsHeaders,
+  ApplyOrganizationToolPermissionsRequest,
+  ApplyToolPermissionsHeaders,
+  ApplyToolPermissionsRequest,
   ApprovalRefusedResponse,
   ApprovalRule,
   ApprovalRuleChange,
@@ -32,6 +37,7 @@ import type {
   ApprovalRuleNotFoundResponse,
   ApprovalRulePage,
   ApprovalSettings,
+  ApprovalsForbiddenResponse,
   BatchCreateApprovalRulesHeaders,
   CreateApprovalRuleHeaders,
   DeleteApprovalRuleHeaders,
@@ -39,6 +45,7 @@ import type {
   IdempotencyConflictResponse,
   InvalidApprovalRuleDraftsResponse,
   InvalidRequestResponse,
+  InvalidToolPermissionsProposalResponse,
   ListApprovalRulesParams,
   ListOrganizationToolPermissionsParams,
   ModelFailedResponse,
@@ -47,11 +54,19 @@ import type {
   OrganizationNotFoundResponse,
   OrganizationToolPermission,
   OrganizationToolPermissionPage,
+  OrganizationToolPermissionsProposal,
   ReplayApprovalRulesHeaders,
+  ReviewOrganizationToolPermissionsHeaders,
+  ReviewToolPermissionsHeaders,
   ServerErrorResponse,
   SetOrganizationToolPermissionHeaders,
   SetOrganizationToolPermissionRequest,
   TooManyRequestsResponse,
+  ToolCatalogUnavailableResponse,
+  ToolPermissionsConflictResponse,
+  ToolPermissionsProposal,
+  ToolPermissionsResult,
+  ToolPermissionsReview,
   TranslateApprovalRulesHeaders,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -120,6 +135,310 @@ const withQueryKey = <T extends object, K>(
   return result;
 };
 
+export const getReviewToolPermissionsUrl = (
+  organizationId: string,
+  personId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions/${encodeURIComponent(String(appId))}/review`;
+};
+
+/**
+ * Say what saving these permissions for the person's own Bots would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. An action an administrator set for everybody shows as locked with the reason, and can only be made stricter. Returns a reviewToken to send with applyToolPermissions. Only the person themselves may ask.
+ * @summary Review changing several of a person's app action permissions
+ */
+export const reviewToolPermissions = async (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  toolPermissionsProposal: ToolPermissionsProposal,
+  headers: ReviewToolPermissionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionsReview> => {
+  return apiRequest<ToolPermissionsReview>(
+    getReviewToolPermissionsUrl(organizationId, personId, appId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(toolPermissionsProposal),
+    },
+  );
+};
+
+export const getReviewToolPermissionsMutationKey = () =>
+  ["reviewToolPermissions"] as const;
+
+export const getReviewToolPermissionsMutationOptions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | AppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reviewToolPermissions>>,
+    TError,
+    ReviewToolPermissionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reviewToolPermissions>>,
+  TError,
+  ReviewToolPermissionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReviewToolPermissionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reviewToolPermissions>>,
+    ReviewToolPermissionsMutationVariables
+  > = (props) => {
+    const { organizationId, personId, appId, data, headers } = props ?? {};
+
+    return reviewToolPermissions(
+      organizationId,
+      personId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReviewToolPermissionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reviewToolPermissions>>
+>;
+export type ReviewToolPermissionsMutationBody = ToolPermissionsProposal;
+export type ReviewToolPermissionsMutationError =
+  | InvalidToolPermissionsProposalResponse
+  | UnauthenticatedResponse
+  | ApprovalsForbiddenResponse
+  | AppNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ToolCatalogUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ReviewToolPermissionsMutationVariables = {
+  organizationId: string;
+  personId: string;
+  appId: string;
+  data: ToolPermissionsProposal;
+  headers: ReviewToolPermissionsHeaders;
+};
+
+/**
+ * Say what saving these permissions for the person's own Bots would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. An action an administrator set for everybody shows as locked with the reason, and can only be made stricter. Returns a reviewToken to send with applyToolPermissions. Only the person themselves may ask.
+ * @summary Review changing several of a person's app action permissions
+ */
+export const useReviewToolPermissions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | AppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reviewToolPermissions>>,
+      TError,
+      ReviewToolPermissionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reviewToolPermissions>>,
+  TError,
+  ReviewToolPermissionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReviewToolPermissionsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getApplyToolPermissionsUrl = (
+  organizationId: string,
+  personId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/tool-permissions/${encodeURIComponent(String(appId))}/apply`;
+};
+
+/**
+ * Save what reviewToolPermissions reviewed, all of it or none of it, for every one of the person's Bots. Send the same changes and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only or what the person may do), it saves nothing and refuses with REVIEW_OUTDATED, and the person reviews again. Each changed action is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Needs the Custom rules switch. Only the person themselves may save.
+ * @summary Save several of a person's app action permissions at once
+ */
+export const applyToolPermissions = async (
+  organizationId: string,
+  personId: string,
+  appId: string,
+  applyToolPermissionsRequest: ApplyToolPermissionsRequest,
+  headers: ApplyToolPermissionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionsResult> => {
+  return apiRequest<ToolPermissionsResult>(
+    getApplyToolPermissionsUrl(organizationId, personId, appId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(applyToolPermissionsRequest),
+    },
+  );
+};
+
+export const getApplyToolPermissionsMutationKey = () =>
+  ["applyToolPermissions"] as const;
+
+export const getApplyToolPermissionsMutationOptions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | AppNotFoundResponse
+    | ToolPermissionsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof applyToolPermissions>>,
+    TError,
+    ApplyToolPermissionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof applyToolPermissions>>,
+  TError,
+  ApplyToolPermissionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getApplyToolPermissionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof applyToolPermissions>>,
+    ApplyToolPermissionsMutationVariables
+  > = (props) => {
+    const { organizationId, personId, appId, data, headers } = props ?? {};
+
+    return applyToolPermissions(
+      organizationId,
+      personId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApplyToolPermissionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof applyToolPermissions>>
+>;
+export type ApplyToolPermissionsMutationBody = ApplyToolPermissionsRequest;
+export type ApplyToolPermissionsMutationError =
+  | InvalidToolPermissionsProposalResponse
+  | UnauthenticatedResponse
+  | ApprovalsForbiddenResponse
+  | AppNotFoundResponse
+  | ToolPermissionsConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ToolCatalogUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ApplyToolPermissionsMutationVariables = {
+  organizationId: string;
+  personId: string;
+  appId: string;
+  data: ApplyToolPermissionsRequest;
+  headers: ApplyToolPermissionsHeaders;
+};
+
+/**
+ * Save what reviewToolPermissions reviewed, all of it or none of it, for every one of the person's Bots. Send the same changes and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only or what the person may do), it saves nothing and refuses with REVIEW_OUTDATED, and the person reviews again. Each changed action is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Needs the Custom rules switch. Only the person themselves may save.
+ * @summary Save several of a person's app action permissions at once
+ */
+export const useApplyToolPermissions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | AppNotFoundResponse
+    | ToolPermissionsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof applyToolPermissions>>,
+      TError,
+      ApplyToolPermissionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof applyToolPermissions>>,
+  TError,
+  ApplyToolPermissionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getApplyToolPermissionsMutationOptions(options),
+    queryClient,
+  );
+};
 export const getGetApprovalSettingsUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/approval-settings`;
 };
@@ -980,6 +1299,304 @@ export const useSetOrganizationToolPermission = <
 > => {
   return useMutation(
     getSetOrganizationToolPermissionMutationOptions(options),
+    queryClient,
+  );
+};
+export const getReviewOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/review`;
+};
+
+/**
+ * Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
+ * @summary Review changing an app's action permissions for everybody
+ */
+export const reviewOrganizationToolPermissions = async (
+  organizationId: string,
+  appId: string,
+  organizationToolPermissionsProposal: OrganizationToolPermissionsProposal,
+  headers: ReviewOrganizationToolPermissionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionsReview> => {
+  return apiRequest<ToolPermissionsReview>(
+    getReviewOrganizationToolPermissionsUrl(organizationId, appId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(organizationToolPermissionsProposal),
+    },
+  );
+};
+
+export const getReviewOrganizationToolPermissionsMutationKey = () =>
+  ["reviewOrganizationToolPermissions"] as const;
+
+export const getReviewOrganizationToolPermissionsMutationOptions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>,
+    TError,
+    ReviewOrganizationToolPermissionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>,
+  TError,
+  ReviewOrganizationToolPermissionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReviewOrganizationToolPermissionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>,
+    ReviewOrganizationToolPermissionsMutationVariables
+  > = (props) => {
+    const { organizationId, appId, data, headers } = props ?? {};
+
+    return reviewOrganizationToolPermissions(
+      organizationId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReviewOrganizationToolPermissionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>
+>;
+export type ReviewOrganizationToolPermissionsMutationBody =
+  OrganizationToolPermissionsProposal;
+export type ReviewOrganizationToolPermissionsMutationError =
+  | InvalidToolPermissionsProposalResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | AppNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ToolCatalogUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ReviewOrganizationToolPermissionsMutationVariables = {
+  organizationId: string;
+  appId: string;
+  data: OrganizationToolPermissionsProposal;
+  headers: ReviewOrganizationToolPermissionsHeaders;
+};
+
+/**
+ * Say what making the app read-only, turning a kind of its actions off or on, or setting several of its actions, for every Bot of everyone in the organization would do, without saving anything: every action the app offers, from its whole catalog, with what is set and what applies before and after, and whether it gets stricter, less strict or stays as it is. Covers every account of the app, and Bots made later. Returns a reviewToken to send with applyOrganizationToolPermissions. Only an administrator may ask.
+ * @summary Review changing an app's action permissions for everybody
+ */
+export const useReviewOrganizationToolPermissions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>,
+      TError,
+      ReviewOrganizationToolPermissionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reviewOrganizationToolPermissions>>,
+  TError,
+  ReviewOrganizationToolPermissionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReviewOrganizationToolPermissionsMutationOptions(options),
+    queryClient,
+  );
+};
+export const getApplyOrganizationToolPermissionsUrl = (
+  organizationId: string,
+  appId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tool-permissions/${encodeURIComponent(String(appId))}/apply`;
+};
+
+/**
+ * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action's level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
+ * @summary Save an app's action permissions for everybody at once
+ */
+export const applyOrganizationToolPermissions = async (
+  organizationId: string,
+  appId: string,
+  applyOrganizationToolPermissionsRequest: ApplyOrganizationToolPermissionsRequest,
+  headers: ApplyOrganizationToolPermissionsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ToolPermissionsResult> => {
+  return apiRequest<ToolPermissionsResult>(
+    getApplyOrganizationToolPermissionsUrl(organizationId, appId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(applyOrganizationToolPermissionsRequest),
+    },
+  );
+};
+
+export const getApplyOrganizationToolPermissionsMutationKey = () =>
+  ["applyOrganizationToolPermissions"] as const;
+
+export const getApplyOrganizationToolPermissionsMutationOptions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppNotFoundResponse
+    | ToolPermissionsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof applyOrganizationToolPermissions>>,
+    TError,
+    ApplyOrganizationToolPermissionsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof applyOrganizationToolPermissions>>,
+  TError,
+  ApplyOrganizationToolPermissionsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getApplyOrganizationToolPermissionsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof applyOrganizationToolPermissions>>,
+    ApplyOrganizationToolPermissionsMutationVariables
+  > = (props) => {
+    const { organizationId, appId, data, headers } = props ?? {};
+
+    return applyOrganizationToolPermissions(
+      organizationId,
+      appId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApplyOrganizationToolPermissionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof applyOrganizationToolPermissions>>
+>;
+export type ApplyOrganizationToolPermissionsMutationBody =
+  ApplyOrganizationToolPermissionsRequest;
+export type ApplyOrganizationToolPermissionsMutationError =
+  | InvalidToolPermissionsProposalResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | AppNotFoundResponse
+  | ToolPermissionsConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ToolCatalogUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ApplyOrganizationToolPermissionsMutationVariables = {
+  organizationId: string;
+  appId: string;
+  data: ApplyOrganizationToolPermissionsRequest;
+  headers: ApplyOrganizationToolPermissionsHeaders;
+};
+
+/**
+ * Save what reviewOrganizationToolPermissions reviewed, all of it or none of it: read-only, the kinds of action turned off, and every action's level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the review returned. The server reviews again first: when anything the review showed has changed since (the app's actions, what is set, read-only, the kinds turned off or what the caller may do), it saves nothing and refuses with REVIEW_OUTDATED, and the administrator reviews again. Read-only and a kind turned off are kept apart from each action's level, so turning either back on leaves every level as it was set. Each changed value is recorded on the audit trail under one operationId. Sent again with the same Idempotency-Key, it answers what it answered the first time. Only an administrator may save.
+ * @summary Save an app's action permissions for everybody at once
+ */
+export const useApplyOrganizationToolPermissions = <
+  TError =
+    | InvalidToolPermissionsProposalResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | AppNotFoundResponse
+    | ToolPermissionsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ToolCatalogUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof applyOrganizationToolPermissions>>,
+      TError,
+      ApplyOrganizationToolPermissionsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof applyOrganizationToolPermissions>>,
+  TError,
+  ApplyOrganizationToolPermissionsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getApplyOrganizationToolPermissionsMutationOptions(options),
     queryClient,
   );
 };

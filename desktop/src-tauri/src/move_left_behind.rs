@@ -79,6 +79,7 @@ pub const SPECS: &[Spec] = &[
     spec("network_policies", NONE, true),
     spec("approval_team_settings", NONE, true),
     spec("approval_team_tool_permissions", NONE, true),
+    spec("approval_team_connector_policies", NONE, true),
     spec("approval_bot_skips", OWNER, true),
     spec("approval_conversation_skips", OWNER, true),
     spec("default_opt_outs", OWNER, true),
@@ -621,7 +622,7 @@ mod tests {
                 spec.table
             );
         }
-        assert_eq!(SPECS.len(), 52);
+        assert_eq!(SPECS.len(), 53);
     }
 
     /// Undeclared, a table left out of the declaration, and a table not counted each keep it until
@@ -643,7 +644,7 @@ mod tests {
         assert_eq!(short.items, ["Your approval rules: not counted"]);
         let mut some = none.clone();
         some[12].rows = None;
-        some[44].rows = Some(3);
+        some[45].rows = Some(3);
         assert_eq!(
             stays(Some(&some)).unwrap().items,
             [

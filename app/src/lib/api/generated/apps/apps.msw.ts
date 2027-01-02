@@ -51,6 +51,8 @@ export const getListAppsResponseMock = (): AppPage => ({
       skippedTools: [],
       tools: [],
       withdrawn: [],
+      organizationReadOnly: true,
+      organizationBlockedGroups: [],
     },
     {
       id: "exa-authenticated",
@@ -88,10 +90,15 @@ export const getListAppsResponseMock = (): AppPage => ({
           description: "Search the web and return the most relevant pages.",
           effect: "read",
           destructive: false,
+          group: "read",
+          blockedByReadOnly: false,
+          blockedByGroup: false,
           grantedTo: [],
         },
       ],
       withdrawn: [],
+      organizationReadOnly: false,
+      organizationBlockedGroups: [],
     },
   ],
   nextCursor: null,
@@ -132,10 +139,15 @@ export const getCreateAppResponseMock = (): App => ({
       description: "Find wiki pages by their title or text.",
       effect: "write",
       destructive: false,
+      group: "other_change",
+      blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
+  organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getGetAppResponseMock = (): App => ({
@@ -173,10 +185,15 @@ export const getGetAppResponseMock = (): App => ({
       description: "Find wiki pages by their title or text.",
       effect: "write",
       destructive: false,
+      group: "other_change",
+      blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
+  organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getReplaceAppResponseMock = (): App => ({
@@ -214,10 +231,15 @@ export const getReplaceAppResponseMock = (): App => ({
       description: "Find wiki pages by their title or text.",
       effect: "write",
       destructive: false,
+      group: "other_change",
+      blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
+  organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getUpdateAppResponseMock = (): App => ({
@@ -256,10 +278,15 @@ export const getUpdateAppResponseMock = (): App => ({
       description: "Search the web and return the most relevant pages.",
       effect: "read",
       destructive: false,
+      group: "read",
+      blockedByReadOnly: false,
+      blockedByGroup: false,
       grantedTo: ["agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21"],
     },
   ],
   withdrawn: [],
+  organizationReadOnly: false,
+  organizationBlockedGroups: [],
 });
 
 export const getListAppToolsResponseMock = (): AppToolPage => ({
@@ -270,6 +297,9 @@ export const getListAppToolsResponseMock = (): AppToolPage => ({
       description: "Search the web and return the most relevant pages.",
       effect: "read",
       destructive: false,
+      group: "read",
+      blockedByReadOnly: false,
+      blockedByGroup: false,
       grantedTo: ["bot_7f3a"],
     },
   ],
@@ -312,10 +342,15 @@ export const getRefreshAppResponseMock = (): App => ({
       description: "Find wiki pages by their title or text.",
       effect: "write",
       destructive: false,
+      group: "other_change",
+      blockedByReadOnly: true,
+      blockedByGroup: false,
       grantedTo: [],
     },
   ],
   withdrawn: [],
+  organizationReadOnly: true,
+  organizationBlockedGroups: [],
 });
 
 export const getSetAppAccountModeResponseMock = (): AppAccountModeChange => ({

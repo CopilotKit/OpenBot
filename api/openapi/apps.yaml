@@ -1003,6 +1003,15 @@ components:
         ref:
           type: string
           description: The app's id and the action's name, joined by a slash. What a Bot is given.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >-
+            The app's own title for the action, for people ("Share calendar").
+            Show it in place of name where it is there. Missing when the app
+            gives none, and from a server that doesn't keep titles; an app
+            then makes one from name.
         description:
           type: string
           description: What the app says the action does.
@@ -1040,6 +1049,50 @@ components:
             without organization tool permissions.
           allOf:
             - $ref: './approvals.yaml#/components/schemas/OrganizationToolPermissionLevelAnswer'
+        group:
+          description: >-
+            The kind of action this is, by the server's own reading of the
+            app's catalog, for picking actions to change together. Missing from
+            a server that doesn't group actions.
+          allOf:
+            - $ref: '#/components/schemas/ToolActionGroup'
+        blockedByReadOnly:
+          type: boolean
+          description: >-
+            Whether no Bot may use this action because an administrator made
+            the app read-only for everybody (organizationReadOnly) and the
+            action isn't a confirmed read. What was set for the action is kept
+            and applies again when read-only is turned off. Missing from a
+            server without read-only apps.
+        blockedByGroup:
+          type: boolean
+          description: >-
+            Whether no Bot may use this action because an administrator turned
+            its kind (group) off for everybody (organizationBlockedGroups).
+            What was set for the action is kept and applies again when the
+            kind is turned back on. Missing from a server without kinds turned
+            off.
+    ToolActionGroup:
+      type: string
+      description: >-
+        The kind of an app's action. read is an action confirmed to only read,
+        and not marked as deleting anything. Every other action is a change:
+        deleting, sending, sharing, publishing, payments, credentials (sign-in
+        details) and security_settings where the server recognises it, and
+        other_change for any change it doesn't. The kinds are the server's
+        reading and can miss an action, so they help people pick actions; they
+        never decide what a Bot may do. An app reads a value it doesn't know as
+        other_change.
+      x-extensible-enum:
+        - read
+        - deleting
+        - sending
+        - sharing
+        - publishing
+        - payments
+        - credentials
+        - security_settings
+        - other_change
     AppWithdrawnGrant:
       type: object
       description: >-
@@ -1230,6 +1283,23 @@ components:
           description: Actions Bots were given that the app no longer offers. Empty for a healthy app.
           items:
             $ref: '#/components/schemas/AppWithdrawnGrant'
+        organizationReadOnly:
+          type: boolean
+          description: >-
+            Whether an administrator made the app read-only for everybody's
+            Bots (applyOrganizationToolPermissions): every action that isn't a
+            confirmed read is blocked, actions the app adds later included.
+            Missing from a server without read-only apps.
+        organizationBlockedGroups:
+          type: array
+          description: >-
+            The kinds of action (AppTool's group) an administrator turned off
+            for everybody's Bots (applyOrganizationToolPermissions): every
+            action of these kinds is blocked, actions the app adds to them
+            later included. Empty when none is. Missing from a server without
+            kinds turned off.
+          items:
+            $ref: '#/components/schemas/ToolActionGroup'
     AppPage:
       type: object
       required: [apps, nextCursor]
@@ -2223,11 +2293,16 @@ components:
             description: Search the web and return the most relevant pages.
             effect: read
             destructive: false
+            group: read
+            blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo:
               - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
         withdrawn: []
+        organizationReadOnly: false
+        organizationBlockedGroups: []
     AddressAppExample:
-      summary: A server added by its address, which signs each person in.
+      summary: A server added by its address, which signs each person in, made read-only for everybody.
       value:
         id: acme-wiki
         title: Acme Wiki
@@ -2262,8 +2337,13 @@ components:
             description: Find wiki pages by their title or text.
             effect: write
             destructive: false
+            group: other_change
+            blockedByReadOnly: true
+            blockedByGroup: false
             grantedTo: []
         withdrawn: []
+        organizationReadOnly: true
+        organizationBlockedGroups: []
     AppPageExample:
       summary: Every app, on one page.
       value:
@@ -2297,6 +2377,8 @@ components:
             skippedTools: []
             tools: []
             withdrawn: []
+            organizationReadOnly: true
+            organizationBlockedGroups: []
           - id: exa-authenticated
             title: Exa Search (API key)
             source: catalogue
@@ -2330,8 +2412,13 @@ components:
                 description: Search the web and return the most relevant pages.
                 effect: read
                 destructive: false
+                group: read
+                blockedByReadOnly: false
+                blockedByGroup: false
                 grantedTo: []
             withdrawn: []
+            organizationReadOnly: false
+            organizationBlockedGroups: []
         nextCursor: null
     AppToolPageExample:
       summary: One app's actions, on one page.
@@ -2342,6 +2429,9 @@ components:
             description: Search the web and return the most relevant pages.
             effect: read
             destructive: false
+            group: read
+            blockedByReadOnly: false
+            blockedByGroup: false
             grantedTo: [bot_7f3a]
         nextCursor: null
         total: 1

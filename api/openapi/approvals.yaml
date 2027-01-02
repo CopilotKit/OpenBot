@@ -856,6 +856,139 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/review:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+    post:
+      tags: [Approval rules]
+      operationId: reviewToolPermissions
+      summary: Review changing several of a person's app action permissions
+      description: >-
+        Say what saving these permissions for the person's own Bots would do,
+        without saving anything: every action the app offers, from its whole
+        catalog, with what is set and what applies before and after, and
+        whether it gets stricter, less strict or stays as it is. An action an
+        administrator set for everybody shows as locked with the reason, and
+        can only be made stricter. Returns a reviewToken to send with
+        applyToolPermissions. Only the person themselves may ask.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolPermissionsProposal'
+            examples:
+              blockSending:
+                $ref: '#/components/examples/ToolPermissionsProposalExample'
+      responses:
+        '200':
+          description: What saving the permissions would do.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionsReview'
+              examples:
+                blockSending:
+                  $ref: '#/components/examples/ToolPermissionsReviewMineExample'
+        '400':
+          $ref: '#/components/responses/InvalidToolPermissionsProposal'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './apps.yaml#/components/responses/AppNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ToolCatalogUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/apply:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+    post:
+      tags: [Approval rules]
+      operationId: applyToolPermissions
+      summary: Save several of a person's app action permissions at once
+      description: >-
+        Save what reviewToolPermissions reviewed, all of it or none of it, for
+        every one of the person's Bots. Send the same changes and the
+        reviewToken the review returned. The server reviews again first: when
+        anything the review showed has changed since (the app's actions, what
+        is set, read-only or what the person may do), it saves nothing and
+        refuses with REVIEW_OUTDATED, and the person reviews again. Each
+        changed action is recorded on the audit trail under one operationId.
+        Sent again with the same Idempotency-Key, it answers what it answered
+        the first time. Needs the Custom rules switch. Only the person
+        themselves may save.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyToolPermissionsRequest'
+            examples:
+              blockSending:
+                $ref: '#/components/examples/ApplyToolPermissionsRequestExample'
+      responses:
+        '200':
+          description: The permissions as saved, and the review they were saved from.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionsResult'
+              examples:
+                blockSending:
+                  $ref: '#/components/examples/ToolPermissionsResultMineExample'
+        '400':
+          $ref: '#/components/responses/InvalidToolPermissionsProposal'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: './apps.yaml#/components/responses/AppNotFound'
+        '409':
+          $ref: '#/components/responses/ToolPermissionsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ToolCatalogUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1480,6 +1613,148 @@ paths:
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/review:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+    post:
+      tags: [Approval rules]
+      operationId: reviewOrganizationToolPermissions
+      summary: Review changing an app's action permissions for everybody
+      description: >-
+        Say what making the app read-only, turning a kind of its actions off or
+        on, or setting several of its actions, for every Bot of everyone in
+        the organization would do, without saving
+        anything: every action the app offers, from its whole catalog, with
+        what is set and what applies before and after, and whether it gets
+        stricter, less strict or stays as it is. Covers every account of the
+        app, and Bots made later. Returns a reviewToken to send with
+        applyOrganizationToolPermissions. Only an administrator may ask.
+      security:
+        - webSession: []
+        - appOAuth: [approval-rules:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationToolPermissionsProposal'
+            examples:
+              readOnly:
+                $ref: '#/components/examples/OrganizationToolPermissionsProposalExample'
+              deletingOff:
+                $ref: '#/components/examples/OrganizationToolPermissionsGroupProposalExample'
+      responses:
+        '200':
+          description: What saving the permissions would do.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionsReview'
+              examples:
+                readOnly:
+                  $ref: '#/components/examples/ToolPermissionsReviewExample'
+                deletingOff:
+                  $ref: '#/components/examples/ToolPermissionsGroupReviewExample'
+        '400':
+          $ref: '#/components/responses/InvalidToolPermissionsProposal'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './apps.yaml#/components/responses/AppNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ToolCatalogUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/apply:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ToolPermissionAppId'
+    post:
+      tags: [Approval rules]
+      operationId: applyOrganizationToolPermissions
+      summary: Save an app's action permissions for everybody at once
+      description: >-
+        Save what reviewOrganizationToolPermissions reviewed, all of it or none
+        of it: read-only, the kinds of action turned off, and every action's
+        level, for every Bot of everyone in the organization. Send the same proposal and the reviewToken the
+        review returned. The server reviews again first: when anything the
+        review showed has changed since (the app's actions, what is set,
+        read-only, the kinds turned off or what the caller may do), it saves
+        nothing and refuses with REVIEW_OUTDATED, and the administrator reviews
+        again. Read-only and a kind turned off are kept apart from each
+        action's level, so turning either back on leaves every level as it was
+        set. Each changed value is recorded on the audit trail under
+        one operationId. Sent again with the same Idempotency-Key, it answers
+        what it answered the first time. Only an administrator may save.
+      security:
+        - webSession: []
+        - appOAuth: [approval-rules:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyOrganizationToolPermissionsRequest'
+            examples:
+              readOnly:
+                $ref: '#/components/examples/ApplyOrganizationToolPermissionsRequestExample'
+              deletingOff:
+                $ref: '#/components/examples/ApplyOrganizationToolPermissionsGroupRequestExample'
+      responses:
+        '200':
+          description: The permissions as saved, and the review they were saved from.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolPermissionsResult'
+              examples:
+                readOnly:
+                  $ref: '#/components/examples/ToolPermissionsResultExample'
+                deletingOff:
+                  $ref: '#/components/examples/ToolPermissionsGroupResultExample'
+        '400':
+          $ref: '#/components/responses/InvalidToolPermissionsProposal'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './apps.yaml#/components/responses/AppNotFound'
+        '409':
+          $ref: '#/components/responses/ToolPermissionsConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ToolCatalogUnavailable'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/approval-rules:
@@ -4247,6 +4522,398 @@ components:
       properties:
         level:
           $ref: '#/components/schemas/OrganizationToolPermissionLevel'
+    OrganizationToolPermissionChange:
+      type: object
+      additionalProperties: false
+      description: One action's new level, for everybody's Bots.
+      required: [toolName, level]
+      properties:
+        toolName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[^/]+$
+          description: The action's name, as AppTool's name.
+        level:
+          $ref: '#/components/schemas/OrganizationToolPermissionLevel'
+    ToolPermissionChange:
+      type: object
+      additionalProperties: false
+      description: One action's new level, for the person's own Bots.
+      required: [toolName, level]
+      properties:
+        toolName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[^/]+$
+          description: The action's name, as AppTool's name.
+        level:
+          $ref: '#/components/schemas/ToolPermissionLevel'
+    OrganizationToolPermissionsProposal:
+      type: object
+      additionalProperties: false
+      description: >-
+        What an administrator wants for one app, for every Bot of everyone in
+        the organization: read-only, kinds of action turned off or on, new
+        levels for some of its actions, or any of them together. It must ask
+        for at least one.
+      properties:
+        readOnly:
+          type: boolean
+          description: >-
+            true makes the app read-only: every action that isn't a confirmed
+            read is blocked, actions the app adds later included. false turns
+            read-only off. Left out, read-only stays as it is.
+        changes:
+          type: array
+          maxItems: 1000
+          description: >-
+            New levels for some of the app's actions, each action at most
+            once. Only these actions change; the app's other actions, and any
+            it adds later, keep what they have. Left out, no action's level
+            changes.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionChange'
+        groups:
+          type: array
+          maxItems: 20
+          description: >-
+            Kinds of action (AppTool's group) to turn off or on for everybody,
+            each kind at most once. A kind turned off blocks every action of
+            that kind, actions the app adds to it later included, whatever
+            each action's own level says. Kept apart from each action's level,
+            so turning a kind back on leaves every level as it was set. Left
+            out, no kind changes.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionGroupChange'
+    OrganizationToolPermissionGroupChange:
+      type: object
+      additionalProperties: false
+      description: One kind of action turned off or on, for everybody's Bots.
+      required: [group, blocked]
+      properties:
+        group:
+          $ref: '#/components/schemas/ToolActionGroupName'
+        blocked:
+          type: boolean
+          description: true turns the kind off (blocked); false turns it back on.
+    ToolActionGroupName:
+      type: string
+      description: >-
+        A kind of an app's action, as a client sends it: one of the values
+        AppTool's group answers.
+      enum:
+        - read
+        - deleting
+        - sending
+        - sharing
+        - publishing
+        - payments
+        - credentials
+        - security_settings
+        - other_change
+    ToolPermissionsProposal:
+      type: object
+      additionalProperties: false
+      description: >-
+        New levels for some of one app's actions, for every one of the
+        person's own Bots.
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: >-
+            Each action at most once. Only these actions change; the app's
+            other actions, and any it adds later, keep what they have. An
+            action an administrator set for everybody can only be made
+            stricter.
+          items:
+            $ref: '#/components/schemas/ToolPermissionChange'
+    ApplyOrganizationToolPermissionsRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        The proposal that was reviewed, sent again as it was, with the
+        reviewToken the review returned.
+      required: [reviewToken]
+      properties:
+        readOnly:
+          type: boolean
+          description: As in OrganizationToolPermissionsProposal.
+        changes:
+          type: array
+          maxItems: 1000
+          description: As in OrganizationToolPermissionsProposal.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionChange'
+        groups:
+          type: array
+          maxItems: 20
+          description: As in OrganizationToolPermissionsProposal.
+          items:
+            $ref: '#/components/schemas/OrganizationToolPermissionGroupChange'
+        reviewToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: >-
+            The reviewToken reviewOrganizationToolPermissions returned for this
+            proposal, as it was returned.
+    ApplyToolPermissionsRequest:
+      type: object
+      additionalProperties: false
+      description: >-
+        The proposal that was reviewed, sent again as it was, with the
+        reviewToken the review returned.
+      required: [changes, reviewToken]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: As in ToolPermissionsProposal.
+          items:
+            $ref: '#/components/schemas/ToolPermissionChange'
+        reviewToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: >-
+            The reviewToken reviewToolPermissions returned for this proposal,
+            as it was returned.
+    ToolPermissionsScope:
+      type: string
+      description: >-
+        Whose Bots a review covers. organization is every Bot of everyone in
+        the organization, on every account of the app; mine is the person's
+        own Bots. An app reads a value it doesn't know as organization.
+      x-extensible-enum: [organization, mine]
+    ToolPermissionsReviewLevelValue:
+      type: string
+      description: >-
+        A level as a review answers it. At the organization's scope a stored
+        level is an OrganizationToolPermissionLevel; at a person's own, a
+        ToolPermissionLevel. An app reads a value it doesn't know as
+        always_ask, so it never shows an action as freer than it is.
+      x-extensible-enum: [always_allow, needs_approval, members_choose, always_ask, blocked]
+    ToolPermissionsTransition:
+      type: string
+      description: >-
+        How an action's effective level moves: tightens (stricter), loosens
+        (less strict) or unchanged. An app reads a value it doesn't know as
+        loosens, so it is shown to the person.
+      x-extensible-enum: [tightens, loosens, unchanged]
+    ToolPermissionsReviewLevel:
+      type: object
+      description: One action's level at the review's scope, before or after.
+      required: [stored, effective, blockedByReadOnly]
+      properties:
+        stored:
+          description: >-
+            The level saved for this action at the review's scope, or the
+            default where nothing is saved: members_choose for the
+            organization, needs_approval for a person. Read-only never changes
+            it.
+          allOf:
+            - $ref: '#/components/schemas/ToolPermissionsReviewLevelValue'
+        effective:
+          description: >-
+            What applies to a Bot at this scope, after the administrator's
+            level and read-only, and for a person the stricter of their own
+            level and the administrator's.
+          allOf:
+            - $ref: '#/components/schemas/ToolPermissionsReviewLevelValue'
+        blockedByReadOnly:
+          type: boolean
+          description: >-
+            Whether read-only blocks the action: the app is read-only for
+            everybody and the action isn't a confirmed read.
+        blockedByGroup:
+          type: boolean
+          description: >-
+            Whether the action's kind is turned off for everybody, which
+            blocks it. Missing from a server without kinds turned off.
+    ToolPermissionsReadOnlyChange:
+      type: object
+      description: Whether the app is read-only for everybody, before and after.
+      required: [before, after]
+      properties:
+        before:
+          type: boolean
+        after:
+          type: boolean
+    ToolPermissionsGroupChange:
+      type: object
+      description: >-
+        One kind of the app's actions, whether it is turned off for everybody
+        before and after, and how many of the app's actions are of that kind.
+      required: [group, actions, before, after]
+      properties:
+        group:
+          $ref: './apps.yaml#/components/schemas/ToolActionGroup'
+        actions:
+          type: integer
+          minimum: 0
+          description: >-
+            How many of the app's actions are of this kind now. A kind turned
+            off covers actions the app adds to it later too.
+        before:
+          type: boolean
+          description: Whether the kind was turned off (blocked) before.
+        after:
+          type: boolean
+          description: Whether the kind is turned off (blocked) after.
+    ToolPermissionsReviewLock:
+      type: object
+      description: Why a person can't change this action for their own Bots.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          description: The sentence a person reads, naming what holds the action.
+    ToolPermissionsReviewTotals:
+      type: object
+      description: How many of the app's actions the review counts, by what happens to them.
+      required: [actions, reads, changes, willChange, alreadyBlocked, unchanged]
+      properties:
+        actions:
+          type: integer
+          minimum: 0
+          description: Every action in the app's catalog.
+        reads:
+          type: integer
+          minimum: 0
+          description: Actions confirmed to only read (group read).
+        changes:
+          type: integer
+          minimum: 0
+          description: Every other action, the ones that may change something.
+        willChange:
+          type: integer
+          minimum: 0
+          description: Actions whose effective level changes.
+        alreadyBlocked:
+          type: integer
+          minimum: 0
+          description: Actions that may change something and were already blocked before.
+        unchanged:
+          type: integer
+          minimum: 0
+          description: Actions whose effective level stays as it is.
+    ToolPermissionsReviewRow:
+      type: object
+      description: One of the app's actions, and what saving the proposal does to it.
+      required: [toolName, ref, description, group, before, after, transition, locked]
+      properties:
+        toolName:
+          type: string
+          description: The action's name, as AppTool's name.
+        ref:
+          type: string
+          description: The app's id and the action's name, joined by a slash, as AppTool's ref.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The app's own title for the action, as AppTool's title. Missing where it has none.
+        description:
+          type: string
+          description: What the app says the action does.
+        group:
+          $ref: './apps.yaml#/components/schemas/ToolActionGroup'
+        before:
+          $ref: '#/components/schemas/ToolPermissionsReviewLevel'
+        after:
+          $ref: '#/components/schemas/ToolPermissionsReviewLevel'
+        transition:
+          $ref: '#/components/schemas/ToolPermissionsTransition'
+        locked:
+          description: >-
+            At a person's own scope, why they can't change this action: a
+            level an administrator set for everybody, its kind turned off for
+            everybody, or read-only, holds it.
+            Such an action is never changed, and a proposal that names it is
+            refused. Null where the action can be changed, and always at the
+            organization's scope.
+          oneOf:
+            - $ref: '#/components/schemas/ToolPermissionsReviewLock'
+            - type: 'null'
+    ToolPermissionsReview:
+      type: object
+      description: >-
+        What saving a proposal for one app would do, worked out from the
+        app's whole catalog and what is set now. Nothing is saved by a review.
+      required: [appId, appName, scope, readOnly, totals, loosens, rows, reviewToken]
+      properties:
+        appId:
+          type: string
+          description: The app's id, as listApps answers it.
+        appName:
+          type: string
+          description: The app's name, as people see it.
+        scope:
+          $ref: '#/components/schemas/ToolPermissionsScope'
+        readOnly:
+          description: >-
+            Whether the app is read-only for everybody, before and after. Null
+            at a person's own scope, where read-only can't be changed.
+          oneOf:
+            - $ref: '#/components/schemas/ToolPermissionsReadOnlyChange'
+            - type: 'null'
+        groups:
+          description: >-
+            Every kind of action the app has or the organization turned off,
+            whether it is turned off before and after. Null at a person's own
+            scope, where kinds are turned off only by an administrator.
+            Missing from a server without kinds turned off.
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/ToolPermissionsGroupChange'
+            - type: 'null'
+        totals:
+          $ref: '#/components/schemas/ToolPermissionsReviewTotals'
+        loosens:
+          type: boolean
+          description: >-
+            Whether any action's effective level gets less strict, so the
+            review says so even among other changes.
+        rows:
+          type: array
+          description: >-
+            Every action the app offers, in the catalog's order, changed or
+            not.
+          items:
+            $ref: '#/components/schemas/ToolPermissionsReviewRow'
+        reviewToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: >-
+            Send it with the same proposal to save it (applyToolPermissions or
+            applyOrganizationToolPermissions). It stands for this review: the
+            caller, the organization, the app, the scope, the proposal and
+            what was set when it was worked out. Opaque: never read it.
+    ToolPermissionsResult:
+      type: object
+      description: What was saved.
+      required: [operationId, review]
+      properties:
+        operationId:
+          type: string
+          description: >-
+            The id every audit trail entry of this save shares. The same when
+            the request is sent again with the same Idempotency-Key.
+        review:
+          description: >-
+            The review as it stood when the proposal was saved: willChange is
+            how many actions changed.
+          allOf:
+            - $ref: '#/components/schemas/ToolPermissionsReview'
     ApprovalRulePattern:
       type: string
       minLength: 1
@@ -7373,6 +8040,125 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    InvalidToolPermissionsProposal:
+      description: >-
+        The proposal can't be reviewed or saved as it stands: it names an
+        action the app doesn't offer, names one action twice, asks for a level
+        the scope doesn't take, names an action the person can't change, or
+        asks for nothing. Nothing is saved.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            noSuchAction:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Google Calendar has no action called GOOGLECALENDAR_ARCHIVE_EVENT.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            sameActionTwice:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: GOOGLECALENDAR_DELETE_EVENT is listed twice. Give each action one level.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            locked:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Your admin set GOOGLECALENDAR_DELETE_EVENT for everyone in the organization, so you can't change it.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            nothingToChange:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Choose at least one change.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ToolPermissionsConflict:
+      description: >-
+        Nothing was saved. Either something the review showed changed after it
+        was worked out (REVIEW_OUTDATED): the app's actions, what is set,
+        read-only, or what the caller may do. Review again, show the person the
+        new review and ask again. Or the Idempotency-Key was used for a
+        different request (IDEMPOTENCY_KEY_CONFLICT).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            reviewOutdated:
+              value:
+                type: https://open.bot/errors/review-outdated
+                title: Something changed since this was reviewed.
+                status: 409
+                detail: Google Calendar's permissions changed since you reviewed them. Nothing was saved. Review the changes again.
+                code: REVIEW_OUTDATED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ToolCatalogUnavailable:
+      description: >-
+        OpenBot couldn't read every action the app offers, so it can't say
+        what the proposal would do, and nothing is saved. This is never
+        answered as an app with no actions. Trying again later can succeed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/catalog-unavailable
+                title: Couldn't load the app's actions.
+                status: 503
+                detail: Couldn't load Google Calendar's actions, so nothing was changed. Try again in a moment.
+                code: CATALOG_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
   examples:
     ApprovalDecidedExample:
       summary: The same send, allowed once.
@@ -7530,6 +8316,449 @@ components:
             level: always_ask
             updatedAt: '2026-12-14T09:30:00Z'
         nextCursor: null
+    OrganizationToolPermissionsProposalExample:
+      summary: Make Google Calendar read-only for everybody.
+      value:
+        readOnly: true
+    ApplyOrganizationToolPermissionsRequestExample:
+      summary: Make Google Calendar read-only for everybody, as reviewed.
+      value:
+        readOnly: true
+        reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    ToolPermissionsReviewExample:
+      summary: Making Google Calendar read-only blocks 26 more actions; 2 were blocked already and 22 reads stay as they are. Three of its 50 rows are shown.
+      value:
+        appId: composio-googlecalendar
+        appName: Google Calendar
+        scope: organization
+        readOnly:
+          before: false
+          after: true
+        totals:
+          actions: 50
+          reads: 22
+          changes: 28
+          willChange: 26
+          alreadyBlocked: 2
+          unchanged: 24
+        loosens: false
+        rows:
+          - toolName: GOOGLECALENDAR_FIND_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT
+            description: Find events in a calendar by text or time.
+            group: read
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+            after:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+            transition: unchanged
+            locked: null
+          - toolName: GOOGLECALENDAR_DELETE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+            description: Delete an event from a calendar.
+            group: deleting
+            before:
+              stored: blocked
+              effective: blocked
+              blockedByReadOnly: false
+            after:
+              stored: blocked
+              effective: blocked
+              blockedByReadOnly: true
+            transition: unchanged
+            locked: null
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+            description: Create an event in a calendar.
+            group: other_change
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+            after:
+              stored: members_choose
+              effective: blocked
+              blockedByReadOnly: true
+            transition: tightens
+            locked: null
+        reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    ToolPermissionsResultExample:
+      summary: "Google Calendar made read-only for everybody: 26 more actions blocked. Three of its 50 rows are shown."
+      value:
+        operationId: op_5Tz1cV8nRk3mWq0e
+        review:
+          appId: composio-googlecalendar
+          appName: Google Calendar
+          scope: organization
+          readOnly:
+            before: false
+            after: true
+          totals:
+            actions: 50
+            reads: 22
+            changes: 28
+            willChange: 26
+            alreadyBlocked: 2
+            unchanged: 24
+          loosens: false
+          rows:
+            - toolName: GOOGLECALENDAR_FIND_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT
+              description: Find events in a calendar by text or time.
+              group: read
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+              after:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+              transition: unchanged
+              locked: null
+            - toolName: GOOGLECALENDAR_DELETE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+              description: Delete an event from a calendar.
+              group: deleting
+              before:
+                stored: blocked
+                effective: blocked
+                blockedByReadOnly: false
+              after:
+                stored: blocked
+                effective: blocked
+                blockedByReadOnly: true
+              transition: unchanged
+              locked: null
+            - toolName: GOOGLECALENDAR_CREATE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+              description: Create an event in a calendar.
+              group: other_change
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+              after:
+                stored: members_choose
+                effective: blocked
+                blockedByReadOnly: true
+              transition: tightens
+              locked: null
+          reviewToken: rvt_8Jx2mQ4vL0pZ7cTq
+    OrganizationToolPermissionsGroupProposalExample:
+      summary: Turn off deleting in Google Calendar for everybody.
+      value:
+        groups:
+          - group: deleting
+            blocked: true
+    ApplyOrganizationToolPermissionsGroupRequestExample:
+      summary: Turn off deleting in Google Calendar for everybody, as reviewed.
+      value:
+        groups:
+          - group: deleting
+            blocked: true
+        reviewToken: rvt_Q3n7Lw2pXc9sDk4b
+    ToolPermissionsGroupReviewExample:
+      summary: Turning off deleting in Google Calendar blocks 2 more of its 3 deleting actions, and any it adds later; one was blocked already. Two of its 50 rows are shown.
+      value:
+        appId: composio-googlecalendar
+        appName: Google Calendar
+        scope: organization
+        readOnly:
+          before: false
+          after: false
+        groups:
+          - group: read
+            actions: 22
+            before: false
+            after: false
+          - group: deleting
+            actions: 3
+            before: false
+            after: true
+          - group: other_change
+            actions: 25
+            before: false
+            after: false
+        totals:
+          actions: 50
+          reads: 22
+          changes: 28
+          willChange: 2
+          alreadyBlocked: 1
+          unchanged: 48
+        loosens: false
+        rows:
+          - toolName: GOOGLECALENDAR_DELETE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+            description: Delete an event from a calendar.
+            group: deleting
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            after:
+              stored: members_choose
+              effective: blocked
+              blockedByReadOnly: false
+              blockedByGroup: true
+            transition: tightens
+            locked: null
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+            description: Create an event in a calendar.
+            group: other_change
+            before:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            after:
+              stored: members_choose
+              effective: members_choose
+              blockedByReadOnly: false
+              blockedByGroup: false
+            transition: unchanged
+            locked: null
+        reviewToken: rvt_Q3n7Lw2pXc9sDk4b
+    ToolPermissionsGroupResultExample:
+      summary: "Deleting turned off in Google Calendar for everybody: 2 more actions blocked. Two of its 50 rows are shown."
+      value:
+        operationId: op_9Hd2kR7mPq1sVx4c
+        review:
+          appId: composio-googlecalendar
+          appName: Google Calendar
+          scope: organization
+          readOnly:
+            before: false
+            after: false
+          groups:
+            - group: read
+              actions: 22
+              before: false
+              after: false
+            - group: deleting
+              actions: 3
+              before: false
+              after: true
+            - group: other_change
+              actions: 25
+              before: false
+              after: false
+          totals:
+            actions: 50
+            reads: 22
+            changes: 28
+            willChange: 2
+            alreadyBlocked: 1
+            unchanged: 48
+          loosens: false
+          rows:
+            - toolName: GOOGLECALENDAR_DELETE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+              description: Delete an event from a calendar.
+              group: deleting
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              after:
+                stored: members_choose
+                effective: blocked
+                blockedByReadOnly: false
+                blockedByGroup: true
+              transition: tightens
+              locked: null
+            - toolName: GOOGLECALENDAR_CREATE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+              description: Create an event in a calendar.
+              group: other_change
+              before:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              after:
+                stored: members_choose
+                effective: members_choose
+                blockedByReadOnly: false
+                blockedByGroup: false
+              transition: unchanged
+              locked: null
+          reviewToken: rvt_Q3n7Lw2pXc9sDk4b
+    ToolPermissionsProposalExample:
+      summary: Always ask before a person's Bots create or change a Google Calendar event.
+      value:
+        changes:
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            level: always_ask
+          - toolName: GOOGLECALENDAR_PATCH_EVENT
+            level: always_ask
+    ApplyToolPermissionsRequestExample:
+      summary: The same two changes, as reviewed.
+      value:
+        changes:
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            level: always_ask
+          - toolName: GOOGLECALENDAR_PATCH_EVENT
+            level: always_ask
+        reviewToken: rvt_3Hq9wK1sN6dB2yRf
+    ToolPermissionsReviewMineExample:
+      summary: Two actions will always ask; deleting stays blocked by the admin. Four of Google Calendar's 50 rows are shown.
+      value:
+        appId: composio-googlecalendar
+        appName: Google Calendar
+        scope: mine
+        readOnly: null
+        totals:
+          actions: 50
+          reads: 22
+          changes: 28
+          willChange: 2
+          alreadyBlocked: 2
+          unchanged: 48
+        loosens: false
+        rows:
+          - toolName: GOOGLECALENDAR_FIND_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT
+            description: Find events in a calendar by text or time.
+            group: read
+            before:
+              stored: needs_approval
+              effective: needs_approval
+              blockedByReadOnly: false
+            after:
+              stored: needs_approval
+              effective: needs_approval
+              blockedByReadOnly: false
+            transition: unchanged
+            locked: null
+          - toolName: GOOGLECALENDAR_DELETE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+            description: Delete an event from a calendar.
+            group: deleting
+            before:
+              stored: needs_approval
+              effective: blocked
+              blockedByReadOnly: false
+            after:
+              stored: needs_approval
+              effective: blocked
+              blockedByReadOnly: false
+            transition: unchanged
+            locked:
+              reason: Your admin blocked this for everyone in the organization.
+          - toolName: GOOGLECALENDAR_CREATE_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+            description: Create an event in a calendar.
+            group: other_change
+            before:
+              stored: needs_approval
+              effective: needs_approval
+              blockedByReadOnly: false
+            after:
+              stored: always_ask
+              effective: always_ask
+              blockedByReadOnly: false
+            transition: tightens
+            locked: null
+          - toolName: GOOGLECALENDAR_PATCH_EVENT
+            ref: composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT
+            description: Change some details of an event.
+            group: other_change
+            before:
+              stored: needs_approval
+              effective: needs_approval
+              blockedByReadOnly: false
+            after:
+              stored: always_ask
+              effective: always_ask
+              blockedByReadOnly: false
+            transition: tightens
+            locked: null
+        reviewToken: rvt_3Hq9wK1sN6dB2yRf
+    ToolPermissionsResultMineExample:
+      summary: Two actions now always ask. Four of Google Calendar's 50 rows are shown.
+      value:
+        operationId: op_7Lb4xF2hJ9sPv6Ga
+        review:
+          appId: composio-googlecalendar
+          appName: Google Calendar
+          scope: mine
+          readOnly: null
+          totals:
+            actions: 50
+            reads: 22
+            changes: 28
+            willChange: 2
+            alreadyBlocked: 2
+            unchanged: 48
+          loosens: false
+          rows:
+            - toolName: GOOGLECALENDAR_FIND_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_FIND_EVENT
+              description: Find events in a calendar by text or time.
+              group: read
+              before:
+                stored: needs_approval
+                effective: needs_approval
+                blockedByReadOnly: false
+              after:
+                stored: needs_approval
+                effective: needs_approval
+                blockedByReadOnly: false
+              transition: unchanged
+              locked: null
+            - toolName: GOOGLECALENDAR_DELETE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_DELETE_EVENT
+              description: Delete an event from a calendar.
+              group: deleting
+              before:
+                stored: needs_approval
+                effective: blocked
+                blockedByReadOnly: false
+              after:
+                stored: needs_approval
+                effective: blocked
+                blockedByReadOnly: false
+              transition: unchanged
+              locked:
+                reason: Your admin blocked this for everyone in the organization.
+            - toolName: GOOGLECALENDAR_CREATE_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_CREATE_EVENT
+              description: Create an event in a calendar.
+              group: other_change
+              before:
+                stored: needs_approval
+                effective: needs_approval
+                blockedByReadOnly: false
+              after:
+                stored: always_ask
+                effective: always_ask
+                blockedByReadOnly: false
+              transition: tightens
+              locked: null
+            - toolName: GOOGLECALENDAR_PATCH_EVENT
+              ref: composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT
+              description: Change some details of an event.
+              group: other_change
+              before:
+                stored: needs_approval
+                effective: needs_approval
+                blockedByReadOnly: false
+              after:
+                stored: always_ask
+                effective: always_ask
+                blockedByReadOnly: false
+              transition: tightens
+              locked: null
+          reviewToken: rvt_3Hq9wK1sN6dB2yRf
     PersonApprovalRuleExample:
       summary: Always allow one Bot to send from one mailbox.
       value:

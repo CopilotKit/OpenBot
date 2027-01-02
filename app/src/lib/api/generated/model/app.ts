@@ -8,6 +8,7 @@ import type { AppSource } from "./appSource";
 import type { AppTool } from "./appTool";
 import type { AppVisibilityAnswer } from "./appVisibilityAnswer";
 import type { AppWithdrawnGrant } from "./appWithdrawnGrant";
+import type { ToolActionGroup } from "./toolActionGroup";
 
 /**
  * An app the organization has added for its Bots, with the actions it offers. No secret is ever part of an app: hasCredential says whether a key or client is kept for it.
@@ -98,4 +99,8 @@ export interface App {
   tools: AppTool[];
   /** Actions Bots were given that the app no longer offers. Empty for a healthy app. */
   withdrawn: AppWithdrawnGrant[];
+  /** Whether an administrator made the app read-only for everybody's Bots (applyOrganizationToolPermissions): every action that isn't a confirmed read is blocked, actions the app adds later included. Missing from a server without read-only apps. */
+  organizationReadOnly?: boolean;
+  /** The kinds of action (AppTool's group) an administrator turned off for everybody's Bots (applyOrganizationToolPermissions): every action of these kinds is blocked, actions the app adds to them later included. Empty when none is. Missing from a server without kinds turned off. */
+  organizationBlockedGroups?: ToolActionGroup[];
 }
