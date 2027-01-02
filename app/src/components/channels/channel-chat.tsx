@@ -1927,12 +1927,21 @@ export function ChannelChat({
             ? held
             : null;
         /*
-         * A replay that finished leaves nothing the usable read lacks. One cut short at the
-         * deadline is followed by a read of the store, as it was before there was an early read,
-         * since a turn that ended just before opening can be missing from the early one.
+         * THE OPENING'S READ IS THE HISTORY, WHETHER THE REPLAY FINISHED OR WAS CUT AT THE DEADLINE.
+         * A replay that finished leaves nothing the usable read lacks. One cut short at the deadline
+         * used to be followed by a second read of the same newest page, in case a turn that ended
+         * just before opening was not in the store yet when the first was taken.
+         *
+         * FOUND IN A COLD LOAD MEASURED IN CHROMIUM AND WEBKIT (1 Jan 2027): every long
+         * main chat's replay is slower than the deadline, so every cold open read its newest page
+         * twice, the second a moment after the first had drawn it, holding one of the page's few
+         * places (`REQUESTS_AT_ONCE`) for nothing. A store still behind is what the roster's line
+         * is for: a line the history doesn't hold is read after it, with retries while the store
+         * catches up (`pull`, the news below). Asked again only when there is no usable read: the
+         * join was kept for a turn still going, or the opening's read failed.
          */
         const fresh =
-          joined === "connected" && usable !== null
+          usable !== null
             ? usable
             : // The opening's read, if it is still on its way: asked again, a long history is
               // built again from the start.
