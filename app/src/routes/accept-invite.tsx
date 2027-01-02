@@ -142,6 +142,7 @@ function AcceptInviteScreen() {
     (person === null || !organizationId || accepted)
       ? hostedSignInAddress(window.location.origin, carried.invitation)
       : null;
+  // not a gate: the page below draws its own failure from `.error`.
   const decided = !signIn.isPending && !me.isPending;
 
   useEffect(() => {

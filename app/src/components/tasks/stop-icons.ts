@@ -1,6 +1,7 @@
 import {
   IconPlayerPauseCircle,
   IconPlayerStopCircle,
+  WorkIcon,
 } from "@/components/icons";
 
 /*
@@ -20,3 +21,9 @@ export const STOPPED_BY_YOU_ICON = IconPlayerStopCircle;
  * which the person's own stop never does.
  */
 export const STOPPED_BY_OPENBOT_ICON = IconPlayerPauseCircle;
+
+/**
+ * A task the person took over and hasn't handed back: held, never stopped. The glyph of the Take over
+ * that held it (`WorkIcon.takeOver`), so its status says whose turn it is.
+ */
+export const HELD_BY_YOU_ICON = WorkIcon.takeOver;

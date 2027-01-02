@@ -16,6 +16,7 @@ import {
 import { IconBell, IconFileZip, IconMessages } from "../icons";
 import { queries } from "../queries";
 import { queryClient } from "../query-client";
+import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import { ImportHint, ImportRow, ProgressBar, SourceSteps } from "./parts";
 import { pickExport } from "./picked-file";
@@ -58,8 +59,7 @@ export type ImportStage =
 
 /** What a failure to send says: the server's sentence, or the web app's words for one with none. */
 function failureSaid(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return "Couldn't upload your file. Try again.";
+  return pressSaid(error, "Couldn't upload your file. Try again.");
 }
 
 export function ImportScreen() {
@@ -96,11 +96,7 @@ export function ImportScreen() {
       const file = await pickExport();
       if (file) setStage({ kind: "review", file });
     } catch (failure) {
-      setPickError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't open your files. Try again.",
-      );
+      setPickError(pressSaid(failure, "Couldn't open your files. Try again."));
     }
   }
 
@@ -368,9 +364,10 @@ export function ReminderSection({
               onChange(enabled)
                 .catch((failure: unknown) =>
                   setFailed(
-                    failure instanceof Error
-                      ? failure.message
-                      : "Couldn't change your reminder. Try again.",
+                    pressSaid(
+                      failure,
+                      "Couldn't change your reminder. Try again.",
+                    ),
                   ),
                 )
                 .finally(() => setSaving(false));

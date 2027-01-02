@@ -907,6 +907,16 @@ function renderNewSubthread(client: QueryClient) {
       </OrganizationBoundary>
     ),
   });
+  /*
+   * The draft page under the same route id as in the app (pathless _authed and _app, as the route
+   * files have them): its own `Route.useSearch()` reads its match by that id once any test in the
+   * run has loaded the app's route tree, and by the nearest match before.
+   */
+  const authed = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_authed",
+  });
+  const app = createRoute({ getParentRoute: () => authed, id: "_app" });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       createRoute({
@@ -914,12 +924,16 @@ function renderNewSubthread(client: QueryClient) {
         path: "/",
         component: () => <NewSubthread botId="writer" />,
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/new-subthread",
-        validateSearch: NewSubthreadRoute.options.validateSearch,
-        component: NewSubthreadRoute.options.component,
-      }),
+      authed.addChildren([
+        app.addChildren([
+          createRoute({
+            getParentRoute: () => app,
+            path: "/new-subthread",
+            validateSearch: NewSubthreadRoute.options.validateSearch,
+            component: NewSubthreadRoute.options.component,
+          }),
+        ]),
+      ]),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",

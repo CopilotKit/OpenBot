@@ -64,7 +64,7 @@ export function WhyButton({ event }: { event: AuditEvent }) {
       // With the names it gave the Bot and the person, which the page can't look up in a list of all.
       setTryChange(handOver(explained.action, explained.labels));
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(failureOf(thrown, "Couldn't explain why. Try again."));
     } finally {
       setLoading(false);
     }

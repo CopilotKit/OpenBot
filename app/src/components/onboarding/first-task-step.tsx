@@ -43,6 +43,7 @@ import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
+import { readSettled } from "@/lib/settled-read";
 import { cn } from "@/lib/utils";
 import { ActivityRows } from "./activity-rows";
 import { FirstVisitTaskStep } from "./first-visit-task";
@@ -159,7 +160,7 @@ function TodayFirstTaskStep({ finish }: StepProps) {
    * middle, so a Bot that arrived while they played would snap the greeting down, or push the
    * conversation down after the move. Until then both hold their places, unseen and unplayed.
    */
-  const answered = !agents.isPending;
+  const answered = readSettled(agents);
   const connections = useQuery(connectionsQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const navigate = useNavigate();

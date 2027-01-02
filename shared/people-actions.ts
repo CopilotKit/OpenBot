@@ -17,6 +17,16 @@
  * so the web's press ended in the server's refusal. Each app had kept the rule on its own.
  */
 
+/**
+ * The people of a group or a shared conversation, in the new design: the options menu's row that opens them and the
+ * title of the panel or sheet it opens, in both apps, said once so the row names the screen it opens. The design's
+ * words for both (prototype.html's `people` row and its panel title).
+ *
+ * SEEN IN REAL USE (2 Jan 2027): the row said "People in this group" and opened a panel titled "People in this
+ * conversation".
+ */
+export const PEOPLE_IN_GROUP = "People in this group";
+
 /** A person in a shared conversation, as both apps read them from the member list. */
 export type PersonInConversation = {
   id: string;
