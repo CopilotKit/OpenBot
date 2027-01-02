@@ -11,6 +11,7 @@
  *   the page, made opaque).
  * - `dock-fill` and `dock-edge`: the request dock's face and its edge.
  * - `composer-face`: the message box's opaque face.
+ * - `alert`: Delete, Leave and other destructive rows of a menu drawn on a sheet (the design's orange), words and symbol.
  *
  * This file stays free of the app's packages so its rule is tested on its own; screens read it through
  * `useRedesignColors` (./use-redesign-colors.ts).
@@ -25,6 +26,7 @@ export const PHONE_REDESIGN_COLORS = [
   "dock-fill",
   "dock-edge",
   "composer-face",
+  "alert",
 ] as const;
 
 export type PhoneRedesignColor = (typeof PHONE_REDESIGN_COLORS)[number];
