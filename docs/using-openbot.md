@@ -1172,8 +1172,7 @@ is in every message box, on Home, in a conversation and in a new subthread, even
 only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
 to pick. A Bot that hands its work out to agents (the General Assistant, unless you set it
 otherwise) takes your choice too: the model you pick is the one it answers you on in its chat and
-its subthreads. An agent it hands work to keeps the model chosen for it; one with no model of its own
-works on the model you picked in the chat that handed it the work. With no choice, it answers on
+its subthreads, and the agents it hands work to keep their own models. With no choice, it answers on
 the model set under how it works, or the Bot's default. On a narrow window, Home's **+** opens it
 under **Model**. A Bot connected from outside OpenBot runs its own model, so its box has no model
 button, unless it hands its work out: OpenBot then answers you for it, on the model you pick.
