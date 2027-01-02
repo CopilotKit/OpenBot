@@ -11,6 +11,9 @@ import { useTakeOverWork } from "@/lib/main-chat/mutations";
  *
  * - In a main chat the dock lists every request of the Bot's work, its subthreads' included
  *   (`allWork`): the main chat is where they are answered.
+ * - In a subthread the dock lists only what its own Bot asks (`ownAsksOnly`): a question a Bot it
+ *   handed work to raised through it is answered in the main chat's dock and the Inbox, never here, as
+ *   the design keeps it out of Subthreads.
  * - Take over shows beside Later for a request raised in a subthread its Bot drives (`offersTakeOver`),
  *   as the design's dock has it, and takes that subthread over, the same write as the locked message
  *   box's Take over, then opens it.
@@ -25,6 +28,7 @@ import { useTakeOverWork } from "@/lib/main-chat/mutations";
  */
 export function useDockTakeOver(channel: AgentChannel): {
   allWork?: boolean;
+  ownAsksOnly?: boolean;
   onTakeOver?: (request: BotRequest) => void;
   canTakeOver?: (
     request: BotRequest,
@@ -37,7 +41,7 @@ export function useDockTakeOver(channel: AgentChannel): {
   const work = useTakeOverWork();
   if (!main && !subthread) return {};
   return {
-    ...(main ? { allWork: true } : {}),
+    ...(main ? { allWork: true } : { ownAsksOnly: true }),
     canTakeOver: (request, raisedIn) =>
       offersTakeOver(
         request.conversationId,

@@ -1,5 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
+import { handBackWork } from "@openbot/shared/hand-back-words";
 import {
   type TranscriptHead,
   transcriptHead,
@@ -17,6 +19,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useMainChats } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
@@ -48,6 +51,9 @@ import {
 } from "@/lib/main-chat/unread-divider";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
+  jobAtWork,
+  jobEnded,
+  jobEndedLabel,
   jobKeepsItsBotDriving,
   jobUnderWay,
   stoppedByYou,
@@ -55,6 +61,7 @@ import {
 } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
+import type { JobEndedView } from "./job-ended";
 import { MainChatStack } from "./main-chat-stack";
 import { type ScopeBot, SendScopeLine } from "./send-scope-line";
 import { useHandBackBlockers } from "./use-hand-back-blockers";
@@ -121,6 +128,16 @@ export type MainChatView = {
    * own word, in place of "interrupted" (`JobStoppedByYou`).
    */
   jobStoppedByYou?: boolean;
+  /**
+   * This subthread's job is at work (`jobAtWork`): a step cut off at its very end is being carried
+   * on, after Hand back, an answer or an approval, and reads as under way, never "interrupted".
+   */
+  jobCarriesOn?: boolean;
+  /**
+   * How this subthread's job ended, once it has (`jobEnded`): its last line and where it stands,
+   * drawn at the end of the subthread (`JobEnded`). Absent while it is under way, and with no job.
+   */
+  jobEnded?: JobEndedView;
 };
 
 const OFF: MainChatView = {};
@@ -213,11 +230,15 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   }).data;
   const job = jobs?.live ?? null;
   const latestJob = jobs?.latest ?? null;
+  // How the subthread's job ended, by the one rule (`jobEnded`); nothing while it is under way.
+  const ended = jobEnded(latestJob);
+  const endedLabel = jobEndedLabel(latestJob);
   const queryClient = useQueryClient();
   const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
   // What Hand back waits on and what it keeps, read from the conversation itself.
   const handBack = useHandBackBlockers(input.channel.id, input.inCall === true);
+  const listed = useListedBot();
   // Read as the dialog opens: the box is behind it until it closes.
   const [unsent, setUnsent] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -301,13 +322,23 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
 
   if (place === null) return OFF;
 
-  const lead = input.bots.get(place.lead) ?? {
-    id: place.lead,
-    name: input.channel.name,
-    // Not in the person's list of Bots, so no record of it: the neutral orb, never its id's colour.
-    seed: null,
-    finish: null,
-  };
+  /*
+   * Named by the one rule every screen names a Bot by (`Listed.shown`): the coordinator's Bot, in the
+   * new design, is the checks across Bots, never "Chief of Staff", in the driver line, Hand back and
+   * the transcript's name.
+   */
+  const lead = listed.shown(
+    input.bots.get(place.lead) ?? {
+      id: place.lead,
+      name: input.channel.name,
+      // Not in the person's list of Bots, so no record of it: the neutral orb, never its id's colour.
+      seed: null,
+      finish: null,
+    },
+  );
+  const handBackLabel = lead.checks
+    ? CHECKS_SAID.handBack
+    : `Hand back to ${lead.name}`;
   const chat: DrivenChat = {
     main: place.kind === "main",
     driver: driverOf(input.channel.driver),
@@ -365,12 +396,17 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
-            work={title}
+            // The job's own name, else the subthread's, never the Bot's (`handBackWork`).
+            work={handBackWork(lead.name, latestJob?.title, title) ?? ""}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
             onHandedBack={() =>
-              setAnnouncement(`${lead.name} is driving this subthread.`)
+              setAnnouncement(
+                lead.checks
+                  ? CHECKS_SAID.handedBack
+                  : `${lead.name} is driving this subthread.`,
+              )
             }
             onOpenChange={setHandingBack}
             open={handingBack}
@@ -393,6 +429,20 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
      * id); closing the reply brings the bar back. Nothing else gets round the lock.
      */
     ...(stoppedByYou(latestJob ?? undefined) ? { jobStoppedByYou: true } : {}),
+    // While the person drives, a held step waits on them: carried on only once its Bot drives again.
+    ...(chat.driver === "bot" && jobAtWork(latestJob ?? undefined)
+      ? { jobCarriesOn: true }
+      : {}),
+    ...(ended && endedLabel && latestJob
+      ? {
+          jobEnded: {
+            end: ended,
+            label: endedLabel,
+            ending: latestJob.ending ?? null,
+            botId: latestJob.agentId,
+          },
+        }
+      : {}),
     ...(composerLocked(chat) &&
     jobKeepsItsBotDriving(latestJob) &&
     input.replying !== true
@@ -435,7 +485,9 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           composerMenuRows: [
             {
               id: "hand-back",
-              label: `Hand back to ${lead.name}`,
+              label: handBackLabel,
+              // The + says so: "Attach a file or hand back to {Bot}", as the design's does.
+              named: true,
               icon: (
                 <BotOrb
                   finish={lead.finish}

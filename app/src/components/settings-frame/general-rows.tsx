@@ -40,7 +40,6 @@ import {
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
-import { SkinPicker } from "@/skins/skin-picker";
 import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
@@ -235,14 +234,7 @@ export function GeneralRows() {
         </PageRows>
       </PageSection>
       <PageSection title="Preferences">
-        {draw(
-          preferences,
-          <>
-            <ThemeRow />
-            {/* The skin beside Appearance, where the design puts how OpenBot looks. */}
-            <SkinPicker />
-          </>,
-        )}
+        {draw(preferences, <ThemeRow />)}
       </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">

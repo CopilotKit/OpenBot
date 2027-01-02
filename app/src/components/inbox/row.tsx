@@ -164,9 +164,7 @@ export function InboxRow({
             size={orbSize}
           />
         </span>
-      ) : (
-        <span aria-hidden="true" className="inbox-orb" />
-      )}
+      ) : null}
       <span className="inbox-row-words">
         <b>{entry.title}</b>
         <em

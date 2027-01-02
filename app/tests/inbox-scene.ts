@@ -289,11 +289,45 @@ const DONE: TaskListEntry[] = [
   ),
 ];
 
+/**
+ * The finding worked on in its own conversation (`World.inItsConversation`), as the server lists it:
+ * under the same entry id it had for review, opening in that conversation.
+ */
+function workedFinding(stands: "working" | "done"): TaskListEntry {
+  return entry(
+    {
+      id: FINDING_ENTRY,
+      title: FINDING.title,
+      detail: FINDING.detail,
+      state: stands === "done" ? "done" : "being_handled",
+      ask: stands === "done" ? "review" : "working",
+      waitingOn: stands === "done" ? null : "working",
+      conversationId: WORK_TASK.conversationId,
+      sourceApp: FINDING.sourceApp,
+      link: FINDING.sourceLink,
+      doneAt: stands === "done" ? at("10:58") : null,
+    },
+    "campaign",
+    "10:52",
+    7,
+  );
+}
+
 /** The Tasks list as listTaskListEntries answers it, narrowed by `state` as the server does. */
 export function taskListPage(
   scene: Scene,
   url: URL,
-  world?: Pick<World, "more" | "restored" | "reopened" | "served" | "answered">,
+  world?: Pick<
+    World,
+    | "acrossBots"
+    | "additionalTasks"
+    | "more"
+    | "restored"
+    | "reopened"
+    | "served"
+    | "answered"
+    | "inItsConversation"
+  >,
 ): TaskListPage {
   // What was brought back from Dismissed, or reopened, stands for review again.
   const back = [
@@ -309,21 +343,61 @@ export function taskListPage(
     day: null,
   }));
   const open = [
-    ...needsYou(scene).filter((one) => !world?.answered?.includes(one.id)),
+    ...Array.from({ length: world?.additionalTasks ?? 0 }, (_, n) =>
+      entry(
+        {
+          id: `task:draft_${n}`,
+          taskId: `draft_${n}`,
+          conversationId: `conv_draft_${n}`,
+          title: `Review draft ${n + 1}`,
+          detail: "Draft ready",
+          looksDone: {
+            botId: BOT.growth.id,
+            note: "Draft ready.",
+            at: at("10:15"),
+          },
+        },
+        "growth",
+        "10:15",
+        n,
+      ),
+    ),
+    ...needsYou(scene).filter(
+      (one) =>
+        !world?.answered?.includes(one.id) &&
+        !(world?.inItsConversation && one.id === FINDING_ENTRY),
+    ),
     ...(world?.more ? MORE : []),
     ...(world?.served ? [OFFLINE] : []),
     ...back,
   ];
-  const done = DONE.filter((one) => !world?.reopened?.includes(one.sourceId));
-  const handled = [...HANDLED, ...(world?.served ? [RETRYING] : [])];
+  const finding = open.find((one) => one.id === FINDING_ENTRY);
+  if (finding && world?.acrossBots)
+    finding.bots = [
+      { id: "cos", name: "Chief of Staff", avatarSeed: "cos", role: "holder" },
+    ];
+  const worked = world?.inItsConversation
+    ? workedFinding(world.inItsConversation)
+    : null;
+  const done = [
+    ...(worked?.state === "done" ? [worked] : []),
+    ...DONE.filter((one) => !world?.reopened?.includes(one.sourceId)),
+  ];
+  const handled = [
+    ...(worked?.state === "being_handled" ? [worked] : []),
+    ...HANDLED,
+    ...(world?.served ? [RETRYING] : []),
+  ];
   const all = [...open, ...handled, ...done];
   const states = url.searchParams.getAll("state");
   const entries = states.length
     ? all.filter((one) => states.includes(one.state))
     : all;
+  const start = Number(url.searchParams.get("cursor") ?? 0);
+  const end = start + Number(url.searchParams.get("limit") ?? 100);
   // The Inbox's fields (S4): the person's business day, and how many are saved for Later (none).
   return {
-    entries: entries.map((one) => ({ ...one, later: null })),
+    entries: entries.slice(start, end).map((one) => ({ ...one, later: null })),
     counts: {
       needsYou: open.length,
       beingHandled: handled.length,
@@ -331,7 +405,7 @@ export function taskListPage(
       now: open.filter((one) => one.speed === "now").length,
       later: 0,
     },
-    nextCursor: null,
+    nextCursor: end < entries.length ? String(end) : null,
     day: DAY,
   } as TaskListPage;
 }
@@ -441,8 +515,32 @@ function historyPage(world: World, url: URL) {
       ? [...DONE.map((one) => ({ ...one, day: TODAY })), ...HISTORY_DONE]
       : HISTORY_DISMISSED.filter((one) => !world.restored?.includes(one.id));
   const from = Number(url.searchParams.get("cursor") ?? "0") || 0;
-  const page = all.slice(from, from + HISTORY_PAGE);
-  const next = from + HISTORY_PAGE;
+  if (world.longHistory && view === "done") {
+    for (let n = 0; n < 200; n++) {
+      const day = new Date(Date.UTC(2026, 11, 27 - (n >> 1)))
+        .toISOString()
+        .slice(0, 10);
+      all.push(
+        entry(
+          {
+            id: `task:complete_${n}`,
+            title: `Completed draft ${n + 1}`,
+            taskId: `complete_${n}`,
+            conversationId: `conv_complete_${n}`,
+            state: "done",
+            ask: "working",
+            day,
+            doneAt: `${day}T10:00:00.000Z`,
+          },
+          "growth",
+          "08:00",
+          30 + n,
+        ),
+      );
+    }
+  }
+  const next = from + (world.longHistory ? 100 : HISTORY_PAGE);
+  const page = all.slice(from, next);
   return {
     entries: page,
     nextCursor: next < all.length ? String(next) : null,
@@ -802,6 +900,12 @@ export type World = {
   checks?: "on" | "off" | "paused" | "admin-off";
   /** Bots the person can no longer use, as the first page names them (`unavailable`). None by default. */
   unavailable?: LostBotItems[];
+  /** The Now finding is from Checks across Bots, which has no visible Bot. */
+  acrossBots?: boolean;
+  /** More than a page of review tasks, before the linked task. */
+  additionalTasks?: number;
+  /** Two full history pages in front of the oldest row. */
+  longHistory?: boolean;
   /** The other kinds after the design's six (`MORE`): a stalled hand-off, a task stopped, one that can't run again. */
   more?: boolean;
   /** Entries brought back from Dismissed (restoreTaskListEntry), by entry id: for review again. */
@@ -849,6 +953,12 @@ export type World = {
    * conversation, started (`WORK`).
    */
   itemFailed?: boolean;
+  /**
+   * Where the item became no task (task threads off, staging E2E 357 A4): Work on it started the
+   * finding in its own conversation (`WORK`), and the Tasks list lists it where that work stands,
+   * In progress while it runs (`working`), Done today once its Bot answered (`done`).
+   */
+  inItsConversation?: "working" | "done";
 };
 
 /** The routine whose run waits on "Send renewal reminders", and the times it skipped meanwhile. */
@@ -1082,15 +1192,17 @@ export function answerInbox(
     method === "GET"
   )
     return Response.json({
-      checkInItem: world.worked
-        ? world.unnamed
-          ? { ...FINDING, status: "started", conversationId: null }
-          : STARTED
-        : world.itemFailed
-          ? ITEM_WORK_FAILED
-          : world.served
-            ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-            : FINDING,
+      checkInItem: world.inItsConversation
+        ? WORK.checkInItem
+        : world.worked
+          ? world.unnamed
+            ? { ...FINDING, status: "started", conversationId: null }
+            : STARTED
+          : world.itemFailed
+            ? ITEM_WORK_FAILED
+            : world.served
+              ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+              : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (
@@ -1255,7 +1367,7 @@ export function answerFrame(
   if (path === `${ORGANIZATION}/shortened-tool-names`)
     return Response.json({ names: {} });
   if (
-    world.worked &&
+    (world.worked || world.inItsConversation) &&
     path === `${ORGANIZATION}/conversations/${WORK_TASK.conversationId}` &&
     method === "GET"
   )

@@ -30,7 +30,7 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
   "app/src/components/channels/composer/outgoing.ts":
     "whether a box is sending and how many files are uploading: no words",
   "app/src/components/channels/composer/queue-store.ts":
-    "its queues are in personalMemory; this forgets their tab copies and tells the screens drawing them",
+    "its queues, and what the Bot read of them, are in personalMemory; this forgets their tab copies and tells the screens drawing them",
   "app/src/components/channels/composer/saved-draft.ts":
     "held files by the person's stored draft key (savedDraftKey), already theirs",
   "app/src/components/channels/composer/send-on-open.ts":
@@ -39,6 +39,8 @@ const NOT_A_PERSONS_OWN: Record<string, string> = {
     "its messages are in personalMemory; this tells the screens drawing them",
   "app/src/components/channels/tool-line.tsx":
     "which steps are folded open: a screen's state, no words",
+  "app/src/lib/auth/person-change.ts":
+    "whose the page is (pagePerson, lib/page-person.ts): an id, no words; a different person forgets the page",
   "app/src/lib/bug-reports/recent-failures.ts":
     "failed requests' methods, paths and statuses, never a query or a body",
   "app/src/lib/channels/held-busy.ts":

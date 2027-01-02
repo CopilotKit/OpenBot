@@ -15,6 +15,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { HINTED_STALE_MS, hintsSent } from "@/lib/live/hinted";
+import { afterFirstContent } from "@/lib/request-lanes";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -368,28 +369,31 @@ export function botAppQueryOptions(
  * is read by a member, never an admin, whose list is everybody's.
  */
 export function myAppRequestsQueryOptions(enabled: boolean) {
-  return queryOptions({
-    queryKey: appAccessKeys.mine,
-    queryFn: async ({ signal }): Promise<AppAccessRequest[]> => {
-      const requests = await everyPage(async (cursor) => {
-        const page = await listAppAccessRequests(
-          organizationId(),
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: "Couldn't load your requests." },
-        );
-        return { items: page.appAccessRequests, nextCursor: page.nextCursor };
-      });
-      return requests
-        .map(accessRequestOf)
-        .filter(
-          (request) =>
-            request.status === "pending" &&
-            request.kind === "enable" &&
-            request.agentId === null,
-        );
-    },
-    enabled,
-  });
+  // After what a screen shows (lib/request-lanes.ts).
+  return queryOptions(
+    afterFirstContent({
+      queryKey: appAccessKeys.mine,
+      queryFn: async ({ signal }): Promise<AppAccessRequest[]> => {
+        const requests = await everyPage(async (cursor) => {
+          const page = await listAppAccessRequests(
+            organizationId(),
+            { limit: 100, ...(cursor ? { cursor } : {}) },
+            { signal, fallback: "Couldn't load your requests." },
+          );
+          return { items: page.appAccessRequests, nextCursor: page.nextCursor };
+        });
+        return requests
+          .map(accessRequestOf)
+          .filter(
+            (request) =>
+              request.status === "pending" &&
+              request.kind === "enable" &&
+              request.agentId === null,
+          );
+      },
+      enabled,
+    }),
+  );
 }
 
 /**
@@ -398,36 +402,39 @@ export function myAppRequestsQueryOptions(enabled: boolean) {
  * answered 403.
  */
 export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
-  return queryOptions({
-    queryKey: appAccessKeys.inbox(app),
-    queryFn: async ({ signal }): Promise<AppAccessInbox> => {
-      const options = {
-        signal,
-        fallback: "Access requests could not be loaded.",
-      };
-      const requests = await everyPage(async (cursor) => {
-        const page = await listAppAccessRequests(
-          organizationId(),
-          {
-            limit: 100,
-            ...(app ? { appId: app } : {}),
-            ...(cursor ? { cursor } : {}),
-          },
-          options,
-        );
-        return { items: page.appAccessRequests, nextCursor: page.nextCursor };
-      });
-      // The count per app, from the requests read: every app's when no app is named.
-      const byApp: Record<string, number> = {};
-      for (const request of requests)
-        byApp[request.appId] = (byApp[request.appId] ?? 0) + 1;
-      return {
-        requests: requests.map(accessRequestOf),
-        counts: { total: requests.length, byApp },
-      };
-    },
-    enabled,
-  });
+  // After what a screen shows: the Admin count and the notice can follow it (lib/request-lanes.ts).
+  return queryOptions(
+    afterFirstContent({
+      queryKey: appAccessKeys.inbox(app),
+      queryFn: async ({ signal }): Promise<AppAccessInbox> => {
+        const options = {
+          signal,
+          fallback: "Access requests could not be loaded.",
+        };
+        const requests = await everyPage(async (cursor) => {
+          const page = await listAppAccessRequests(
+            organizationId(),
+            {
+              limit: 100,
+              ...(app ? { appId: app } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+            options,
+          );
+          return { items: page.appAccessRequests, nextCursor: page.nextCursor };
+        });
+        // The count per app, from the requests read: every app's when no app is named.
+        const byApp: Record<string, number> = {};
+        for (const request of requests)
+          byApp[request.appId] = (byApp[request.appId] ?? 0) + 1;
+        return {
+          requests: requests.map(accessRequestOf),
+          counts: { total: requests.length, byApp },
+        };
+      },
+      enabled,
+    }),
+  );
 }
 
 /** How often an admin's open OpenBot asks whether a request has arrived. */

@@ -110,6 +110,7 @@ import {
   RequestDock,
   useDockReply,
 } from "../src/dock";
+import { useHeldHint } from "../src/dock/use-held-hint";
 import {
   type Answer,
   answersIn,
@@ -149,6 +150,7 @@ import {
   liveAnswers,
   liveStep,
   liveStepCall,
+  REPLY_STOPPED,
   reduce,
   sentAgain,
   settle,
@@ -186,8 +188,8 @@ import {
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
-import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { MessageFiles } from "../src/shared-conversation/message-files";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
@@ -202,6 +204,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
+import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
 import { usePickableBots } from "../src/use-pickable-bots";
 import { useRedesign } from "../src/use-redesign";
@@ -1151,7 +1154,10 @@ function PlainConversation({
   const addPeople = Boolean(offered && conversation && !isGroup && !aTasksOwn);
   // Whether a Bot's computer here waits on the person now, set where that is read (`useBrowserWaits`, below).
   const computerWaits = useRef(false);
+  // How this screen names a Bot: the one rule, so the coordinator's is the checks across Bots in the new design.
+  const botNames = useListedConversation(redesign.on, Boolean(session));
   const mainChat = useMainChat({
+    shown: botNames.shown,
     computerStep: () => computerWaits.current,
     look: redesign.on,
     addPeople,
@@ -1181,6 +1187,13 @@ function PlainConversation({
     ) : null;
   const dockReply = useDockReply(mainChat.on ? channelId : undefined);
   const replying = dockReply.reply;
+  // Why a held "yes" didn't go, in the box, for whoever can't hear the dock say so (../src/dock/held-hint.ts).
+  const heldLine = useHeldHint({
+    conversationId: channelId,
+    botId: mainChat.on ? (mainChat.leadId ?? null) : null,
+    isMain: mainChat.isMain,
+    on: redesign.on && redesign.requests,
+  });
   const [replySending, setReplySending] = useState(false);
   const hearMainChat = useRef(mainChat.hear);
   hearMainChat.current = mainChat.hear;
@@ -1572,6 +1585,8 @@ function PlainConversation({
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
     chatModel?.clearError();
+    // A message goes: the held line is said again only if this one is held too.
+    heldLine.edited();
     if (given === undefined) setText("");
     try {
       // Bots tagged in a main chat start a subthread, and the message goes there; in a subthread, they join it.
@@ -1822,11 +1837,16 @@ function PlainConversation({
                 <Composer
                   look={mainChat.composerLook}
                   scope={mainChat.scopeLine}
+                  hint={heldLine.words}
                   inPlace={mainChat.inPlace}
                   tags={mainChat.tags}
                   menu={mainChat.menu}
                   value={text}
-                  onChangeText={setText}
+                  onChangeText={(typed) => {
+                    setText(typed);
+                    // Edited: the line about the words that were held no longer applies.
+                    heldLine.edited();
+                  }}
                   onSend={() => void send()}
                   // The new design's words, with its ellipsis (shared/message-box-words.ts); a screen
                   // reader hears them without it, as today's box says them.
@@ -2454,7 +2474,7 @@ const MessageLine = memo(function MessageLine({
           <MessageEvent
             icon={IconAlertCircle}
             tone="danger"
-            text="This reply stopped before it finished."
+            text={REPLY_STOPPED}
           />
           <ConnectAi reasons={[message.text, message.reason]} />
           <FailedReplyDetails message={message} />

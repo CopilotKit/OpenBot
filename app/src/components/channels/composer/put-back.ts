@@ -31,6 +31,43 @@ export function listenForPutBack(
   };
 }
 
+/**
+ * WORDS HELD FOR A REQUEST, BACK IN THE BOX THAT IS OPEN (`holdsForRequest`, conversation-view.tsx): a
+ * queued "yes" held as the Bot's turn ended goes back in the box on screen, ahead of anything typed
+ * there since, as a failed send's words come back. Straight to the box, not through its saved draft:
+ * while the conversation's first message is kept until the server has it, the saved draft holds that
+ * copy, and the held words came back with the first message after them (found by
+ * app/tests/dock-control-browser.test.tsx).
+ */
+const openBoxes = new Map<string, (words: string) => void>();
+
+/** The conversation's box on screen takes held words from here on. */
+export function listenForHeldWords(
+  conversationId: string,
+  put: (words: string) => void,
+): () => void {
+  openBoxes.set(conversationId, put);
+  return () => {
+    if (openBoxes.get(conversationId) === put) openBoxes.delete(conversationId);
+  };
+}
+
+/** Put held words in the conversation's box on screen. False with none open: keep them another way. */
+export function putHeldWordsInBox(
+  conversationId: string,
+  words: string,
+): boolean {
+  const put = openBoxes.get(conversationId);
+  if (!put) return false;
+  put(words);
+  return true;
+}
+
+/** The conversation's box opens again, to show what was just kept for it (`putInBox`). */
+export function reopenBox(conversationId: string): void {
+  boxes.get(conversationId)?.();
+}
+
 /** Put `words` back in the conversation's box, ahead of its draft. False when nothing could be kept. */
 export function putWordsBack(conversationId: string, words: string): boolean {
   const trimmed = words.trim();

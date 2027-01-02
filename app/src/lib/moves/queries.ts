@@ -6,6 +6,7 @@ import { listImports } from "@/lib/api/generated/moving-to-openbot-cloud/moving-
 import { organizationId } from "@/lib/api/request";
 import { asksOrganization } from "@/lib/auth/held-out";
 import { ClientError } from "@/lib/client";
+import { AFTER_FIRST_CONTENT, afterFirstContent } from "@/lib/request-lanes";
 
 export const moveKeys = {
   all: ["moves"] as const,
@@ -44,6 +45,8 @@ export function importedAppsQueryOptions() {
         throw error;
       }
     },
+    // After what a screen shows (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }
 
@@ -73,11 +76,14 @@ async function everyImportIn(
  * named at the time, which need not be the one this browser works in.
  */
 export function importListInQueryOptions(organizationId: string) {
-  return queryOptions({
-    queryKey: moveKeys.importsIn(organizationId),
-    queryFn: ({ signal }) => everyImportIn(organizationId, signal),
-    ...asksOrganization(organizationId),
-  });
+  // After what a screen shows (lib/request-lanes.ts).
+  return queryOptions(
+    afterFirstContent({
+      queryKey: moveKeys.importsIn(organizationId),
+      queryFn: ({ signal }) => everyImportIn(organizationId, signal),
+      ...asksOrganization(organizationId),
+    }),
+  );
 }
 
 /**
@@ -91,5 +97,7 @@ export function importListQueryOptions() {
   return queryOptions({
     queryKey: moveKeys.imports(),
     queryFn: ({ signal }) => everyImportIn(organizationId(), signal),
+    // After what a screen shows (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }

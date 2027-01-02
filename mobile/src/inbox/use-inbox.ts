@@ -212,7 +212,7 @@ export function useInbox({
 
   const requestOf = useCallback(
     (entry: InboxEntry): BotRequest | undefined =>
-      requestFor(entry, requests.data ?? []),
+      requestFor(entry, requests.data?.requests ?? []),
     [requests.data],
   );
 

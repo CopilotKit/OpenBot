@@ -50,7 +50,9 @@
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
- *   one sentence, which went stale the day the sentence changed.
+ *   one sentence, which went stale the day the sentence changed. It imports bot-prompt/unsent.ts, copied beside
+ *   it in its folder: a copy's own imports are copies too, or the phone doesn't build (mobile/tests/
+ *   ai-providers-copy.test.ts fails a copy that imports a file that isn't copied).
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
@@ -74,6 +76,8 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
+ *   reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -93,6 +97,12 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - live-join.ts: shared/live-join.ts, word for word, so the phone reads a conversation's run status before asking
+ *   for a join token, and joins only once a Bot's run has begun, as the web app does. Both asked too early, and the
+ *   server refused with 409 (staging, 1 Jan 2027).
+ * - open-requests-read.ts: shared/open-requests-read.ts, word for word, so the phone reads the person's open requests
+ *   as the web app does: a later page that fails keeps what was read, with what was known, and says some may be
+ *   missing. Both dropped every page read when a later one failed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
@@ -106,6 +116,9 @@
  *   rule the web app's search finds it by (trimmed, lower-cased, anywhere in the title), never a matcher of its own.
  * - sign-in-wait.ts: shared/sign-in-wait.ts, word for word, so a sign-in to an AI provider that is waiting for
  *   the person outlasts a dropped connection on the phone as it does in the web app.
+ * - title-once.ts: shared/title-once.ts, word for word, so the line under an approval's title on the phone leaves out
+ *   a first sentence that says the title again, by the rule the web app's card, dock and Inbox use. The stop-all card
+ *   said "Stop 2 jobs in this conversation" twice, once as its title and again as its body's first line (1 Jan 2027).
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
  *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
  *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
@@ -141,6 +154,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",
   "bot-templates.ts",
@@ -157,7 +171,9 @@ export const COPIED = [
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",
+  "job-end-words.ts",
   "inbox-words.ts",
+  "live-join.ts",
   "membership-words.ts",
   "mention-words.ts",
   "mentionable.ts",
@@ -165,6 +181,7 @@ export const COPIED = [
   "new-bot.ts",
   "new-conversation-words.ts",
   "old-design-words.ts",
+  "open-requests-read.ts",
   "outside-steps.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
@@ -173,6 +190,7 @@ export const COPIED = [
   "search-words.ts",
   "sign-in-wait.ts",
   "template-skills.ts",
+  "title-once.ts",
   "transcript-head.ts",
   "unread.ts",
   "web-address.ts",

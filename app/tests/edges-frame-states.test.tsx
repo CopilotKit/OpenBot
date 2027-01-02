@@ -222,7 +222,9 @@ describe.skipIf(!asked)("the new design's whole-page states", () => {
       ["phone", PHONE],
     ] as const) {
       test(`the banners stand in one strip above the lane, in the design's banner, ${size}, ${theme}`, async () => {
-        const page = await open("/bots?frame=app&banners=1", theme, viewport);
+        // The older /bots address opens a modal sheet on a phone. Inspect the
+        // strip on Home, where it is exposed to the accessibility tree.
+        const page = await open("/?frame=app&banners=1", theme, viewport);
         try {
           const strip = page.locator('[data-slot="banner-strip"]');
           await strip

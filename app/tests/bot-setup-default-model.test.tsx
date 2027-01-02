@@ -37,6 +37,7 @@ import { offeredBotDefault } from "@/lib/models/effort";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
+import { loadSetupDeployment, setupDeployment } from "./bot-setup-route";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { catalogueBody } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
@@ -116,6 +117,8 @@ let served: ModelCatalogue = catalogue;
 let patches: UpdateBotRequest[] = [];
 
 const server = setupServer(
+  // Check that a server requiring the full Bot gets its other fields unchanged.
+  setupDeployment("full"),
   http.get("*/api/v2/organizations/:organizationId/model-catalogue", () =>
     HttpResponse.json(catalogueBody(served)),
   ),
@@ -148,6 +151,7 @@ beforeAll(() => {
 });
 // These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
 beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
+beforeEach(loadSetupDeployment);
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -188,6 +192,17 @@ async function modelSection(view: ReturnType<typeof draw>) {
   return within(section as HTMLElement);
 }
 
+async function saveModel(
+  view: ReturnType<typeof draw>,
+  dialog: ReturnType<typeof within>,
+) {
+  await act(async () => {
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  });
+  // Save waits for the deployment capabilities and then the update. The dialog closes on success.
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+}
+
 async function chooseAndSave(view: ReturnType<typeof draw>, option: RegExp) {
   const row = await (await modelSection(view)).findByRole("button", {
     name: /Default model/,
@@ -195,10 +210,7 @@ async function chooseAndSave(view: ReturnType<typeof draw>, option: RegExp) {
   fireEvent.click(row);
   const dialog = within(await view.findByRole("dialog"));
   fireEvent.click(dialog.getByRole("radio", { name: option }));
-  await act(async () => {
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  });
-  await settleReactWork();
+  await saveModel(view, dialog);
 }
 
 test("a Bot's default model is set on Setup, read back, and put back on OpenBot's default", async () => {
@@ -214,9 +226,11 @@ test("a Bot's default model is set on Setup, read back, and put back on OpenBot'
   // The rest of the Bot goes with it unchanged, and the default is the model the field showed.
   expect(patches[0]).toMatchObject({
     name: BOT.name,
+    title: BOT.title,
+    roleDescription: BOT.roleDescription,
+    visibility: BOT.visibility,
     defaultModel: { model: "gpt-5.5", effort: null },
   });
-  expect(view.queryByRole("dialog")).toBeNull();
   expect(
     await (await modelSection(view)).findByText("GPT-5.5 · Medium"),
   ).toBeTruthy();
@@ -387,10 +401,7 @@ test("saving from the second group sends its source; with one connection none is
   // The second connection's models, from the picker's providers rail.
   await user.click(popup.getByRole("button", { name: /^Claude plan/ }));
   await user.click(popup.getByRole("option", { name: /Claude Sonnet 5.5/ }));
-  await act(async () => {
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  });
-  await settleReactWork();
+  await saveModel(view, dialog);
   expect(patches[0]?.defaultModel).toEqual({
     model: SONNET.id,
     effort: null,
@@ -399,6 +410,7 @@ test("saving from the second group sends its source; with one connection none is
 
   cleanup();
   queryClient.clear();
+  await loadSetupDeployment();
   patches = [];
   served = catalogue;
   const one = draw(BOT);
@@ -480,10 +492,7 @@ test("with a retired provider as the default connection, Save waits for a model 
   const popups = await view.findAllByRole("dialog");
   const popup = within(popups[popups.length - 1] as HTMLElement);
   await user.click(popup.getByRole("option", { name: /Claude Sonnet 5.5/ }));
-  await act(async () => {
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-  });
-  await settleReactWork();
+  await saveModel(view, dialog);
   expect(patches.map((patch) => patch.defaultModel)).toEqual([
     { model: SONNET.id, effort: null, source: "claude" },
   ]);

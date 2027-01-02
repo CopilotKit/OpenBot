@@ -96,6 +96,11 @@ class FakeOpenBot {
     return this.asked.get(path) ?? 0;
   }
 
+  /** An accepted upgrade, ready to be closed by a sign-out in another window. */
+  get connected() {
+    return this.sockets.size > 0;
+  }
+
   /** The person is signed out elsewhere: every request is refused, and the open sockets end. */
   signOutElsewhere() {
     this.signedIn = false;
@@ -414,6 +419,8 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
           await page.waitForFunction(
             () => document.querySelector("[data-wheel='bot']") !== null,
           );
+          // The wheel read and socket upgrade run independently. Close a live socket.
+          await expectSettled(() => openbot.connected).toBe(true);
           expect(openbot.count(EVENTS)).toBeGreaterThanOrEqual(1);
 
           openbot.signOutElsewhere();

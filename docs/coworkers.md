@@ -296,7 +296,9 @@ and where things moved from and to.
 Where Bot Admin is offered, an organization's administrators can give a Bot a monthly spend limit, in
 US dollars (`/api/v2/organizations/{organizationId}/bots/{botId}/spend-limit`). Its owner and its
 Bot admins read it and can't change it. Spend is estimated as Bot Admin's usage estimates it, over the
-calendar month in UTC. The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
+calendar month in UTC. A first-party model newer than OpenBot's price list counts at the dearest price
+of its family; an organization's own or self-hosted model has no known price, adds nothing to
+`spentUsd` and counts in `unpricedRequests`, and the app shows a month only on those as "Not priced". The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
 the app draws the bar amber, and `reached` at the limit.
 
 At the limit the Bot starts no new run of its own until the first of next month or until an

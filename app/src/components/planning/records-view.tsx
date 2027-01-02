@@ -142,46 +142,33 @@ export function RecordRow({
         </RowWords>
         <RowChevron />
       </PlanRowButton>
-      {waits?.conversationId ? (
-        <ReviewRun
-          channelId={waits.conversationId}
-          glyph
-          name={recordTitle(record)}
-        />
-      ) : null}
     </div>
   );
 }
 
 /**
  * Review run: opens the conversation a routine's waiting run asks its question in, where the person
- * answers it. Beside the row as its icon alone, as the design puts a routine row's one quick action
- * (.routineRow's glyph), and in place of Run now on its view, in words, as the design's "Review run"
- * is.
+ * answers it. On the routine's view, in place of Run now, as the design's "Review run" is. Its row in
+ * a list says it waits in its line and ends in its one chevron, as every row does: the design's list
+ * row has no quick action beside it while a run waits (prototype `recordRow`).
  */
 export function ReviewRun({
   channelId,
   name,
-  glyph = false,
 }: {
   channelId: string;
   /** The routine's title, so the link says whose question it opens. */
   name: string;
-  /** The row's icon alone, named by its label and its tooltip. */
-  glyph?: boolean;
 }) {
   return (
     <Link
       aria-label={`Review run: ${name}`}
-      className={
-        glyph ? "plan-act-link plan-record-glyph" : "plan-act plan-act-link"
-      }
+      className="plan-act plan-act-link"
       params={{ channelId }}
-      title={glyph ? "Review run" : undefined}
       to="/channel/$channelId"
     >
       <IconArrowUpRight aria-hidden />
-      {glyph ? null : "Review run"}
+      Review run
     </Link>
   );
 }

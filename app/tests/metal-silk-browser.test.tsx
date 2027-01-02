@@ -128,7 +128,7 @@ describe.skipIf(!asked)("a metal orb's grey silk", () => {
       // Each drawing names its gradients and clip by its own ids: one apiece on the page, so no
       // drawing paints with another's. The page's load waits for every picture in it.
       await tab.setContent(
-        `<!doctype html><html><body style="margin:0;display:flex;flex-wrap:wrap;gap:4px">${all
+        `<!doctype html><html><style>body{margin:0}body>div{position:absolute;left:0;top:0;visibility:hidden}body>div.current{visibility:visible}</style><body>${all
           .map(
             (pair, at) =>
               cell(`o${at}`, pair.size, ownIds(pair.ours, `o${at}`)) +
@@ -138,8 +138,17 @@ describe.skipIf(!asked)("a metal orb's grey silk", () => {
           .join("")}</body></html>`,
         { waitUntil: "load" },
       );
-      const shot = async (id: string) =>
-        (await tab.locator(`#${id}`).screenshot()).toString("base64");
+      // Compare at the same screen coordinates. On Linux Chromium an identical
+      // 32px drawing moved across the row differed by 33 at its circular edge.
+      // At the same origin the two methods differed by 4. Keep both limits.
+      const shot = async (id: string) => {
+        const cell = tab.locator(`#${id}`);
+        await cell.evaluate((element) => {
+          document.querySelector(".current")?.classList.remove("current");
+          element.classList.add("current");
+        });
+        return (await cell.screenshot()).toString("base64");
+      };
       const difference = (a: string, b: string) =>
         tab.evaluate(
           async ([a, b]) => {

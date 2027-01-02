@@ -11,16 +11,18 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RenewalNotices } from "@/components/auth/renewal-notices";
-import { Toaster, toast } from "@/components/ui/toast";
+import { Toaster } from "@/components/ui/toast";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   onRenewedInWindow,
   RENEWED_MARKER,
   renewalAddress,
   renewalDeps,
+  sayRenewedInWindow,
   settleRenewal,
 } from "@/lib/auth/renewal";
 import { ClientError } from "@/lib/client";
+import { queryClient as appQueries } from "@/query-client";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -33,9 +35,7 @@ import { settleReactWork } from "./settle-react-work";
  * it with 401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED` and names where sign-in renews it
  * (`OpenBot-Sign-In`). None of it is ever taken for being signed out.
  *
- * SEEN ON STAGING, 1 Jan 2027, in a real account: Invite sent the whole tab to the hosted sign-in,
- * which asked for a sign-in there, and the person was left on a sign-in page with no invitation
- * made. Now the page never leaves by itself: it asks in place ("Confirm it's you"), the click opens
+ * The page never leaves by itself: it asks in place ("Confirm it's you"), the click opens
  * the sign-in in a window of its own, and once that window is back the invitation is sent again
  * where it was made, and its screen gets the answer, as Clerk's reverification retries the request.
  *
@@ -245,21 +245,23 @@ function invite(server: Server) {
   return { sent, settled: () => settled };
 }
 
-/** The in-place offer's Continue. The toast is still sliding in, so the tree has it hidden for now. */
+/** The in-place offer's Continue, reachable as a person and a screen reader reach it. */
 const continueButton = (view: ReturnType<typeof thePage>) =>
-  view.findByRole("button", { name: "Continue", hidden: true });
+  view.findByRole("button", { name: "Continue" });
 
 // Asked in place, renewed in a window of its own, and sent again where it was made:
 // renewal-stays-on-page.test.tsx.
 
-test("closing the offer puts it aside: the invitation fails with the refusal it had, and the page still stays", async () => {
+test("Cancel puts the offer aside: the invitation fails with the refusal it had, and the page still stays", async () => {
   const server = newServer();
   const view = thePage();
   const attempt = invite(server);
   await continueButton(view);
 
+  await userEvent
+    .setup({ document })
+    .click(view.getByRole("button", { name: "Cancel" }));
   await act(async () => {
-    toast.close("hosted-sign-in-renewal-click");
     await attempt.sent;
   });
   expect(attempt.settled()?.error).toBeInstanceOf(ClientError);
@@ -298,6 +300,21 @@ test("the renewal's window, back signed in, tells the page that opened it and cl
   } finally {
     stop();
   }
+});
+
+test("another tab hears the window come back: it reads everything again, who is signed in included, and says nothing", async () => {
+  const probe = ["renewal-probe"];
+  appQueries.setQueryData(probe, 1);
+  const view = thePage();
+  await act(settleReactWork);
+  // The window another tab opened, back signed in.
+  sayRenewedInWindow();
+  await waitFor(() =>
+    expect(appQueries.getQueryState(probe)?.isInvalidated).toBe(true),
+  );
+  await act(settleReactWork);
+  expect(view.queryByText(/signed in again/)).toBeNull();
+  appQueries.removeQueries({ queryKey: probe });
 });
 
 test("back from the round trip, the marker comes off the address and the person is told they're signed in again", async () => {

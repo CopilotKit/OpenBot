@@ -1413,11 +1413,7 @@ paths:
         people are in too, deleting takes only the caller out, as leaving
         does: everybody else
         keeps it, with everything said in it, and is told the caller left.
-        Its owner may delete it for everyone in it instead, with forEveryone:
-        each of them loses it, with everything said in it and its files.
-        Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED
-        and nothing changes. Only a conversation nobody else is in, or one
-        its owner deletes for everyone, is deleted. discardFailedStart
+        Only a conversation nobody else is in is deleted. discardFailedStart
         removes a conversation whose first message never reached its Bot, and
         only that: once a message is in it, or a Bot has started on it, the
         request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing
@@ -1434,15 +1430,6 @@ paths:
           description: true when the conversation is one whose first message failed to
             send, so it is removed only if nothing was ever said in it and no
             Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
-          schema:
-            type: boolean
-            default: false
-        - name: forEveryone
-          in: query
-          description: true when the conversation's owner deletes it for
-            everyone in it, rather than taking only themselves out. Refused
-            with 403 PERMISSION_DENIED for anybody who doesn't own it. In a
-            conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -1875,6 +1862,9 @@ paths:
         what was said after that message, so a client that already holds the
         conversation asks for what is new rather than reading it again. A
         server from before after answers the newest page as if it were absent.
+        With reportAfter, a message that after names and the conversation
+        doesn't hold answers the newest page with after found false, rather
+        than a 400.
       security:
         - webSession: []
         - appOAuth:
@@ -1902,6 +1892,20 @@ paths:
             type: string
             minLength: 1
             maxLength: 500
+        - name: reportAfter
+          in: query
+          description: >-
+            With after, say in the answer whether the message after was found
+            (after in the page) instead of refusing one the conversation
+            doesn't hold. An id that is not in the conversation then answers
+            200 with the newest page, as the read without after or cursor
+            answers it, and its nextCursor pages on without after. Without it,
+            or false, an unknown
+            after is refused with 400, as before. A server from before
+            reportAfter leaves it unread and answers no after in the page.
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -5302,9 +5306,8 @@ components:
         Whether the caller owns the conversation: the person who started it,
         until somebody else is made its owner (setConversationOwner), and from
         then the one made the owner last. The same owner listConversationMembers
-        marks creator. Its owner alone renames it, changes its Bot, takes
-        others out, and deletes a shared conversation for everyone in it
-        (deleteConversation forEveryone); anybody else in it archives it or
+        marks creator. Its owner alone renames it, changes its Bot and takes
+        others out; anybody else in it archives it or
         leaves it. Absent from a server that predates it, which an app reads as
         canRename, where the list has it.
     ConversationTookOver:
@@ -7296,6 +7299,26 @@ components:
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written
             in URL-safe base64, the only form the cursor parameter accepts.
+        after:
+          $ref: '#/components/schemas/ConversationMessagesAfter'
+    ConversationMessagesAfter:
+      type: object
+      description: >-
+        Present only when the read gave after with reportAfter. found true: the
+        page holds only what was said after that message. found false: the
+        conversation doesn't hold it, and the page is the newest page, which
+        replaces what the client holds.
+      required:
+        - messageId
+        - found
+      properties:
+        messageId:
+          type: string
+          maxLength: 500
+          description: The after the read gave.
+        found:
+          type: boolean
+          description: Whether the conversation holds that message.
     RefusedTurn:
       type: object
       description: >-
@@ -8165,6 +8188,11 @@ components:
             - string
             - 'null'
           description: One line on what comes next.
+        ending:
+          oneOf:
+            - $ref: '#/components/schemas/TaskEnding'
+            - type: 'null'
+          description: The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.
         resolvedAt:
           type:
             - string
@@ -8237,6 +8265,25 @@ components:
           description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
         limit:
           $ref: '#/components/schemas/TaskSuccessLimit'
+    TaskEnding:
+      type: object
+      description: >-
+        The line a task's job ended on, as OpenBot said it in the task's own
+        conversation: the person's Stop and how far the job got, why it
+        couldn't finish, or that its Bot is no longer shared with the person.
+        An app shows it at the end of that conversation, as the Bot's last
+        words there.
+      required:
+        - text
+        - at
+      properties:
+        text:
+          type: string
+          description: The line, on one line and cut short when it runs long.
+        at:
+          type: string
+          format: date-time
+          description: When it was said.
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.
@@ -9864,8 +9911,8 @@ components:
           - runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
             askedMessageId: msg_8a2f
             lastMessageId: msg_9c3d
-            model: anthropic/claude-sonnet-4-5
-            name: Claude Sonnet 4.5
+            model: anthropic/claude-sonnet-4-6
+            name: Claude Sonnet 4.6
             startedAt: '2026-11-14T12:04:02.000Z'
           - runId: 5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40
             askedMessageId: msg_6b0c

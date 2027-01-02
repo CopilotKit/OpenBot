@@ -30,6 +30,14 @@ import {
 } from "./shared-copy/tool-name";
 
 type LiveMessage = { id: string; text: string };
+
+/**
+ * Said under a reply that failed without words of its own: what happened, and the one thing the person can do, typed
+ * in the message box as on the web app's Continue (app/src/lib/copilot/failure-words.ts).
+ */
+export const REPLY_STOPPED =
+  "This reply stopped before it finished. Ask the Bot to carry on.";
+
 /**
  * One of the Bot's tool calls, and the message it belongs to. A gallery component the phone draws is a card, drawn
  * from its arguments as they have arrived so far (streamed JSON). Any other call is a step the Bot takes: a line
@@ -214,8 +222,7 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
         );
       const error =
         event.type === "RUN_ERROR"
-          ? (text(event.message)?.trim() ??
-            "This reply stopped before it finished.")
+          ? (text(event.message)?.trim() ?? REPLY_STOPPED)
           : undefined;
       return at < 0
         ? runs

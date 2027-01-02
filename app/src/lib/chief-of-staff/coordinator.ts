@@ -2,11 +2,13 @@ import {
   coordinatorBotIds,
   coordinatorConversationId,
   fromName,
+  shownName,
   showsBot,
   showsConversation,
 } from "@openbot/shared/coordinator";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ChiefOfStaffAnswer,
   chiefOfStaffKeys,
@@ -39,25 +41,38 @@ const offOf = (on: boolean | "admin" | undefined): string | null =>
  *
  * Until one of those says so, `known` is false and the settings page offers Set up, the person's own
  * choice. `settled` says the reads that decide it are in.
+ *
+ * A server with the new design answers the state read without making anything (`getChiefOfStaff`:
+ * "Reading it makes nothing", null for a person with none), as `useListedBot` reads it. There the
+ * state is read directly: a coordinator OpenBot made on its own, that hasn't looked this week and
+ * sent no brief, is still shown with its schedule, never offered Set up (a paid first look) over it.
  */
 export function useCoordinator() {
+  const redesign = useRedesign();
   const on = useProactivityOn();
   const brief = useQuery(morningBriefSettingsQueryOptions());
   const usage = useQuery(proactivityUsageQueryOptions());
   const held = queryClient.getQueryData<ChiefOfStaffAnswer>(
     chiefOfStaffKeys.state,
   );
-  const known =
+  const inferred =
     Boolean(held?.chiefOfStaff) ||
     on === false ||
     on === "admin" ||
     Boolean(brief.data?.lastAt) ||
     Boolean(usage.data?.week.byBot.some((row) => row.chiefOfStaff));
-  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: known });
+  const state = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: redesign || inferred,
+  });
+  const known = inferred || Boolean(state.data?.chiefOfStaff);
   const settled =
-    known || (on !== undefined && !brief.isPending && !usage.isPending);
+    inferred ||
+    (redesign
+      ? state.isSuccess
+      : on !== undefined && !brief.isPending && !usage.isPending);
   return {
-    known: known || Boolean(state.data?.chiefOfStaff),
+    known,
     settled,
     state,
     coordinator: state.data?.chiefOfStaff ?? null,
@@ -114,11 +129,50 @@ export function useListedBot(): Listed {
       showsConversation: showsChannel,
       from: (botId: string, name: string) =>
         fromName(botId, name, redesign, ids),
+      shown: (bot: ShownInput): ShownBot => {
+        const said = shownName(bot.id, bot.name, redesign, ids);
+        return said.checks
+          ? // No orb of its own: the checks are no Bot, so nothing draws the Bot's colour or finish.
+            {
+              id: bot.id,
+              name: said.name,
+              checks: true,
+              seed: null,
+              finish: null,
+            }
+          : {
+              id: bot.id,
+              name: bot.name,
+              checks: false,
+              seed: bot.seed ?? null,
+              finish: bot.finish ?? null,
+            };
+      },
       ready,
     }),
     [shows, showsChannel, redesign, ids, ready],
   );
 }
+
+/** What `shown` reads of a Bot: its id and name, and its orb's seed and finish where it has them. */
+export type ShownInput = {
+  id: string;
+  name: string;
+  seed?: string | null;
+  finish?: string | null;
+};
+
+/**
+ * A Bot as a screen names it (`Listed.shown`): `checks` says it is the coordinator's Bot in the new
+ * design, named "Checks across Bots" with no orb of its own, whose conversations go back to the Inbox.
+ */
+export type ShownBot = {
+  id: string;
+  name: string;
+  seed: string | null;
+  finish: string | null;
+  checks: boolean;
+};
 
 /** A conversation as a list holds it: a summary (`agentIds`) or the API's conversation (`botIds`). */
 export type ListedChannel = {
@@ -138,6 +192,12 @@ export type Listed = {
   showsConversation: (channel: ListedChannel) => boolean;
   /** Who a row is from: the Bot's name, or "Checks across Bots" for the coordinator's. */
   from: (botId: string, name: string) => string;
+  /**
+   * THE ONE WAY A SCREEN NAMES A BOT IT HOLDS: the Bot as it is, or for the coordinator's Bot in the
+   * new design "Checks across Bots", `checks` true and no orb (shared/coordinator.ts `shownName`).
+   * The driver line, Back, Hand back and a conversation's heading all read it.
+   */
+  shown: (bot: ShownInput) => ShownBot;
   ready: boolean;
 };
 
@@ -156,6 +216,33 @@ export function useListedBots<T extends { id: string }>(
         : undefined,
     [bots, listed],
   );
+}
+
+/**
+ * Bots read from the Bot list, each named by the one rule (`Listed.from`): for a screen that looks a
+ * Bot up by id to say its name (a row's Bot, the name over an answer), not to list the Bots. Every Bot
+ * stays in; the coordinator's is named "Checks across Bots" in the new design. Undefined while the
+ * Bots or the coordinator's state are on their way, so its own name is never drawn and then replaced.
+ */
+export function useNamedBots<T extends { id: string; name: string }>(
+  bots: readonly T[] | undefined,
+): T[] | undefined {
+  const listed = useListedBot();
+  return useMemo(
+    () =>
+      bots && listed.ready
+        ? bots.map((bot) => ({ ...bot, name: listed.from(bot.id, bot.name) }))
+        : undefined,
+    [bots, listed],
+  );
+}
+
+/**
+ * The person's Bots list (`agentListQueryOptions`) with every Bot named by the one rule: for a card or
+ * screen that looks a Bot up to say its name. `data` is undefined until both are in.
+ */
+export function useNamedBotList(): { data: AgentProfile[] | undefined } {
+  return { data: useNamedBots(useQuery(agentListQueryOptions()).data) };
 }
 
 /**

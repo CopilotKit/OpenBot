@@ -23,6 +23,11 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
+What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
+finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
+checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
+No Bot list, Bot picker or search shows a Chief of Staff Bot.
+
 ## Turn proactivity on or off
 
 Proactivity has one switch for all your Bots: **Settings → Notifications → Proactivity**. On, your
@@ -77,6 +82,14 @@ has:
 - **Proactivity is paused**, when nothing it raised got an answer for a while and it stopped looking.
   Press **Turn back on** to start it again.
 
+After 14 days without a reply, the Bot's **Activity** and each proactive check's page show
+**Paused**. For **Checks across Bots**, look under **Schedule**. While checks are paused,
+OpenBot shows no next check time.
+
+The check's row and page explain the pause. Press **Turn back on**, or turn on the row's switch.
+In the previous design, you can also open **Schedule** under **Chief of Staff** to do this.
+The Bot resumes all its proactive checks on its next pass, then follows its schedule.
+
 What any Bot raised is also in your Inbox, under **For review**.
 
 In the new design, a Bot's **Proactivity** (in its **Bot settings**) lists what it raised as its
@@ -128,8 +141,9 @@ a routine, a goal or another Bot, because it lets the Bot look and raise things 
 
 Inbox is where you see everything that needs your attention, from every Bot. Open it from **Inbox**
 in the rail. Your **Inbox** is one list of everything your Bots bring you, from every Bot: what they raised, the
-approvals and questions waiting on you, and your tasks. Each row says which Bot it came from. It has
-three tabs:
+approvals and questions waiting on you, and your tasks. A row shows the Bot that brought it to you.
+A check covering several Bots says **Checks across Bots** in place of a single Bot's name and
+picture. A link to an item opens it in place, even far down the list. Inbox has three tabs.
 
 - **For review**: what waits on you, **Now** first, then **Today**, newest first by when each thing
   last changed, the time each row shows. Under it, **Later** keeps what you put off.
@@ -174,7 +188,9 @@ their previews.
 
 **Work on it.** On something a Bot found, **Work on it** is the only thing that starts work. OpenBot
 checks your plan first, then starts a new conversation with that Bot for this one thing, takes you
-straight into it, and the finding leaves **For review**. This is the same wherever **Work on it**
+straight into it, and the finding moves from **For review** to **In progress** while the Bot works on
+it, then to **Done today** once the Bot has answered. Press it there to go back to its conversation.
+If the work couldn't finish, it comes back to **For review**. This is the same wherever **Work on it**
 shows: the finding's page, a card in a conversation, or a Bot's page. A reply you pick or write does the same, with your words in it: the
 Bot answers your reply with the item in front of it. For something your checks across Bots brought
 from one other Bot, you reply to that Bot, which does the work.
@@ -468,6 +484,13 @@ for you, and no notifications from them. Signing in, starting a run, sending a B
 answering an approval count; what your Bots do for you on their own doesn't. They start again by
 themselves after the next thing you do, with nothing to switch back on, and the next check comes on
 its usual schedule.
+
+**When nothing it raised got an answer for 14 days.** Your checks across Bots pause themselves, as
+any Bot's proactivity does, and no morning brief comes until you turn them back on. Every place that
+shows your brief says **Paused** in place of when the next one comes: **Settings → Notifications**,
+the **Morning brief** page, **Checks across Bots**, and the same places on your phone. The **Morning
+brief** page says why and offers **Turn back on** in one press. Your brief's own switch and time stay
+as you set them, and the next brief comes at its usual time once they are back on.
 
 To change it, open **Settings → Notifications → Morning brief**: a switch to turn it off or on, the
 time it's set for, the time zone it uses, and when the last one came. Or ask any of your Bots: "turn

@@ -8,15 +8,18 @@ import { currentOrganizationId } from "@/lib/organizations/current";
  * known: it is theirs. (Later is the server's, per version; a reply begun to a request is a draft of
  * its own, `replyDraftKey`.)
  *
- * With it, `seen`: when the newest request the dock had counted then was raised. Opening the chat
- * again, a request it asked after that was asked while the person was away, and comes first
- * (dock-order.ts); one they had counted already leaves the dock on what it showed (R45, R46).
+ * The ordered ids keep the person's place across a reload. Earlier builds keep only `seen`, when
+ * the newest request the dock had counted was raised. Neither stores a question or a reply here.
  */
 
 const SELECTED = "openbot:dock-selected:";
 const REPLY = "request-reply:";
 
-export type DockMemory = { id: string; seen: number | null };
+export type DockMemory = {
+  id: string;
+  seen: number | null;
+  order?: readonly string[];
+};
 
 function key(conversationId: string): string | undefined {
   const organization = currentOrganizationId();
@@ -30,11 +33,19 @@ function parse(kept: string | null): DockMemory | null {
   if (!kept) return null;
   if (!kept.startsWith("{")) return { id: kept, seen: null };
   try {
-    const value = JSON.parse(kept) as { id?: unknown; seen?: unknown };
+    const value = JSON.parse(kept) as {
+      id?: unknown;
+      seen?: unknown;
+      order?: unknown;
+    };
     return typeof value.id === "string"
       ? {
           id: value.id,
           seen: typeof value.seen === "number" ? value.seen : null,
+          ...(Array.isArray(value.order) &&
+          value.order.every((id) => typeof id === "string")
+            ? { order: value.order }
+            : {}),
         }
       : null;
   } catch {
@@ -57,6 +68,7 @@ export function rememberSelection(
   conversationId: string,
   id: string | null,
   seen: number | null = null,
+  order?: readonly string[],
 ) {
   const name = key(conversationId);
   if (!name) return;
@@ -65,7 +77,7 @@ export function rememberSelection(
       localStore().removeItem(name);
       return;
     }
-    const value = JSON.stringify({ id, seen });
+    const value = JSON.stringify({ id, seen, order });
     // Written only when it changes: a render that keeps it writes nothing.
     if (localStore().getItem(name) === value) return;
     localStore().setItem(name, value);

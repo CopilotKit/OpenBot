@@ -28,6 +28,7 @@
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
 import { DesignUnknownError } from "@/lib/deployment/design-unknown";
@@ -50,6 +51,25 @@ const BUSY_SOONEST_MS = 1_000;
 /** Whether `error` is the server saying it has been asked too much for now (429). */
 export function tooManyRequests(error: unknown): error is ClientError {
   return error instanceof ClientError && error.status === TOO_MANY_REQUESTS;
+}
+
+/**
+ * How long a read with nothing to show yet is asked again quietly after its first 429, before the
+ * screen may say, calmly, that OpenBot is busy. A read that has something to show keeps showing it,
+ * and is asked again quietly for as long as it is refused (query-client.ts).
+ */
+export const QUIET_WHILE_BUSY_MS = 30_000;
+
+/**
+ * A query's `meta` that says other reads wait on it (the one read of the deployment every answer is
+ * taken from, lib/deployment/queries.ts): refused 429, it is asked again quietly for as long as it
+ * is refused, and each read waiting on it says OpenBot is busy in its own time.
+ */
+export const READ_FOR_OTHERS = { readForOthers: true } as const;
+
+/** Whether a query's `meta` says other reads wait on it ({@link READ_FOR_OTHERS}). */
+export function readForOthers(meta: Record<string, unknown> | undefined) {
+  return meta?.readForOthers === true;
 }
 
 /**
@@ -131,6 +151,45 @@ export function FailureNotice({
     >
       {loadFailure(error, words)}
     </p>
+  );
+}
+
+/**
+ * OPENBOT HOLDING OFF, SAID CALMLY, WITH ITS OWN TRY AGAIN. Every place a refusal that means "not
+ * now" (busy, 429; or a hold that says when to ask again) can land on, in place of what it would
+ * draw for a failure: the server's own sentence in muted type, as news (a status, never an alert),
+ * and Try again, which asks once more. Nothing when `error` is not such a refusal: the place draws its
+ * failure as it always did.
+ *
+ * As Claude and ChatGPT do: Claude's capacity message is "not an outage" and says to try again soon;
+ * ChatGPT's voice says Voice is temporarily unavailable and to start it again. Neither ends on red.
+ */
+export function HeldNotice({
+  error,
+  onTryAgain,
+  className,
+}: {
+  error: unknown;
+  onTryAgain: () => void;
+  className?: string;
+}): ReactNode {
+  const said = unavailableSaid(error);
+  if (said === undefined) return null;
+  return (
+    <div
+      aria-live="polite"
+      className={cn(
+        "flex flex-col items-center gap-2 text-center text-muted-foreground text-sm",
+        className,
+      )}
+      data-held=""
+      role="status"
+    >
+      <p>{said}</p>
+      <Button onClick={onTryAgain} size="sm" type="button" variant="outline">
+        Try again
+      </Button>
+    </div>
   );
 }
 

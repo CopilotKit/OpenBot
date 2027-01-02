@@ -100,6 +100,22 @@ export function wholeToolName(name: string): string {
   return wholeNames.get(name) ?? name;
 }
 
+/**
+ * APP ACTIONS' OWN NAMES FOR PEOPLE, BY WHOLE TOOL NAME (`mcp__e2e-chat__open_issue` is "Open new
+ * issue"). A call's step carries only the tool's name, whichever Bot made it, built in or connected
+ * (the server reads a connected Bot's names back to these before anything is stored). Its approval
+ * carries the title the app listed (`toolTitle`). So the server says the titles beside the shortened
+ * names ({@link knowToolTitles}), and a step says "Open new issue", as its approval card does, and
+ * never "Create issue" beside it.
+ */
+const toolTitles = new Map<string, string>();
+
+/** Learn app actions' titles, by whole tool name. Adds to what is known, and replaces a changed one. */
+export function knowToolTitles(titles: Readonly<Record<string, string>>): void {
+  for (const [name, title] of Object.entries(titles))
+    if (typeof title === "string" && title.trim()) toolTitles.set(name, title);
+}
+
 export function readToolName(given: string, running = false): ToolName {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -150,7 +166,7 @@ export function readToolName(given: string, running = false): ToolName {
         : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 
 /**
@@ -818,14 +834,28 @@ export function settingsAsk(
       );
     // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
     case "stop_jobs": {
+      /*
+       * How many it stops, by the server's one count (`change.count`): the jobs still going, each
+       * once, the same number the card's words, rows and receipt say. A job the Bot named that had
+       * already ended is stopped by nobody, so it is never counted: FOUND IN THE END-TO-END TEST
+       * (1 Jan 2027), the title said "Stop 11 jobs" over a card that stopped 4. A request made
+       * before the server gave the count is counted by the ids it names, as it always was.
+       */
+      const given =
+        target && typeof target === "object"
+          ? (target as { change?: { count?: unknown } }).change?.count
+          : undefined;
       const named =
         args && typeof args === "object"
           ? (args as { tasks?: unknown }).tasks
           : undefined;
-      const count = Array.isArray(named)
-        ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
-            .size
-        : 0;
+      const count =
+        typeof given === "number" && Number.isInteger(given) && given >= 0
+          ? given
+          : Array.isArray(named)
+            ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
+                .size
+            : 0;
       if (count === 1) return "stop a job in this conversation";
       return count > 1
         ? `stop ${count} jobs in this conversation`

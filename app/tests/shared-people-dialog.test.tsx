@@ -69,6 +69,11 @@ beforeAll(() => {
     const method = (init?.method ?? "GET").toUpperCase();
     if (method !== "GET") {
       writes.push([method, url.pathname]);
+      if (method === "DELETE" && url.pathname.endsWith("/bots/grace"))
+        group = {
+          ...group,
+          bots: group.bots.filter((bot) => bot.id !== "grace"),
+        };
       if (url.pathname.endsWith("/bots"))
         return Response.json({ botId: "grace" }, { status: 201 });
       if (url.pathname.endsWith("/members"))
@@ -138,15 +143,24 @@ async function openDialog(shared: boolean) {
 
 test("the person who started it can take a Bot out, but not the last one", async () => {
   group = withBots(["ada", "grace"]);
-  let view = await openDialog(true);
+  const view = await openDialog(true);
   expect(await view.findByText("People in this conversation")).not.toBeNull();
   expect(
     view.getAllByRole("button", { name: /^Remove (Ada|Grace)$/ }),
   ).toHaveLength(2);
-  cleanup();
-  group = withBots(["ada"]);
-  view = await openDialog(true);
-  await view.findByText("People in this conversation");
+  fireEvent.click(view.getByRole("button", { name: "Remove Grace" }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      [
+        "DELETE",
+        `/api/v2/organizations/default/conversations/${CHANNEL}/bots/grace`,
+      ],
+    ]),
+  );
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Remove Grace" })).toBeNull(),
+  );
+  expect(await view.findByText("Ada")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 

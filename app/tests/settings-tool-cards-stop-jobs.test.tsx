@@ -271,6 +271,52 @@ for (const redesign of [false, true])
     expect(refused.querySelector("[data-stop-job]")).toBeNull();
   });
 
+/*
+ * FOUND ON STAGING (1.5, build 347): once allowed, each job's line said what the card wrote down when
+ * the stop was asked, not where the job stood. Each line reads its job's own record: still at work
+ * until the stop lands on it, then Stopped, live, as the server's word that the job changed makes
+ * the app read it again; and after a reload, the same.
+ */
+for (const redesign of [false, true])
+  test(`once allowed, each job's line reads the job's own record: Stopped once the stop has landed, live (${redesign ? "new design" : "today's design"})`, async () => {
+    live = {
+      "task-signup": "at_work",
+      "task-billing": "at_work",
+      "task-notes": "succeeded",
+    };
+    const view = draw(
+      () => (
+        <ChatTranscript
+          messages={messagesOf(STOP_JOBS_CALLS)}
+          restoring={false}
+          threadId="t-main"
+        />
+      ),
+      redesign,
+    );
+    const standing = () =>
+      [
+        ...(cardsOf(view.container)[0]?.querySelectorAll<HTMLElement>(
+          "[data-slot=stop-job-standing]",
+        ) ?? []),
+      ].map((line) => line.getAttribute("data-state"));
+    await waitFor(
+      () => expect(standing()).toEqual(["at_work", "at_work", "succeeded"]),
+      { timeout: 4_000 },
+    );
+    // The stop lands on both; the server says the jobs changed, and the card reads them again.
+    live = {
+      "task-signup": "stopped",
+      "task-billing": "stopped",
+      "task-notes": "succeeded",
+    };
+    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    await waitFor(
+      () => expect(standing()).toEqual(["stopped", "stopped", "succeeded"]),
+      { timeout: 4_000 },
+    );
+  });
+
 for (const redesign of [false, true])
   test(`the approval lists the whole set, read live, so a job that finished while it waits says so (${redesign ? "new design" : "today's design"})`, async () => {
     // The launch notes finished after the card was drawn: the preview still says Queued.

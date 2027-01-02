@@ -19,11 +19,9 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
+import { botSettingsAddress } from "@/components/bot-settings/address";
 import { openBotSettings } from "@/components/bot-settings/bot-settings-panel";
-import {
-  BotSettingsFromAddress,
-  botSettingsAddress,
-} from "@/components/bot-settings/from-address";
+import { BotSettingsFromAddress } from "@/components/bot-settings/from-address";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
   SidePanelHost,

@@ -11,26 +11,35 @@ import {
 } from "@/lib/api/generated/requests/requests";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { approvalsKey } from "@/lib/approvals";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { uploadAttachment } from "@/lib/channels/upload";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
+import { personalMemory } from "@/lib/personal-memory";
 import {
   forgetAnsweredHere,
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
-import { type BotRequest, ME, requestKeys } from "@/lib/requests/queries";
+import {
+  type BotRequest,
+  ME,
+  type OpenRequestList,
+  requestKeys,
+  withRequestNow,
+} from "@/lib/requests/queries";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 
 /**
  * Writes to a request: answer it, put it off until Later, bring it back. Each names the version the
  * person saw, and each goes once however often it is pressed: one Idempotency-Key per request and
- * version until the server has answered it, so a second press, or a retry after a dropped
+ * version for that person and organization. Leaving aborts the visit, including the step between a file
+ * reaching the server and the answer going out. A second press, or a retry after a dropped
  * connection, is the same write.
  */
 
-const keys = new Map<string, string>();
+const keys = personalMemory<string>("openbot:request-write:");
 const keyFor = (write: string, request: BotRequest) => {
   const name = `${write}:${request.id}@${request.version}`;
   let key = keys.get(name);
@@ -43,16 +52,9 @@ const keyFor = (write: string, request: BotRequest) => {
 
 /** The request, as the server now has it, in every list of open requests that holds it. */
 function settle(queryClient: QueryClient, request: BotRequest) {
-  queryClient.setQueriesData<BotRequest[]>(
+  queryClient.setQueriesData<OpenRequestList>(
     { queryKey: ["requests", "open"] },
-    (list) =>
-      list?.flatMap((one) =>
-        one.id !== request.id
-          ? [one]
-          : request.state === "open"
-            ? [request]
-            : [],
-      ),
+    (list) => withRequestNow(list, request),
   );
   queryClient.setQueryData(requestKeys.one(request.id), request);
   // And in a card drawn from what raised it (`which-job.ts`), so the chat says the answer at once.
@@ -102,7 +104,12 @@ export const lostOnTheWay = (error: unknown) => !(error instanceof ClientError);
 export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
 
 /** Send one answer, under the request's and version's one key. */
-function sendAnswer(request: BotRequest, answer: RequestAnswer) {
+function sendAnswer(
+  request: BotRequest,
+  answer: RequestAnswer,
+  visit: AbortSignal,
+) {
+  visit.throwIfAborted();
   const { key } = keyFor("answer", request);
   // Noted before it goes, so a hint that it closed, arriving before the answer's own reply, is known
   // for this tab's own answer (`answered-here.ts`).
@@ -113,7 +120,7 @@ function sendAnswer(request: BotRequest, answer: RequestAnswer) {
     request.id,
     { version: request.version, ...answer },
     { "Idempotency-Key": key },
-    { fallback: "Your answer couldn't be sent. Try again." },
+    { signal: visit, fallback: "Your answer couldn't be sent. Try again." },
   );
 }
 
@@ -143,18 +150,24 @@ function notAnswered(
 }
 
 /** Answer a request, at the version the person saw. The answer is the server's to carry to the Bot. */
-export const answerRequestMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+export const answerRequestMutationOptions = (queryClient: QueryClient) => {
+  const visit = personalSignal();
+  return mutationOptions({
     mutationFn: ({
       request,
       answer,
     }: {
       request: BotRequest;
       answer: RequestAnswer;
-    }) => sendAnswer(request, answer),
-    onSuccess: (now, { request }) => answered(queryClient, request, now),
-    onError: (error, { request }) => notAnswered(queryClient, request, error),
+    }) => sendAnswer(request, answer, visit),
+    onSuccess: (now, { request }) => {
+      if (!visit.aborted) answered(queryClient, request, now);
+    },
+    onError: (error, { request }) => {
+      if (!visit.aborted) notAnswered(queryClient, request, error);
+    },
   });
+};
 
 /**
  * GIVE A FILE TO A QUESTION THAT ASKED FOR ONE (`question.wants: "file"`): the file goes up to the
@@ -164,8 +177,9 @@ export const answerRequestMutationOptions = (queryClient: QueryClient) =>
  * person's own unsent upload there, and hands it to the Bot with the answer: the Bot's tool call
  * never carries it.
  */
-export const giveFileMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
+export const giveFileMutationOptions = (queryClient: QueryClient) => {
+  const visit = personalSignal();
+  return mutationOptions({
     mutationFn: async ({
       request,
       file,
@@ -176,6 +190,7 @@ export const giveFileMutationOptions = (queryClient: QueryClient) =>
       /** Words the person adds, or none. */
       note?: string | undefined;
     }) => {
+      visit.throwIfAborted();
       if (!request.conversationId)
         throw new Error("This request has no conversation to take a file.");
       const uploaded = await uploadAttachment({
@@ -184,14 +199,23 @@ export const giveFileMutationOptions = (queryClient: QueryClient) =>
         fallback: `'${file.name}' couldn't be uploaded. Try again.`,
       });
       const words = note?.trim();
-      return sendAnswer(request, {
-        file: { attachmentId: uploaded.id },
-        ...(words ? { response: words } : {}),
-      });
+      return sendAnswer(
+        request,
+        {
+          file: { attachmentId: uploaded.id },
+          ...(words ? { response: words } : {}),
+        },
+        visit,
+      );
     },
-    onSuccess: (now, { request }) => answered(queryClient, request, now),
-    onError: (error, { request }) => notAnswered(queryClient, request, error),
+    onSuccess: (now, { request }) => {
+      if (!visit.aborted) answered(queryClient, request, now);
+    },
+    onError: (error, { request }) => {
+      if (!visit.aborted) notAnswered(queryClient, request, error);
+    },
   });
+};
 
 /**
  * Put a question down unanswered (dismissQuestion, by the question behind the request): it closes
@@ -199,23 +223,27 @@ export const giveFileMutationOptions = (queryClient: QueryClient) =>
  */
 export const dismissQuestionRequestMutationOptions = (
   queryClient: QueryClient,
-) =>
-  mutationOptions({
+) => {
+  const visit = personalSignal();
+  return mutationOptions({
     mutationFn: ({
       request,
     }: {
       request: BotRequest;
       /** The person's words the question kept, for the caller to put back where they were. */
       words: string;
-    }) =>
-      dismissQuestion(
+    }) => {
+      visit.throwIfAborted();
+      return dismissQuestion(
         organizationId(),
         ME,
         request.source.id,
         { "Idempotency-Key": keyFor("dismiss", request).key },
-        { fallback: "Couldn't cancel that. Try again." },
-      ),
+        { signal: visit, fallback: "Couldn't cancel that. Try again." },
+      );
+    },
     onSettled: (_answer, error, { request }) => {
+      if (visit.aborted) return;
       if (!lostOnTheWay(error)) keys.delete(keyFor("dismiss", request).name);
       readAgain(queryClient);
       inBackground(
@@ -223,47 +251,60 @@ export const dismissQuestionRequestMutationOptions = (
       );
     },
   });
+};
 
 /** Put a request off until Later, at the version the person saw. Nothing is decided. */
-export const deferRequestMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({ request }: { request: BotRequest }) =>
-      deferRequest(
+export const deferRequestMutationOptions = (queryClient: QueryClient) => {
+  const visit = personalSignal();
+  return mutationOptions({
+    mutationFn: ({ request }: { request: BotRequest }) => {
+      visit.throwIfAborted();
+      return deferRequest(
         organizationId(),
         ME,
         request.id,
         { version: request.version },
         { "Idempotency-Key": keyFor("later", request).key },
-        { fallback: "Couldn't save it for later. Try again." },
-      ),
+        { signal: visit, fallback: "Couldn't save it for later. Try again." },
+      );
+    },
     onSettled: (_answer, _error, { request }) => {
+      if (visit.aborted) return;
       keys.delete(keyFor("later", request).name);
     },
     onSuccess: (deferred) => {
+      if (visit.aborted) return;
       settle(queryClient, deferred);
       readAgain(queryClient);
     },
   });
+};
 
 /** Bring a request back from Later, so it waits with the rest again. Nothing is decided. */
-export const bringBackRequestMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({ request }: { request: BotRequest }) =>
-      bringBackRequest(
+export const bringBackRequestMutationOptions = (queryClient: QueryClient) => {
+  const visit = personalSignal();
+  return mutationOptions({
+    mutationFn: ({ request }: { request: BotRequest }) => {
+      visit.throwIfAborted();
+      return bringBackRequest(
         organizationId(),
         ME,
         request.id,
         { "Idempotency-Key": keyFor("back", request).key },
-        { fallback: "Couldn't bring it back. Try again." },
-      ),
+        { signal: visit, fallback: "Couldn't bring it back. Try again." },
+      );
+    },
     onSettled: (_answer, _error, { request }) => {
+      if (visit.aborted) return;
       keys.delete(keyFor("back", request).name);
     },
     onSuccess: (back) => {
+      if (visit.aborted) return;
       settle(queryClient, back);
       readAgain(queryClient);
     },
   });
+};
 
 /**
  * STOP THE WORK A REQUEST BELONGS TO: its job, through the job's own stop (`stopTask`), whatever the

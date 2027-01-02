@@ -24,8 +24,10 @@ import {
 import {
   CoverageRows,
   ProactivityOffNotice,
+  BriefPausedNotice,
   ScheduleRow,
   TimeZoneNotice,
+  useBriefPause,
 } from "../src/chief-of-staff";
 import {
   EmptyState,
@@ -317,6 +319,9 @@ function MorningBrief({
   const briefLoad = useLoad(queries.morningBrief());
   const brief = briefLoad.data;
   const locked = off === "admin" || Boolean(action.busy);
+  const enabled = pressed.brief ?? brief?.enabled ?? false;
+  // Its Chief of Staff paused itself: the brief is on, but none comes until it is turned back on.
+  const paused = useBriefPause() !== null && enabled;
   const parts = (
     <>
       <Notice message={briefLoad.error} />
@@ -328,11 +333,15 @@ function MorningBrief({
             <Row
               icon={IconSunrise}
               title="Morning brief"
-              description={`${briefLine(brief)}, in its chat, with a notification.`}
+              description={
+                paused
+                  ? `${briefLine(brief)}. Paused.`
+                  : `${briefLine(brief)}, in its chat, with a notification.`
+              }
               trailing={
                 <Toggle
                   label="Morning brief"
-                  value={pressed.brief ?? brief.enabled}
+                  value={enabled}
                   disabled={locked}
                   onValueChange={(on) =>
                     save(
@@ -349,6 +358,7 @@ function MorningBrief({
               }
             />
           </Rows>
+          <BriefPausedNotice enabled={enabled} />
           <TimeZoneNotice
             kept={brief.timeZone}
             disabled={locked}
