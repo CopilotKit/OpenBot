@@ -3700,10 +3700,12 @@ folds away on its own, without a line.
 hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
 under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
-for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
+for work a Bot took on, the name of that work. Until it has one, it shows your first words, or, for a conversation
+you share with others, who else is in it and you ("Jordan Rivera, General Assistant, and you"), or **New subthread**,
 never a message a Bot sent. Swipe a row left to
-show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**. On your phone, the search at the top of **Subthreads** (**Search Bots
+show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds.
+Open search to see **Show only**: tick **Shared** for the conversations you share with other people or other Bots,
+and **Archived** for the ones you archived. On your phone, the search at the top of **Subthreads** (**Search Bots
 and subthreads**) finds the same things as Search on the web: the Bots whose name matches, then, under
 **Conversations**, your chat with a Bot as well as your subthreads. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
