@@ -382,6 +382,16 @@ try again when the wait ends.
   again, or the button at the top left of the page, to bring the list back.
 - ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
   mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- Drag the subthread list's right edge to make it wider or narrower, or focus the edge and press ←
+  or →. Click the edge to switch between the widest list and the usual width. OpenBot remembers the
+  width on this computer. Settings' list follows it.
+
+### Open a conversation or a Bot in a new tab
+
+Every subthread in the list, every Bot in the rail and **Chat with** a Bot are links. ⌘-click on a
+Mac, Ctrl-click on Windows, or middle-click one to open it in a new tab, or right-click it for
+**Open link in new tab** and **Copy link**. A Bot's link opens your chat with it; before you've
+opened that chat in this tab, the new tab opens it with the Bot's settings beside it.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
@@ -1304,7 +1314,10 @@ on the same way.
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
 on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). In
+**Simplified** the button says the size, where a size runs the model in use; any other model (one
+picked from the whole list, one a Bot gave a job, or the model of a server of your own) is called by
+its own name, so the button always names the model that runs. Until you
 choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
@@ -2138,6 +2151,15 @@ somewhere to keep artifacts. OpenBot tells you which of two things is in the way
 A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
 **Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and a connector's page.
 
+## When a settings section is loading or couldn't load
+
+A section of **Settings**, **Admin**, a Bot's pages or the Chief of Staff's settings that is still
+being read shows grey placeholder rows after a moment, in the shape of the rows to come. If it can't
+be read (you're offline, OpenBot isn't answering, or it's trying again after a failure), the section
+says so in its place, for example "Couldn't load the Bots you use. Try again in a moment." An empty
+section means there's nothing there; a section that couldn't load always says so. It fills in by
+itself once OpenBot answers.
+
 ## When your free Bot runs are used up
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every
@@ -2329,7 +2351,10 @@ Your own organization is called **Personal** everywhere, in Settings and in your
 On a computer, your account menu is your picture at the bottom of the Bot rail. It starts with your
 name and email (choose it to edit your profile), then your organization with **Switch
 organization** under its name, which opens the same page. Then **Account access**, **OpenBot for
-Business** where OpenBot offers it, **Settings** and **Sign out**.
+Business** where OpenBot offers it, **Settings** and **Sign out**. In OpenBot Desktop with OpenBot
+on this computer, nobody signs in, so **Connect to an OpenBot** is there in Sign out's place: it
+opens Settings, **This computer**, at **Connection**, where you connect the app to OpenBot Cloud or
+your company's OpenBot.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -2433,8 +2458,9 @@ the plan's one action (**Set up billing** on the free trial, **Add a card** whil
 **Invoices**. **Billing details** opens the payment company's page, where you change your billing
 address and the email your invoices go to. While the address is missing it says so, with **Add
 address**; nothing stops in the meantime. Adding or changing the card happens on the payment
-company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
-for a card.
+company's own page too. A member sees who manages the plan, **Ask an admin** while their runs wait
+for a card, their own usage, and what the plan costs: **Estimate your bill**, or **Pricing**, which
+opens the pricing page, where there's no price to show.
 
 **Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
 and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:

@@ -19,6 +19,7 @@ import {
   ListIcon,
 } from "@/components/icons";
 import { usePhone } from "@/components/inbox/use-phone";
+import { BotChatLink } from "@/components/redesign-shell/bot-link";
 import {
   HeadButton,
   HiddenBots,
@@ -540,12 +541,12 @@ function ExploreRow({
   // Its saved seed; a Bot with no record yet is the neutral orb, in no Bot's finish.
   const seed = bot.avatarSeed || null;
   return (
-    <button
+    <BotChatLink
       aria-description={pinned ? "Pinned" : undefined}
+      botId={bot.id}
       className="flex min-h-[42px] w-full items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground leading-[1.42] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 active:bg-accent"
       data-bot-row={bot.id}
-      onClick={() => onOpen(bot.id)}
-      type="button"
+      onOpen={() => onOpen(bot.id)}
       {...(seed === null ? {} : finishAttributes(seed, bot.finish))}
     >
       <span aria-hidden="true" className="flex-none leading-none">
@@ -578,7 +579,7 @@ function ExploreRow({
           className="size-[15px] flex-none text-muted-foreground"
         />
       )}
-    </button>
+    </BotChatLink>
   );
 }
 

@@ -31,9 +31,21 @@
 }
 
 .redesign-shell .shell-rails {
+  position: relative;
   display: flex;
   flex: none;
   min-height: 0;
+}
+
+/*
+ * The list's grip (list-width.tsx): the side panel's grip (panel.css `.side-panel-grip`, the design's
+ * `#panelSize`) on the list's right edge, between the bars, over the seam between list and page.
+ */
+:root[data-redesign] .side-panel-grip.shell-list-grip {
+  top: var(--shell-bar);
+  right: -12px;
+  bottom: var(--shell-bar);
+  left: auto;
 }
 
 .redesign-shell[data-rails="closed"] .shell-rails {

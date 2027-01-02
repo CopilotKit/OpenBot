@@ -840,7 +840,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
             if (device === "desktop") {
               const bot = await measure(
                 page,
-                "[data-explore-bots] section > button",
+                "[data-explore-bots] section > a",
               );
               near(bot.padTop, 11);
               near(bot.padLeft, 10);
@@ -850,7 +850,7 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               near(bot.h, 62.25);
               const orb = await measure(
                 page,
-                "[data-explore-bots] section > button > span:first-child",
+                "[data-explore-bots] section > a > span:first-child",
               );
               near(orb.w, 24);
               const line = await measure(page, "[data-explore-bots] em");

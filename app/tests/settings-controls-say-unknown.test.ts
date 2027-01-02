@@ -92,3 +92,147 @@ test("the exceptions still name a read held back in that file", () => {
     for (const read of reads) expect(held).toContain(read);
   }
 });
+
+/*
+ * A SETTINGS SECTION WHOSE READ HASN'T ANSWERED SAYS WHICH WAY. A section that draws nothing until
+ * its read answers (`if (read.isPending) return null`, `read.isPending ? null :`, `if (!read.data)
+ * return null`) and says something only on `read.error` says nothing at all while the read waits
+ * offline or is asked again after a failure: "nothing here" and "couldn't load" look the same. So
+ * every such section draws the shared piece for that read in its place (`<NotReadYet read={read}
+ * …/>`, lib/value-unknown.tsx): loading after a short delay, or its own "Couldn't load…" line.
+ *
+ * WHY A GUARD. Found on the new design's settings screens, section after section, after the same
+ * fix for the controls: the shape was copied into each new section. A new one fails here.
+ */
+
+/** A read drawn as nothing while it has no answer, in the shapes the sections used. */
+function silentWhilePending(source: string): string[] {
+  const names = [
+    ...source.matchAll(/const (\w+) = use(?:Infinite)?Query\(/g),
+  ].map((found) => found[1]);
+  return names.filter((read) => {
+    const shapes = [
+      // if (read.isPending) return null;  if (other || read.isPending) return null;
+      new RegExp(
+        `if \\((?:[^(){};]*\\|\\|\\s*)?${read}\\.isPending\\)\\s*return null`,
+      ),
+      // {read.isPending ? null : …}  {read.isPending || other.isPending ? null : …}
+      new RegExp(
+        `\\b${read}\\.isPending(?:\\s*\\|\\|[^?;{}()]*)?\\s*\\?\\s*null\\s*:`,
+      ),
+      // if (!read.data) return null;  if (other || !read.data || …) return null;
+      new RegExp(
+        `if \\((?:[^(){};]*\\|\\|\\s*)?!${read}\\.data(?:\\s*\\|\\|[^{};]*)?\\)\\s*return null`,
+      ),
+    ];
+    // Says something only once it failed: its failure is drawn somewhere in the file.
+    const saysFailure = new RegExp(`\\b${read}\\.(?:error|isError)\\b`);
+    return (
+      shapes.some((shape) => shape.test(source)) && saysFailure.test(source)
+    );
+  });
+}
+
+/** Drawn as nothing while pending, with a reason: not a section that shows a read. */
+const NOT_A_SECTION: Record<string, readonly string[]> = {
+  // A skin's frame (its sidebar, menu and computer pane), not a settings section.
+  "skins/opendots/computer-pane.tsx": ["agents"],
+  "skins/opendots/variant-computer.tsx": ["agents"],
+  "skins/opendots/sidebar.tsx": ["agents", "channels"],
+  "skins/openfuse/menu-sheet.tsx": ["channels"],
+  "skins/openduet/menu-sheet.tsx": ["channels"],
+  // A button's read (what pressing it would do), held back with its button.
+  "components/settings/delete-account.tsx": ["deletion"],
+  "components/bot-profile/manage.tsx": ["plan"],
+  "components/bot-settings/setup-pages.tsx": ["plan"],
+  // Answered on this computer at once, never waiting for the network; a refusal is an older
+  // desktop app, which draws nothing by design.
+  "components/settings/coding-agents.tsx": ["sync"],
+};
+
+/**
+ * Sections of the same shape this guard found beyond the ones fixed with it, each to draw
+ * `NotReadYet` in turn. The list only shrinks: an entry whose section draws it fails the test below
+ * until it is taken off.
+ */
+const STILL_SILENT: Record<string, readonly string[]> = {
+  "components/settings/linked-accounts.tsx": ["links"],
+  "components/settings/devices.tsx": ["devices", "deliveries"],
+  "components/settings/learning-review.tsx": ["review"],
+  "components/settings/standing-instructions.tsx": ["stored"],
+  "components/settings/github-sources.tsx": ["bindings"],
+  "components/admin/controls/purge-saved-logins.tsx": ["counts"],
+  "components/admin/controls/network-describe.tsx": ["preview"],
+  "components/admin/controls/model-sections.tsx": ["available"],
+  "components/admin/controls/recording-section.tsx": ["actions"],
+  "components/bot-settings/bot-usage.tsx": ["log", "usage"],
+  "components/bot-settings/bot-page-lists.tsx": ["list", "read", "log"],
+  "components/bot-settings/bot-run-trace.tsx": ["trace"],
+  "components/bot-settings/bot-sharing-access.tsx": ["access", "check"],
+  "components/bot-settings/computer-settings.tsx": ["sites"],
+  "components/bot-settings/instructions-files.tsx": ["folder", "content"],
+  "components/bot-profile/bot-access.tsx": ["access", "check"],
+  "components/bot-profile/access.tsx": ["held", "page"],
+  "components/bot-profile/routines-summary.tsx": ["goals"],
+  "components/bot-profile/bot-subpage.tsx": ["agent"],
+  "components/bot-profile/key-page.tsx": ["bot"],
+  "components/bot-profile/browser-sign-ins.tsx": ["sites"],
+  "components/bot-profile/bot-findings.tsx": ["read"],
+  "components/bot-proactivity/reports-to-screen.tsx": ["state", "coverage"],
+  "components/bot-proactivity/add-event-screen.tsx": ["settings", "sources"],
+  "components/bot-proactivity/recent-looks.tsx": ["looks"],
+  "components/bot-proactivity/wakes-when.tsx": ["wakeUps"],
+  "components/bot-proactivity/schedule-screen.tsx": ["settings"],
+  "components/chief-of-staff/closed-section.tsx": ["closed"],
+  "components/chief-of-staff/made-tab.tsx": ["made"],
+  "components/chief-of-staff/tasks-tab.tsx": ["list"],
+  "components/imports/import-list.tsx": ["imports"],
+  "components/approvals/team-settings.tsx": ["guidance"],
+  "routes/_authed/settings/components-gallery/$name.tsx": ["components"],
+  "routes/_authed/admin/approvals_.guidance.tsx": ["saved"],
+  "routes/_authed/admin/instructions.tsx": ["stored"],
+  "routes/_authed/admin/learning.tsx": ["proposals", "runs", "skills"],
+  "routes/_authed/admin/boundaries_.$index.tsx": ["reach"],
+  "routes/_authed/admin/components/$name.tsx": ["components"],
+};
+
+/** Whether `source` draws the shared piece for `read`. */
+function saysNotRead(source: string, read: string): boolean {
+  return new RegExp(`<NotReadYet[^>]*read=\\{${read}\\}`, "s").test(source);
+}
+
+test("every settings section drawn as nothing until its read answers says whether it is loading or couldn't load", () => {
+  const silent: string[] = [];
+  let checked = 0;
+  for (const place of PLACES)
+    for (const file of sources(join(SRC, place))) {
+      const name = relative(SRC, file);
+      const source = readFileSync(file, "utf8");
+      if (/\bNotReadYet\b/.test(source)) checked += 1;
+      for (const read of silentWhilePending(source)) {
+        if (NOT_A_SECTION[name]?.includes(read)) continue;
+        if (STILL_SILENT[name]?.includes(read)) continue;
+        if (!saysNotRead(source, read)) silent.push(`${name}: ${read}`);
+      }
+    }
+  expect(silent).toEqual([]);
+  // The sections this was written for draw it: the scan still reads what it should.
+  expect(checked).toBeGreaterThanOrEqual(20);
+});
+
+test("the sections' exceptions still name a read drawn as nothing in that file, and the ones still to do are still silent", () => {
+  for (const [name, reads] of Object.entries(NOT_A_SECTION)) {
+    const found = silentWhilePending(readFileSync(join(SRC, name), "utf8"));
+    for (const read of reads) expect(found).toContain(read);
+  }
+  const done: string[] = [];
+  for (const [name, reads] of Object.entries(STILL_SILENT)) {
+    const source = readFileSync(join(SRC, name), "utf8");
+    const found = silentWhilePending(source);
+    for (const read of reads)
+      if (!found.includes(read) || saysNotRead(source, read))
+        done.push(`${name}: ${read}`);
+  }
+  // Fixed ones come off the list, so it only shrinks.
+  expect(done).toEqual([]);
+});
