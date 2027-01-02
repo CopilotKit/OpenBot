@@ -3193,6 +3193,12 @@ prompt changed**, **Model changed**, **Call settings changed**, or **Earlier mes
 when compacted**. A Bot someone connected that calls its model itself shows the tokens it reported
 for the run, without a reason.
 
+Beside each model call's name, the trace says what it was for. **Compaction** is the call that
+compacted the conversation when it reached its limit. **Summary prepared ahead** is a summary
+OpenBot made in the background before the limit, so the conversation never waits for one. It
+doesn't mean the conversation was compacted then: that happens only when the conversation reaches
+its limit and the summary is used. Every other call says **Model call**.
+
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
 what it learned from each person (their personal memories it formed), and what the Bot itself
 learned: the skills in its `learned/` folder as they reach it now, and every skill somebody edited or
