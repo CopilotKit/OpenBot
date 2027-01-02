@@ -17,9 +17,13 @@ import type { PanelAddress } from "@/lib/sidebar-layout/panel-address";
 const SKILL_VIEW = "botSkill";
 const SKILL_FILE_VIEW = "botSkillFile";
 const NEW_SKILL_VIEW = "botNewSkill";
+/** One connector's page for the Bot, over Plugins (bot-connector-page.tsx), by the connector's key. */
+export const CONNECTOR_VIEW = "botConnector";
 
 /** What an address of Bot settings opens: a page, and on it a file, a run, a skill or New skill. */
 export type BotSettingsAt = {
+  /** Over Plugins, one connector's page, by its key. */
+  connector?: string;
   page: BotSettingsPage;
   /** On the Bot's files' page, a skill's file, by its path in Bot admin's tree. */
   file?: string;
@@ -67,6 +71,10 @@ export function botSettingsAtAddress(
   if (view === SKILL_VIEW)
     return item ? { page: "setup", skill: item } : { page: "setup" };
   if (view === NEW_SKILL_VIEW) return { page: "setup", newSkill: true };
+  if (view === CONNECTOR_VIEW)
+    return item
+      ? { page: "connectors", connector: item }
+      : { page: "connectors" };
   if (!isBotSettingsPage(view)) return null;
   return item ? { page: view, item } : { page: view };
 }

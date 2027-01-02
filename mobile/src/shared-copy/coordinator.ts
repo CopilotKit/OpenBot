@@ -126,6 +126,133 @@ export function fromName(
   return shownName(botId, name, redesign, coordinator).name;
 }
 
+/**
+ * WHAT LEADS AN INBOX ROW, on the web and the phone: every row has a mark where the design draws its
+ * Bot's orb, never an empty slot.
+ *
+ * - `orb`: a Bot of the person's holds it, drawn as that Bot's orb.
+ * - `checks`: the checks across Bots raised it (the coordinator's Bot, in the new design), drawn as
+ *   their own mark: the design's glyph for "across Bots", Every Bot's stacked layers. Never the Bot's
+ *   orb, and never a blank.
+ * - `kind`: no Bot is named at all, drawn as the mark of what it is ({@link kindMark}).
+ *
+ * Each screen draws the three in its own glyphs; which one a row gets is decided only here, so a new
+ * kind of row can't come back with nothing in the slot.
+ */
+export type RowLead =
+  | { lead: "orb" }
+  | { lead: "checks" }
+  | { lead: "kind"; mark: KindMark };
+
+export function rowLead(
+  entry: MarkedEntry,
+  bot: { id: string } | null | undefined,
+  checks: boolean,
+): RowLead {
+  if (checks) return { lead: "checks" };
+  if (bot) return { lead: "orb" };
+  return { lead: "kind", mark: kindMark(entry) };
+}
+
+/** What {@link kindMark} reads of an Inbox entry. */
+export type MarkedEntry = { kind: string; state: string; looksDone?: unknown };
+
+/**
+ * The design's mark for what an Inbox entry is, as the phone's Review or Answer button draws it: a
+ * tick for what is done or looks done, a shield for an approval, a bubble for a question, a computer
+ * for a computer's hold, and the tray for a finding and anything else.
+ */
+export type KindMark =
+  | "done"
+  | "approval"
+  | "question"
+  | "computer"
+  | "finding";
+
+export function kindMark(entry: MarkedEntry): KindMark {
+  if (entry.state === "done" || entry.looksDone) return "done";
+  if (entry.kind === "approval") return "approval";
+  if (entry.kind === "question") return "question";
+  if (entry.kind === "computer") return "computer";
+  return "finding";
+}
+
+/**
+ * A TOOL'S ANSWER WITH EVERY BOT IT NAMES SAID BY THE ONE RULE. A card draws the Bot a settings
+ * tool's answer names under the name the server wrote in it, so in the new design the coordinator's
+ * Bot would read "Chief of Staff" there. This renames it, at any depth, wherever the answer names it:
+ *
+ * - the Bot itself, `{id, name}`: `name`;
+ * - something that names its Bot, `{botId, botName}`: `botName`;
+ * - a row that is the Bot, `{botId, name}` with its orb's `avatarSeed` or `finish` beside it: `name`.
+ *
+ * Nothing else changes: a routine's or a skill's own `name` beside its `botId` is not the Bot's.
+ * Today's design, or no coordinator, gives the answer back as it is.
+ */
+export function namedInAnswer(
+  value: unknown,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): unknown {
+  if (!redesign || coordinator.size === 0) return value;
+  return namedValue(value, coordinator);
+}
+
+/** {@link namedInAnswer} for an answer that is an object, as a tool's output and arguments are. */
+export function namedRecordInAnswer(
+  record: Record<string, unknown>,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (!redesign || coordinator.size === 0) return record;
+  return namedRecord(record, coordinator);
+}
+
+const isAnswerRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+function namedValue(value: unknown, coordinator: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) {
+    const named = value.map((one) => namedValue(one, coordinator));
+    return named.every((one, index) => one === value[index]) ? value : named;
+  }
+  return isAnswerRecord(value) ? namedRecord(value, coordinator) : value;
+}
+
+function namedRecord(
+  record: Record<string, unknown>,
+  coordinator: ReadonlySet<string>,
+): Record<string, unknown> {
+  let named: Record<string, unknown> | null = null;
+  for (const [key, child] of Object.entries(record)) {
+    const renamed = namedValue(child, coordinator);
+    if (renamed !== child) {
+      named ??= { ...record };
+      named[key] = renamed;
+    }
+  }
+  const coordinators = (key: string) => {
+    const id = record[key];
+    return typeof id === "string" && coordinator.has(id);
+  };
+  const says = (key: string) => typeof record[key] === "string";
+  const rename = (key: string) => {
+    if (record[key] === CHECKS_FROM) return;
+    named ??= { ...record };
+    named[key] = CHECKS_FROM;
+  };
+  if (coordinators("id") && says("name")) rename("name");
+  if (coordinators("botId")) {
+    if (says("botName")) rename("botName");
+    const isTheBot =
+      !says("id") &&
+      says("name") &&
+      ("avatarSeed" in record || "finish" in record);
+    if (isTheBot) rename("name");
+  }
+  return named ?? record;
+}
+
 /** The coordinator's own conversation, as getChiefOfStaff names it, when its Bot is left out. */
 export function coordinatorConversationId(
   chief: CoordinatorState | null | undefined,

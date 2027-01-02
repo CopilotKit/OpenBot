@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { CHECKS_SAID } from "@openbot/shared/coordinator";
+import { CHECKS_SAID, namedRecordInAnswer } from "@openbot/shared/coordinator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,11 +9,16 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import {
   type MainChatViewInput,
   useMainChatView,
 } from "@/components/main-chat/use-main-chat-view";
+import { AdminRoutinesView } from "@/components/plan-admin/admin-routines";
+import { SettingsToolCall } from "@/components/settings-tools/settings-tool-card";
+import { EntryBots } from "@/components/tasks-list/parts";
+import type { TaskListBot } from "@/lib/api/generated/model";
 import { authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -206,6 +211,150 @@ test("in the new design, a finding the coordinator's Bot drives is run by the ch
   // Nowhere on the screen: not the driver line, not the heading, not a label.
   expect(view.container.textContent).not.toContain("Chief of Staff");
   expect(view.container.innerHTML).not.toContain("Chief of Staff");
+});
+
+/**
+ * `update_my_bot`'s answer as the server writes it, about the coordinator's Bot: the Bot under its
+ * stored name (`{id, name}`) and its look, and the server's change rows.
+ */
+const UPDATED_CHIEF = JSON.stringify({
+  bot: {
+    id: CHIEF.id,
+    name: CHIEF.name,
+    avatarSeed: CHIEF.seed,
+    finish: null,
+  },
+  summary: "Changed its instructions.",
+  changes: [
+    { label: "Instructions", before: "Look daily.", after: "Look hourly." },
+  ],
+});
+
+/** A settings call as the conversation draws it, by its tool's card. */
+function drawCard(redesign: boolean) {
+  serve(redesign);
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <SettingsToolCall
+          args={JSON.stringify({ botId: CHIEF.id })}
+          name="mcp__openbot-settings__update_my_bot"
+          result={UPDATED_CHIEF}
+        />
+      ),
+    }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+test("in the new design, a card about the coordinator's Bot names the checks across Bots, never the server's name for it", async () => {
+  const view = drawCard(true);
+  expect((await view.findAllByText(CHECKS_SAID.from)).length).toBeGreaterThan(
+    0,
+  );
+  // Its orb is the neutral disc, named for the checks: no Bot's colours.
+  const orb = view.container.querySelector("[data-bot-orb]");
+  expect(orb?.getAttribute("data-bot-orb")).toBe("unknown");
+  expect(orb?.getAttribute("aria-label")).toBe(CHECKS_SAID.from);
+  expect(view.container.textContent).not.toContain("Chief of Staff");
+  expect(view.container.innerHTML).not.toContain("Chief of Staff");
+});
+
+test("in today's design, the same card names the coordinator's Bot as the server does", async () => {
+  const view = drawCard(false);
+  expect((await view.findAllByText(CHIEF.name)).length).toBeGreaterThan(0);
+});
+
+/** A screen drawn in a router, as the app draws it, with the query cache the app uses. */
+function drawIn(component: () => ReactNode, redesign: boolean) {
+  serve(redesign);
+  const router = createRouter({
+    routeTree: createRootRoute({ component }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+/** A finding's Bots as the server sends them: the coordinator's holds it, raised from another Bot's. */
+const FINDING_BOTS: TaskListBot[] = [
+  {
+    id: CHIEF.id,
+    name: CHIEF.name,
+    avatarSeed: CHIEF.seed,
+    role: "owner",
+  },
+  {
+    id: "general",
+    name: "General Assistant",
+    avatarSeed: "general",
+    role: "origin",
+  },
+];
+
+test("in the new design, a finding in chat is the checks', from the Bot it came from, never Chief of Staff's (E2E 357)", async () => {
+  const view = drawIn(() => <EntryBots bots={FINDING_BOTS} />, true);
+  expect(
+    await view.findByText(`${CHECKS_SAID.from}, from General Assistant`),
+  ).toBeTruthy();
+  expect(view.container.innerHTML).not.toContain("Chief of Staff");
+});
+
+test("in the new design, Routines & triggers for the coordinator's Bot names the checks, never Chief of Staff (E2E 357)", async () => {
+  const view = drawIn(
+    () => <AdminRoutinesView bot={CHIEF} chat={null} />,
+    true,
+  );
+  expect(
+    await view.findByText(
+      `Everything that starts ${CHECKS_SAID.from} on its own, whoever set it up.`,
+    ),
+  ).toBeTruthy();
+  expect(view.container.textContent).not.toContain("Chief of Staff");
+});
+
+test("in today's design, a finding's Bots keep the server's names", async () => {
+  const view = drawIn(() => <EntryBots bots={FINDING_BOTS} />, false);
+  expect(
+    await view.findByText("Chief of Staff, from General Assistant"),
+  ).toBeTruthy();
+});
+
+test("an answer's Bots are renamed where the answer names the Bot, and nothing else is", () => {
+  const ids = new Set([CHIEF.id]);
+  const answer = {
+    // Something that names its Bot: a question, an approval, a folder.
+    folder: { id: "f1", name: "Travel", botId: CHIEF.id, botName: CHIEF.name },
+    // A row that is the Bot, with its look beside it.
+    usage: [{ botId: CHIEF.id, name: CHIEF.name, avatarSeed: CHIEF.seed }],
+    // A routine of the Bot's: its own name, not the Bot's.
+    routine: { botId: CHIEF.id, name: "Morning check" },
+    // Another Bot, as it is.
+    other: { id: "scout", name: "Scout" },
+  };
+  expect(namedRecordInAnswer(answer, true, ids)).toEqual({
+    folder: {
+      id: "f1",
+      name: "Travel",
+      botId: CHIEF.id,
+      botName: CHECKS_SAID.from,
+    },
+    usage: [
+      { botId: CHIEF.id, name: CHECKS_SAID.from, avatarSeed: CHIEF.seed },
+    ],
+    routine: { botId: CHIEF.id, name: "Morning check" },
+    other: { id: "scout", name: "Scout" },
+  });
+  // Today's design: the answer as it came.
+  expect(namedRecordInAnswer(answer, false, ids)).toBe(answer);
 });
 
 test("in today's design the coordinator's Bot keeps its name", async () => {

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CheckInItemOriginBot } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,12 +15,18 @@ import { cn } from "@/lib/utils";
  * id as the seed, as a Needs you group does.
  */
 export function OriginBots({
-  bots,
+  bots: given,
   className,
 }: {
   bots: readonly CheckInItemOriginBot[] | undefined;
   className?: string;
 }) {
+  // Each Bot named by the one rule: the coordinator's reads "Checks across Bots" in the new design.
+  const listed = useListedBot();
+  const bots = given?.map((bot) => ({
+    ...bot,
+    name: listed.from(bot.id, bot.name),
+  }));
   const seeds = useQuery({
     ...agentListQueryOptions(),
     enabled: Boolean(bots?.length),

@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -162,15 +169,14 @@ function serving(options: {
  * again through it, which a client of the test's own would never see.
  */
 afterEach(() => queryClient.clear());
-// No retries here, and the app's own defaults back for the next file in this process.
-const appDefaults = queryClient.getDefaultOptions();
-beforeAll(() =>
+// No retries here; the preload puts the app's own settings back after each test.
+beforeEach(() => {
+  const appDefaults = queryClient.getDefaultOptions();
   queryClient.setDefaultOptions({
     ...appDefaults,
     queries: { ...appDefaults.queries, retry: false },
-  }),
-);
-afterAll(() => queryClient.setDefaultOptions(appDefaults));
+  });
+});
 
 function draw(page: React.ReactNode) {
   const client = queryClient;

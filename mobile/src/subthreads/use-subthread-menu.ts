@@ -10,6 +10,7 @@ import type { Conversation } from "../api/generated/model";
 import { authClient } from "../auth";
 import { queries } from "../queries";
 import { redesignOffer } from "../redesign";
+import { deleteKindOf } from "../shared-copy/conversation-actions";
 import { useLoad } from "../use-load";
 import {
   confirmDelete,
@@ -105,7 +106,16 @@ export function useSubthreadMenu({
           : "Couldn't archive that subthread. Try again.",
       );
     else if (row === "remove")
-      confirmDelete({ id, title, before: leave, failed: tell });
+      confirmDelete({
+        id,
+        title,
+        kind: deleteKindOf({
+          botCount: conversation.botIds.length,
+          shared: conversation.shared,
+        }),
+        before: leave,
+        failed: tell,
+      });
     else if (row === "leave" && session?.user.id)
       confirmLeave({
         id,

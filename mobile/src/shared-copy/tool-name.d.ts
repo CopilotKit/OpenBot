@@ -1,5 +1,6 @@
 /**
- * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
+ * The types of ./tool-name.js, the phone's copy of `readToolName`, `knowShortenedToolNames` and `knowToolTitles` in
+ * shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
  * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
  * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
@@ -23,6 +24,20 @@ export type ToolName = {
  * ("Searching the web"), and what was done once it is over ("Searched the web").
  */
 export function readToolName(given: string, running?: boolean): ToolName;
+
+/**
+ * Learn what shortened tool names stand for (the server's getShortenedToolNames `names`), so a step is read by the
+ * action's whole name. Adds to what is known.
+ */
+export function knowShortenedToolNames(
+  names: Readonly<Record<string, string>>,
+): void;
+
+/**
+ * Learn app actions' own titles, by whole tool name (getShortenedToolNames `titles`), so a step says "Open new issue"
+ * as its approval card does. Adds to what is known, and replaces a changed one.
+ */
+export function knowToolTitles(titles: Readonly<Record<string, string>>): void;
 
 /** What one of OpenBot's own steps asked for, for a step that did not happen ("Open program"), or null. */
 export function ownToolAttempt(name: string): string | null;

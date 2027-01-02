@@ -44,6 +44,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { PAUSED_LABEL, stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
@@ -120,6 +121,7 @@ export function CheckInRoutePage({
       listed === undefined,
     retry: false,
   });
+  const naming = useListedBot();
   if (!setting)
     return (
       <RoutineDetailMissing
@@ -131,7 +133,11 @@ export function CheckInRoutePage({
         read={settings}
       />
     );
-  const botName = listed ?? alone.data?.name ?? "A Bot";
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const botName = naming.from(
+    setting.botId,
+    listed ?? alone.data?.name ?? "A Bot",
+  );
   // A Bot at an AG-UI address looks with its own agent there.
   const ownAgent = Boolean(listedBot?.endpoint ?? alone.data?.endpoint);
   return (

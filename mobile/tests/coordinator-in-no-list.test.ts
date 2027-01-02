@@ -203,6 +203,17 @@ const LISTS: {
     file: "src/use-pickable-bots.ts",
     reads: /useListedBots\(/,
   },
+  {
+    // E2E 357: a finding's screen said "Raised by Chief of Staff", with its orb.
+    list: "a finding's Raised by",
+    file: "app/check-in-item.tsx",
+    reads: /useListedConversation\(/,
+  },
+  {
+    list: "the Bots a finding came from, and a Next step card's Bot",
+    file: "src/check-ins.tsx",
+    reads: /useListedConversation\(/,
+  },
 ];
 
 const MOBILE = join(import.meta.dir, "..");
@@ -222,6 +233,14 @@ describe("every list of the phone's new design leaves the coordinator out", () =
       expect(drawn?.ids.length).toBeGreaterThan(0);
     },
   );
+
+  test("a finding's screen names no Bot until the design and the coordinator are in, so Chief of Staff never shows for a moment", () => {
+    const screen = readFileSync(join(MOBILE, "app/check-in-item.tsx"), "utf8");
+    expect(screen).toMatch(/names\.settled/);
+    expect(screen).toMatch(/queries\.deployment\(\)/);
+    // What it raised under the checks' name, with no Bot's orb.
+    expect(screen).toMatch(/said\?\.checks/);
+  });
 
   test("the subthreads keep what is the person's: their own, and one the coordinator shares with others", () => {
     expect(subthreads(chief()).ids).toEqual(["conv_news", "conv_group"]);

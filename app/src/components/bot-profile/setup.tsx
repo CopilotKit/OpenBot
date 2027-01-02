@@ -51,6 +51,7 @@ import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
@@ -74,6 +75,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  const told = useBotInstructionsText(agent);
   // Only what was picked or switched: every other field stays as the server has it.
   const save = (patch: Partial<AgentFormValues>) =>
     update.mutateAsync({ agentId: agent.id, input: botChange(patch) });
@@ -85,7 +87,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
           <IdentityForm agent={agent} />
         ) : (
           <PageRows>
-            {identityFieldsOf(agent).map((entry, index) => (
+            {identityFieldsOf(agent, told).map((entry, index) => (
               <Fragment key={entry.slug}>
                 {index > 0 ? <Separator /> : null}
                 <FieldRow agent={agent} entry={entry} />

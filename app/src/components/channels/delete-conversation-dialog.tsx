@@ -1,8 +1,9 @@
 import {
-  DELETE_SUBTHREAD,
+  DELETE_BY_KIND,
+  type DeleteKind,
+  deleteByKindOutcome,
   deleteConversationOutcome,
   deleteConversationQuestion,
-  deleteSubthreadOutcome,
 } from "@openbot/shared/conversation-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -45,11 +46,14 @@ export function DeleteConversationDialog({
   onOpenChange,
   open,
   title,
-  subthread = false,
+  kind,
   onDeleted,
 }: {
-  /** The new design's subthread list: the design's words ("Delete subthread?"). */
-  subthread?: boolean;
+  /**
+   * The new design: what is deleted, which names the question ("Delete group?", "Delete subthread?"). Left out, the
+   * old design's question names the conversation itself.
+   */
+  kind?: DeleteKind;
   /** Runs once the server has deleted it, before the dialog closes: the list says so. */
   onDeleted?: () => void;
   channelId: string;
@@ -84,13 +88,11 @@ export function DeleteConversationDialog({
 
   // The subthread menu and the open subthread use the same confirmation as Leave,
   // including its bottom sheet on phones. Deleting still acts only for this person.
-  if (subthread)
+  if (kind)
     return (
       <ConfirmDialog
-        action={
-          deleteChannel.isPending ? "Deleting…" : DELETE_SUBTHREAD.confirm
-        }
-        description={deleteSubthreadOutcome(title, edition)}
+        action={deleteChannel.isPending ? "Deleting…" : DELETE_BY_KIND.confirm}
+        description={deleteByKindOutcome(kind, title, edition)}
         destructive
         error={
           deleteChannel.error ? failureSaid(deleteChannel.error) : undefined
@@ -99,7 +101,7 @@ export function DeleteConversationDialog({
         onOpenChange={onOpenChange}
         open={open}
         pending={deleteChannel.isPending}
-        title={DELETE_SUBTHREAD.title}
+        title={DELETE_BY_KIND[kind].title}
       />
     );
 
@@ -129,7 +131,7 @@ export function DeleteConversationDialog({
             size="sm"
             variant="destructive"
           >
-            {deleteChannel.isPending ? "Deleting…" : DELETE_SUBTHREAD.confirm}
+            {deleteChannel.isPending ? "Deleting…" : DELETE_BY_KIND.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

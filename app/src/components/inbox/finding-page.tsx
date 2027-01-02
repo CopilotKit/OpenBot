@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
 import {
   FindingFailure,
   ItemWorkFailure,
@@ -13,6 +12,7 @@ import {
   useMarkOpened,
 } from "@/components/inbox/finding-source";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
+import { InboxRowLead } from "@/components/inbox/row-lead";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import {
   ItemFeedback,
@@ -65,6 +65,9 @@ import { queryClient } from "@/query-client";
  * suggestion or a reply, each checked first against the plan (`stopIfNeedsCard`), so a person who
  * can't run Bots is told why instead of a run. Dismiss leaves the page where it is, with Restore.
  */
+/** What a finding's lead reads of it, as its Inbox row's does: a finding waiting on the person. */
+const FINDING = { kind: "item", state: "needs_you" } as const;
+
 export function FindingPage({ itemId }: { itemId: string }) {
   const navigate = useNavigate();
   const read = useQuery(checkInItemQueryOptions(itemId));
@@ -138,7 +141,11 @@ export function FindingPage({ itemId }: { itemId: string }) {
         </p>
       </Frame>
     );
-  if (!item) return <Frame />;
+  // Nothing is named until the rule's answer and the Bot list are in, so no name shows for a moment
+  // before another replaces it: not the coordinator's stored name before "Checks across Bots" (its
+  // state is read after the page's first content), not "Your Bot" before the Bot's own. A read that
+  // fails counts as in.
+  if (!item || !listed.ready || roster.isPending) return <Frame />;
   // Started where it became no task: its conversation is the work itself, so it opens there.
   if (item.status === "started" && !link && item.conversationId)
     return (
@@ -158,7 +165,8 @@ export function FindingPage({ itemId }: { itemId: string }) {
   // What the coordinator's Bot found is from the checks across Bots in the new design, with no Bot
   // drawn (the one rule every list reads).
   const botName = listed.from(botId, ownName);
-  const bot = botName === ownName ? named : undefined;
+  const fromChecks = botName !== ownName;
+  const bot = fromChecks ? undefined : named;
   const seed = bot?.avatarSeed ?? null;
   const isOpen = item.status === "open";
   const busy = work.isPending || reply.isPending || sending.current;
@@ -198,15 +206,20 @@ export function FindingPage({ itemId }: { itemId: string }) {
         className="inbox-finding"
       >
         <div className="inbox-finding-lead">
-          <span aria-hidden="true" className="inbox-orb">
-            {/* The Bot's saved finish, from the roster; null where the Bot isn't one the person has. */}
-            <BotOrb
-              finish={bot?.finish ?? null}
-              name={botName}
-              seed={seed}
-              size={28}
-            />
-          </span>
+          {/* The Bot's orb in its saved finish, from the roster (neutral where the Bot isn't one the
+              person has), or the mark of the checks across Bots: as its row in the Inbox leads. */}
+          <InboxRowLead
+            bot={{
+              id: botId,
+              name: botName,
+              avatarSeed: seed,
+              finish: bot?.finish ?? null,
+            }}
+            checks={fromChecks}
+            entry={FINDING}
+            pending={!listed.ready}
+            size={28}
+          />
           <span className="inbox-finding-who">
             <b>{botName}</b>
             <em>

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/tooltip";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { botLifecycleQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { useNamedBot } from "@/lib/chief-of-staff/coordinator";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -256,7 +257,8 @@ function Tile({
 }) {
   const plan = usePlanPanel();
   const title = TITLES[tab];
-  const words = addWords(tab, bot.name);
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const words = addWords(tab, useNamedBot(bot).name);
   const titleId = `work-tile-${tab}`;
   const openTab = () => plan.openTab(bot, tab, { chat });
   return (

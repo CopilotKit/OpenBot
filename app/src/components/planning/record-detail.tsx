@@ -26,8 +26,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { RunStopReason } from "@/lib/api/generated/model";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { deleteQuestion } from "@/lib/delete-question";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
@@ -101,7 +101,8 @@ export function RecordDetail({
   edit?: boolean;
 }) {
   const { records, pending, error } = usePlanRecords();
-  const bots = useQuery(agentListQueryOptions());
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const bots = useNamedBotList();
   const record = records.find((one) => one.kind === kind && one.id === id);
   if (error)
     return (
