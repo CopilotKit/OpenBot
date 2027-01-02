@@ -14,6 +14,7 @@ import {
   approvalChoices,
   decisionLabel,
 } from "../src/approval-words";
+import { conversationTitle } from "../src/conversation-title";
 import { asMessages, failedBefore } from "../src/live-run";
 import { unlessRefused, withRefusedTurns } from "../src/refused-turns";
 import { NO_CALLS, stepIssues, stepLines, stepOutcome } from "../src/run-steps";
@@ -240,4 +241,30 @@ test("a failed run the server also keeps as a refused turn is said once, under i
   expect(unlessRefused(live, new Map([["m0", "Over its budget."]]))).toEqual(
     live,
   );
+});
+
+/*
+ * A renamed group's title on the phone, as the web app's sidebar titles it: the conversation's
+ * `summary` (the name its owner gave it in Rename, or the words OpenBot wrote), never its `name`,
+ * which is its Bots' names. The phone read `name` in its Chats list, so a renamed group showed
+ * its members there where the web app showed the group name.
+ */
+test("a conversation is called by its summary, then its first words, as the web app calls it", () => {
+  expect(
+    conversationTitle({
+      summary: "Launch crew",
+      opening: "hello",
+      lastMessage: "hi",
+    }),
+  ).toBe("Launch crew");
+  expect(conversationTitle({ summary: null, opening: "hello again" })).toBe(
+    "hello again",
+  );
+  expect(
+    conversationTitle({ summary: null, opening: null, lastMessage: "Report" }),
+  ).toBe("Report");
+  expect(conversationTitle({ summary: "  ", opening: "hello" })).toBe("hello");
+  expect(
+    conversationTitle({ summary: null, opening: null, lastMessage: null }),
+  ).toBe("");
 });
