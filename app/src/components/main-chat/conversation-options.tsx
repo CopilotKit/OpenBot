@@ -34,9 +34,9 @@ import {
 import { toast } from "@/components/ui/toast";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { conversationTitle } from "@/lib/channels/label";
-import { ownsConversation } from "@/lib/channels/owner";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import type { AgentChannel, ChannelSummary } from "@/lib/channels/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import {
@@ -90,7 +90,9 @@ type Row = {
  * own read does not. Read from whichever list has it (the roster, a Bot's list, its subthreads), so
  * it is current wherever the person came from.
  */
-function useListedSummary(channelId: string): ChannelSummary | undefined {
+export function useListedSummary(
+  channelId: string,
+): ChannelSummary | undefined {
   const queryClient = useQueryClient();
   const cache = queryClient.getQueryCache();
   return useSyncExternalStore(
@@ -118,7 +120,8 @@ function findListed(
   return undefined;
 }
 
-function said(error: Error) {
+/** A refusal, said where every refusal is. */
+export function said(error: Error) {
   toast.add({
     type: failureToastType(error),
     description: loadFailureText(error, error.message),
