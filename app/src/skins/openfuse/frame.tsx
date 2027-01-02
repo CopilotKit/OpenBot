@@ -35,6 +35,7 @@ import {
 } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText } from "@/lib/load-failure";
+import { readSettled } from "@/lib/settled-read";
 import { cn } from "@/lib/utils";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { BotsSheet } from "./bots-sheet";
@@ -139,7 +140,7 @@ export function OpenFuseFrame({ children }: { children: ReactNode }) {
       value={{
         bot,
         roster: {
-          pending: agents.isPending,
+          pending: !readSettled(agents),
           failed: agents.data === undefined ? agents.error : null,
         },
         userId,

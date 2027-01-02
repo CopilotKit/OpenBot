@@ -19,6 +19,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { useProactivityOn } from "@/lib/settings/proactivity-on";
+import { readSettled } from "@/lib/settled-read";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 
@@ -72,7 +73,7 @@ export function useCoordinator() {
     inferred ||
     (redesign
       ? state.isSuccess
-      : on !== undefined && !brief.isPending && !usage.isPending);
+      : on !== undefined && readSettled(brief) && readSettled(usage));
   return {
     known,
     settled,
@@ -97,7 +98,8 @@ export function useCoordinator() {
  * (shared/coordinator.ts). Today's design lists every Bot, as before, and reads nothing for this.
  *
  * `ready` is false until that answer is in: a list waits for it, so the Bot is never drawn and then
- * taken away. A read that fails counts as answered, and the list shows every Bot rather than none.
+ * taken away. A read that fails counts as answered, and the list shows every Bot rather than none;
+ * it stays answered while the failed read is asked again, so the list is never taken down for it.
  */
 export function useListedBot(): Listed {
   const redesign = useRedesign();
@@ -124,7 +126,8 @@ export function useListedBot(): Listed {
       ),
     [redesign, ids, conversationId],
   );
-  const ready = !redesign || !state.isPending;
+  // Settled once answered or failed, and kept so while a failed read is asked again (settled-read.ts).
+  const ready = !redesign || readSettled(state);
   return useMemo(
     () => ({
       shows,

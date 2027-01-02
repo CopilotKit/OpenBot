@@ -60,6 +60,7 @@ import {
   botSharedAppsQueryOptions,
   requestSharedUseMutationOptions,
 } from "@/lib/plugins/shared-use";
+import { readSettled } from "@/lib/settled-read";
 import { teamBotConsentMutationOptions } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
 
@@ -118,7 +119,7 @@ function openToMember(access: AppAccess, ownerless = false): boolean {
  */
 export function useOwnerless(agentId: string): boolean | undefined {
   const bot = useQuery(agentQueryOptions(agentId));
-  if (bot.isPending) return undefined;
+  if (!readSettled(bot)) return undefined;
   return bot.data?.ownerless === true;
 }
 
@@ -547,7 +548,7 @@ export function useOpenApps(agentId: string): OpenApps | undefined {
   const bot = useQuery(agentQueryOptions(agentId));
   if (open === undefined) return undefined;
   if (!open) return null;
-  if (bot.isPending) return undefined;
+  if (!readSettled(bot)) return undefined;
   return { owner: (bot.data?.mine ?? false) && bot.data?.ownerless !== true };
 }
 

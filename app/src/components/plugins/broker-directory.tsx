@@ -99,6 +99,7 @@ import {
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { matchedActionWords } from "@/lib/plugins/tool-words";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { readSettled } from "@/lib/settled-read";
 
 /**
  * The active broker's directory. Connections offers curated picks and category shortcuts;
@@ -329,7 +330,7 @@ export function BrokerDirectory({
     : (apps.data?.pages.flatMap((page) => page.apps) ?? []);
   const pending = showFeatured
     ? loadingPicks && !featured.length
-    : apps.isPending;
+    : !readSettled(apps);
   const failure = showFeatured || apps.data ? null : apps.error;
   /** How many the whole list holds; counted from the rows only once they are all here. */
   const total =

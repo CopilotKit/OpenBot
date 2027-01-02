@@ -39,6 +39,7 @@ import {
   routinesQueryOptions,
 } from "@/lib/routines/queries";
 import { lastRunNeedsYou } from "@/lib/routines/words";
+import { readSettled } from "@/lib/settled-read";
 import { NewRoutineButton } from "./new-routine-button";
 import { ProactivityPointer } from "./proactivity-pointer";
 import { lastRunLabel, scheduleWords } from "./routine-page";
@@ -267,7 +268,7 @@ export function RoutinesList({
     agentId,
   });
   const showBot = agentId === undefined;
-  const pending = routines.isPending || goals.isPending;
+  const pending = !readSettled(routines) || !readSettled(goals);
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,

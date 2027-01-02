@@ -3,6 +3,7 @@ import { useParams, useRouterState } from "@tanstack/react-router";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { readSettled } from "@/lib/settled-read";
 import { useChosenBotId } from "./chosen-bot";
 import { centreBot } from "./model";
 
@@ -49,7 +50,7 @@ export function useFuseCentre(): FuseCentre {
   return {
     bot: centreBot(agents.data, chosenId, onScreenBot),
     roster: {
-      pending: agents.isPending,
+      pending: !readSettled(agents),
       failed: agents.data === undefined ? agents.error : null,
     },
     userId,

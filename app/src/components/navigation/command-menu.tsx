@@ -44,6 +44,7 @@ import {
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import { readSettled } from "@/lib/settled-read";
 import { cn } from "@/lib/utils";
 import { searchMenuEscape } from "./search-menu-escape";
 import { type SavedSearch, useSearchReturn } from "./search-return";
@@ -403,7 +404,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   };
 
   const searchPending =
-    searching && (searchSettling || search.isPending || search.isFetching);
+    searching && (searchSettling || !readSettled(search) || search.isFetching);
   const searchFailed = searching && !searchSettling && search.isError;
   const status = !searching
     ? trimmed.length === 1

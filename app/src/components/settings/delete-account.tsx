@@ -72,6 +72,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 
 const ORGANIZATION_SETTINGS = "/settings/organization";
@@ -126,7 +127,7 @@ export function DeleteAccountSection() {
   // Back from signing in again to delete the account: the dialog opens where they left it.
   // Taken once it is answered either way, so a failed read never sends them back here again.
   useEffect(() => {
-    if (deletion.isPending || !deletionToResume()) return;
+    if (!readSettled(deletion) || !deletionToResume()) return;
     deletionResumed();
     if (deletion.data?.blockers.length === 0) setOpen(true);
   }, [deletion.isPending, deletion.data]);

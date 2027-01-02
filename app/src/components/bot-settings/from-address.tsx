@@ -14,6 +14,7 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { botAppQueryOptions } from "@/lib/app-access/queries";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
+import { readSettled } from "@/lib/settled-read";
 import { type BotSettingsAt, botSettingsAtAddress } from "./address";
 import { openBotConnector } from "./bot-connector-page";
 import type { BotPageScreen } from "./bot-pages";
@@ -107,8 +108,8 @@ function OpenBotSettingsAt({
   useEffect(() => {
     if (done.current) return;
     if (needsName && name === undefined && !bot.error) return;
-    if (skillSlug && folder.isPending) return;
-    if (connector && app.isPending) return;
+    if (skillSlug && !readSettled(folder)) return;
+    if (connector && !readSettled(app)) return;
     done.current = true;
     reopen(() => {
       const underSetup = skillSlug !== null || newSkill === true;

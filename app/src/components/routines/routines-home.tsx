@@ -16,6 +16,7 @@ import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { routinesByBot } from "@/lib/routines/by-bot";
 import { mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { readSettled } from "@/lib/settled-read";
 
 /**
  * What a page with nothing on it offers to fill the box with: pressing one only types it. The new
@@ -66,10 +67,10 @@ export function RoutinesHome() {
     unknown.data?.find((bot) => bot.id === botId)?.name;
   // The Bots are waited for too: a row whose Bot is not read yet would be drawn under "A Bot".
   const pending =
-    routines.isPending ||
-    goals.isPending ||
-    shownBots.isPending ||
-    hiddenBots.isPending;
+    !readSettled(routines) ||
+    !readSettled(goals) ||
+    !readSettled(shownBots) ||
+    !readSettled(hiddenBots);
   const failed = [
     routines.error ? "routines" : null,
     goals.error ? "goals" : null,

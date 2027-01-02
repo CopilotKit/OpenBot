@@ -42,6 +42,7 @@ import {
 } from "@/lib/planning/records";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { readSettled } from "@/lib/settled-read";
 import { type PlanBot, usePlanPanel } from "./openers";
 import { NewRoutineDialog } from "./routine-dialogs";
 import {
@@ -75,7 +76,7 @@ export function usePlanRecords(botId?: string) {
   });
   return {
     records,
-    pending: routines.isPending || goals.isPending,
+    pending: !readSettled(routines) || !readSettled(goals),
     error: routines.error ?? goals.error,
   };
 }

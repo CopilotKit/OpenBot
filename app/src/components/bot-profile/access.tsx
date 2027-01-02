@@ -62,6 +62,7 @@ import {
   type GrantedPlugins,
 } from "@/lib/plugins/queries";
 import { toolName } from "@/lib/plugins/tool-words";
+import { readSettled } from "@/lib/settled-read";
 import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 
@@ -313,7 +314,7 @@ export function useYourConnectorSwitches(
 ): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (!agent.mine) return false;
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.edition !== "personal";
 }
 

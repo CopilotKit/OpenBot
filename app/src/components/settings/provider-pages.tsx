@@ -80,6 +80,7 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { connectionImages, connectionImagesWords } from "@/lib/models/images";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import { AiModelSection } from "./ai-connection";
 import {
@@ -120,7 +121,8 @@ function useProviders(scope: ConnectionScope) {
     owner,
     // Inside an OpenBot Desktop that changes the organization's AI in place.
     inDesktop: support.data === "in-place",
-    pending: list.isPending || support.isPending || personal.isPending,
+    pending:
+      !readSettled(list) || !readSettled(support) || !readSettled(personal),
   };
 }
 
@@ -139,7 +141,7 @@ export function ProvidersSettingsPage() {
   const connection = useQuery(aiConnectionQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
   const cloud = personal.data?.available === true;
-  const settled = !connection.isPending && !personal.isPending;
+  const settled = readSettled(connection) && readSettled(personal);
   /*
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.
    * Inside OpenBot Desktop the section draws the row from before on its own.
@@ -905,7 +907,7 @@ export function ChangeProviderPage({
         </p>
       </PageShell>
     );
-  if (providers.pending || (changesInPlace && current.isPending))
+  if (providers.pending || (changesInPlace && !readSettled(current)))
     return (
       <PageShell backButton={back} title={title}>
         {null}

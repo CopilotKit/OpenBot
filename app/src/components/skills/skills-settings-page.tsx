@@ -54,6 +54,7 @@ import {
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { readSettled } from "@/lib/settled-read";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import {
   type Skill,
@@ -115,7 +116,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
 
-  const loaded = !skillList.isPending && !me.isPending;
+  const loaded = readSettled(skillList) && readSettled(me);
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;
   /*

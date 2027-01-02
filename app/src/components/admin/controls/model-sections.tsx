@@ -79,6 +79,7 @@ import {
   type ModelOption,
   type ModelSource,
 } from "@/lib/models/queries";
+import { readSettled } from "@/lib/settled-read";
 import {
   teamListQueryOptions,
   teamModelsQueryOptions,
@@ -394,7 +395,7 @@ export function allowlistNarrows(allowlist: {
 export function useNoOrganizationAi(): boolean | undefined {
   const connection = useQuery(aiConnectionQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
-  if (connection.isPending || personal.isPending) return undefined;
+  if (!readSettled(connection) || !readSettled(personal)) return undefined;
   // Each person brings their own AI only on OpenBot Cloud: the server's verdict, never guessed.
   if (personal.data?.available !== true) return false;
   const provider =

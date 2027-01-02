@@ -68,6 +68,7 @@ import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { scheduleWords } from "@/lib/routines/words";
 import { useListWords } from "@/lib/inbox/design-words";
+import { readSettled } from "@/lib/settled-read";
 import { orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
@@ -312,7 +313,7 @@ function useActivityGroups(
     ownCheckIns,
     groups,
     scheduleOf,
-    pending: activity.isPending || taskList.isPending,
+    pending: !readSettled(activity) || !readSettled(taskList),
   };
 }
 

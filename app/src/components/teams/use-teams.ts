@@ -4,6 +4,7 @@ import {
   useQueries,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
+import { readSettled } from "@/lib/settled-read";
 import {
   type TeamSummary,
   teamNamedQueryOptions,
@@ -54,7 +55,7 @@ export function useTeamSearch({ enabled = true }: { enabled?: boolean } = {}) {
     hasMore: pages.hasNextPage,
     loadMore,
     loadingMore: pages.isFetchingNextPage,
-    isPending: pages.isPending,
+    isPending: !readSettled(pages),
     isFetching: pages.isFetching,
     error: pages.error,
     /** Whether `teams` is the answer to an earlier search, kept while this one's is on its way. */
@@ -112,7 +113,7 @@ export function useTeamsNamed(
     if (result.data !== undefined) byId.set(id, result.data);
   });
   const error = missing.find((result) => result.error)?.error ?? null;
-  const isPending = missing.some((result) => result.isPending);
+  const isPending = missing.some((result) => !readSettled(result));
   return {
     teams:
       error || isPending

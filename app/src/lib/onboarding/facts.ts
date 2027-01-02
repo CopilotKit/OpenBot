@@ -9,6 +9,7 @@ import { desktopShell } from "@/lib/desktop/shell";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { serviceTermsQueryOptions } from "@/lib/service-terms/queries";
+import { readSettled } from "@/lib/settled-read";
 import { webPushSupport } from "@/lib/web-push/browser";
 import { thisBrowserQueryOptions } from "@/lib/web-push/queries";
 import { onboardingAppsQueryOptions } from "./apps";
@@ -65,7 +66,7 @@ export function useOnboardingFacts(): {
         ? permission !== "denied" && browser.data?.on === false
         : permission === "default";
   const notificationsPending =
-    support === "supported" && browser.isPending && !browser.isError;
+    support === "supported" && !readSettled(browser);
 
   const reads = [
     me,
