@@ -38,7 +38,7 @@ import { settleReactWork } from "./settle-react-work";
  * read its tasks (GET tasks/:id) 42 times from one tab. Each turn's start and end read every task the
  * conversation had handed out, finished ones too; a task's report read them all twice; each hint
  * that what waits on the person changed read them again; and a working task was read every three
- * seconds by each part that drew it. The server limits how many requests one person has in flight.
+ * seconds by each part that drew it.
  *
  * Driven through the real socket hook and the real task reads, with the socket and the API stood in:
  * the conversation has three tasks it handed out earlier, drawn as the chat draws one (its row, and
