@@ -174,7 +174,8 @@ export async function recordNudge(
         surface: desktopShell() === null ? "web" : "desktop",
       },
       { "Idempotency-Key": idempotencyKey() },
-      { keepalive: true },
+      // A report (`sendReport`, lib/api/request.ts): once, with keepalive, after what the screen shows.
+      { report: true },
     );
   } catch (error) {
     if (error instanceof ClientError)

@@ -92,10 +92,9 @@ export async function recordInstallation(
       { installationId },
       { "Idempotency-Key": idempotencyKey() },
       {
-        keepalive: true,
-        // A refusal asking for the hosted sign-in to be renewed starts no renewal here, and the
-        // report is not kept to be sent again: it is sent once, and the window goes on.
-        renew: false,
+        // A report (`sendReport`, lib/api/request.ts): no renewal, not kept to be sent again, sent
+        // once, and the window goes on.
+        report: true,
         onResponse: (response) => {
           status = response.status;
         },

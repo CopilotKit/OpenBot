@@ -4,7 +4,6 @@ import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { nudgeMoment } from "@/lib/notices";
 import { organizationId } from "@/lib/organizations/current";
-import { askedIn } from "@/lib/request-lanes";
 import { queryClient } from "@/query-client";
 
 export type ResultReference = { threadId: string; messageId: string };
@@ -13,9 +12,9 @@ type ResultAction = "result_viewed" | "result_copied";
 /**
  * Forward observed identifiers only; the server supplies authenticated actor metadata.
  *
- * Through the API (recordProductEvent), with keepalive, so an event still leaves when the page
- * closes; the person never waits on it. Its Idempotency-Key is the event's own, so a retry of the
- * same request would be counted once. An event is about an answer drawn in a conversation, so it
+ * Through the API (recordProductEvent), as a report (`sendReport`, lib/api/request.ts): with
+ * keepalive, so an event still leaves when the page closes, once, and given up if it gets no answer
+ * for a while; the person never waits on it. Its Idempotency-Key is the event's own. An event is about an answer drawn in a conversation, so it
  * is only ever sent by a signed-in person, to the organization they are working in.
  */
 export async function recordResultAction(
@@ -23,19 +22,17 @@ export async function recordResultAction(
   reference: ResultReference,
 ): Promise<void> {
   try {
-    // After what a screen shows, in the low lane, as Chrome has telemetry sent (lib/request-lanes.ts).
-    await askedIn("later", () =>
-      recordProductEvent(
-        organizationId(),
-        {
-          kind,
-          threadId: reference.threadId,
-          messageId: reference.messageId,
-          surface: "web",
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        { keepalive: true },
-      ),
+    // A report: after what a screen shows, once, and never holding its place long (`sendReport`).
+    await recordProductEvent(
+      organizationId(),
+      {
+        kind,
+        threadId: reference.threadId,
+        messageId: reference.messageId,
+        surface: "web",
+      },
+      { "Idempotency-Key": idempotencyKey() },
+      { report: true },
     );
     /*
      * A copied answer is a win, which the server has now recorded: read the preferences again, so a

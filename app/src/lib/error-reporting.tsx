@@ -496,9 +496,10 @@ export function reportAppError(
     .then((device) => {
       const told = { ...appError, ...device };
       // Before an organization is known (signing in), to the address that names none.
+      // A report (`sendReport`, lib/api/request.ts): once, after what the screen shows.
       return organization === undefined
-        ? recordSignedOutAppError(told, headers, { keepalive: true })
-        : recordAppError(organization, told, headers, { keepalive: true });
+        ? recordSignedOutAppError(told, headers, { report: true })
+        : recordAppError(organization, told, headers, { report: true });
     })
     .catch(() => {
       // A report that could not be delivered is not the person's problem, and is not retried.

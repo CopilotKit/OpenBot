@@ -431,6 +431,39 @@ function headersOf(raw: string): Headers {
 }
 
 /**
+ * `init` given up `ms` after it is sent, unless its answer's headers have arrived by then (`done`), or
+ * given up with its own signal. Timed from when it goes out, not from when it was asked, so waiting its
+ * turn behind the screen's reads never uses up a report's time.
+ *
+ * A timer and an AbortController, not `AbortSignal.timeout` and `AbortSignal.any`, which older Safari
+ * lacks (app/tests/older-safari-build.test.ts).
+ */
+function timeLimited(
+  init: RequestInit,
+  ms: number,
+): { init: RequestInit; done: () => void } {
+  const controller = new AbortController();
+  const own = init.signal;
+  const giveUp = () => controller.abort(own?.reason);
+  if (own?.aborted) giveUp();
+  else own?.addEventListener("abort", giveUp, { once: true });
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException(`No answer within ${ms} ms.`, "TimeoutError"),
+      ),
+    ms,
+  );
+  return {
+    init: { ...init, signal: controller.signal },
+    done: () => {
+      clearTimeout(timer);
+      own?.removeEventListener("abort", giveUp);
+    },
+  };
+}
+
+/**
  * The one `fetch`. Each outcome is reported to `lib/desktop/reachability.ts`, which is how the app
  * knows the OpenBot it talks to stopped answering, and answers again. A web page answering an API
  * request in OpenBot's place (`answeredByAPage`) shows the line, as a lost network does.
@@ -452,12 +485,15 @@ async function attempt(
   onUploadProgress: UploadProgress | undefined,
   /** The page's era the request was asked for in (lib/page-person.ts): sent only while it lasts. */
   askedIn: number,
+  /** The longest it may go unanswered once sent, then given up: a report's (`REPORT_TIME_LIMIT_MS`). */
+  timeLimitMs?: number,
 ): Promise<Response> {
   /*
    * A request that fails, gets no answer, or is slow is kept for the troubleshooting logs: timed
    * from when it goes out, not from when it was asked, so waiting its turn is not "slow".
    */
   let watch = undefined as ReturnType<typeof watchRequest> | undefined;
+  let limited = undefined as ReturnType<typeof timeLimited> | undefined;
   let response: Response;
   /*
    * A page hidden for going sends nothing it can't be answered to: WebKit refuses such a request and
@@ -488,9 +524,12 @@ async function attempt(
      */
     const go = () => {
       watch = watchRequest(path, init.method);
-      return onUploadProgress
-        ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
-        : fetch(apiUrl(path), sent);
+      if (timeLimitMs !== undefined) limited = timeLimited(sent, timeLimitMs);
+      const out = limited?.init ?? sent;
+      const answer = onUploadProgress
+        ? sendFollowingUpload(apiUrl(path), out, onUploadProgress)
+        : fetch(apiUrl(path), out);
+      return limited ? answer.finally(limited.done) : answer;
     };
     response = await (file
       ? whenFreeForFile(go, init.signal, askedIn)
@@ -503,7 +542,11 @@ async function attempt(
      * waits for one: it says nothing about whether OpenBot answers, and fails as given up, with the
      * signal's own reason, whatever words the browser rejected it with (`givenUpRequest`).
      */
-    const gaveUp = givenUpRequest(error, init.signal);
+    /*
+     * Past its time limit, given up here: it says nothing about whether OpenBot answers either, so the
+     * connection is never called lost for a report nobody waits on.
+     */
+    const gaveUp = givenUpRequest(error, limited?.init.signal ?? init.signal);
     if (gaveUp !== undefined) {
       watch?.rejected(gaveUp);
       throw gaveUp;
@@ -547,9 +590,16 @@ async function request(
   path: string,
   init: RequestInit,
   onUploadProgress?: UploadProgress,
+  timeLimitMs?: number,
 ): Promise<Response> {
   const askedIn = pageEra();
-  const response = await attempt(path, init, onUploadProgress, askedIn);
+  const response = await attempt(
+    path,
+    init,
+    onUploadProgress,
+    askedIn,
+    timeLimitMs,
+  );
   if (
     response.status !== 401 ||
     !embedConfig() ||
@@ -568,7 +618,7 @@ async function request(
   }
   // Renewed as the same person, but perhaps after the page was another's: a late refusal.
   if (pageEra() !== askedIn) return response;
-  return attempt(path, init, onUploadProgress, askedIn);
+  return attempt(path, init, onUploadProgress, askedIn, timeLimitMs);
 }
 
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
@@ -759,8 +809,10 @@ export async function clientRequest(
   renew?: false,
   /** Told how much of the body has gone out, as it goes (`sendFollowingUpload`). */
   onUploadProgress?: UploadProgress,
+  /** Given up this long after it is sent, with no answer yet (a report's `REPORT_TIME_LIMIT_MS`). */
+  timeLimitMs?: number,
 ): Promise<Response> {
-  const response = await request(path, init, onUploadProgress);
+  const response = await request(path, init, onUploadProgress, timeLimitMs);
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;
@@ -782,7 +834,14 @@ export async function clientRequest(
         : null;
     const ended = renewal ? await renewal : null;
     if (ended === "renewed")
-      return clientRequest(path, init, fallback, renew, onUploadProgress);
+      return clientRequest(
+        path,
+        init,
+        fallback,
+        renew,
+        onUploadProgress,
+        timeLimitMs,
+      );
     throw notSentAfter(ended) ?? error;
   }
   return response;

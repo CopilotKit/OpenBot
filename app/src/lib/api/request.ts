@@ -7,6 +7,7 @@
  * the same `ClientError` with the server's own sentence, or the `fallback` the caller named.
  */
 import { ClientError, clientRequest, type UploadProgress } from "@/lib/client";
+import { askedIn } from "@/lib/request-lanes";
 
 /** What a caller of a generated function may add to the request it makes. */
 export type ApiRequestOptions = RequestInit & {
@@ -39,7 +40,27 @@ export type ApiRequestOptions = RequestInit & {
    * browser reports an upload's progress (`sendFollowingUpload` in lib/client.ts).
    */
   onUploadProgress?: UploadProgress;
+  /**
+   * `true` for a report nobody waits on: telemetry, an app error, a count of something seen. It goes
+   * as a report does everywhere ({@link sendReport}): after what the screen shows, with keepalive, once,
+   * and given up {@link REPORT_TIME_LIMIT_MS} after it is sent.
+   */
+  report?: true;
 };
+
+/**
+ * How long a report may go unanswered once sent before it is given up, and its place in flight freed.
+ *
+ * SEEN IN REAL USE (2 Jan 2027): reloading a job's conversation with its Computer open, the
+ * "answer viewed" report got no answer for 60 seconds. It held one of the page's four places
+ * (`REQUESTS_AT_ONCE`) all that time: the screen's reads went three at a time, the conversation list
+ * took 8 seconds, and the page never went quiet.
+ *
+ * WHY 10 SECONDS. Analytics SDKs bound every send (read 2 Jan 2027): posthog-js-lite gives up after
+ * 10 s by default, Segment's analytics-next after 5 s. A report answers in well under a second; 10 s
+ * keeps one that is merely slow and never keeps one that is stuck.
+ */
+export const REPORT_TIME_LIMIT_MS = 10_000;
 
 /**
  * The answers the spec declares that are not JSON, read as text: the audit trail's CSV export, and a
@@ -166,18 +187,56 @@ async function sendOnce(
   }
 }
 
+/**
+ * A report nobody waits on, sent the way analytics SDKs send theirs (PostHog, Segment, Amplitude;
+ * developer.chrome.com's "batch analytics events" and "deprioritize background fetches", read 2 Jan
+ * 2027):
+ * - after what the screen shows, in the `later` lane, and to the browser as `priority: "low"`
+ *   (lib/request-lanes.ts);
+ * - with keepalive, so it still leaves as the page goes;
+ * - once: no renewal of a hosted sign-in, and not asked again while the server says the same write is
+ *   in progress, which {@link sendOnce} would do for up to a minute;
+ * - given up {@link REPORT_TIME_LIMIT_MS} after it is sent, so one that gets no answer frees its place.
+ * Every generated report operation is sent only this way (app/tests/report-requests.test.ts).
+ */
+function sendReport(
+  url: string,
+  init: RequestInit,
+  fallback: string | undefined,
+): Promise<Response> {
+  return askedIn("later", () =>
+    clientRequest(
+      url,
+      { ...init, keepalive: true },
+      fallback,
+      false,
+      undefined,
+      REPORT_TIME_LIMIT_MS,
+    ),
+  );
+}
+
 export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { fallback, onResponse, kept, renew, onUploadProgress, ...init } =
-    options;
+  const {
+    fallback,
+    onResponse,
+    kept,
+    renew,
+    onUploadProgress,
+    report,
+    ...init
+  } = options;
   if (kept) {
     const headers = new Headers(init.headers);
     headers.set("If-None-Match", kept.etag);
     init.headers = headers;
   }
-  const response = await sendOnce(url, init, fallback, renew, onUploadProgress);
+  const response = report
+    ? await sendReport(url, init, fallback)
+    : await sendOnce(url, init, fallback, renew, onUploadProgress);
   onResponse?.(response);
   if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;

@@ -84,8 +84,8 @@ async function send(
       organization,
       body,
       { "Idempotency-Key": idempotencyKey() },
-      // A refusal asking for the hosted sign-in to be renewed starts no renewal here.
-      { keepalive: true, renew: false },
+      // A report (`sendReport`, lib/api/request.ts): once, after what the screen shows, no renewal.
+      { report: true },
     );
   } catch (error) {
     if (error instanceof ClientError)
