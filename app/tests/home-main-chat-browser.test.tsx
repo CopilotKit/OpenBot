@@ -1281,6 +1281,64 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
     });
 
   /*
+   * A CONTROL'S NAME HOLDS AT EVERY WIDTH. On a narrow list the design hides the words "Chat with"
+   * and draws the Bot's name alone; the words a control hides that way drop out of its name, so a
+   * screen reader and voice control heard "Sales" for "Chat with Sales" on every laptop. Each
+   * control of the Bot rail and the subthread list keeps its whole name at a laptop's width, where
+   * a subthread's list hides the words beside its Bot's settings, and at a wide window's.
+   */
+  for (const engine of engines)
+    test(`the Bot rail and the subthread list keep their controls' names at a laptop's width and a wide window's, in ${engine}`, async () => {
+      for (const width of [1280, 1600]) {
+        freshScene();
+        const salesMain = mainOf(SALES.id);
+        conversations.set(salesMain.id, salesMain);
+        const sub = {
+          ...subthreadOf("sub-of-sales", salesMain.id, [SALES.id]),
+          summary: "Renewal notes",
+        };
+        conversations.set(sub.id, sub);
+        const page = await open(
+          engine,
+          { width, height: 800 },
+          "light",
+          `/channel/${sub.id}`,
+        );
+        await page
+          .getByLabel("Back to Sales", { exact: true })
+          .waitFor({ timeout: 30_000 });
+        const chatWith = page.getByRole("link", {
+          name: "Chat with Sales",
+          exact: true,
+        });
+        await chatWith.waitFor();
+        // On a laptop the words are hidden (the Bot's name alone is drawn): the case under test.
+        if (width === 1280)
+          await expectSettled(() =>
+            page
+              .locator("#botConversation .chatWith")
+              .evaluate((words) => getComputedStyle(words).display),
+          ).toBe("none");
+        const list = page.getByRole("navigation", { name: "Subthreads" });
+        for (const [role, name] of [
+          ["button", "Sales settings"],
+          ["button", "New Subthread"],
+        ] as const)
+          await list.getByRole(role, { name, exact: true }).waitFor();
+        // The rail: its places (Inbox says its count after its name) and each Bot by its own name.
+        await page.getByRole("link", { name: /^Inbox\b/ }).waitFor();
+        for (const [role, name] of [
+          ["link", "Home"],
+          ["link", "General Assistant"],
+          ["link", "Sales"],
+          ["button", "New Bot"],
+        ] as const)
+          await page.getByRole(role, { name, exact: true }).first().waitFor();
+        await page.close();
+      }
+    });
+
+  /*
    * An unlicensed OpenBot: CopilotKit's provider draws its badge ("Powered by CopilotKit · Get a
    * license") fixed at the foot of the window, and says how much room it needs
    * (`--copilotkit-license-banner-offset`). The frame keeps that room for it, so the badge stands
