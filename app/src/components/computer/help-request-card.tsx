@@ -5,6 +5,7 @@ import type {
 import { createContext, useContext, useId } from "react";
 import { CHAT_CARD } from "@/components/gallery/fold";
 import { Badge } from "@/components/gallery/frame";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconAlertTriangle,
   IconCircleCheck,
@@ -32,6 +33,7 @@ import { isWaitingForPerson } from "@/lib/copilot/approval-context";
 import { useConversation } from "@/lib/copilot/conversation";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 import { useRedesign } from "@/lib/deployment/queries";
+import { plainMarkdown } from "@/lib/plain-markdown";
 import { ComputerView } from "./computer-view";
 import { ComputerRequestCard } from "./redesign-computer";
 
@@ -205,8 +207,11 @@ export function BrowserWaitCard({
       <header className="flex items-start gap-4 px-4 pt-3 pb-2">
         <div className="min-w-0 flex-1">
           <p className="font-medium text-sm">{`${who} needs you`}</p>
+          {/* What the Bot needs, in its words: drawn as the chat draws its reply, a list a list. */}
           {asked ? (
-            <p className="mt-0.5 text-muted-foreground text-xs">{asked}</p>
+            <GalleryMarkdown className="card-words mt-0.5 text-muted-foreground text-xs">
+              {asked}
+            </GalleryMarkdown>
           ) : null}
         </div>
         {/* The title's line height, centred, so the badge sits level with the title, as on an approval. */}
@@ -294,7 +299,8 @@ function HelpEnded({
                 aria-hidden="true"
                 className="mr-1 inline size-3.5 align-[-2px]"
               />
-              The Bot asked: “{asked}”
+              {/* One line of what it asked, in its plain words. */}
+              The Bot asked: “{plainMarkdown(asked)}”
             </>
           ) : (
             "The Bot asked you to take over its browser."

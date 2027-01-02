@@ -74,6 +74,7 @@ import {
   SAMPLE_PAUSED,
   SAMPLE_QUESTIONS,
 } from "../src/dock/samples";
+import { BotWordsGallery } from "../src/dock/words-gallery";
 import {
   type Answer,
   DrawnCard,
@@ -1054,6 +1055,20 @@ export default function Gallery() {
             <GalleryDock sample="questions" requests={SAMPLE_QUESTIONS} />
             <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
           </View>
+        </Part>
+
+        {/* A Bot's words that hold bold and a list, in each card that shows them: drawn as the chat draws them. */}
+        <Part only={params.only} title="Bot words, dock question" redesign>
+          <BotWordsGallery show="question" />
+        </Part>
+        <Part only={params.only} title="Bot words, full question" redesign>
+          <BotWordsGallery show="full" />
+        </Part>
+        <Part only={params.only} title="Bot words, approval" redesign>
+          <BotWordsGallery show="approval" />
+        </Part>
+        <Part only={params.only} title="Bot words, computer" redesign>
+          <BotWordsGallery show="computer" />
         </Part>
 
         <Part only={params.only} title="Sheet title (Android)">
