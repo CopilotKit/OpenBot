@@ -1253,8 +1253,12 @@ describe.skipIf(!asked)("the Inbox", () => {
       ).toBe(true);
       await page.getByRole("button", { name: "Work on it" }).click();
       await page.waitForURL(`${ORIGIN}/channel/conv_fix_link`);
-      await expectSettled(async () => writesIn(await requests())).toEqual([
+      // Opening the conversation marks that one read. The only paid run is Work on it.
+      await expectSettled(async () =>
+        writesIn(await requests()).sort(),
+      ).toEqual([
         `POST /api/v2/organizations/default/check-in-items/${FINDING_ID}/work-on (workOnCheckInItem: starts a paid run)`,
+        "POST /api/v2/organizations/default/conversations/conv_fix_link/mark-read",
       ]);
     }, 120_000);
 
