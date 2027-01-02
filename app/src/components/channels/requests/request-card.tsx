@@ -276,7 +276,9 @@ function RequestCardDrawn({
             sending={answer.isPending}
           />
         ) : (
-          <>
+          /* What the card says, in a box of its own: taller than the dock's room, it scrolls there and
+             the answers below it stay in view (request-dock.css). */
+          <div className="rd-said">
             <h3 id={titleId} tabIndex={-1}>
               {request.subject}
             </h3>
@@ -287,16 +289,16 @@ function RequestCardDrawn({
                 <blockquote dir="auto">{whichJob.words}</blockquote>
               </figure>
             ) : null}
-          </>
-        )}
-        {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
-            change's before and after, a share, a command. One component for both, so nothing is left
-            out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
-        {request.kind === "approval" && request.approval ? (
-          <div className="rd-body" data-approval-body>
-            <ApprovalBody approval={request.approval} pictures="row" />
+            {/* The tool's own body, as the conversation's card draws it: the screenshots it would send, a
+                change's before and after, a share, a command. One component for both, so nothing is left
+                out here; the screenshots are a row of thumbnails, to fit the dock's short box. */}
+            {request.kind === "approval" && request.approval ? (
+              <div className="rd-body" data-approval-body>
+                <ApprovalBody approval={request.approval} pictures="row" />
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        )}
         {inConversation && (live || sentToCard) ? (
           <fieldset aria-labelledby={titleId} className="rd-choices">
             {(live?.options ?? sentToCard?.options ?? []).map(
