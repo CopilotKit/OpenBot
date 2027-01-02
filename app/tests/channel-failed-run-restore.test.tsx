@@ -23,6 +23,9 @@ import {
   type RefusedTurn,
 } from "@/lib/channels/queries";
 import { NOT_SENT_AGAIN } from "@/lib/channels/unsent";
+import { unsentReason } from "@/lib/channels/unsent-record";
+import { ClientError, NoAnswerError } from "@/lib/client";
+import { reportCopilotError } from "@/lib/copilot/provider";
 import {
   askTimes,
   QUIET_RUN_MS,
@@ -31,7 +34,6 @@ import {
   RUN_ENDING_RETRY_MS,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
-import { reportCopilotError } from "@/lib/copilot/provider";
 import { clockAt } from "@/lib/copilot/reconnecting";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
@@ -43,7 +45,7 @@ import {
   UNREADABLE_REPLY,
 } from "@/lib/copilot/stopped-turn";
 import { resetAppErrorReports } from "@/lib/error-reporting";
-import { whoConfirmed, whoUnconfirmed } from "@/lib/page-person";
+import { NotSentError } from "@/lib/page-person";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -718,7 +720,9 @@ beforeAll(() => {
       if (url.pathname === MY_CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: {}, enforced: false });
       // What the app tells OpenBot of errors, and of messages it said weren't sent (`recordAppError`).
-      if (/^\/api\/v2(\/organizations\/[^/]+)?\/app-errors$/.test(url.pathname)) {
+      if (
+        /^\/api\/v2(\/organizations\/[^/]+)?\/app-errors$/.test(url.pathname)
+      ) {
         appErrors.push((await request().json()) as AppError);
         return new NativeResponse(null, { status: 202 });
       }
@@ -2366,7 +2370,10 @@ test("a turn whose run never began hands the words back to send again", async ()
  * say a fault the person can do nothing about, with a retry that works.
  */
 test("a message the back end failed on says the general sentence, and Try again sends it and the Bot answers", async () => {
-  plans = [{ kind: "breaks" }, { kind: "answers", text: "Your inbox is clear." }];
+  plans = [
+    { kind: "breaks" },
+    { kind: "answers", text: "Your inbox is clear." },
+  ];
   const live = open();
   const user = await send(live, "Summarise my inbox");
   const shown = await live.findByTestId("transcript-stopped");
@@ -2407,32 +2414,59 @@ test("a message the runtime client turns down before it leaves is said as not se
     (report) => report.source === "message_not_sent",
   );
   expect(record?.type).toBe("MessageNotSent");
-  expect(record?.message).toStartWith("run_never_started: AGENT_RUN_FAILED");
+  // The runtime client's own code (`CopilotKitCoreErrorCode.AGENT_RUN_FAILED`), as it says it.
+  expect(record?.message).toBe("run_never_started: agent_run_failed");
   expect(JSON.stringify(record)).not.toContain("Summarise my inbox");
 });
 
 /*
- * THE SAME FOR ANY STEP OF A SEND THAT THROWS HERE. A renewed session whose person OpenBot can't
- * confirm holds the run back (`clearToSend`, lib/page-person.ts): nothing leaves, the words go back,
- * and the record says which step, by its class.
+ * THE SAME RULE FOR ANY STEP OF A SEND, on the errors a send really fails with: one OpenBot never
+ * answered is recorded by why (it threw here, by its class; nothing answered; only a gateway
+ * answered), and one OpenBot answered or held is not, since the server writes its own line for it.
  */
-test("a send held back in this browser before its run leaves is said as not sent, and recorded by its class", async () => {
-  whoUnconfirmed(async () => undefined);
-  try {
-    const live = open();
-    await send(live, "Summarise my inbox");
-    await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
-    expect(runInputs).toHaveLength(0);
-    await waitFor(() =>
-      expect(
-        appErrors.find((report) => report.source === "message_not_sent")
-          ?.message,
-      ).toBe("threw_before_sending: NotSentError"),
-    );
-    expect(JSON.stringify(appErrors)).not.toContain("Summarise my inbox");
-  } finally {
-    whoConfirmed();
-  }
+test("a failed send is recorded by name only where OpenBot never answered it", () => {
+  expect(unsentReason(new NotSentError())).toEqual({
+    reason: "threw_before_sending",
+    cause: "NotSentError",
+  });
+  expect(unsentReason(new TypeError("x is undefined"))).toEqual({
+    reason: "threw_before_sending",
+    cause: "TypeError",
+  });
+  expect(
+    unsentReason(new NoAnswerError(new TypeError("Failed to fetch"))),
+  ).toEqual({ reason: "unreached" });
+  // A proxy's page in OpenBot's place.
+  expect(
+    unsentReason(new ClientError("Bad gateway", 502, undefined, undefined)),
+  ).toEqual({ reason: "unreached", cause: "HTTP_502" });
+  // OpenBot's own refusal, with its code: the server's line says it.
+  expect(
+    unsentReason(
+      new ClientError("That model isn't allowed.", 403, "MODEL_NOT_ALLOWED", {
+        type: "https://open.bot/errors/model-not-allowed",
+        status: 403,
+        detail: "That model isn't allowed.",
+        code: "MODEL_NOT_ALLOWED",
+      }),
+    ),
+  ).toBeNull();
+  // A hold is a status, not a fault.
+  expect(
+    unsentReason(
+      new ClientError(
+        "You're sending messages too fast.",
+        429,
+        "RATE_LIMITED",
+        {
+          type: "https://open.bot/errors/too-many-requests",
+          status: 429,
+          detail: "You're sending messages too fast. Try again in a minute.",
+          code: "RATE_LIMITED",
+        },
+      ),
+    ),
+  ).toBeNull();
 });
 
 /*

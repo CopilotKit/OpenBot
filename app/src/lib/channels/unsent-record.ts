@@ -70,7 +70,9 @@ export function neverLeftSaid(reason: NeverLeft, now = Date.now()): string {
 /** Record a send that never left this browser. Never throws, never waits. */
 export function recordNeverLeft(reason: NeverLeft, cause?: string): void {
   const said = neverLeftSaid(reason);
-  const record = new Error(cause && NAME.test(cause) ? `${said}: ${cause}` : said);
+  const record = new Error(
+    cause && NAME.test(cause) ? `${said}: ${cause}` : said,
+  );
   record.name = "MessageNotSent";
   reportAppError("message_not_sent", record);
 }
@@ -81,18 +83,28 @@ export function recordNeverLeft(reason: NeverLeft, cause?: string): void {
  * couldn't tell whose the session is, a client error building the request, anything), or nothing
  * answered its request. A refusal OpenBot answered is not: the server writes its own line for it
  * (`run-request-refused`), and a hold (too many requests, a 503 with a wait) is a status, not a fault.
+ *
+ * A `NotSentError` is recorded too, but the record is itself a request, held by the same rule while
+ * whose the session is can't be told (lib/page-person.ts), so it goes only once the page can send.
  */
 export function recordUnsentError(error: unknown): void {
-  if (isHeld(error)) return;
-  if (error instanceof NoAnswerError) return recordNeverLeft("unreached");
-  if (error instanceof ClientError) {
-    if (!openBotAnswered(error.status, error.body ?? null))
-      recordNeverLeft("unreached", `HTTP_${error.status}`);
-    return;
-  }
+  const unsent = unsentReason(error);
+  if (unsent) recordNeverLeft(unsent.reason, unsent.cause);
+}
+
+/** Which reason a failed send is recorded under, or null where OpenBot answered it or held it. */
+export function unsentReason(
+  error: unknown,
+): { reason: NeverLeft; cause?: string } | null {
+  if (isHeld(error)) return null;
+  if (error instanceof NoAnswerError) return { reason: "unreached" };
+  if (error instanceof ClientError)
+    return openBotAnswered(error.status, error.body ?? null)
+      ? null
+      : { reason: "unreached", cause: `HTTP_${error.status}` };
   const name =
     typeof error === "object" && error !== null && "name" in error
       ? String((error as { name: unknown }).name)
       : typeof error;
-  recordNeverLeft("threw_before_sending", name);
+  return { reason: "threw_before_sending", cause: name };
 }
