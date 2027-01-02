@@ -45,6 +45,11 @@ pub enum SetupCause {
     /// WSL's kernel needs an update (`Wsl/0x800701bc`, "WSL 2 requires an update to its kernel
     /// component").
     WslUpdateNeeded,
+    /// WSL's own install is broken: `wsl.exe` tried to install or update WSL with Windows
+    /// Installer and failed (`Wsl/CallMsi/...`, such as `Wsl/CallMsi/Install/REGDB_E_CLASSNOTREG`,
+    /// #4361). Retrying fails the same way, and so does `wsl --update`; Microsoft's newest WSL
+    /// package installs over it.
+    WslInstallBroken,
     /// A proxy on 127.0.0.1 makes WSL print a warning that Podman 6.2.0 read as the machine's
     /// state, so the machine never counted as started (#1861).
     LocalhostProxy,
@@ -106,7 +111,7 @@ const DOWNLOAD_SAID: &str = "OpenBot couldn't download the software it needs. Ch
                              connection, proxy or firewall, and try again.";
 
 impl SetupCause {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::WindowsRestartNeeded,
         Self::OpenedAsAdministrator,
         Self::WslFeatureRestartNeeded,
@@ -114,6 +119,7 @@ impl SetupCause {
         Self::VirtualizationOff,
         Self::HypervUnavailable,
         Self::WslUpdateNeeded,
+        Self::WslInstallBroken,
         Self::LocalhostProxy,
         Self::MachineRestartNeeded,
         Self::MachineKeyShared,
@@ -142,6 +148,7 @@ impl SetupCause {
             Self::VirtualizationOff => "virtualization_off",
             Self::HypervUnavailable => "hyperv_unavailable",
             Self::WslUpdateNeeded => "wsl_update_needed",
+            Self::WslInstallBroken => "wsl_install_broken",
             Self::LocalhostProxy => "localhost_proxy",
             Self::MachineRestartNeeded => "machine_restart_needed",
             Self::MachineKeyShared => "machine_key_shared",
@@ -197,6 +204,11 @@ impl SetupCause {
         }
         if any(&["0x800701bc", "requires an update to its kernel component"]) {
             return Some(Self::WslUpdateNeeded);
+        }
+        // WSL's code when `wsl.exe` couldn't run Windows Installer on WSL itself: the same in every
+        // language, whatever error is under it.
+        if any(&["wsl/callmsi/"]) {
+            return Some(Self::WslInstallBroken);
         }
         // Podman 6.2.0 read WSL's warning about a localhost proxy as the machine's state. The
         // warning is in the person's language, but every translation keeps "wsl:" and
@@ -402,6 +414,11 @@ impl SetupCause {
                 "Windows Subsystem for Linux needs an update before OpenBot can run. Open \
                  PowerShell, run wsl --update, then open OpenBot again."
             }
+            Self::WslInstallBroken => {
+                "Windows Subsystem for Linux isn't installed correctly, and OpenBot needs it. \
+                 Install the newest .msi file for this computer from \
+                 github.com/microsoft/wsl/releases, restart Windows, then open OpenBot again."
+            }
             Self::LocalhostProxy => {
                 "A proxy running on this computer stops OpenBot from starting. In the \
                  .wslconfig file in your user folder, add the line autoProxy=false under [wsl2], \
@@ -480,6 +497,7 @@ impl SetupCause {
             | Self::VirtualizationOff
             | Self::HypervUnavailable
             | Self::WslUpdateNeeded
+            | Self::WslInstallBroken
             | Self::LocalhostProxy
             | Self::MachineRestartNeeded
             | Self::EngineNotAnswering => C::EngineUnavailable,
@@ -687,6 +705,17 @@ mod tests {
             Some(SetupCause::WslUpdateNeeded),
         ),
         ("Wsl/0x800701bc", Some(SetupCause::WslUpdateNeeded)),
+        // #4361, Windows x64, OpenBot Desktop 1.2.25, Podman 6.1.1: WSL's own install was broken.
+        (
+            "podman machine init openbot ... exited with status 125; stdout: Importing operating \
+             system into WSL (this may take a few minutes on a new WSL install)...\nClass not \
+             registered \nError code: Wsl/CallMsi/Install/REGDB_E_CLASSNOTREG\nIf this error \
+             was unexpected, please consider searching for existing issues or filing a new issue \
+             at https://github.com/microsoft/WSL/issues.; stderr: Error: the WSL import of guest \
+             OS failed: command C:\\WINDOWS\\system32\\wsl.exe [wsl --import podman-openbot \
+             ... --version 2] failed: exit status 0xffffffff",
+            Some(SetupCause::WslInstallBroken),
+        ),
         // Measured on a Windows box with a system proxy on 127.0.0.1 and Podman 6.2.0 (#1861).
         (
             "podman machine start openbot exited with status 125; stdout: Starting machine \
