@@ -10,6 +10,10 @@ import {
   useListedSummary,
 } from "@/components/main-chat/conversation-options";
 import { takeOptionsAsk } from "@/components/main-chat/conversation-options-request";
+import {
+  openParticipantsPanel,
+  PARTICIPANTS_WORDS,
+} from "@/components/main-chat/participants-panel";
 import { useShell } from "@/components/redesign-shell/shell-state";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import {
@@ -58,6 +62,9 @@ type Row = {
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
  * - Back to its lead Bot and Bot settings only where the person can use that Bot.
+ * - A subthread a Bot was added to (a plain group with an origin) has Participants, as any subthread
+ *   does: its Bots, each to mention there, and Mention a Bot. A shared conversation has People in
+ *   this group instead.
  * - Left out, as 1.5 has no way to do them in a group yet: Move to… (never in a group, P:9558) and
  *   Schedule a routine (a routine runs into a conversation with one Bot).
  */
@@ -115,6 +122,14 @@ export function GroupOptions({
       icon: <ChatIcon.back />,
       run: () => void openMainChat.open(lead.id),
     },
+    // A subthread that grew a Bot: who is in it, and Mention a Bot. Never in a shared one (P:9560).
+    !shared &&
+      Boolean(channel.originConversationId) && {
+        key: "participants",
+        label: PARTICIPANTS_WORDS.title,
+        icon: <ChatIcon.people />,
+        run: () => openParticipantsPanel(panel, channel.id),
+      },
     {
       key: "people",
       label: "People in this group",

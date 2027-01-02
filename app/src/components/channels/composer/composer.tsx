@@ -5,6 +5,7 @@ import {
 } from "@copilotkit/react-core/v2";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
+  chip,
   isSegmentsEmpty,
   mergeAdjacentTextSegments,
   type Segment,
@@ -65,7 +66,11 @@ import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { useRedesign } from "@/lib/deployment/queries";
-import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
+import {
+  type MentionedBot,
+  useTypeToFocus,
+  writeAtCaret,
+} from "@/lib/hotkeys/type-to-focus";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -3010,6 +3015,31 @@ function MessageBox({
     () => takeCaret(),
   );
   /*
+   * A BOT MENTIONED FROM A SUBTHREAD'S PARTICIPANTS ("Mention in this subthread"): its chip goes at the
+   * end of what is written, with a space after it and the caret there, as picking it from the @ list
+   * does (the design's `putDraft('@'+name+' ')`). A chip, not typed words, so the message names that
+   * Bot by its id whatever it is called. It goes through the box's own change, so every rule a pick
+   * meets (one Bot where only one may be named) is met here too. Only a box with an @ takes one.
+   */
+  const mentionBot = (bot: MentionedBot) => {
+    if (disabled || dictation.busy) return false;
+    const last = value.at(-1);
+    const spaced =
+      isSegmentsEmpty(value) ||
+      (last?.type === "text" && /\s$/.test(last.text));
+    handleChange(
+      mergeAdjacentTextSegments([
+        ...value,
+        ...(spaced ? [] : [text(" ")]),
+        chip({ trigger: AGENT_TRIGGER, value: bot.id, displayText: bot.name }),
+        text(" "),
+      ]),
+    );
+    // The caret goes after it once the box shows it (the effect on `value` that places a paste's).
+    pasteCaretOwed.current = true;
+    return true;
+  };
+  /*
    * A KEY TYPED ANYWHERE ON THE PAGE, WITH THE CARET IN NOTHING, IS WRITTEN HERE (`type-to-focus.ts`).
    * The caret goes where the person left it in the box, or after the words when it was never there,
    * as `wantsFocus` puts it back; then the character is written at it. Not while the box can't be
@@ -3051,6 +3081,8 @@ function MessageBox({
           return true;
         }
       : undefined,
+    // MENTION IN THIS SUBTHREAD, from its Participants: a box with an @ takes a Bot's chip.
+    mentionButton ? mentionBot : undefined,
   );
   /*
    * MENTION SOMEONE writes `@` at the caret, as typing it does, so the mention menu opens on the
