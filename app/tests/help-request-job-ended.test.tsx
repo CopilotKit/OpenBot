@@ -151,7 +151,7 @@ test("live: the card asks while the job is under way, and closes the moment the 
   );
 });
 
-/** The conversation's transcript: the Bot's call for help, answered only with the server's stand-in. */
+/** The conversation's transcript: the Bot's call for help, which nothing ever answered. */
 function askedAgent() {
   return {
     messages: [
@@ -170,7 +170,6 @@ function askedAgent() {
           },
         ],
       },
-      { id: "held", role: "tool" as const, toolCallId: CALL, content: HELD },
     ],
     isRunning: false,
     setMessages: () => {},
