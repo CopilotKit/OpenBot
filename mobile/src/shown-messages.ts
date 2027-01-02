@@ -68,7 +68,5 @@ export function shownMessages(
  * it", never as the Bot's (the web app's `TaskSteer`).
  */
 export function isSteerLine(message: ConversationMessage): boolean {
-  return (
-    message.role === "bot" && readTaskReport(message.id)?.kind === "steer"
-  );
+  return message.role === "bot" && readTaskReport(message.id)?.kind === "steer";
 }

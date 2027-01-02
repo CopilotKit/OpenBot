@@ -1393,8 +1393,10 @@ function PlainConversation({
       item.kind === "day" ? (
         <MessageDay label={item.label} />
       ) : item.kind === "steps" ||
+        item.kind === "browserWait" ||
+        item.kind === "jobEnding" ||
         item.kind ===
-          "browserWait" ? // Drawn by the list, which knows the calls the steps are named from and reads the computer (Transcript).
+          "jobEnded" ? // Drawn by the list, which knows the calls the steps are named from, reads the computer and the job (Transcript).
       null : item.kind === "approval" ? (
         <ApprovalHere
           request={item.request}

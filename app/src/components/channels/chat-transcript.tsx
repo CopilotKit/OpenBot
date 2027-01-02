@@ -2402,10 +2402,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
       <>
         <SteerLanded taskId={report.taskId} />
         {steerShown ? (
-          <TaskSteer
-            words={text}
-            {...(createdAt ? { at: createdAt } : {})}
-          />
+          <TaskSteer words={text} {...(createdAt ? { at: createdAt } : {})} />
         ) : null}
       </>
     );
