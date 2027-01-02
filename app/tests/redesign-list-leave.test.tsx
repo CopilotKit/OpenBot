@@ -517,7 +517,7 @@ test("a member, not the owner: Archive and Leave, never Rename or Delete", async
 
 test("a shared conversation's owner deletes it with the one Delete: it leaves only their list, and the others keep it", async () => {
   /*
-   * FOUND ON STAGING (1.5, candidate 337): the owner's menu offered "Delete for everyone", its
+   * SEEN IN REAL USE: the owner's menu offered "Delete for everyone", its
    * question said the others lose it too, and afterwards the other person's conversation was gone
    * (404). David's rule is "shared is only for you": in a shared conversation Delete takes only the
    * person who pressed it out, the owner included, and everybody else keeps it.
@@ -536,7 +536,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   press("remove");
 
   /*
-   * FOUND ON STAGING (1.5, 351): the question said "Delete subthread?" for a group. It names what is
+   * SEEN IN REAL USE: the question said "Delete subthread?" for a group. It names what is
    * deleted, on the web and on the phone alike (shared/conversation-actions.ts, DELETE_BY_KIND).
    */
   const ask = await ui().findByRole("dialog", { name: "Delete group?" });
@@ -580,7 +580,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
 
 test("on Home a subthread's row offers Delete and a main chat's row doesn't; Delete asks, deletes it once with a key of its own, takes the row out and says so", async () => {
   /*
-   * Found on staging (2026-12-31, rc 239): Home listed a Bot's main chat as a row, and its menu had no
+   * Seen in real use (2026-12-31): Home listed a Bot's main chat as a row, and its menu had no
    * Delete, as it must not (sweep Q1). The rows beside it, subthreads the person owns, keep Delete:
    * last, after Archive, as the design's row menu has it (P:8534). Deleting asks "Delete subthread?",
    * then calls the server once, and the list says "Subthread deleted." as the design's does.
@@ -597,7 +597,7 @@ test("on Home a subthread's row offers Delete and a main chat's row doesn't; Del
   });
   /*
    * The main chat has no row at all, so no Delete to offer: a list of subthreads never draws one,
-   * whatever a server sends (FOUND ON STAGING, 1.5, 244: drawn, it was highlighted as the page open).
+   * whatever a server sends (SEEN IN REAL USE: drawn, it was highlighted as the page open).
    */
   expect(rowButton(container, MAIN)).toBeFalsy();
 

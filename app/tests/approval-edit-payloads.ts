@@ -1,6 +1,6 @@
 /**
- * What three approval cards were given to show in the parity runs on staging (build
- * staging-20261205-79, 2026-12-04), copied from the approvals the server sent the browser. Values
+ * What three approval cards were given to show in the parity runs (seen in
+ * real use, 2026-12-04), copied from the approvals the server sent the browser. Values
  * deeper than the server shows on a card arrive cut, as "…" (`approvalPreview`), exactly as here.
  *
  *  - PX-22: Google Docs "Update existing document", twice, on the memo the Bot had just made.

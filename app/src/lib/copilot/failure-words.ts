@@ -17,7 +17,12 @@
  * on." offers Continue (`asksToCarryOn`, which the server's own sentences use). So only an entry that
  * already offers Continue ends that way.
  */
-import { NOT_SENT, UNREACHED_NOT_SENT } from "@openbot/shared/unsent-words";
+import {
+  NOT_SENT,
+  UNREACHED_NOT_SENT,
+  UNREACHED_NOT_SENT_DESKTOP,
+} from "@openbot/shared/unsent-words";
+import { pageSurface } from "@/lib/desktop/shell";
 
 /** The one thing a failure notice tells the person they can do. */
 export type FailureWay =
@@ -36,11 +41,23 @@ export type FailureWay =
   | "check-first";
 
 export type FailureWords = {
-  /** What the person reads. */
+  /** What the person reads, in a browser tab (and, where `inDesktop` is absent, in Desktop too). */
   readonly words: string;
+  /**
+   * What the person reads in OpenBot Desktop's window, where the thing to do differs there: quitting
+   * and reopening the app, which a browser tab has no way to do.
+   */
+  readonly inDesktop?: string;
   /** The one thing it tells them to do. */
   readonly way: FailureWay;
 };
+
+/** An entry's words where this page is (`pageSurface`): its Desktop words in Desktop's window. */
+export function wordsHere(entry: FailureWords): string {
+  return pageSurface() === "desktop" && entry.inDesktop
+    ? entry.inDesktop
+    : entry.words;
+}
 
 export const FAILURE_WORDS = {
   /** Upstream words that named something by its id, which is no person's to read. */
@@ -100,11 +117,13 @@ export const FAILURE_WORDS = {
    */
   runUnreached: {
     words: UNREACHED_NOT_SENT,
+    inDesktop: UNREACHED_NOT_SENT_DESKTOP,
     way: "try-again",
   },
   /** Opening the conversation never reached OpenBot. */
   connectUnreached: {
-    words: "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.",
+    words: "Couldn't reach OpenBot. Check your connection and try again.",
+    inDesktop: "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.",
     way: "try-again",
   },
   /** A Bot whose setup OpenBot can't run, though it is still the person's. */
@@ -167,7 +186,11 @@ export const FAILURE_WORDS = {
     words: NOT_SENT,
     way: "try-again",
   },
-  /** An answer to a Bot's question that never left the browser. */
+  /**
+   * An answer to a Bot's question that never left the browser, and every answer to a Bot's request
+   * or question that wasn't taken with no sentence from the server for the person (an approval, a
+   * choice, a file, a reply: lib/channels/unsent.ts `answerLine`).
+   */
   answerNotSent: {
     words: "Your answer wasn't sent. Try again.",
     way: "try-again",

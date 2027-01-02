@@ -1166,7 +1166,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
       });
 
   /*
-   * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big
+   * SEEN IN REAL USE: a subthread a Bot started opened with the Bot's big
    * introduction above its first message. The design heads it with its subject, Back to its Bot, and
    * its messages (the handoff's takeover scene), never the main chat's introduction.
    */
@@ -1222,7 +1222,7 @@ describe.skipIf(!asked)("Home and a Bot's main chat, in the new design", () => {
       });
 
   /*
-   * FOUND ON STAGING (1.5, E2E 317): a person added a second Bot to a subthread they had started from
+   * SEEN IN REAL USE: a person added a second Bot to a subthread they had started from
    * a Bot's main chat, and it then opened under the Bot they added ("Chat with" it, Back to it). A
    * subthread stays under the conversation and the Bot it was started from, whoever is added: the
    * server lists that Bot first (botIds), and the heading, Back and the list beside it read it there.

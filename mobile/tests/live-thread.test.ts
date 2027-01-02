@@ -237,7 +237,7 @@ test("a token refused just after a message is sent is asked for again until the 
 });
 
 /**
- * FOUND ON STAGING (1.5, 351 and 358): a join token asked for before any Bot has run is refused (409), and the
+ * SEEN IN REAL USE: a join token asked for before any Bot has run is refused (409), and the
  * refusal is logged as an error. The phone asked on opening every conversation nobody had written in yet, and again
  * just after the first message, before its run began. The run status answers "no run yet" as an ordinary answer.
  */

@@ -417,7 +417,7 @@ test("Dismiss from review takes a row out for the person, Undo puts it back, Res
 });
 
 /*
- * FOUND ON STAGING (1.5, 244): Home had no For review section while Inbox said "For review 2". For
+ * SEEN IN REAL USE: Home had no For review section while Inbox said "For review 2". For
  * review and Inbox's count are one read (the Tasks list, `useInbox`), so a subthread waiting on the
  * person is in both, and Inbox hearing of a new ask reads the list of subthreads again (each row's own
  * `state` with it). Inbox counts more than the list can show, BY DESIGN: a wait with no subthread row

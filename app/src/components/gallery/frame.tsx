@@ -28,10 +28,13 @@ export function GalleryFrame({
   footer,
   className,
   pendingTitle,
+  icon,
   children,
 }: {
   /** For a frame placed in a layout of its own, such as a dashboard's grid: its width and margin. */
   className?: string;
+  /** A mark before the title: the logo of the app an app's card shows the answer of. */
+  icon?: ReactNode;
   title?: string;
   /** One line under the title. The Bot's reason for showing this, not a description of the widget. */
   caption?: string;
@@ -46,6 +49,20 @@ export function GalleryFrame({
   const unboxed = useContext(UnboxedFrames);
   // The call it was drawn for, so Show in chat lands on it (`findChatPlace`).
   const toolCallId = useToolPlace()?.toolCallId;
+  const heading = (
+    <div className="min-w-0">
+      {title ? (
+        <p className="truncate text-sm font-medium">{title}</p>
+      ) : pendingTitle ? (
+        <div className="flex h-5 w-32 items-center">
+          <GalleryPlaceholder className="h-2.5 w-full" />
+        </div>
+      ) : null}
+      {caption ? (
+        <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
+      ) : null}
+    </div>
+  );
   return (
     <figure
       {...(unboxed ? {} : CHAT_CARD)}
@@ -65,18 +82,14 @@ export function GalleryFrame({
             unboxed ? "pb-2" : "px-4 pt-3.5",
           )}
         >
-          <div className="min-w-0">
-            {title ? (
-              <p className="truncate text-sm font-medium">{title}</p>
-            ) : pendingTitle ? (
-              <div className="flex h-5 w-32 items-center">
-                <GalleryPlaceholder className="h-2.5 w-full" />
-              </div>
-            ) : null}
-            {caption ? (
-              <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
-            ) : null}
-          </div>
+          {icon ? (
+            <div className="flex min-w-0 items-start gap-2.5">
+              <div className="mt-0.5 shrink-0">{icon}</div>
+              {heading}
+            </div>
+          ) : (
+            heading
+          )}
           {action ? <div className="shrink-0">{action}</div> : null}
         </figcaption>
       )}

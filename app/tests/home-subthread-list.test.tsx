@@ -405,7 +405,7 @@ test("a main chat a server sends on the list of subthreads is never drawn as a s
 });
 
 /*
- * FOUND ON STAGING (1.5, 244): a subthread a Bot asked the person a question in listed as an ordinary
+ * SEEN IN REAL USE: a subthread a Bot asked the person a question in listed as an ordinary
  * row, with no For review section, and with the Bot's main chat open the list marked a subthread as
  * the one open. The row's own state (listConversations `state`) puts it in For review; only the open
  * conversation's own id marks a row open.
@@ -421,7 +421,7 @@ test("a subthread the server says waits on the person is in For review, an appro
   approving.state = "approval";
   /*
    * As staging's server did: the main chat sent on the list too, which drew it marked open. And
-   * holding an open question of its own (FOUND ON STAGING, 1.5, 252: For review listed the main chat
+   * holding an open question of its own (SEEN IN REAL USE: For review listed the main chat
    * itself): a main chat's question lives in its dock and Inbox, never in For review.
    */
   sendsMains = true;

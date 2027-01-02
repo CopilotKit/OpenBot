@@ -38,7 +38,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * THE CHIEF OF STAFF IS THE INBOX IN 1.5: NO SCREEN NAMES ITS BOT.
  *
- * Found on staging (1.5, build 328): a finding, "AWS sign-in expired", was worked in a subthread the
+ * Seen in real use: a finding, "AWS sign-in expired", was worked in a subthread the
  * coordinator's Bot drives, and the message box said "Chief of Staff is driving", with "Back to Chief
  * of Staff" over it. The server still makes that Bot, named "Chief of Staff", for everyone who uses a
  * Bot; the new design hid it from every list, but the driver bar and the heading took its name
@@ -300,7 +300,7 @@ const FINDING_BOTS: TaskListBot[] = [
   },
 ];
 
-test("in the new design, a finding in chat is the checks', from the Bot it came from, never Chief of Staff's (E2E 357)", async () => {
+test("in the new design, a finding in chat is the checks', from the Bot it came from, never Chief of Staff's", async () => {
   const view = drawIn(() => <EntryBots bots={FINDING_BOTS} />, true);
   expect(
     await view.findByText(`${CHECKS_SAID.from}, from General Assistant`),
@@ -308,7 +308,7 @@ test("in the new design, a finding in chat is the checks', from the Bot it came 
   expect(view.container.innerHTML).not.toContain("Chief of Staff");
 });
 
-test("in the new design, Routines & triggers for the coordinator's Bot names the checks, never Chief of Staff (E2E 357)", async () => {
+test("in the new design, Routines & triggers for the coordinator's Bot names the checks, never Chief of Staff", async () => {
   const view = drawIn(
     () => <AdminRoutinesView bot={CHIEF} chat={null} />,
     true,

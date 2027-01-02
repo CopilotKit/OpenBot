@@ -19,7 +19,7 @@ import type { BotTask } from "./queries";
  *   with the app's line for the routine that ran, never in a Bot's name.
  * - The person's own subthread: everything in it is theirs. A person's message never says "sent by".
  *
- * Found on staging (candidate 290, 2 Jan 2027): a helper's thread read "sent by General Assistant to
+ * Seen in real use (2 Jan 2027): a helper's thread read "sent by General Assistant to
  * OpenBot" under "General Assistant is driving": "to OpenBot" named the Bot's engine as if another Bot
  * had been sent the work.
  */

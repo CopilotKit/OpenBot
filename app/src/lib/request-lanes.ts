@@ -3,7 +3,7 @@
  * (`REQUESTS_AT_ONCE`, lib/client.ts).
  *
  * WHY. The page sends only a few requests at once, so a screen's own reads wait behind whatever was
- * asked before them. FOUND ON STAGING (build 345, 1 Jan 2027): in a Bot's chat opened cold, the
+ * asked before them. SEEN IN REAL USE (1 Jan 2027): in a Bot's chat opened cold, the
  * conversation's messages waited behind about 35 reads nobody was looking at yet (the Bot's grants, the
  * skills, the imports, the approval rules, the task list, the product events), going out one or two at
  * a time: the server answered the messages in about 176 ms, and the last message showed about 2 s after

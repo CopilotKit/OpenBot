@@ -402,7 +402,7 @@ describe.skipIf(!asked)(
 
         /*
          * The phone's All Bots list shows the subthreads Home's list shows on a desktop, from the
-         * server's own list of them, under the same filter. Staging builds 261 and 262 showed the
+         * server's own list of them, under the same filter. In real use the list showed the
          * phone's Subthreads empty beside a desktop listing five.
          */
         if (phone)

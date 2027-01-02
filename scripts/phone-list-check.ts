@@ -2,7 +2,7 @@
  * THE PHONE LIST CHECK, RUN BY HAND AGAINST STAGING: A PHONE LISTS THE SAME SUBTHREADS AS A COMPUTER,
  * FOR ONE REAL ACCOUNT.
  *
- * FOUND ON STAGING (1.5, 293): the phone's All Bots showed For review and nothing under Subthreads,
+ * SEEN IN REAL USE: the phone's All Bots showed For review and nothing under Subthreads,
  * no rows and no empty state, while a computer listed five subthreads for the same account. Both had
  * read the same 13 rows with the same filter; the phone's rows never drew, because they looked for
  * their scroller before the list had one (app/src/hooks/use-scroll-parent.ts). A fixture reads its

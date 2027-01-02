@@ -69,7 +69,7 @@ const EVERY_ORGANIZATION: ReadonlySet<unknown> = new Set([
  * a hint from the server and a reconnect still read it again at once (they mark it stale), and a
  * read that polls keeps its own pace.
  *
- * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): opening a Bot's chat or its computer sent
+ * SEEN IN REAL USE (1 Jan 2027): opening a Bot's chat or its computer sent
  * 95 to 111 requests from one tab, a dozen of them the same reads asked again by a second or third
  * part within the same two seconds (who is signed in, the plan, the Bot, its attention, the open
  * requests, the imports, the task list); with two tabs, OpenBot Cloud refused reads at random
@@ -138,7 +138,7 @@ const LONGEST_ASK_AGAIN_MS = 60_000;
  * NOT FOUND IS AN ANSWER, NOT A FAILURE: the Bot, the conversation or the thing read is not there for
  * this person, and asking again at once only says the same. Every read the server answers 404 is
  * given that answer once, and the screen draws it calmly (lib/load-failure.tsx); it is read again
- * when something says it changed, as any answered read is. FOUND ON STAGING (1.5, E2E 337): a Bot
+ * when something says it changed, as any answered read is. SEEN IN REAL USE: a Bot
  * read refused 404 BOT_NOT_FOUND was asked a second time by the default retry.
  */
 const notFound = (error: unknown) =>

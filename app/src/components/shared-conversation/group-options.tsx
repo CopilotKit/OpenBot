@@ -17,7 +17,7 @@ import {
   openParticipantsPanel,
   PARTICIPANTS_WORDS,
 } from "@/components/main-chat/participants-panel";
-import { useShell } from "@/components/redesign-shell/shell-state";
+import { leadBotOf, useShell } from "@/components/redesign-shell/shell-state";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import {
   useArchive,
@@ -67,7 +67,8 @@ type Row = {
  *   gives a member (P:9565, H:12875).
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
- * - Back to its lead Bot and Bot settings only where the person can use that Bot.
+ * - Back to its lead Bot and Bot settings: the Bot whose list it opens in (`leadBotOf`), the first of
+ *   its Bots the person can use, so never one they can't. With none of its Bots theirs, neither row.
  * - A subthread a Bot was added to (a plain group with an origin) has Participants, as any subthread
  *   does: its Bots, each to mention there, and Mention a Bot. A shared conversation has People in
  *   this group instead.
@@ -97,9 +98,13 @@ export function GroupOptions({
   const shell = useShell();
   const undo = useSharedUndo();
   const summary = useListedSummary(channel.id);
-  const lead = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel.agentIds[0],
+  // The Bot it sits under, as its list reads it (`leadBotOf`): never one the person can't use.
+  const bots = useQuery(agentListQueryOptions()).data;
+  const leadId = leadBotOf(
+    channel.agentIds,
+    bots?.map((bot) => bot.id),
   );
+  const lead = bots?.find((bot) => bot.id === leadId);
   const openMainChat = useOpenMainChat();
   const people = useQuery({
     ...groupQueryOptions(channel.id, { shared }),

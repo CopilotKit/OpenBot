@@ -1,6 +1,6 @@
 """A step with its tools off keeps its tool list, with tool_choice "none" where its caller says so.
 
-Candidate 2 on staging (12 Dec 2026): the last step of every turn the run guard wound up reached the
+Seen in real use (12 Dec 2026): the last step of every turn the run guard wound up reached the
 ChatGPT plan's harness with no tools, which rewrote the whole prompt and read nothing from cache.
 The engine now sends the same tools and `openbotToolChoice: "none"` (agent-langgraph-ts
 plan-model.ts), and this harness binds them with tool_choice "none", as OpenAI's caching guide says:

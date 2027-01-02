@@ -21,10 +21,10 @@ setDefaultTimeout(120_000);
 /**
  * THE DOCK SHOWS WHAT THE CHAT YOU'RE IN JUST ASKED, AND A REPLY GOES WHERE IT SAYS.
  *
- * Found on staging build 270: a Bot's main chat with seven older questions from its work open. The
+ * Seen in real use: a Bot's main chat with seven older questions from its work open. The
  * Bot asked a new one in the main chat itself ("Which city..."); the dock's count went to 8 but it
- * stayed on an older question, so the reply typed for the new one answered the older one. Again on
- * build 282, with nine from other places: the dock opened on 3 of 9, the one it remembered.
+ * stayed on an older question, so the reply typed for the new one answered the older one. Again in
+ * real use, with nine from other places: the dock opened on 3 of 9, the one it remembered.
  *
  * One order, web and phone: what the chat you're in asks, then work a Bot drives (with Take over),
  * then the rest, each newest first. Opening the chat shows what it asks before a request remembered
@@ -110,7 +110,7 @@ function question(
 }
 
 /**
- * Nine older questions from other places, as on staging build 282: seven from background checks,
+ * Nine older questions from other places, as seen in real use: seven from background checks,
  * each in a subthread the Bot drives, and two from subthreads the person drives.
  */
 const doors = (n: number) =>
@@ -303,7 +303,7 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
   /*
    * The orchestrator design's R46: a new request joins the group and the count goes up once; what
    * the person is on stays. What the dock remembers is what it last showed, by id, so opening the
-   * chat again shows the same. Staging build 294: a request the chat raised took the dock live (1 of
+   * chat again shows the same. Seen in real use: a request the chat raised took the dock live (1 of
    * 5), and after a reload the dock was on the older one (2 of 5).
    */
   for (const engine of engines)
@@ -415,7 +415,7 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       await at(page, "1 / 9");
     });
 
-  // Staging build 282: the chat was opened again after it asked, and the dock opened on the request
+  // Seen in real use: the chat was opened again after it asked, and the dock opened on the request
   // it remembered from last time, 3 of 9, a background check's; the reply answered that one.
   for (const engine of engines)
     test(`opened again, the dock shows what the chat asked, 1 of 10, over the one it remembered, in ${engine}`, async () => {

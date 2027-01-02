@@ -376,3 +376,75 @@ test("a stock AG-UI Bot's chart draws live as a built-in Bot's does", async () =
   const figure = await chartIn(view);
   await waitFor(() => expect(figure.querySelector("[aria-busy]")).toBeNull());
 });
+
+/*
+ * AN APP'S ANSWER IS ITS CARD FOR EVERY BOT. A stock AG-UI Bot that read a calendar through an app's
+ * tool sends the call and its answer as any AG-UI agent does, its answer a list of parts, and nothing
+ * of OpenBot's: the card keys on the call and its answer, so it is drawn as a built-in Bot's is, live
+ * and from the saved line. (Seen in real use: a calendar's events read as words alone.)
+ */
+test("a stock AG-UI Bot's calendar read is drawn as its card, live and from the saved line", async () => {
+  const tool = "mcp__googlecalendar__GOOGLECALENDAR_EVENTS_LIST";
+  const events = {
+    items: [
+      {
+        summary: "Dentist",
+        start: { dateTime: "2027-01-02T15:00:00Z" },
+        end: { dateTime: "2027-01-02T16:00:00Z" },
+        htmlLink: "https://www.google.com/calendar/event?eid=d1",
+      },
+    ],
+  };
+  group = withLines([botLine({ text: "", status: "running", runId: "r3" })]);
+  const view = await open(true);
+  await waitFor(() => expect(followed).toHaveLength(1));
+  const run = followed[0] as Followed;
+  run.say({
+    type: EventType.TOOL_CALL_START,
+    toolCallId: "stock-cal",
+    toolCallName: tool,
+    parentMessageId: "msg-2",
+  });
+  run.say({
+    type: EventType.TOOL_CALL_ARGS,
+    toolCallId: "stock-cal",
+    delta: "{}",
+  });
+  run.say({ type: EventType.TOOL_CALL_END, toolCallId: "stock-cal" });
+  run.say({
+    type: EventType.TOOL_CALL_RESULT,
+    messageId: "tool-2",
+    toolCallId: "stock-cal",
+    content: [{ type: "text", text: JSON.stringify(events) }] as never,
+    role: "tool",
+  });
+  const card = async () =>
+    waitFor(() => {
+      const found = view.container.querySelector(
+        '[data-slot="connector-cards"] figure',
+      );
+      expect(found?.textContent).toContain("Dentist");
+      return found;
+    });
+  expect(await card()).not.toBeNull();
+
+  // The turn ends and its saved line, with the same call, is read back.
+  group = withLines([
+    botLine({
+      text: "You have the dentist at 3.",
+      steps: [
+        {
+          name: tool,
+          id: "stock-cal",
+          arguments: "{}",
+          result: JSON.stringify(events),
+        },
+      ],
+    }),
+  ]);
+  await queryClient.refetchQueries({ queryKey: groupKeys.detail(CHANNEL) });
+  await waitFor(() =>
+    expect(view.queryByText("You have the dentist at 3.")).not.toBeNull(),
+  );
+  expect(await card()).not.toBeNull();
+});

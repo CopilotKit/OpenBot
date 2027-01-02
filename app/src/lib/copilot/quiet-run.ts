@@ -670,7 +670,7 @@ export function watchQuietRun(options: {
             unanswered = 0;
             /*
              * SAID AS RECONNECTING ONLY WHEN THE STREAM HAS DROPPED. A run going with nothing heard
-             * is most often a Bot thinking, or a long call to its model: found on candidate 5 (12 Dec
+             * is most often a Bot thinking, or a long call to its model: seen in real use (12 Dec
              * 2026), "Reconnecting…" stood on the turn's line through every model call over 45
              * seconds, on a socket that answered every ping. Claude Code says it is retrying only
              * while it gets a dropped call through again (code.claude.com/docs/en/errors). The join

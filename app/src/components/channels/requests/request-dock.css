@@ -283,8 +283,18 @@
   margin-top: 4px;
 }
 
-.request-dock .rd-decision p:where(:not(.rd-body *)) {
+.request-dock .rd-decision p:where(:not(.rd-body *, .card-words *)) {
   margin: 0;
+  font-size: 14px;
+  line-height: 1.43;
+  max-width: 74ch;
+  color: var(--rd-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* What the Bot wrote (`card-words`): its paragraphs, lists and bold in the card's words' type. */
+.request-dock .rd-message {
   font-size: 14px;
   line-height: 1.43;
   max-width: 74ch;

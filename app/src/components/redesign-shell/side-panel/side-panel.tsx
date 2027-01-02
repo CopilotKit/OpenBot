@@ -451,7 +451,7 @@ type Restoring = PanelAddress & { chat: string | null };
  * THE PANELS THAT ARE ONE CONVERSATION'S OWN: its canvas, and its Files and links and a file from
  * them. They never go with the person to another page or another conversation, as every other panel
  * does: carried, one canvas opened in a chat stood over every page after it (the whole screen, on a
- * phone; staging build 282). ChatGPT's canvas and Claude's artifacts belong to the chat that made
+ * phone; seen in real use). ChatGPT's canvas and Claude's artifacts belong to the chat that made
  * them and are reopened from it (help.openai.com/en/articles/9930697,
  * support.claude.com/en/articles/9487310). A reload of the conversation's own address still reopens
  * them: the person asked for that address.
