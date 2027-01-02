@@ -342,8 +342,8 @@ import {
   type Failure,
   failureSaid,
   failureToastType,
+  failureWords,
   loadFailure,
-  loadFailureText,
 } from "@/lib/load-failure";
 import { useComputerStepHere } from "@/lib/main-chat/computer-step";
 import { waitingFrom } from "@/lib/main-chat/driver";
@@ -5556,7 +5556,7 @@ export function ChannelChat({
     onError: (error) =>
       toast.add({
         type: failureToastType(error),
-        description: loadFailureText(error, error.message),
+        description: failureWords(error),
       }),
   });
   // Every held message reaches the dock through here, and the box says why (`useHeldHint`).

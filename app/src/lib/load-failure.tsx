@@ -27,12 +27,70 @@
  * itself, quietly, and keeps what it showed (query-client.ts). Should a screen still have to say
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
+import {
+  NOT_DONE,
+  pressSentence,
+  saysServerSentence,
+} from "@openbot/shared/unsent-words";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
-import { ClientError } from "@/lib/client";
+import { ClientError, NoAnswerError } from "@/lib/client";
 import { DesignUnknownError } from "@/lib/deployment/design-unknown";
+import { pageSurface } from "@/lib/desktop/shell";
 import { cn } from "@/lib/utils";
+
+export { NOT_DONE };
+
+/**
+ * THE WORDS A FAILED PRESS SAYS, by the rule every send and every press shares
+ * (`pressSentence`, shared/unsent-words.ts): the server's own sentence for a refusal it wrote one
+ * for (4xx, or 503); the press's `own` sentence, else "Something went wrong.", for OpenBot failing
+ * itself (a 401, a 500, a gateway's 502 or 504), whatever text came with it; the connection, for a
+ * press nothing answered, worded for OpenBot Desktop there. A failure that never was OpenBot's answer
+ * (the app's own, such as a file it couldn't read) keeps its own words.
+ *
+ * Found beside the sends' fix: a connector page's press that the server failed with a 500 said the server's
+ * own error text, because every press drew the error's own words (`failureSaid`), and only sends and
+ * answers were held to the rule.
+ */
+export function pressWords(error: unknown, own?: string): string {
+  if (error instanceof NoAnswerError)
+    return pressSentence({ reached: false }, pageSurface());
+  if (error instanceof ClientError)
+    return pressSentence(
+      {
+        reached: true,
+        status: error.status,
+        ...(error.said ? { said: error.said } : {}),
+      },
+      pageSurface(),
+      // A refusal the server wrote nothing for: the request's own fallback words are the app's.
+      own ??
+        (error.said === undefined && saysServerSentence(error.status)
+          ? error.message
+          : undefined),
+    );
+  if (error instanceof Error && error.message) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message
+  )
+    return error.message;
+  return own ?? NOT_DONE;
+}
+
+/**
+ * The same words as plain text for a place that takes a string (a toast's title): a support
+ * session's refusal and a hold's sentence as {@link loadFailureText} says them, else
+ * {@link pressWords}.
+ */
+export function failureWords(error: unknown, own?: string): string {
+  return loadFailureText(error, pressWords(error, own));
+}
 
 /** The status the server answers with when it is asked more than it takes from one person at once. */
 export const TOO_MANY_REQUESTS = 429;
@@ -128,15 +186,7 @@ export function FailureNotice({
 }): ReactNode {
   if (!error) return null;
   const held = isHeld(error);
-  const words =
-    own ??
-    (error instanceof Error && error.message
-      ? error.message
-      : typeof error === "object" &&
-          "message" in error &&
-          typeof error.message === "string"
-        ? error.message
-        : "Something went wrong. Try again in a moment.");
+  const words = own ?? pressWords(error);
   return (
     <p
       className={cn(
@@ -259,15 +309,18 @@ export function loadFailure(
 
 /**
  * What a place that says a failure in the error's own words (`{error.message}`) draws instead: the
- * same words for a real failure, in the place's own look, and the server's sentence drawn calm for a
- * 503 that says when to come back, as {@link loadFailure} does. Every failure the app draws in its
- * own words goes through here, so no page can draw a move or a brief outage as a failure
- * (failure-said.test.ts holds the app to it). Nothing when there is no error.
+ * words the press rule picks ({@link pressWords}: the server's sentence for a refusal, never its
+ * text for its own failure), in the place's own look, and the server's sentence drawn calm for a
+ * 503 that says when to come back, as {@link loadFailure} does. Every failure the app draws goes
+ * through here, so no page can draw a move or a brief outage as a failure, nor a 500's text
+ * (failure-said.test.ts holds the app to it). `own` is the press's own sentence for OpenBot failing
+ * it ("Couldn't save the Bot. Try again."). Nothing when there is no error.
  */
 export function failureSaid(
   error: { readonly message: string } | null | undefined,
+  own?: string,
 ): ReactNode {
-  return error ? loadFailure(error, error.message) : null;
+  return error ? loadFailure(error, pressWords(error, own)) : null;
 }
 
 /**
@@ -283,10 +336,13 @@ export type Failure = { readonly message: string };
 
 /**
  * What a press keeps when it fails: the error itself, so `failureSaid` can tell a hold from a
- * failure and draw the error's own words for a real one, or `otherwise` when what was thrown isn't
- * an error with words of its own.
+ * failure and draw the press rule's words for it ({@link pressWords}), or `otherwise` when what was
+ * thrown isn't an error with words of its own, or is OpenBot failing the press itself (a 500), whose
+ * text is never said: `otherwise` is the press's own sentence for that.
  */
 export function failureOf(thrown: unknown, otherwise: string): Failure {
+  if (thrown instanceof ClientError && !saysServerSentence(thrown.status))
+    return { message: pressWords(thrown, otherwise) };
   return thrown instanceof Error && thrown.message
     ? thrown
     : { message: otherwise };

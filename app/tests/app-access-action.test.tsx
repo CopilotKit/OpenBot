@@ -1161,6 +1161,48 @@ test("an admin's press that cannot be carried out says what is missing", async (
 });
 
 /*
+ * A PRESS OPENBOT FAILS ITSELF SAYS THE PRESS DIDN'T GO THROUGH, NEVER THE SERVER'S OWN TEXT. Found
+ * beside the sends' fix: a connector page's press that the server failed said its error text as it came, because
+ * the card drew the error's own words. A 4xx keeps the server's sentence (above); a server error or
+ * a gateway's says the press's own sentence, as every press in the app does (`pressWords`).
+ */
+test.each([500, 502, 504])(
+  "an admin's press the server fails %i says the press's own sentence, never the server's text",
+  async (status) => {
+    const { view } = mounted(
+      appAccess({ state: "not_granted", requestKind: "grant" }),
+      {
+        status,
+        body: { error: "approve failed: upstream ECONNRESET (pool 3)" },
+      },
+      { admin: true },
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Give Gmail to Expenses" }),
+    );
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "Couldn't give Gmail to this Bot. Try again.",
+    );
+  },
+);
+
+test("a member's request the server fails says it wasn't sent, never the server's text", async () => {
+  const { view } = mounted(
+    appAccess({ state: "not_granted", requestKind: "grant" }),
+    { status: 500, body: { detail: "insert into app_access_requests failed" } },
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Request access to Gmail" }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: "Send request for Gmail" }),
+  );
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "Couldn't send the request. Try again.",
+  );
+});
+
+/*
  * OpenBot Cloud, an admin in their own organization: a Bot asked for Notion, and the card said
  * "This Bot hasn't been given Notion. Only an admin can give it." to the admin. Pressing Give it
  * answered "Notion has no tools to give yet": the app had listed nothing, and the press stopped

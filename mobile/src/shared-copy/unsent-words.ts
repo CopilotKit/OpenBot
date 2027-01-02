@@ -102,3 +102,53 @@ export function unsentSentence(
   const said = failure.said?.trim();
   return said && saysServerSentence(failure.status) ? said : NOT_SENT;
 }
+
+/**
+ * A PRESS THAT FAILED, SAID BY THE SAME RULE AS A SEND. Every button that asks OpenBot to do
+ * something (Connect, Give it, Save, Remove, Dismiss, Invite, in the web app, OpenBot Desktop and
+ * OpenBot Mobile) says its failure through {@link pressSentence}:
+ *
+ * - nothing answered: {@link UNREACHED_NOT_DONE}, or in OpenBot Desktop
+ *   {@link UNREACHED_NOT_DONE_DESKTOP};
+ * - OpenBot refused with a sentence of its own for the person (4xx, or 503): that sentence;
+ * - OpenBot failed itself (a server error, 500, or a gateway's, 502 and 504) or said nothing: the
+ *   press's own sentence where it has one ("Couldn't save the Bot. Try again."), else
+ *   {@link NOT_DONE}. Never the server's text for its own failure, which names its internals.
+ *
+ * As Claude, ChatGPT and Gemini do: a failure of theirs says "Something went wrong" with a way to try
+ * again, and a lost connection names the connection, never a server's own error text.
+ */
+
+/** Said when OpenBot failed a press and the press has no sentence of its own. */
+export const NOT_DONE = "Something went wrong. Try again in a moment.";
+
+/** Said when nothing answered a press, in a browser or on OpenBot Mobile. */
+export const UNREACHED_NOT_DONE =
+  "Couldn't reach OpenBot. Check your connection and try again.";
+
+/** Said when nothing answered a press in OpenBot Desktop, whose OpenBot may be the one that stopped. */
+export const UNREACHED_NOT_DONE_DESKTOP =
+  "Couldn't reach OpenBot. Try again, or quit and reopen OpenBot.";
+
+/** The sentence for a press nothing answered, where the person is. */
+export function unreachedNotDone(surface: SendSurface): string {
+  return surface === "desktop"
+    ? UNREACHED_NOT_DONE_DESKTOP
+    : UNREACHED_NOT_DONE;
+}
+
+/**
+ * The sentence a press that failed says: the server's own for a refusal it wrote one for, else the
+ * press's `own` sentence, else {@link NOT_DONE}.
+ */
+export function pressSentence(
+  failure: UnsentFailure,
+  surface: SendSurface,
+  own?: string,
+): string {
+  if (!failure.reached) return unreachedNotDone(surface);
+  const said = failure.said?.trim();
+  return said && saysServerSentence(failure.status)
+    ? said
+    : own?.trim() || NOT_DONE;
+}

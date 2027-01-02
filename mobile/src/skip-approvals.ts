@@ -15,6 +15,7 @@ import {
 import { ME, ORGANIZATION_ID } from "./api";
 import { updateApprovalMode } from "./api/generated/approvals/approvals";
 import { KINDS, queries } from "./queries";
+import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
 /** Turn it on or off for one conversation, and hold what the server answers. */
@@ -64,7 +65,9 @@ export function useSkipApprovals(
     forBot: skip.setBy === "bot",
     available: skip.available,
     saving: save.isPending,
-    error: save.error?.message,
+    error: save.error
+      ? pressSaid(save.error, "Couldn't save your choice. Try again.")
+      : undefined,
     change: (on) => {
       if (!save.isPending) save.mutate(on);
     },

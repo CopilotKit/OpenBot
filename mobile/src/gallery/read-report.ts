@@ -5,6 +5,7 @@
  */
 import { ORGANIZATION_ID } from "../api";
 import { callComponentFunction } from "../api/generated/components/components";
+import { pressSaid } from "../unsent";
 import type { ReportRead } from "./context";
 
 export async function readReportAs(
@@ -25,10 +26,10 @@ export async function readReportAs(
   } catch (failure) {
     return {
       allowed: false,
-      reason:
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't read that data. Try again in a moment.",
+      reason: pressSaid(
+        failure,
+        "Couldn't read that data. Try again in a moment.",
+      ),
     };
   }
 }

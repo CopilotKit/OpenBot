@@ -37,6 +37,7 @@ import {
   pausedOutcomeOf,
   pausedOutcomeSaid,
 } from "./run-paused";
+import { pressSaid } from "./unsent";
 
 /**
  * The cards a person answers what waits on them with: an approval, a question, and a run paused at its limit, and
@@ -78,11 +79,7 @@ export function useAnswering({
       await decideApproval(ORGANIZATION_ID, ME, id, { decision });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not save your decision.",
-      );
+      setError(pressSaid(failure, "Could not save your decision."));
     } finally {
       setBusy("");
     }
@@ -108,11 +105,7 @@ export function useAnswering({
       setPausedSaid((said) => ({ ...said, [id]: pausedOutcomeSaid(outcome) }));
       await refreshList();
     } else
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
+      setError(pressSaid(failure, "Couldn't send your answer. Try again."));
     setBusy("");
   }
   async function respond(id: string) {
@@ -124,11 +117,7 @@ export function useAnswering({
       });
       await refreshApprovals();
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not send your answer.",
-      );
+      setError(pressSaid(failure, "Could not send your answer."));
     } finally {
       setBusy("");
     }

@@ -1144,6 +1144,20 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
 
 Press **Dismiss** (or Escape) to put the notice away. Your words stay in the box.
 
+### When a button says it didn't work
+
+Any button that asks OpenBot to do something (Connect, Give it, Save, Remove, Request access, Move,
+Rename) says what happened the same way, in the web app, OpenBot Desktop and OpenBot Mobile:
+
+- When OpenBot refused with a reason, you see that reason, such as "Gmail is ready to use."
+- When OpenBot itself failed, you see what didn't happen and to try again, such as "Couldn't give
+  Gmail to this Bot. Try again.", or "Something went wrong. Try again in a moment."
+- When nothing answered, you see "Couldn't reach OpenBot." and what to do: in a browser or OpenBot
+  Mobile, check your connection and try again; in OpenBot Desktop, try again, or quit and reopen
+  OpenBot.
+- When OpenBot is busy or moving your organization, it says so calmly, not in red, and when to try
+  again.
+
 ## When a question says "Not answered"
 
 A Bot can put a question in the conversation: something to approve, a choice, a form, or a Bot or

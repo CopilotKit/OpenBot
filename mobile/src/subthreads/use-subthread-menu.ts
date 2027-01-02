@@ -11,6 +11,7 @@ import { authClient } from "../auth";
 import { queries } from "../queries";
 import { redesignOffer } from "../redesign";
 import { deleteKindOf } from "../shared-copy/conversation-actions";
+import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import {
   confirmDelete,
@@ -26,7 +27,7 @@ import { archiveSubthread, heldSummary, pinSubthread } from "./writes";
 const tell = (message: string) => Alert.alert(message);
 
 const said = (failure: unknown, fallback: string) =>
-  failure instanceof Error && failure.message ? failure.message : fallback;
+  pressSaid(failure, fallback);
 
 export function useSubthreadMenu({
   conversation,

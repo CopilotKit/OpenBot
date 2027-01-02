@@ -14,6 +14,7 @@ import { openConversationWith } from "../open-conversation";
 import { queries } from "../queries";
 import type { RedesignOffer } from "../redesign";
 import { openBotSubthreads } from "../subthreads/use-scope";
+import { pressSaid } from "../unsent";
 import { useListedBots } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { usePull } from "../use-pull";
@@ -131,9 +132,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
       });
     } catch (error) {
       setChatError(
-        error instanceof Error && error.message
-          ? error.message
-          : `Couldn't open the chat with ${nameOf(botId)}.`,
+        pressSaid(error, `Couldn't open the chat with ${nameOf(botId)}.`),
       );
     }
   };

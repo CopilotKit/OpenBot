@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { useRedesign } from "@/lib/deployment/queries";
-import { failureToastType } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { queryClient } from "@/query-client";
@@ -59,7 +59,7 @@ export function useSwitchOrganization({
             // One at a time: a second refusal replaces the first. A move or a brief outage of the
             // organization is said calmly, as news, and only a failure as an error.
             id: SWITCH_TOAST,
-            title: error.message,
+            title: failureWords(error),
             type: failureToastType(error),
             priority: "high",
           }),
