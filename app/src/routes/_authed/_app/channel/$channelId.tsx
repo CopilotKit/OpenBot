@@ -110,6 +110,7 @@ import {
   listedChannel,
 } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { ClientError } from "@/lib/client";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
@@ -244,20 +245,27 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
   const mainChats = useMainChats();
-  const leadBot = useQuery(agentListQueryOptions()).data?.find(
+  const leadProfile = useQuery(agentListQueryOptions()).data?.find(
     (bot) => bot.id === channel.data?.agentIds[0],
   );
+  /*
+   * Named by the one rule every screen names a Bot by (`Listed.shown`): in the new design the
+   * coordinator's Bot heads its conversations as the checks across Bots, and Back goes to the Inbox.
+   * Nothing is drawn until that rule is known, so "Chief of Staff" is never drawn and then replaced.
+   */
+  const listedBot = useListedBot();
+  const leadBot =
+    leadProfile && listedBot.ready
+      ? listedBot.shown({
+          id: leadProfile.id,
+          name: leadProfile.name,
+          seed: leadProfile.avatarSeed,
+          finish: leadProfile.finish ?? null,
+        })
+      : undefined;
   const mainHeading =
     mainChats && channel.data && chatPlaceOf(channel.data) && leadBot ? (
-      <MainChatHeading
-        bot={{
-          id: leadBot.id,
-          name: leadBot.name,
-          seed: leadBot.avatarSeed,
-          finish: leadBot.finish ?? null,
-        }}
-        channel={channel.data}
-      />
+      <MainChatHeading bot={leadBot} channel={channel.data} />
     ) : null;
   // Add people, for a person the server lets start a shared conversation: offered them, with
   // somebody else in the organization to add.
@@ -862,7 +870,7 @@ function RouteComponent() {
                         leadBot &&
                         channel.data ? (
                           <ConversationOptions
-                            bot={{ id: leadBot.id, name: leadBot.name }}
+                            bot={leadBot}
                             callSlot={callSlot}
                             channel={channel.data}
                             tools={

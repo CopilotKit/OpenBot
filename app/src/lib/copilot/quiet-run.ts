@@ -5,6 +5,7 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { FAILURE_WORDS } from "./failure-words";
 import type { RealtimeTrouble } from "./realtime-trouble";
 import { onServerSaysNoRun, runUnheard } from "./run-truth";
 import type { TurnEnding } from "./stopped-turn";
@@ -94,15 +95,13 @@ export const TURN_STOPPED =
   "The Bot was stopped before it finished. What it saved is shown here.";
 
 /** Said under a turn whose run ended without telling this browser. */
-export const RUN_ENDED_UNHEARD =
-  "The Bot stopped before it finished. What it saved is shown here.";
+export const RUN_ENDED_UNHEARD = FAILURE_WORDS.endedUnheard.words;
 
 /**
  * Said under a turn whose run could not be asked about. It does not say the message was sent: a
  * run that never started goes quiet the same way, and nothing here can tell the two apart.
  */
-export const RUN_UNREACHABLE =
-  "OpenBot lost touch with the Bot before it finished. Continue once OpenBot is back.";
+export const RUN_UNREACHABLE = FAILURE_WORDS.unreachable.words;
 
 /**
  * What a join token says about the conversation it is for: the run in progress, or none, and the

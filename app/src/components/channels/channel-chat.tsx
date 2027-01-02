@@ -207,6 +207,7 @@ import {
   withHeldTurn,
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
   heardRuns,
@@ -468,7 +469,7 @@ const CARRIED_REPLAY_MS = 5_000;
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
-const STOP_FAILED = "Couldn't stop the Bot. Try again.";
+const STOP_FAILED = FAILURE_WORDS.stopFailed.words;
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -492,7 +493,7 @@ const SEND_WAITS_FOR_JOIN_MS = 20_000;
 /** No turn's refusal drawn: the notice over the box says it for all of them. */
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
-const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
+const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -4843,9 +4844,7 @@ export function ChannelChat({
       }
       if (lockRefused.current) {
         lockRefused.current = false;
-        throw new Error(
-          "The Bot is still finishing its last turn. Try again in a moment.",
-        );
+        throw new Error(FAILURE_WORDS.answerWhileBusy.words);
       }
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
@@ -5182,7 +5181,8 @@ export function ChannelChat({
     !agent.messages
       .slice(answeredAt + 1)
       .some((message) => message.role === "assistant");
-  const botName = botProfile?.name ?? channel.name;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const botName = listed.from(runtimeAgentId, botProfile?.name ?? channel.name);
   // No record of the Bot yet: the neutral orb, never a colour from its id.
   const botSeed = botProfile?.avatarSeed ?? null;
   const botFinishName = botProfile?.finish;
@@ -5979,7 +5979,7 @@ export function ChannelChat({
   const callBot = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
-  const callName = callBot?.name ?? channel.name;
+  const callName = listed.from(runtimeAgentId, callBot?.name ?? channel.name);
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
@@ -6091,7 +6091,7 @@ export function ChannelChat({
                       <SubthreadFirstView
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6132,7 +6132,7 @@ export function ChannelChat({
                       <FirstGreeting
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
