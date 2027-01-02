@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   engines,
@@ -16,7 +17,6 @@ import {
 } from "./organization-notices-browser";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * While OpenBot moves an organization, or its database is briefly out of reach, the places the sweep
@@ -580,6 +580,16 @@ describe.concurrent.skipIf(!asked)(
                 .getByText(/Couldn't reach OpenBot/)
                 .count(),
             };
+            /*
+             * Still said past the five seconds it went at, while the organization answers every read:
+             * a run's 429 doesn't say when it ends, so it is said until the person sends again
+             * (held-ends.ts). Seen: gone before it was read on a busy machine, in both engines.
+             */
+            await page.waitForTimeout(6_000);
+            seen.stillSaid = await page
+              .getByTestId("transcript-stopped")
+              .getByText(TOO_MANY)
+              .count();
           } finally {
             await page.close();
           }
@@ -624,6 +634,7 @@ describe.concurrent.skipIf(!asked)(
 
         expect(seen).toEqual({
           conversation: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
+          stillSaid: 1,
           botPage: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
         });
       }, 120_000);

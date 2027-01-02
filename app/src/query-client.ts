@@ -50,7 +50,7 @@ import {
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
-import { askedIn, laneOfRead, withLane } from "@/lib/request-lanes";
+import { askedIn, type Lane, laneOfRead, withLane } from "@/lib/request-lanes";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
@@ -236,7 +236,7 @@ function refusedTooMany(query: AnyQuery, error: unknown): Refusals {
  * nothing for it. With the deployment read refused, the calm sentence came after about 60 seconds,
  * and after it each answer was asked again on its own, one request per answer at every step.
  */
-class OpenBotQueryClient extends QueryClient {
+export class OpenBotQueryClient extends QueryClient {
   override defaultQueryOptions<
     TQueryFnData = unknown,
     TError = DefaultError,
@@ -288,8 +288,20 @@ class OpenBotQueryClient extends QueryClient {
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
     const queryFn = resolved.queryFn;
-    // What this read shows goes out first, and what can wait after it (lib/request-lanes.ts).
-    const lane = laneOfRead(resolved.meta);
+    /*
+     * What this read shows goes out first, and what can wait after it (lib/request-lanes.ts): by its
+     * options, or by the one fetch that says so (`fetchMeta`, as a resync's reads do, lib/live/resync.ts).
+     */
+    const readLane = laneOfRead(resolved.meta);
+    const laneOfFetch = (): Lane =>
+      laneOfRead(
+        (read()?.state.fetchMeta as
+          | Record<string, unknown>
+          | null
+          | undefined) ?? undefined,
+      ) === "later"
+        ? "later"
+        : readLane;
     const retries = retryWhileConnectionLost<TError>(
       this,
       (failureCount, error) => {
@@ -341,10 +353,12 @@ class OpenBotQueryClient extends QueryClient {
        */
       ...(typeof queryFn === "function"
         ? {
-            queryFn: (context: Parameters<typeof queryFn>[0]) =>
-              askedIn(lane, () =>
+            queryFn: (context: Parameters<typeof queryFn>[0]) => {
+              const lane = laneOfFetch();
+              return askedIn(lane, () =>
                 queryFn(withLane(withCancellationNoted(context), lane)),
-              ),
+              );
+            },
           }
         : {}),
       /*

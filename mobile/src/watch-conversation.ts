@@ -6,6 +6,7 @@ import { ORGANIZATION_ID } from "./api";
 import {
   createConversationJoinToken,
   getConversationRun,
+  getConversationRunStatus,
 } from "./api/generated/conversations/conversations";
 import { authClient, serverUrl } from "./auth";
 import {
@@ -34,6 +35,7 @@ export function watchConversationLive(
 ) {
   return watchConversation(conversationId, handlers, {
     joinToken: (id) => createConversationJoinToken(ORGANIZATION_ID, id),
+    runStatus: (id) => getConversationRunStatus(ORGANIZATION_ID, id),
     whyFailed: async (id, runId) =>
       (await getConversationRun(ORGANIZATION_ID, id, runId)).run.failure
         ?.message ?? null,

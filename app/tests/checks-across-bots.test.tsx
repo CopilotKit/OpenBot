@@ -22,6 +22,7 @@ import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
 import { authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { intervalLabel } from "@/lib/routines/merged";
 import { queryClient } from "@/query-client";
 import { Route as OldActivity } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
 import { Route as OldApps } from "@/routes/_authed/_app/chief-of-staff.settings.apps";
@@ -63,9 +64,12 @@ import { settleReactWork } from "./settle-react-work";
 const DEPLOYMENT = `${ORGANIZATION_PATH}/deployment`;
 const ME = `${ORGANIZATION_PATH}/people/me`;
 const CHIEF = `${ME}/chief-of-staff`;
-/** The reads that set a Chief of Staff up on the server when there is none, and Set up. */
+/**
+ * The reads that set a Chief of Staff up on the server when there is none, and Set up. Its state
+ * (`getChiefOfStaff`) is not one: a server with the new design answers it null for a person with none
+ * and makes nothing.
+ */
 const MAKES_ONE = [
-  CHIEF,
   `${CHIEF}/instructions`,
   `${CHIEF}/instructions/versions`,
   `${CHIEF}/apps`,
@@ -202,10 +206,17 @@ afterAll(async () => {
 });
 
 /**
- * OpenBot's API, as it answers. `coordinator`: whether the person has a Chief of Staff, which the
- * pages can learn only from the reads that make nothing (its looks this week, a brief already sent).
+ * OpenBot's API, as it answers. `coordinator`: whether the person has a Chief of Staff, as its state
+ * answers. `looked`: whether it has left a trace in the other reads that make nothing (its looks this
+ * week, a brief already sent); one OpenBot made on its own may not have looked yet.
  */
-function serve({ coordinator }: { coordinator: boolean }) {
+function serve({
+  coordinator,
+  looked = coordinator,
+}: {
+  coordinator: boolean;
+  looked?: boolean;
+}) {
   sent = [];
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "alice",
@@ -254,18 +265,17 @@ function serve({ coordinator }: { coordinator: boolean }) {
       });
     if (path === CHECK_INS_PATH)
       return Response.json({ checkIns: [], allowed: true, nextCursor: null });
-    if (path === `${ME}/proactivity/usage`)
-      return Response.json(usage(coordinator));
+    if (path === `${ME}/proactivity/usage`) return Response.json(usage(looked));
     if (path === `${ME}/proactivity/activity`)
       return Response.json({
-        looks: coordinator ? [LOOK] : [],
+        looks: looked ? [LOOK] : [],
         nextCursor: null,
       });
     if (path === `${ME}/morning-brief`) {
       if (method === "PATCH")
         saved.briefOn =
           (request.body as { enabled?: boolean }).enabled ?? saved.briefOn;
-      return Response.json(brief(saved.briefOn, coordinator ? ago(600) : null));
+      return Response.json(brief(saved.briefOn, looked ? ago(600) : null));
     }
     if (path === `${CHIEF}/coverage`) {
       if (method === "PATCH") {
@@ -281,6 +291,9 @@ function serve({ coordinator }: { coordinator: boolean }) {
     }
     if (path === `${ORGANIZATION_PATH}/check-ins/chk_cos/event-wake-ups`)
       return Response.json({ eventWakeUps: [], nextCursor: null });
+    // Its state, read, makes nothing: a person with none is answered null (getChiefOfStaff).
+    if (path === CHIEF && method === "GET" && !coordinator)
+      return Response.json({ chiefOfStaff: null, off: null });
     // Everything below sets one up on the server when there is none: only a known one is read.
     if (
       path === CHIEF ||
@@ -542,6 +555,49 @@ test("where one is known, opening the pages still sends nothing but reads", asyn
     cleanup();
     queryClient.clear();
   }
+});
+
+/*
+ * The coordinator's own check-in as OpenBot makes it for a person who uses a Bot: every 4 hours, not
+ * looked yet this week, no brief sent (the post-ready check on staging 342 had just that). From
+ * Notifications, Checks across Bots shows it on its schedule, with Pause and no Set up over it, and
+ * Frequency opens its setting on the schedule it has. Nothing is written.
+ */
+test("a Chief of Staff that hasn't looked yet is shown on its schedule, and Frequency opens its setting", async () => {
+  redesign = true;
+  serve({ coordinator: true, looked: false });
+  const { view, router } = drawn("/settings/notifications");
+  fireEvent.click(
+    await view.findByRole("link", { name: /^Checks across Bots/ }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      "/settings/notifications/checks",
+    ),
+  );
+  await view.findByRole("switch", { name: "Pause checks across Bots" });
+  const frequency = await view.findByRole("link", { name: /^Frequency/ });
+  await waitFor(() =>
+    expect(frequency.textContent).toContain(
+      intervalLabel(STATE.intervalMinutes),
+    ),
+  );
+  expect(view.queryByRole("button", { name: "Set up" })).toBeNull();
+  fireEvent.click(frequency);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(
+      "/settings/notifications/checks/frequency",
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector("[data-checks-row=every-240]")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true"),
+  );
+  await settleReactWork();
+  expect(sent.filter((one) => one.method !== "GET")).toEqual([]);
 });
 
 /** The one write a press sent: its method, its address and what it carried. */

@@ -104,7 +104,45 @@ const HELD = {
   recoveryRequired: false,
 };
 
-type Server = { signedIn: boolean; asked: Map<string, number> };
+type Server = {
+  signedIn: boolean;
+  asked: Map<string, number>;
+  /** A gateway in front of OpenBot refusing every request with its own 401 (`gatewayRefusal`). */
+  gateway?: () => Response;
+};
+
+/*
+ * WHAT IS IN FRONT OF OPENBOT answers a 401 of its own, never OpenBot's: as each really sends it.
+ * A company proxy's sign-in page (HTML); an identity-aware proxy on an API route, with no body
+ * (oauth2-proxy); an API gateway's JSON with only a message (AWS API Gateway's default
+ * UNAUTHORIZED response; Kong's key-auth, with its WWW-Authenticate).
+ */
+const GATEWAYS: Array<[string, () => Response]> = [
+  [
+    "a company proxy's sign-in page",
+    () =>
+      new Response("<html>Proxy sign-in</html>", {
+        status: 401,
+        headers: { "content-type": "text/html" },
+      }),
+  ],
+  [
+    "an identity-aware proxy's empty 401",
+    () => new Response(null, { status: 401 }),
+  ],
+  [
+    "AWS API Gateway's JSON 401",
+    () => Response.json({ message: "Unauthorized" }, { status: 401 }),
+  ],
+  [
+    "Kong's JSON 401",
+    () =>
+      Response.json(
+        { message: "No API key found in request" },
+        { status: 401, headers: { "WWW-Authenticate": 'Key realm="kong"' } },
+      ),
+  ],
+];
 
 /** The stand-in: who is signed in, the wheel, and a 404 for anything else. Counts every path. */
 function serve(server: Server) {
@@ -112,6 +150,7 @@ function serve(server: Server) {
     const path = new URL(String(input), "http://127.0.0.1:3010").pathname;
     server.asked.set(path, (server.asked.get(path) ?? 0) + 1);
     if (path.endsWith("/deployment")) return Response.json({ dataChanged: [] });
+    if (server.gateway) return server.gateway();
     if (!server.signedIn) return signedOut();
     if (path === ME)
       return Response.json(meBody({ user: { id: "bea", name: "Bea" } }));
@@ -246,22 +285,47 @@ test("the wheel's read stops on OpenBot's 401, says nothing is reconnecting, and
   }
 }, 10_000);
 
-test("a 401 that is not OpenBot's (a proxy's page) is still only a missed read", async () => {
-  const server: Server = { signedIn: true, asked: new Map() };
-  serve(server);
-  const seen: Array<string | null> = [];
-  render(<Wheel seen={seen} />);
-  await waitFor(() => expect(seen).toContain("human"));
-
-  let reads = 0;
-  globalThis.fetch = (async () => {
-    reads += 1;
-    return new Response("<html>Proxy sign-in</html>", {
-      status: 401,
-      headers: { "content-type": "text/html" },
+for (const [gateway, refusal] of GATEWAYS) {
+  test(`a 401 that is not OpenBot's (${gateway}) is still only a missed read of the wheel`, async () => {
+    const server: Server = { signedIn: true, asked: new Map() };
+    serve(server);
+    let found = 0;
+    const stop = onSignedOutFound(() => {
+      found += 1;
     });
-  }) as unknown as typeof fetch;
-  await wait(3_300);
-  // Read again on its pace: the person is not known to be signed out.
-  expect(reads).toBeGreaterThanOrEqual(2);
-}, 10_000);
+    try {
+      const seen: Array<string | null> = [];
+      render(<Wheel seen={seen} />);
+      await waitFor(() => expect(seen).toContain("human"));
+      const before = count(server, CONTROL);
+
+      server.gateway = refusal;
+      await wait(3_300);
+      // Read again on its pace: the person is not known to be signed out.
+      expect(count(server, CONTROL)).toBeGreaterThanOrEqual(before + 2);
+      expect(found).toBe(0);
+    } finally {
+      stop();
+    }
+  }, 10_000);
+
+  test(`a socket refused behind ${gateway} goes on reconnecting, and never says nobody is signed in`, async () => {
+    const server: Server = { signedIn: true, asked: new Map() };
+    server.gateway = refusal;
+    serve(server);
+    let found = 0;
+    const stop = onSignedOutFound(() => {
+      found += 1;
+    });
+    try {
+      render(tab(client()));
+      await wait(3_000);
+      // Who is signed in was asked, and the gateway's 401 is no answer to it: the socket goes on.
+      expect(count(server, ME)).toBeGreaterThanOrEqual(1);
+      expect(RefusedSocket.made).toBeGreaterThanOrEqual(3);
+      expect(found).toBe(0);
+    } finally {
+      stop();
+    }
+  }, 10_000);
+}
