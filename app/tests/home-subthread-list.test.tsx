@@ -278,7 +278,8 @@ beforeAll(() => {
       const change = url.pathname.match(
         /\/conversations\/([^/]+)\/(take-over|hand-back)$/,
       );
-      if (method === "POST" && change) return driverChange(change[1], change[2]);
+      if (method === "POST" && change)
+        return driverChange(change[1], change[2]);
       return problem(404, "Not served here.", "NOT_FOUND");
     },
     { preconnect: originalFetch.preconnect },

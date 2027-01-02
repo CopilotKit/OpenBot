@@ -413,7 +413,9 @@ export function RequestDockShown({
    * Take over's spot, so it settles for the rest of that double tap.
    */
   const takeOverShown = Boolean(
-    selected && raisedInRead && offersTakeOver(selected.conversationId, raisedInRead, []),
+    selected &&
+      raisedInRead &&
+      offersTakeOver(selected.conversationId, raisedInRead, []),
   );
   const stopShown = Boolean(
     selected?.job &&
