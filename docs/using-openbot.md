@@ -3065,8 +3065,9 @@ shows what the prompt cache did: **Cache read**, **Cache write**, **Input** (nei
 written) and **Output**, with the share read from the cache, and, after the conversation's first
 call, why the cache held or started over: **Prompt kept, only added to**, **Tools changed**, **System
 prompt changed**, **Model changed**, **Call settings changed**, or **Earlier messages changed, as
-when compacted**. A Bot someone connected that calls its model itself shows the tokens it reported
-for the run, without a reason.
+when compacted**. A dash is a count the AI provider didn't report, and a screen reader and the
+dash's tooltip both say **Not reported**. It never means 0. A Bot someone connected that calls its
+model itself shows the tokens it reported for the run, without a reason.
 
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
 what it learned from each person (their personal memories it formed), and what the Bot itself
