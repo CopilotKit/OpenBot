@@ -473,6 +473,32 @@ export function approvalPhrase(
 const SETTINGS_APP = "openbot-settings";
 
 /**
+ * How many jobs a "stop everything" (`stop_jobs`) stops, from what the server wrote for it (an
+ * approval's target, `{ change }`, or the change itself): its one count (`change.count`), the jobs
+ * still going, each once; else the jobs its preview lists (`change.before`, keyed by job). Undefined
+ * when neither is there, so nothing claims a number.
+ *
+ * NEVER THE JOBS THE BOT NAMED. A job it named that had already ended is stopped by nobody. FOUND IN
+ * THE END-TO-END TEST (1 Jan 2027): the title said "Stop 11 jobs" over a card that stopped 4, and
+ * later the chat's step line said "Stop 3 jobs" over a card, rows and receipt that said 2, and
+ * "Stop 3 jobs" again when nothing was running at all. Every surface that gives the number reads it
+ * here: the approval's title, the server's request and receipt, and the chat card.
+ */
+export function stopJobsCount(said: unknown): number | undefined {
+  if (!said || typeof said !== "object") return undefined;
+  const held = said as { change?: unknown };
+  const change = (
+    held.change && typeof held.change === "object" ? held.change : said
+  ) as { count?: unknown; before?: unknown };
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return undefined;
+}
+
+/**
  * What a change to OpenBot's settings asks to do, said whole: "change your settings", "change
  * Scout's settings", "invite someone to your organization". The card's body says what exactly.
  *
@@ -834,28 +860,8 @@ export function settingsAsk(
       );
     // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
     case "stop_jobs": {
-      /*
-       * How many it stops, by the server's one count (`change.count`): the jobs still going, each
-       * once, the same number the card's words, rows and receipt say. A job the Bot named that had
-       * already ended is stopped by nobody, so it is never counted: FOUND IN THE END-TO-END TEST
-       * (1 Jan 2027), the title said "Stop 11 jobs" over a card that stopped 4. A request made
-       * before the server gave the count is counted by the ids it names, as it always was.
-       */
-      const given =
-        target && typeof target === "object"
-          ? (target as { change?: { count?: unknown } }).change?.count
-          : undefined;
-      const named =
-        args && typeof args === "object"
-          ? (args as { tasks?: unknown }).tasks
-          : undefined;
-      const count =
-        typeof given === "number" && Number.isInteger(given) && given >= 0
-          ? given
-          : Array.isArray(named)
-            ? new Set(named.filter((id) => typeof id === "string" && id.trim()))
-                .size
-            : 0;
+      // How many it stops, by the server's one count (`stopJobsCount`); none said, no number.
+      const count = stopJobsCount(target) ?? 0;
       if (count === 1) return "stop a job in this conversation";
       return count > 1
         ? `stop ${count} jobs in this conversation`

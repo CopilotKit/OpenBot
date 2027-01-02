@@ -22,12 +22,14 @@ import { BotOffers } from "@/lib/copilot/bot-offer";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
+import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
 
 /**
  * A Bot's main chat as its route draws it, for phone-team-chat-browser.test.tsx to bundle and load
  * in a browser: the app's frame, the conversation's own route with its header (the heading, the
- * Bot's work, settings and Chat options), its transcript and its dock. What the server answers, the
- * redesign, main chats and requests included, comes from the test.
+ * Bot's work, settings and Chat options), its transcript and its dock; and a group conversation by its
+ * own route, at /group/{id}. What the server answers, the redesign, main chats, requests and any group
+ * included, comes from the test.
  */
 setCurrentOrganization("default");
 queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
@@ -106,11 +108,22 @@ const conversationRoute = ChannelRoute.update({
   path: string;
   getParentRoute: () => typeof appRoute;
 });
+const groupRoute = GroupRoute.update({
+  id: "/group/$channelId",
+  path: "/group/$channelId",
+  getParentRoute: () => appRoute,
+} as Parameters<typeof GroupRoute.update>[0] & {
+  id: string;
+  path: string;
+  getParentRoute: () => typeof appRoute;
+});
 
 const router = createRouter({
   history: createBrowserHistory(),
   routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([appRoute.addChildren([conversationRoute])]),
+    authedRoute.addChildren([
+      appRoute.addChildren([conversationRoute, groupRoute]),
+    ]),
   ]),
 });
 

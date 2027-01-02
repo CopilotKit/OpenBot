@@ -6,9 +6,10 @@
  * reads the same wherever it happened:
  *
  * - nothing answered (no connection, or OpenBot not there): {@link UNREACHED_NOT_SENT};
- * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail`):
- *   that sentence, never a status;
- * - OpenBot answered with nothing to say: {@link NOT_SENT}.
+ * - OpenBot answered and refused with a sentence of its own for the person (a problem's `detail` on
+ *   a refusal of the request, or on one for now, 503): that sentence, never a status;
+ * - OpenBot answered with nothing to say, or failed itself (a server error, 500, or a gateway's, 502
+ *   and 504, whatever words came with it): {@link NOT_SENT}.
  *
  * A refusal for good (one the same words can only meet again) and a hold (too many requests, said
  * calmly with its wait) are each app's own to draw around this; the sentence is still the server's.
@@ -43,11 +44,22 @@ export type UnsentFailure = {
 };
 
 /**
- * The sentence a send that failed says. Never a sign-in's refusal in its words (401), which has its
- * own way on.
+ * Whether an answer with this status carries the server's sentence for the person: a refusal of the
+ * request (4xx) or a refusal for now (503). Never a sign-in's refusal (401), which has its own way
+ * on, and never a server error or a gateway's (any other 5xx): those are OpenBot failing, and their
+ * words ("Couldn't start the run.") say nothing of the message, which wasn't sent.
+ *
+ * FOUND ON THE FUSE (desktop-problems.test.ts): a Bot's first run refused 500 with a problem reading
+ * "Couldn't start the run." said that in place of the message not being sent.
  */
+export function saysServerSentence(status: number | undefined): boolean {
+  if (status === 401) return false;
+  return status === undefined || status < 500 || status === 503;
+}
+
+/** The sentence a send that failed says. */
 export function unsentSentence(failure: UnsentFailure): string {
   if (!failure.reached) return UNREACHED_NOT_SENT;
   const said = failure.said?.trim();
-  return said && failure.status !== 401 ? said : NOT_SENT;
+  return said && saysServerSentence(failure.status) ? said : NOT_SENT;
 }
