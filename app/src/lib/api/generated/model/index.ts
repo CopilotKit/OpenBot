@@ -1154,6 +1154,7 @@ export * from "./conversationRunFailure";
 export * from "./conversationRunNotFoundResponse";
 export * from "./conversationRunResponse";
 export * from "./conversationRunStatus";
+export * from "./conversationSharingBot";
 export * from "./conversationSkipApprovals";
 export * from "./conversationStep";
 export * from "./conversationSummary";
