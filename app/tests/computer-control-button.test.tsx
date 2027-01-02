@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { StrictMode, useState } from "react";
+import { type ReactNode, StrictMode, useState } from "react";
 import {
   ComputerChatControls,
   ComputerControlButton,
@@ -19,10 +19,17 @@ import { whenReady } from "./stop-when-ready";
 
 const originalFetch = globalThis.fetch;
 beforeAll(() => GlobalRegistrator.register());
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  (await import("@/query-client")).queryClient.clear();
   globalThis.fetch = originalFetch;
 });
+
+/** `ui` with the app's query client: the header's Computer button reads the computer's status through it. */
+async function withQueries(ui: ReactNode) {
+  const { queryClient } = await import("@/query-client");
+  return <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>;
+}
 afterAll(() => GlobalRegistrator.unregister());
 
 function server(initial: "bot" | "human" = "bot") {
@@ -291,7 +298,7 @@ test("the header's Computer toggle is an icon alone; taking control lives in the
       </>
     );
   }
-  const view = render(<Chat />);
+  const view = render(await withQueries(<Chat />));
   const toggle = await view.findByRole("button", { name: "Open Computer" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
   expect(toggle.textContent).toBe("");
@@ -318,10 +325,10 @@ test("an active human prompt opens once and does not fight closing the Computer"
       </>
     );
   }
-  const view = render(<Chat />);
+  const view = render(await withQueries(<Chat />));
   expect(await view.findByText("Live computer sidebar")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "Close Computer" }));
-  view.rerender(<Chat />);
+  view.rerender(await withQueries(<Chat />));
   expect(view.queryByText("Live computer sidebar")).toBeNull();
   // Closed, the icon still says the Computer wants the person; handing back is done inside it.
   expect(view.getByRole("img", { name: "Needs you" })).toBeTruthy();
@@ -373,11 +380,7 @@ test("a Bot using its computer marks the button and never opens the Computer", a
       </>
     );
   }
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <Chat />
-    </QueryClientProvider>,
-  );
+  const view = render(await withQueries(<Chat />));
   await view.findByRole("button", { name: "Open Computer" });
   // The server's first read of the computer has answered: nothing uses it.
   await waitFor(() =>
