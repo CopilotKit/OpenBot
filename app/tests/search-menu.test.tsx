@@ -161,7 +161,12 @@ afterEach(() => {
   setCurrentOrganization(undefined);
 });
 
-async function openSearch({ listFilters = true, sidebar = false } = {}) {
+async function openSearch({
+  listFilters = true,
+  sidebar = false,
+  at = "/",
+  bugReports = false,
+} = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -179,6 +184,7 @@ async function openSearch({ listFilters = true, sidebar = false } = {}) {
     localEvaluation: false,
     edition: "team",
     listFilters,
+    ...(bugReports ? { bugReports: true } : {}),
     ...(sidebar ? { subthreadList: true, subthreadSearch: true } : {}),
   });
   const root = createRootRoute({
@@ -190,7 +196,7 @@ async function openSearch({ listFilters = true, sidebar = false } = {}) {
     ),
   });
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     routeTree: root.addChildren([
       createRoute({
         getParentRoute: () => root,
@@ -434,6 +440,49 @@ test("the morning brief finds Inbox, and Enter opens it", async () => {
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(screen().queryByRole("dialog")).toBeNull();
+});
+
+/*
+ * Seen in real use: over a Bot's chat the search opens narrowed to that Bot, and "bug" said "No
+ * conversations match these filters" with no Report a bug, until the Bot's chip was removed. A
+ * filter narrows conversations only: every action the words name is offered whatever filters are on.
+ */
+test("with a Bot's chip on, the words offer every action they offer without it, Report a bug among them", async () => {
+  await openSearch({ at: "/bot?agent=helper", bugReports: true });
+  const chip = await screen().findByRole("button", {
+    name: "Remove filter, Helper",
+  });
+  const typing = userEvent.setup({ document });
+  // Between them, these words name every action the search offers.
+  const words = ["bug", "a", "e", "i", "o", "u"];
+  const actionsFor = async () => {
+    const found: Record<string, (string | undefined)[]> = {};
+    for (const word of words) {
+      const held = (box() as HTMLInputElement).value.length;
+      await typing.type(box(), `${held ? `{Backspace>${held}/}` : ""}${word}`);
+      await waitFor(() => expect(options("Actions").length).toBeGreaterThan(0));
+      found[word] = options("Actions");
+    }
+    return found;
+  };
+
+  const withChip = await actionsFor();
+  expect(withChip.bug).toContain("Report a bug");
+  expect(lastRead().get("botId")).toBe("helper");
+  // Nothing says no match while an action does.
+  await typing.type(box(), "{Backspace}bug");
+  await waitFor(
+    () => expect(screen().getByRole("status").textContent).toBe("1 result"),
+    { timeout: 2000 },
+  );
+
+  fireEvent.click(chip);
+  await waitFor(() =>
+    expect(
+      screen().queryByRole("button", { name: "Remove filter, Helper" }),
+    ).toBeNull(),
+  );
+  expect(await actionsFor()).toEqual(withChip);
 });
 
 test("a found conversation opens on Enter, a group one as a group", async () => {
