@@ -29,6 +29,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const asNew = () => ({
   /** The runs the runtime is asked for from here on fail as a server that is down (503). */
   runsFail: false,
+  /** Only the runs whose last words from the person are these fail so. */
+  runsFailFor: null as string | null,
   /** The id of the person's message in each run that failed so. */
   failedIds: [] as (string | undefined)[],
   /**
@@ -138,6 +140,19 @@ async function also(request: Request): Promise<Response | undefined> {
     // The server has the message, under its id, and the page hears its run fail.
     const said = lastSaid(await request.json());
     if (said) server.scene().stored = [...server.scene().stored, said];
+    return Response.json(
+      { detail: "The runtime is unavailable." },
+      { status: 503 },
+    );
+  }
+  if (
+    does.runsFailFor !== null &&
+    new URL(request.url).pathname.endsWith("/run") &&
+    JSON.stringify(lastSaid(await request.clone().json())?.content).includes(
+      does.runsFailFor,
+    )
+  ) {
+    does.failedIds.push(lastSaid(await request.json())?.id);
     return Response.json(
       { detail: "The runtime is unavailable." },
       { status: 503 },
