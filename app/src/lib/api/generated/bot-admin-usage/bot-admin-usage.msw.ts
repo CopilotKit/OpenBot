@@ -56,6 +56,7 @@ export const getGetOrganizationBotUsageResponseMock =
         conversations: 182,
         people: 17,
         estimatedUsd: 96.46,
+        unpricedRequests: 0,
         lastActiveAt: "2026-12-16T15:02:11Z",
       },
       {
@@ -63,6 +64,7 @@ export const getGetOrganizationBotUsageResponseMock =
         conversations: 120,
         people: 23,
         estimatedUsd: 61.1,
+        unpricedRequests: 0,
         lastActiveAt: "2026-12-16T14:40:03Z",
       },
     ],
