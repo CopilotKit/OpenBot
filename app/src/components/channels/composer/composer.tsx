@@ -74,7 +74,7 @@ import {
 import { useReadOnly } from "@/lib/licence/read-only";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
-import { useSwapPress } from "@/lib/swap-press";
+import { SEND_SPOT, useSwapPress } from "@/lib/swap-press";
 import { cn } from "@/lib/utils";
 import { onAppleMobile } from "@/lib/web-push/browser";
 import { Button } from "../../ui/button";
@@ -3194,6 +3194,8 @@ function MessageBox({
    */
   const primaryGate = useSwapPress(
     canStop ? "stop" : callAction ? "call" : "send",
+    // The send spot: a Stop drawn there in a box drawn afresh after Send (a new subthread's screen) settles too.
+    { place: SEND_SPOT },
   );
   const primaryAction = canStop ? (
     <Button

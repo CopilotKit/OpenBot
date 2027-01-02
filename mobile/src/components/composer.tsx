@@ -28,7 +28,7 @@ import {
 } from "../icons";
 import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import type { SkipApprovals } from "../skip-approvals";
-import { useSwapPress } from "../swap-press";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";
 import {
@@ -212,7 +212,10 @@ export function Composer({
    * on Send stopped the Bot it had just started. One gate for the place (../swap-press.ts): a tap in the second after
    * it turned is ignored.
    */
-  const primary = useSwapPress(showStop ? "stop" : "send");
+  // The send spot: a Stop drawn there in a box drawn afresh after Send settles too.
+  const primary = useSwapPress(showStop ? "stop" : "send", {
+    place: SEND_SPOT,
+  });
   const sendOnce = () => primary.press(onSend);
   const stopOnce = stop
     ? { ...stop, onStop: () => primary.press(stop.onStop) }
