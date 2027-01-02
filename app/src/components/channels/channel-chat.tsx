@@ -174,7 +174,8 @@ import {
   turnsLeftRunning,
   turnsNoLongerAway,
 } from "@/lib/channels/turns-finished-away";
-import { NOT_SENT, unsentSaid } from "@/lib/channels/unsent";
+import { NOT_SENT, NOT_SENT_AGAIN, unsentSaid } from "@/lib/channels/unsent";
+import { typedHere } from "./typed-here";
 import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
@@ -271,10 +272,13 @@ import {
 import {
   asksToCarryOn,
   CONNECTION_CUT_OFF,
+  didSomething,
   failedRunReason,
   followLastRun,
   laterRunFailure,
   laterRunReason,
+  MAY_HAVE_STARTED,
+  mayHaveStarted,
   type RunFailure,
   refusedForPerson,
   refusedRun,
@@ -290,6 +294,7 @@ import {
   TURN_STOPPED,
   type TurnEnding,
   threadBusy,
+  withoutSendAgain,
 } from "@/lib/copilot/stopped-turn";
 import {
   HISTORY_PAGE,
@@ -4711,6 +4716,8 @@ export function ChannelChat({
    * files, on the Bot and model the conversation has now. Once only: the server refuses a second
    * copy, from another tab say, as a busy conversation. That copy is never queued to go later. The
    * message stays as it was, and the conversation is read again, which shows the one that went.
+   * And the press is answered (`NOT_SENT_AGAIN`): turned away and said nowhere, Try again and Send
+   * again did nothing anyone could see.
    */
   const sendAgain = async (message: Message) => {
     await runModel.beforeSend();
@@ -4738,6 +4745,7 @@ export function ChannelChat({
       });
       if (sentence !== undefined)
         setRefusals((now) => new Map(now).set(message.id, sentence));
+      setRunError({ message: NOT_SENT_AGAIN });
       pullHistoryRef.current?.();
     }
   };
@@ -4861,6 +4869,8 @@ export function ChannelChat({
     let lastStarted: string | null = null;
     // Whether the run this page last started began (RUN_STARTED heard): see `onRunFailed`.
     let begun = false;
+    // Whether that run did something before it ended (`didSomething`), so may have started on the work.
+    let did = false;
     const fail = (
       message: string,
       laterRun = false,
@@ -4879,6 +4889,8 @@ export function ChannelChat({
       details?: string,
       /** What the server calls the refusal (`RunFailure.refusalKind`). */
       refusalKind?: string,
+      /** The run may have started on the work (`RunFailure.mayHaveStarted`). */
+      started = false,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -4923,6 +4935,7 @@ export function ChannelChat({
           ...(details ? { details } : {}),
           ...(refusalKind ? { refusalKind } : {}),
           ...(resumesAt !== undefined ? { resumesAt } : {}),
+          ...(started ? { mayHaveStarted: true } : {}),
         } as TurnEnding);
       void truer.then((sentence) => {
         // The next turn clears the failure; a sentence about the one before it is dropped.
@@ -4944,7 +4957,11 @@ export function ChannelChat({
         else {
           lastStarted = startedRunId(event) ?? lastStarted;
           begun = true;
+          did = false;
         }
+      },
+      onEvent: ({ event }) => {
+        if (!quietReplay.current && didSomething(event)) did = true;
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -4980,6 +4997,7 @@ export function ChannelChat({
           resumesAtOf(event, Date.now()),
           runErrorDetails(event),
           runRefusalKind(event),
+          mayHaveStarted(event, did),
         );
       },
       onRunFailed: ({ error }) => {
@@ -5048,6 +5066,12 @@ export function ChannelChat({
             false,
             undefined,
             refusedForPerson(error),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            // Cut off after it began: nobody heard what it went on to do.
+            true,
           );
           return;
         }
@@ -5695,6 +5719,8 @@ export function ChannelChat({
             ...(lastHeard.resumesAt !== undefined
               ? { resumesAt: lastHeard.resumesAt }
               : {}),
+            // And whether it may have started, where its run's record says so.
+            ...(lastHeard.mayHaveStarted ? { mayHaveStarted: true } : {}),
           }
         : runError;
   const stoppedTurn: TurnEnding | null =
@@ -5785,10 +5811,18 @@ export function ChannelChat({
    * after a decision (Continue), one that goes on by itself at a usage limit's reset, one refused for
    * the person (said under its message, and refused again if sent again), one whose failure says
    * sending again can't go until somebody changes something (`sendsAgain`), nor OpenBot holding off.
-   * A turn that did something has the Bot's work after the message, and is never run again.
+   * A turn that did something has the Bot's work after the message, and is never run again. Nor one
+   * just turned away as sent already (`NOT_SENT_AGAIN`), and only a message the person typed here
+   * (`typedHere`): a Slack or Teams participant's, or a routine's, is never sent again as theirs.
+   *
+   * NOR ONE THAT MAY HAVE STARTED ON THE WORK (`mayHaveStarted`): it did something that puts nothing
+   * on screen (a step, reasoning, state, an event of its own), or its way to the Bot was cut off, or
+   * its reason can't tell. OpenBot's server turns such a message away when sent again, so a task is
+   * never run twice from the start. Its notice says to check instead (`MAY_HAVE_STARTED`), never a
+   * Try again that would be turned away.
    */
   const lastShown = transcript.at(-1);
-  const failedTurn =
+  const failedBeforeWork =
     shownEnding !== null &&
     turnsInFlight === 0 &&
     unsentTurn === null &&
@@ -5798,14 +5832,19 @@ export function ChannelChat({
     shownEnding.message !== NOT_SENT &&
     shownEnding.message !== TURN_STOPPED &&
     shownEnding.message !== STOP_FAILED &&
+    shownEnding.message !== NOT_SENT_AGAIN &&
     shownEnding.resumesAt === undefined &&
     !carriesOn(shownEnding.message) &&
     sendsAgain(shownEnding) &&
     lastShown !== undefined &&
-    lastShown.role === "user" &&
+    typedHere(lastShown) &&
     lastShown.id === ask &&
     !shownRefusals.has(lastShown.id)
       ? lastShown
+      : null;
+  const failedTurn =
+    failedBeforeWork !== null && !shownEnding?.mayHaveStarted
+      ? failedBeforeWork
       : null;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
@@ -5881,6 +5920,39 @@ export function ChannelChat({
     historyLoading,
   );
   const findingHead = finding.head;
+  /*
+   * The notice's Try again, and its sentence as it is drawn. Beside Try again, the server's closing
+   * "Send your message again" is said by the button already; where the turn may have started,
+   * sending again is what the person should not do blindly, so it gives way to the line that says
+   * to check.
+   */
+  const sendsUnsent =
+    shownEnding !== null &&
+    (shownEnding.message === NOT_SENT ||
+      (unsentTurn !== null && sendsAgain(shownEnding)));
+  const triesAgain = sendsUnsent
+    ? sendUnsentAgain
+    : /*
+       * A FINDING'S TURN THAT COULDN'T FINISH, where the server put its item back on the lists: Try
+       * again is Work on it once more, in this conversation, on the same row, never a new
+       * conversation (staging, E2E 302).
+       */
+      shownEnding !== null && finding.tryAgain
+      ? finding.tryAgain
+      : failedTurn !== null
+        ? () => tryTurnAgain(failedTurn)
+        : null;
+  const shownStopped: TurnEnding | null =
+    shownEnding === null
+      ? null
+      : triesAgain !== null
+        ? { ...shownEnding, message: withoutSendAgain(shownEnding.message) }
+        : failedBeforeWork !== null
+          ? {
+              ...shownEnding,
+              message: `${withoutSendAgain(shownEnding.message)} ${MAY_HAVE_STARTED}`,
+            }
+          : shownEnding;
   const introduces =
     findingHead === null && (head === "bot-intro" || head === "bot-first-view");
   // A new subthread's first view opens the Bot's pages in the side panel, where the new design has one.
@@ -6515,7 +6587,7 @@ export function ChannelChat({
                * streaming says so, because the deployment's stall watchdog writes that sentence into the
                * run before closing it; see the server.
                */
-              stopped={shownEnding ?? undefined}
+              stopped={shownStopped ?? undefined}
               // Each turn the server refused, under its own message, kept as later turns are sent.
               refusals={shownRefusals}
               /*
@@ -6588,20 +6660,7 @@ export function ChannelChat({
                * A TURN THE SERVER BEGAN AND THAT FAILED BEFORE IT DID ANYTHING (`failedTurn`) is run
                * again as itself, with no second message and nothing in the box (`tryTurnAgain`).
                */
-              {...(shownEnding !== null &&
-              (shownEnding.message === NOT_SENT ||
-                (unsentTurn !== null && sendsAgain(shownEnding)))
-                ? { onSendUnsent: sendUnsentAgain }
-                : /*
-                   * A FINDING'S TURN THAT COULDN'T FINISH, where the server put its item back on the
-                   * lists: Try again is Work on it once more, in this conversation, on the same row,
-                   * never a new conversation (staging, E2E 302).
-                   */
-                  shownEnding !== null && finding.tryAgain
-                  ? { onSendUnsent: finding.tryAgain }
-                  : failedTurn !== null
-                    ? { onSendUnsent: () => tryTurnAgain(failedTurn) }
-                    : {})}
+              {...(triesAgain !== null ? { onSendUnsent: triesAgain } : {})}
               carryOn={
                 shownEnding !== null &&
                 // Nor one that goes on by itself at a usage limit's reset: there is nothing to press.
