@@ -294,10 +294,15 @@ export async function requestSignIn(
   }
 }
 
-/** The request's current state, for the waiting tool call. Null when it cannot be read. */
+/**
+ * The request's current state, for the waiting tool call. Null when it cannot be read, and
+ * `onFailure` is told why, so the wait before the next read follows the app's one rule for it
+ * (lib/failure-wait.ts: never sooner than a 429's Retry-After).
+ */
 export async function readSignIn(
   id: string,
   signal?: AbortSignal,
+  onFailure?: (error: unknown) => void,
 ): Promise<SignInRequest | null> {
   try {
     return (
@@ -305,7 +310,8 @@ export async function readSignIn(
         ...(signal ? { signal } : {}),
       })
     ).signInRequest;
-  } catch {
+  } catch (error) {
+    onFailure?.(error);
     return null;
   }
 }

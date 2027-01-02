@@ -19,7 +19,7 @@
  * Shared because the server's own producers are tested against it: a new answer added there that
  * this does not read fails that test, rather than reaching a person as the wrong word.
  *
- * NOT STARTED IS NOT BLOCKED. FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers OpenBot's one-round
+ * NOT STARTED IS NOT BLOCKED. SEEN IN REAL USE (EBNX14, 12 Dec 2026): helpers OpenBot's one-round
  * rule declined were drawn as a red "Blocked", because every "Refused." answer read as `refused`. The
  * subagent tool now says why it started nothing in a code (`NOT_STARTED_REASONS`), and only a real
  * block (the person's or an admin's rule) reads as `refused`.
@@ -62,7 +62,7 @@ export type SubtaskEndingKind =
  * <why>`. Declared at both ends, like `REFUSAL_MARKER`: the server's list is `NOT_STARTED_REASONS` in
  * its agents/not-started.ts, and its test reads every one it produces through `subtaskEnding`.
  *
- * FOUND IN CANDIDATE 3 (EBNX14, 12 Dec 2026): helpers the one-round rule declined were drawn as a
+ * SEEN IN REAL USE (EBNX14, 12 Dec 2026): helpers the one-round rule declined were drawn as a
  * red "Blocked". Nothing was blocked. Claude Code says "Concurrent subagent limit reached" and Codex
  * "agent thread limit reached" for the same thing: a limit, named as one. Only `blocked` is a block.
  */

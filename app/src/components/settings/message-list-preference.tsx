@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
+import { IconLayoutList, IconListDetails } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,8 +8,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Segmented } from "@/components/ui/segmented";
 import {
   Select,
   SelectContent,
@@ -24,6 +27,104 @@ import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+
+/**
+ * THE CONVERSATION LIST'S TWO CHOICES IN THE NEW DESIGN, rows of General's Preferences beside
+ * Appearance and Skin, drawn as those are: an icon, the name, the choice at the end. Conversation
+ * list picks the row's shape for this browser: Compact is the design's one-line row, Detailed adds
+ * each subthread's Bot under its title wherever the list mixes Bots (Home), as the design's phone
+ * list does. Message list emphasis, saved on the account, picks which of those two lines stands out,
+ * and is asked only under Detailed, as before. The live list beside the page is the preview.
+ */
+export function ConversationListRows() {
+  const preferences = useUserPreferences();
+  const queryClient = useQueryClient();
+  const save = useMutation(
+    saveUserPreferencesMutationOptions(queryClient, preferences.userId),
+  );
+  const emphasis =
+    (save.isPending ? save.variables?.messageListEmphasis : undefined) ??
+    preferences.data?.messageListEmphasis;
+  const [view, setView] = useConversationView();
+
+  return (
+    <>
+      <Item data-pref="conversation-list" size="sm">
+        <ItemMedia variant="icon">
+          <IconLayoutList />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>Conversation list</ItemTitle>
+        </ItemContent>
+        <ItemActions>
+          <Segmented
+            label="Conversation list"
+            onValueChange={setView}
+            options={[
+              { value: "compact", label: "Compact" },
+              { value: "detailed", label: "Detailed" },
+            ]}
+            value={view}
+          />
+        </ItemActions>
+      </Item>
+      {view === "detailed" ? (
+        <Item data-pref="message-list-emphasis" size="sm">
+          <ItemMedia variant="icon">
+            <IconListDetails />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>Message list emphasis</ItemTitle>
+          </ItemContent>
+          <ItemActions>
+            <Select
+              disabled={!preferences.data || save.isPending}
+              onValueChange={(value) => {
+                if (value === "agent" || value === "thread") {
+                  save.mutate({ messageListEmphasis: value });
+                }
+              }}
+              value={emphasis ?? null}
+            >
+              <SelectTrigger aria-label="Message list emphasis">
+                <SelectValue>
+                  {emphasis
+                    ? emphasis === "agent"
+                      ? "Bot name"
+                      : "Conversation title"
+                    : "Loading…"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent align="end" alignItemWithTrigger={false}>
+                <SelectItem value="thread">Conversation title</SelectItem>
+                <SelectItem value="agent">Bot name</SelectItem>
+              </SelectContent>
+            </Select>
+          </ItemActions>
+        </Item>
+      ) : null}
+      {view === "detailed" && preferences.isError ? (
+        <div className="px-3 pb-3">
+          <p className="text-sm text-destructive" role="alert">
+            {failureSaid(preferences.error)}
+          </p>
+          <Button
+            onClick={() => void preferences.refetch()}
+            size="sm"
+            variant="ghost"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {save.isError ? (
+        <p className="px-3 pb-3 text-sm text-destructive" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 export function MessageListPreference() {
   const preferences = useUserPreferences();

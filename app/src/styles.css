@@ -68,6 +68,8 @@
 @import "./components/onboarding/first-visit.css";
 /* The new design's search menu (Cmd/Ctrl+K), drawn only where the new design is offered. */
 @import "./components/navigation/search-menu.css";
+/* The new design's approvals menu in the message box, drawn only where the new design is offered. */
+@import "./components/approvals/approvals-menu.css";
 /* Artifacts in the new design: the side panel's list and artifact, and the Artifacts page's rows. */
 @import "./components/artifacts/panel/artifacts-panel.css";
 /* The new design's Home field: two sparse rings of dots round the box, drawn only on its Home. */

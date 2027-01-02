@@ -25,7 +25,7 @@ import { storedPage } from "./stored-thread";
  * A refused turn keeps its place in the conversation, and its way on goes once a later turn got
  * past it, in a real browser, live and after a reload.
  *
- * FOUND ON STAGING IN THE KEY LOOP, 14 DEC 2026 (build staging-20261214-131). The organization's
+ * SEEN IN REAL USE IN THE KEY LOOP, 14 DEC 2026. The organization's
  * key was deleted. "Reply with the word again." failed before its run started (the backend couldn't
  * start the turn): the message stayed on screen and its words went back in the box. Sent again, it
  * was refused ("OpenBot's access to this organization was removed. Sign in again to restore it."),

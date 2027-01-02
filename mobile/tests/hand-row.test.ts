@@ -1,7 +1,7 @@
 /**
  * A BOT'S HAND-OFF ON THE PHONE IS THE DESIGN'S ROW, NOT A COUNT OF ITS TOOL CALLS.
  *
- * FOUND ON STAGING (#3632, 1 Jan 2027): General Assistant handed "Find Breakwater's wave code word" to
+ * SEEN IN REAL USE (1 Jan 2027): General Assistant handed "Find Breakwater's wave code word" to
  * a task, which asked Breakwater, a Bot made after the chat began, untagged. The phone drew the Bot's
  * call as "1 tool", and nothing named the work or the Bot it reached. The design's phone captures of
  * "Delegation in progress" draw one row under the reply: both Bots' orbs and the work's subject.

@@ -202,7 +202,7 @@ test("Whatever the host forwarded, or nothing, a step is sent as it came, and ha
 });
 
 /*
- * THE COUNT HANDED BACK IS ONE READING OF THE CONVERSATION. FOUND ON STAGING (candidate-20261213-123,
+ * THE COUNT HANDED BACK IS ONE READING OF THE CONVERSATION. SEEN IN REAL USE (a
  * Claude plan): a call on which Anthropic's tool search ran was sampled once per search and its usage
  * summed them, so calls of about 100,000 tokens were counted at 250,000-406,000 and the room in front
  * of the Bot cleared on it. Checked live: three searches said 6,708 on `message_start` and 14,025 on

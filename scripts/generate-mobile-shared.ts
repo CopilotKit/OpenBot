@@ -22,7 +22,9 @@
  *   phone keeps another, so the phone never shows a second clock beside the web app's; and `withoutOpenBotNotes`
  *   (shared/openbot-notes.ts), a tool's result without the notes OpenBot wrote onto it for the model, so a step that
  *   worked never reads as one that didn't; and `supersededAcknowledgements` (shared/orchestration.ts), so a job's
- *   acknowledgement and its outcome are one message on the phone as on the web; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
+ *   acknowledgement and its outcome are one message on the phone as on the web; and `latestSteers`, `readTaskReport`
+ *   and `TOLD_IT` (shared/orchestration.ts), so what the person told a job in its thread reads "You told it" where
+ *   they said it, once per job, never as the Bot's words; and `botLookingState` and `botLookingBadge` (shared/bot-looking.ts),
  *   the one rule for whether a Bot looks, so a Bot's row on the phone never says it looks where its tab says it
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
  *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
@@ -76,6 +78,10 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
+ *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
+ *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
+ *   job, so an ended one kept its Bot driving with no line saying how it ended.
  * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
  *   reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
@@ -184,6 +190,7 @@ export const COPIED = [
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",
+  "job-end.ts",
   "job-end-words.ts",
   "inbox-words.ts",
   "live-join.ts",
@@ -304,7 +311,7 @@ const TOOL_NAME_ENTRY = [
   'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
   'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
   'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
-  'export { supersededAcknowledgements } from "../../../shared/orchestration";',
+  'export { latestSteers, readTaskReport, supersededAcknowledgements, TOLD_IT } from "../../../shared/orchestration";',
   'export { formatDate, formatDateTime, formatTime, unbreakable } from "../../../shared/time-text";',
   'export { botLookingBadge, botLookingState } from "../../../shared/bot-looking";',
   'export { activityLookRun, lookRunning, lookWaitsOnYou } from "../../../shared/paused-look";',

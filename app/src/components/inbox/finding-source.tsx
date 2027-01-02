@@ -30,7 +30,7 @@ function hostOf(link: string): string {
  * A finding's source in a person's words: the app by its name (`appName`, the one naming rule), over
  * the site its link goes to. NEVER `sourceRef`: that is what the Bot read it with (a tool,
  * "gmail/search", an event's id, a staging seed's own key), which the row drew as its title ("openbot-
- * staging-seed:inbox:open" over "notion", staging E2E 297). No finding keeps the name of the page or
+ * staging-seed:inbox:open" over "notion", seen in real use). No finding keeps the name of the page or
  * message it was found in, so the app and the site are what there is to say.
  */
 export function sourceWords(

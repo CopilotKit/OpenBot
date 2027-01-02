@@ -121,7 +121,7 @@ function ConversationRow({ index }: { index: number }) {
  * Drawn in the design the person gets: the server's answer, or before it the one this browser kept
  * for them (`useDesignToDraw`, lib/deployment/remembered-design.ts), so a returning person is drawn
  * in their own design from the first frame. Not knowing draws neither design's frame
- * (`NeutralPending`), never today's by default. FOUND ON STAGING BUILD 305 (1 Jan 2027), every answer
+ * (`NeutralPending`), never today's by default. SEEN IN REAL USE (1 Jan 2027), every answer
  * held 5 s: a returning person in the new design saw today's frame, its Conversations panel and
  * strip, for the whole wait, because this drew today's frame whenever the answer wasn't a yes.
  *

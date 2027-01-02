@@ -231,7 +231,7 @@ test("a worked finding's subthread opens on the finding: found by a proactive ch
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never ran held no message, so
+ * SEEN IN REAL USE: a finding's subthread whose turn never ran held no message, so
  * nothing named the finding, and it opened as an empty new subthread with the Bot's starter. Its task
  * still links to the finding: the subthread is headed by the finding from that link.
  */
@@ -274,7 +274,7 @@ test("a subthread whose turn named the finding is headed once, by that line, not
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 297): the turn named the finding, then the AI provider refused it, and the
+ * SEEN IN REAL USE: the turn named the finding, then the AI provider refused it, and the
  * subthread said nothing: the worker ran it, so the browser never heard it fail. Said once, from the
  * task, with Try again, the finding still heading it once.
  */
