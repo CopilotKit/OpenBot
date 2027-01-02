@@ -335,6 +335,7 @@ describe.skipIf(!asked)("a question the chat you're in just asked", () => {
       await expectSettled(() => heading(page).textContent()).toBe(
         NEWEST.subject,
       );
+      await shoot(page, shots, `dock-asked-reloaded-${engine}`);
       // Paged to the next: opened again, the same.
       await dock(page).getByRole("button", { name: "Next request" }).click();
       await at(page, "2 / 10");

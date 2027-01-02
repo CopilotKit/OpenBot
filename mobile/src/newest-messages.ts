@@ -3,8 +3,10 @@
  * then brought up to date as the socket says it moved. Brought up to date, only what was said since the newest message
  * that stands as it will stay is asked for (./message-pages.ts), not the whole page again.
  *
- * An OpenBot that doesn't know `after` answers the newest page, which is taken as before; one that refuses it (the
- * message went), or more said than one answer holds, reads the newest page whole.
+ * An OpenBot that doesn't know `after` answers the newest page, which is taken as before. One that no longer holds the
+ * message says so (`reportAfter`: `after.found` false) and answers the newest page itself, which is taken whole; one
+ * from before reportAfter refuses it with 400, and the newest page is read whole, as when more was said than one
+ * answer holds.
  *
  * Who the lines name that is no longer in the conversation (`formerMembers`) is kept from every read, the held one's
  * and the new one's together: an answer with `after` names only those its own lines name, and a line pushed out of the
@@ -28,10 +30,15 @@ export async function readNewestPage<P extends MessagesPage>(
     const answer = await listConversationMessages(ORGANIZATION_ID, channelId, {
       ...asked,
       after,
+      reportAfter: true,
     }).catch((failure: unknown) => {
+      // A server from before reportAfter refuses a message it no longer holds.
       if (failure instanceof ApiError && failure.status === 400) return null;
       throw failure;
     });
+    // Not held any more: the server answered the newest page, read without after.
+    if (answer?.after?.found === false)
+      return withFormer(answer, formerIn(held, answer));
     const merged = answer ? withNewer(held.messages, after, answer) : null;
     // Nothing new keeps the same list, so nothing drawn from it changes.
     // What the held page named, then what the answer names, which is newer.

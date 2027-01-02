@@ -4,7 +4,11 @@ import type {
   VoiceSessionPage,
   VoiceSessionRecord,
 } from "@openbot/shared/voice-session";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  usePrefetchQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type { VoiceSession } from "@/lib/api/generated/model";
 import {
   listVoiceSessions,
@@ -159,7 +163,12 @@ export function saveVoiceSession(
 }
 
 export function useVoiceArchive(channelId: string) {
-  const saved = useQuery(voiceSessionQueryOptions(channelId), queryClient);
+  const archive = voiceSessionQueryOptions(channelId);
+  // Start the same read during render, before the chat's controls queue their
+  // reads. Otherwise a quick Send can time out waiting for the saved call
+  // before the browser has even sent its request. Only an open chat asks.
+  usePrefetchQuery(archive, queryClient);
+  const saved = useQuery(archive, queryClient);
   const { data: pending = [] } = useQuery(
     {
       queryKey: keys.pending(channelId),

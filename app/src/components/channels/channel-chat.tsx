@@ -73,7 +73,10 @@ import {
   StillWorkingError,
 } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
-import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import {
+  conversationDraftKey,
+  keepWhileAddingBots,
+} from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { setUnconfirmedIn } from "@/components/channels/composer/unconfirmed";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -83,6 +86,7 @@ import {
 } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useHeldHint } from "@/components/channels/requests/held-hint";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
 import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
@@ -5467,47 +5471,51 @@ export function ChannelChat({
         description: loadFailureText(error, error.message),
       }),
   });
-  const requestDock = useRequestDock({
-    ...dockTakeOver,
-    conversationId: channel.id,
-    botId: runtimeAgentId,
-    botName,
-    seedOf: (id) =>
-      agentProfiles?.find((profile) => profile.id === id)?.avatarSeed ||
-      undefined,
-    savedFinishOf: (id) =>
-      agentProfiles?.find((profile) => profile.id === id)?.finish,
-    /*
-     * Not held back while the stored copy stands in for the history: what the Bot waits on is read
-     * from the requests the server lists, not from the thread. Held back, the dock was missing for
-     * the second a conversation opened by a send from Home took to join its thread.
-     */
-    active: channel.active,
-    /*
-     * A reply to an approval is a message to the conversation, which decides nothing. Written to one
-     * task's request, it says which task it is aimed at (`REPLY_TO_PROP`), for that message only.
-     */
-    onReplyMessage: async (request, text) => {
-      await runModel.beforeSend();
-      await say(
-        text,
-        [],
+  // Every held message reaches the dock through here, and the box says why (`useHeldHint`).
+  const requestDock = useHeldHint(
+    useRequestDock({
+      ...dockTakeOver,
+      conversationId: channel.id,
+      botId: runtimeAgentId,
+      botName,
+      seedOf: (id) =>
+        agentProfiles?.find((profile) => profile.id === id)?.avatarSeed ||
         undefined,
-        undefined,
-        request.job?.taskId ?? undefined,
-      );
-    },
-    /*
-     * The request's own work, by its job: never this conversation's turn, which while the work waits
-     * on the person is not running, so a Stop that stopped the turn did nothing. Work with no job of
-     * its own (a turn's own request) is this conversation's turn, stopped as the message box does.
-     */
-    onStop: (request) => {
-      const taskId = request.job?.taskId;
-      if (taskId) stopWork.mutate(taskId);
-      else stopTask();
-    },
-  });
+      savedFinishOf: (id) =>
+        agentProfiles?.find((profile) => profile.id === id)?.finish,
+      /*
+       * Not held back while the stored copy stands in for the history: what the Bot waits on is read
+       * from the requests the server lists, not from the thread. Held back, the dock was missing for
+       * the second a conversation opened by a send from Home took to join its thread.
+       */
+      active: channel.active,
+      /*
+       * A reply to an approval is a message to the conversation, which decides nothing. Written to one
+       * task's request, it says which task it is aimed at (`REPLY_TO_PROP`), for that message only.
+       */
+      onReplyMessage: async (request, text) => {
+        await runModel.beforeSend();
+        await say(
+          text,
+          [],
+          undefined,
+          undefined,
+          request.job?.taskId ?? undefined,
+        );
+      },
+      /*
+       * The request's own work, by its job: never this conversation's turn, which while the work waits
+       * on the person is not running, so a Stop that stopped the turn did nothing. Work with no job of
+       * its own (a turn's own request) is this conversation's turn, stopped as the message box does.
+       */
+      onStop: (request) => {
+        const taskId = request.job?.taskId;
+        if (taskId) stopWork.mutate(taskId);
+        else stopTask();
+      },
+    }),
+    channel.id,
+  );
   const dockReply = requestDock.reply;
   // Redirect on a work item: the box tells that work more, once (lib/tasks/redirect.ts).
   const redirecting = useRedirectScope();
@@ -6030,6 +6038,7 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              mainChat={channel.main === true}
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
               finish={
@@ -6390,11 +6399,17 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // The id a message that adds Bots goes under, for Try again to send it under again.
                 let addsUnder: string | null = null;
+                // Capture the original box before the model picker or a waiting question can yield.
+                const adding =
+                  !redirectTo && !dockReply && mainChat.scope?.action === "add"
+                    ? keepWhileAddingBots(channel.id)
+                    : undefined;
                 try {
                   // Said already, by the model picker's own notice.
                   await runModel.beforeSend().catch((error: unknown) => {
                     throw markSaid(error);
                   });
+                  if (adding?.visit.aborted) return;
                   // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                   // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
                   // per-message mention is a change to that binding, not to the composer.
@@ -6422,7 +6437,9 @@ export function ChannelChat({
                     !requestDock.on && acceptsAnswer(draft)
                       ? await waitingQuestion()
                       : undefined;
+                  if (adding?.visit.aborted) return;
                   if (asked) {
+                    adding?.release();
                     await answerTo(draft.text, asked);
                     return;
                   }
@@ -6440,12 +6457,14 @@ export function ChannelChat({
                       members: channel.agentIds,
                       text: draft.text,
                       messageId: addsUnder,
+                      adding,
                     })
                   )
                     return;
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  if (adding?.visit.aborted) return;
                   /*
                    * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
                    * words go back in the box (composer.tsx), and the request comes forward in the
@@ -6455,6 +6474,9 @@ export function ChannelChat({
                     requestDock.messageSent(error.held.requestId);
                     throw error;
                   }
+                  // The dock explains a failed answer. Restore its words without offering
+                  // Try again on the conversation or on the next request.
+                  if (dockReply?.answersHere) throw error;
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.
@@ -6471,6 +6493,7 @@ export function ChannelChat({
                   if (addsUnder) noteSentUnder(error, addsUnder);
                   throw error;
                 } finally {
+                  adding?.release();
                   // Try again's id is for this one send, whichever way it went.
                   sendAgainAs.current = null;
                 }
@@ -6505,6 +6528,8 @@ export function ChannelChat({
               queueWhileBusy
               // Except "yes" while a request waits here: held, never sent or queued (`holdsForRequest`).
               holdsForRequest={holdsForRequest}
+              // Why a held "yes" didn't go, in the box, for whoever can't hear the dock say so.
+              composerHint={requestDock.hint}
               // And kept by the conversation, so it outlives a switch to another one and a reload.
               queueKey={conversationQueueKey(channel.id)}
               // Where the server takes one, a queued message also reaches the Bot at its next step.

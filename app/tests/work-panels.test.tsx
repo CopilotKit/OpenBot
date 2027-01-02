@@ -24,7 +24,10 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { UndoProvider } from "@/components/redesign-shell/subthread-list/undo-toast";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { billingKey } from "@/lib/licence/billing";
 import { currentOrganizationId } from "@/lib/organizations/current";
+import { cardNeededShown, hideCardNeeded } from "@/lib/plan/card-needed";
+import { planKeys } from "@/lib/plan/queries";
 import { WORK_PANELS_STORAGE_KEY } from "@/lib/planning/work-panels";
 import { queryClient } from "@/query-client";
 import { problem } from "./conversations-api";
@@ -52,6 +55,7 @@ beforeAll(() => {
 const realFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
+  hideCardNeeded();
   queryClient.clear();
   globalThis.fetch = realFetch;
   localStore().removeItem(WORK_PANELS_STORAGE_KEY);
@@ -240,6 +244,50 @@ test("a summary with nothing in it offers its add, and never while its rows load
       within(goals).getAllByRole("button", { name: "Set a goal" }),
     ).toHaveLength(2),
   );
+});
+
+test("Run now explains a locked plan or an exhausted trial without starting anything, then works once paid", async () => {
+  localStore().setItem(WORK_PANELS_STORAGE_KEY, "shown");
+  serve();
+  queryClient.setQueryData(billingKey, { status: "locked" });
+  const view = draw();
+  const run = await view.findByRole("button", {
+    name: "Run Weekly funnel report now",
+  });
+  await act(async () => {
+    fireEvent.click(run);
+  });
+  expect(sent).toEqual([]);
+  expect(cardNeededShown()).toBeTrue();
+  expect(run.getAttribute("aria-disabled")).toBe("true");
+  // The same tile's other button just opens the editor.
+  expect(
+    view
+      .getByRole("button", { name: "Schedule a routine" })
+      .getAttribute("aria-disabled"),
+  ).toBeNull();
+  hideCardNeeded();
+
+  queryClient.setQueryData(billingKey, { status: "none", cardExpiresOn: null });
+  queryClient.setQueryData(planKeys.current(), {
+    required: true,
+    status: "none",
+    freeRunsAllowance: 500,
+  });
+  await waitFor(() => expect(run.getAttribute("aria-disabled")).toBeNull());
+  await act(async () => {
+    fireEvent.click(run);
+  });
+  expect(sent).toEqual([]);
+  expect(cardNeededShown()).toBeTrue();
+  hideCardNeeded();
+
+  queryClient.setQueryData(planKeys.current(), {
+    required: true,
+    status: "active",
+  });
+  fireEvent.click(run);
+  await waitFor(() => expect(sent).toEqual(["POST /routines/rt_funnel/run"]));
 });
 
 test("a title opens the Bot's plan on its tab in the panels' place, and Run now asks the server", async () => {

@@ -47,6 +47,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid } from "@/lib/load-failure";
+import { organizationSignal } from "@/lib/organizations/current";
 import { HeldForRequestError, heldForSent } from "@/lib/requests/held-for";
 import {
   type MembershipEvent,
@@ -67,7 +68,11 @@ export const GROUP_PAGE = 100;
 const MEMBERS_FRESH_MS = 60_000;
 
 /** Every page of a list, in order. A group's people and Bots are few; this reads them all. */
-async function everyMember(channelId: string): Promise<ConversationMember[]> {
+async function everyMember(
+  channelId: string,
+  signal: AbortSignal,
+): Promise<ConversationMember[]> {
+  signal.throwIfAborted();
   const members: ConversationMember[] = [];
   let cursor: string | undefined;
   do {
@@ -75,8 +80,10 @@ async function everyMember(channelId: string): Promise<ConversationMember[]> {
       organizationId(),
       channelId,
       { limit: 100, ...(cursor ? { cursor } : {}) },
-      { fallback: "This group conversation could not be loaded." },
+      { signal, fallback: "This group conversation could not be loaded." },
     );
+    // A page already in flight can finish after a switch. Its cursor belongs to the old group.
+    signal.throwIfAborted();
     members.push(...page.members);
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
@@ -277,6 +284,7 @@ export type GroupConversation = {
 
 export const groupKeys = {
   detail: (channelId: string) => ["groups", channelId] as const,
+  older: (channelId: string) => ["groups", channelId, "older"] as const,
   waits: (channelId: string) => ["groups", channelId, "waits"] as const,
 };
 
@@ -359,13 +367,19 @@ function membersOf(members: ConversationMember[]) {
 export async function holdsMessage(
   channelId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
+  signal?.throwIfAborted();
   const page = await listConversationMessages(
     organizationId(),
     channelId,
     { limit: 20 },
-    { fallback: "Couldn't read this conversation." },
+    {
+      fallback: "Couldn't read this conversation.",
+      ...(signal ? { signal } : {}),
+    },
   );
+  signal?.throwIfAborted();
   return page.messages.some((message) => message.id === messageId);
 }
 
@@ -378,7 +392,8 @@ async function readLines(
   const page = await listConversationMessages(
     organizationId(),
     channelId,
-    query,
+    // A line gone since it was held answers the newest page, said as not found, never a 400.
+    query.after !== undefined ? { ...query, reportAfter: true } : query,
     {
       fallback: "This group conversation could not be loaded.",
       ...(signal ? { signal } : {}),
@@ -391,6 +406,8 @@ async function readLines(
       .reverse(),
     nextCursor: page.nextCursor ?? null,
     former: formerOf(page.formerMembers),
+    /** The server didn't hold the line read after: this is the newest page, read without it. */
+    afterMissing: page.after?.found === false,
   };
 }
 
@@ -507,7 +524,10 @@ export function groupQueryOptions(
         !streamingReply(read) &&
         read.membersReadAt === held.membersReadAt
       )
-        return { ...read, ...membersOf(await everyMember(channelId)) };
+        return {
+          ...read,
+          ...membersOf(await everyMember(channelId, context.signal)),
+        };
       return read;
     },
     // Gone for the person (taken out, or deleted): the reply it held is no longer theirs to follow.
@@ -536,7 +556,7 @@ export function groupQueryOptions(
       !streamingReply(held) ||
       Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
     const [members, newer] = await Promise.all([
-      membersStale ? everyMember(channelId) : undefined,
+      membersStale ? everyMember(channelId, signal) : undefined,
       anchor
         ? readLines(
             channelId,
@@ -545,6 +565,8 @@ export function groupQueryOptions(
           ).catch(() => undefined)
         : undefined,
     ]);
+    // A cancelled delta must not fall through to a fresh transcript in the next organization.
+    signal.throwIfAborted();
     // Older pages may have come in while this was read: what is new goes onto what is held now.
     const now = client.getQueryData<GroupConversation>(key) ?? held;
     const people = members
@@ -554,7 +576,13 @@ export function groupQueryOptions(
           people: now?.people ?? [],
           membersReadAt: now?.membersReadAt ?? 0,
         };
-    if (now && anchor && newer && newer.nextCursor === null) {
+    if (
+      now &&
+      anchor &&
+      newer &&
+      !newer.afterMissing &&
+      newer.nextCursor === null
+    ) {
       const messages = withNewLines(now.messages, anchor.id, newer.messages);
       if (messages) {
         const named = new Set(people.people.map((person) => person.userId));
@@ -566,7 +594,7 @@ export function groupQueryOptions(
         );
         const former = withFormer(now.former, newer.former);
         if (!members && stranger) {
-          const everyone = await everyMember(channelId);
+          const everyone = await everyMember(channelId, signal);
           return {
             ...membersOf(everyone),
             messages,
@@ -583,7 +611,10 @@ export function groupQueryOptions(
       }
     }
     // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
-    const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    // A server that no longer held the anchor answered that page already.
+    const newest = newer?.afterMissing
+      ? newer
+      : await readLines(channelId, { limit: GROUP_PAGE }, signal);
     const former = withFormer(newest.former);
     return {
       ...people,
@@ -603,12 +634,22 @@ export function loadOlderGroupLinesMutationOptions(
   channelId: string,
 ) {
   const key = groupKeys.detail(channelId);
+  // These pages are read by a mutation. Cancelling the transcript query leaves them in flight,
+  // and returning to the same group can give a new window exactly the same older cursor.
+  const signal = organizationSignal();
   return mutationOptions({
+    mutationKey: groupKeys.older(channelId),
     mutationFn: async () => {
+      signal.throwIfAborted();
       const cursor =
         queryClient.getQueryData<GroupConversation>(key)?.olderCursor;
       if (!cursor) return;
-      const older = await readLines(channelId, { limit: GROUP_PAGE, cursor });
+      const older = await readLines(
+        channelId,
+        { limit: GROUP_PAGE, cursor },
+        signal,
+      );
+      signal.throwIfAborted();
       queryClient.setQueryData<GroupConversation>(key, (now) => {
         // The window was read again from its newest page meanwhile: this page no longer meets it.
         if (!now || now.olderCursor !== cursor) return now;
@@ -687,7 +728,11 @@ export function awaitingFirstReply(
 export function sendGroupMessageMutationOptions(
   queryClient: QueryClient,
   channelId: string,
+  signal?: AbortSignal,
 ) {
+  // A message in an existing conversation can stop waiting when the person leaves.
+  // Starting a group settles its first send separately, before deciding whether to discard it.
+  const visit = signal ?? organizationSignal();
   return mutationOptions({
     mutationFn: async (input: {
       id: string;
@@ -704,6 +749,7 @@ export function sendGroupMessageMutationOptions(
        */
       files?: SentFile[];
     }) => {
+      signal?.throwIfAborted();
       const attachmentIds = input.files?.map((file) => file.attachmentId);
       const carried = attachmentIds?.length ? { attachmentIds } : {};
       const sent = await sendConversationMessage(
@@ -727,10 +773,12 @@ export function sendGroupMessageMutationOptions(
         once(),
         {
           fallback: "Your message could not be sent to the group.",
+          ...(signal ? { signal } : {}),
           // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
           headers: drawnCardsHeaders(queryClient),
         },
       );
+      signal?.throwIfAborted();
       /*
        * Held for a request waiting on the person (lib/requests/held-for.ts): not posted, so it is
        * taken off again below and its words go back in the box, while the request comes forward.
@@ -746,8 +794,10 @@ export function sendGroupMessageMutationOptions(
      * takes its place without a move (TanStack Query's optimistic update through the cache).
      */
     onMutate: async (input) => {
+      if (visit.aborted) return;
       const key = groupKeys.detail(channelId);
       await queryClient.cancelQueries({ queryKey: key });
+      if (visit.aborted) return;
       const before = queryClient.getQueryData<GroupConversation>(key);
       if (before)
         queryClient.setQueryData<GroupConversation>(key, {
@@ -776,18 +826,22 @@ export function sendGroupMessageMutationOptions(
      * Its words go back in the box, with why above it.
      */
     onError: (error, input) => {
+      if (visit.aborted) return;
       queryClient.setQueryData<GroupConversation>(
         groupKeys.detail(channelId),
         (now) =>
           now && {
             ...now,
-            messages: now.messages.filter((line) => line.id !== input.id),
+            messages: now.messages.filter(
+              (line) => line.id !== input.id || !line.sending,
+            ),
           },
       );
       noteSharedRefusal(queryClient, error);
     },
     // Read again behind the screen, which already shows the message (`in-background.ts`).
     onSettled: () => {
+      if (visit.aborted) return;
       inBackground(
         queryClient.invalidateQueries({
           queryKey: groupKeys.detail(channelId),
@@ -806,7 +860,10 @@ function membersChanged(queryClient: QueryClient, channelId: string) {
 }
 
 /** Start a group; the Bots answer in the order given. */
-export function createGroupMutationOptions(queryClient: QueryClient) {
+export function createGroupMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async (
       variables: string[] | { agentIds: string[]; key?: string },
@@ -815,12 +872,14 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       const { agentIds, key } = Array.isArray(variables)
         ? { agentIds: variables, key: undefined }
         : variables;
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, group: true },
         key ? { "Idempotency-Key": key } : once(),
-        { fallback: "The group could not be started." },
+        { signal, fallback: "The group could not be started." },
       );
+      signal.throwIfAborted();
       return channelOf(made.conversation);
     },
     /*
@@ -830,6 +889,7 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
      * starting. The lists catch up beside the send.
      */
     onSuccess: (made) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(made.id), made);
       inBackground(
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
@@ -1051,6 +1111,7 @@ export function removeGroupMemberMutationOptions(
  */
 export function createSharedConversationMutationOptions(
   queryClient: QueryClient,
+  signal = organizationSignal(),
 ) {
   return mutationOptions({
     mutationFn: async (input: {
@@ -1060,6 +1121,7 @@ export function createSharedConversationMutationOptions(
       /** The write's own key, where a try again must get the conversation the first try made. */
       key?: string;
     }): Promise<AgentChannel> => {
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         {
@@ -1069,14 +1131,19 @@ export function createSharedConversationMutationOptions(
           ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
         },
         input.key ? { "Idempotency-Key": input.key } : once(),
-        { fallback: "The shared conversation could not be started." },
+        { signal, fallback: "The shared conversation could not be started." },
       );
+      signal.throwIfAborted();
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    onSuccess: () => {
+      if (!signal.aborted)
+        return queryClient.invalidateQueries({ queryKey: channelKeys.all });
+    },
     // Refused as not offered: the person's offer is read again, so the screens stop offering it.
-    onError: (error) => noteSharedRefusal(queryClient, error),
+    onError: (error) => {
+      if (!signal.aborted) noteSharedRefusal(queryClient, error);
+    },
   });
 }
 
@@ -1346,21 +1413,30 @@ export function sharePrivateAnswerMutationOptions(
 export function addGroupBotMutationOptions(
   queryClient: QueryClient,
   channelId: string,
+  signal?: AbortSignal,
 ) {
+  const visit = signal ?? organizationSignal();
   return mutationOptions({
     mutationFn: async (botId: string) => {
+      signal?.throwIfAborted();
       await addConversationBot(organizationId(), channelId, { botId }, once(), {
+        ...(signal ? { signal } : {}),
         fallback: "That Bot could not be added.",
       });
+      signal?.throwIfAborted();
     },
-    onError: (error) => noteSharedRefusal(queryClient, error),
-    onSettled: () =>
-      Promise.all([
+    onError: (error) => {
+      if (!visit.aborted) noteSharedRefusal(queryClient, error);
+    },
+    onSettled: () => {
+      if (visit.aborted) return;
+      return Promise.all([
         settleShared(queryClient, channelId),
         queryClient.invalidateQueries({
           queryKey: channelKeys.detail(channelId),
         }),
-      ]),
+      ]);
+    },
   });
 }
 

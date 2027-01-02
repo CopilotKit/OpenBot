@@ -27,7 +27,7 @@ import { queryClient } from "@/query-client";
 import { Route as ConnectionsAppRoute } from "@/routes/_authed/_app/connections.$key";
 import { Route as ConnectingRoute } from "@/routes/connecting";
 import { ME_PATH, meResponse } from "./accounts-api";
-import { DEPLOYMENT_PATH } from "./admin-settings-api";
+import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { appAccess } from "./app-access-fixture";
 import { answerAppsApi, type TodayServer } from "./apps-api";
 import {
@@ -135,7 +135,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     );
   const state = await page.__server();
   if (path === DEPLOYMENT_PATH)
-    return Response.json({
+    return deploymentResponse({
       generativeUi: true,
       selfHostBanner: false,
       localEvaluation: true,
@@ -293,6 +293,8 @@ const conversation = createRoute({
   ),
 });
 const router = createRouter({
+  // The /connecting loader reads the sign-in design through the router's query client.
+  context: { queryClient },
   routeTree: root.addChildren([
     connecting as never,
     authed.addChildren([

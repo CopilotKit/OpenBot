@@ -820,6 +820,7 @@ export const conversationSkipQueryOptions = (threadId: string) =>
 export const setConversationSkip = async (
   threadId: string,
   skipApprovals: boolean | null,
+  signal?: AbortSignal,
 ) =>
   (
     await updateApprovalMode(
@@ -828,7 +829,7 @@ export const setConversationSkip = async (
       threadId,
       { skipApprovals },
       once(),
-      { fallback: "Couldn't change Skip approvals. Try again." },
+      { signal, fallback: "Couldn't change Skip approvals. Try again." },
     )
   ).skipApprovals ?? null;
 

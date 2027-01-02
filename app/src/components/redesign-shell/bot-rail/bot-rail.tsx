@@ -22,6 +22,7 @@ import { useOpenBot, useRailArrange } from "./rail-arrange";
 import { RailFooter } from "./rail-footer";
 import { RailHint, RailHints } from "./rail-hint";
 import { type RailModel, useRailModel } from "./rail-model";
+import { type OrbWindow, RailOrb, useOrbWindow } from "./rail-orb";
 
 /**
  * THE BOT RAIL, the new design's first column: Home and Inbox, then the person's Bots as orbs (with
@@ -44,6 +45,7 @@ export function BotRail() {
   const ungroupRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { order, arrangeable } = model;
+  const watchOrb = useOrbWindow(model.profiles.size);
   // Inbox's badge is the number its For review tab shows, so the two always agree: nothing until the
   // list has been read, never a count of the app's own in its place.
   const forReview = useInboxCount();
@@ -144,6 +146,7 @@ export function BotRail() {
                   model={model}
                   onOpen={(id) => void openMainChat.open(id)}
                   selected={selectedBot === entry.bot.botId}
+                  watchOrb={watchOrb}
                 />
               );
             const group = entry.group;
@@ -170,6 +173,7 @@ export function BotRail() {
                   onOpen={(id) => void openMainChat.open(id)}
                   section={group.id}
                   selected={selectedBot === bot.botId}
+                  watchOrb={watchOrb}
                 />
               )),
             ];
@@ -233,6 +237,7 @@ function BotRow({
   folded,
   afterGroup,
   onOpen,
+  watchOrb,
 }: {
   botId: string;
   model: RailModel;
@@ -242,6 +247,7 @@ function BotRow({
   folded?: boolean;
   afterGroup?: boolean;
   onOpen: (botId: string) => void;
+  watchOrb: OrbWindow;
 }) {
   const profile = model.profiles.get(botId);
   const signal = model.signals.get(botId) ?? "idle";
@@ -269,7 +275,7 @@ function BotRow({
           ? finishAttributes(profile.avatarSeed, profile.finish)
           : {})}
       >
-        <span aria-hidden="true" className="rail-orb">
+        <RailOrb className="rail-orb" watch={watchOrb}>
           <BotOrb
             finish={profile?.finish}
             name={name}
@@ -283,7 +289,7 @@ function BotRow({
           ) : signal === "unread" ? (
             <span className="rail-unread" />
           ) : null}
-        </span>
+        </RailOrb>
         <span className="rail-label">{name}</span>
       </button>
     </RailHint>
@@ -403,7 +409,9 @@ function useWholeRows(listRef: React.RefObject<HTMLDivElement | null>) {
         if (!(row instanceof HTMLElement) || row.offsetHeight === 0) continue;
         if (getComputedStyle(row).position === "absolute") continue;
         const bottom = row.offsetTop + row.offsetHeight + padBottom;
-        if (bottom <= room) end = Math.max(end, bottom);
+        // The rest of the column is below the first row that doesn't fit.
+        if (bottom > room) break;
+        end = Math.max(end, bottom);
       }
       // With room for no whole row, the part of one that fits is better than none.
       if (end > 0) list.style.maxHeight = `${end}px`;

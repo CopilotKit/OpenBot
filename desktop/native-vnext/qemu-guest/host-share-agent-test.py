@@ -6,6 +6,7 @@ records its uid. Only the 9P mount and the tmpfs mounts are left out, so no gues
 users come from host-share.sysusers, as systemd-sysusers makes them in the guest.
 """
 
+import base64
 import importlib.util
 import json
 import os
@@ -145,6 +146,49 @@ class SlotUsers(unittest.TestCase):
         users = getattr(agent_module, "SANDBOX_USERS", None)
         self.assertIsNotNone(users)
         self.assertEqual(sorted(users), sorted(sysusers()))
+
+
+class LongOutput(unittest.TestCase):
+    """A real failing command's 3,000 lines, drained as the agent drains a script's pipes: the
+    answer carries the real start and the real end, and counts exactly what is left out."""
+
+    def test_a_long_failing_output_keeps_both_ends_and_counts_the_middle(self):
+        line = "assertion failed: expected the build to pass, but it failed at this step"
+        script = f'i=1; while [ $i -le 3000 ]; do echo "FAILLINE $i {line} é"; i=$((i+1)); done; exit 1'
+        process = subprocess.Popen(["sh", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stdout, stderr = agent_module.Ends(64 * 1024), agent_module.Ends(64 * 1024)
+        readers = [threading.Thread(target=agent_module.drain, args=(process.stdout, stdout)),
+                   threading.Thread(target=agent_module.drain, args=(process.stderr, stderr))]
+        for reader in readers:
+            reader.start()
+        self.assertEqual(process.wait(), 1)
+        for reader in readers:
+            reader.join()
+        answer = agent_module.printed(stdout, stderr)
+
+        whole = "".join(f"FAILLINE {n} {line} é\n" for n in range(1, 3001)).encode()
+        self.assertGreater(len(whole), 200_000)
+        start = base64.b64decode(answer["stdout_start_b64"])
+        end = base64.b64decode(answer["stdout_b64"])
+        self.assertTrue(answer["stdout_truncated"])
+        self.assertTrue(whole.startswith(start) and start.startswith(b"FAILLINE 1 "))
+        self.assertTrue(whole.endswith(end) and end.endswith(f"FAILLINE 3000 {line} é\n".encode()))
+        self.assertEqual(len(start) + len(end), 64 * 1024)
+        self.assertEqual(agent_module.characters(start) + answer["stdout_omitted"] + agent_module.characters(end),
+                         len(whole.decode()))
+        self.assertEqual(answer["stderr_b64"], "")
+        self.assertEqual(answer["stderr_omitted"], 0)
+        self.assertFalse(answer["stderr_truncated"])
+
+    def test_a_short_output_is_kept_whole(self):
+        ends = agent_module.Ends(64)
+        ends.add(b"short")
+        self.assertEqual(ends.value(), (b"short", b"", 0))
+        exact = agent_module.Ends(8)
+        exact.add(b"0123")
+        exact.add(b"4567")
+        self.assertEqual(exact.value(), (b"0123", b"4567", 0))
+        self.assertFalse(exact.total > exact.limit)
 
 
 if __name__ == "__main__":

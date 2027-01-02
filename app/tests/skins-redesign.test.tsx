@@ -23,8 +23,8 @@ const style = styler({ settle: "still" });
  * says; nothing spills off the side; the phone's tab bar is the frame's or the skin's, never both;
  * and it opens no live connection beyond what the frame opens in the default skin. In a Bot's main
  * chat and in a subthread, each skin has one head: the screen is named once, by the skin's own bar
- * where that names it or else by the conversation's head, which is one row under the bar. Then the
- * skin picker sits in Settings, under Preferences, after Appearance, and names the skin in use.
+ * where that names it or else by the conversation's head, which is one row under the bar. Settings
+ * offers Appearance without controls for the old frame and its Conversations list.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/skins-redesign.test.tsx
  *
@@ -432,7 +432,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
       path: "/channel/bot_atlas_c0",
       ready: '[data-slot="conversation-header"]',
     },
-    { name: "settings", path: "/settings", ready: '[data-pref="skin"]' },
+    { name: "settings", path: "/settings", ready: '[data-pref="appearance"]' },
   ] as const;
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -820,7 +820,221 @@ describe.skipIf(!asked)("skins in the new design", () => {
       }
 
   for (const engine of engines)
-    test(`${engine}: the skin picker is in Settings, after Appearance, with the skin in use`, async () => {
+    for (const size of ["desktop", "phone"] as const)
+      test(`${engine}, ${size}: on reload the placeholder has the same rails as the new frame before the organization answers`, async () => {
+        const page = await open(engine, "/", "dark", size);
+        try {
+          const composer = page.locator('[data-slot="composer"]');
+          await composer.waitFor();
+          // A real visit has remembered this frame. Hold the very first read on the next visit.
+          await page.addInitScript(() => {
+            Object.assign(window, {
+              organizationsPending: new Promise<void>((resolve) => {
+                window.addEventListener(
+                  "release-organizations",
+                  () => resolve(),
+                  { once: true },
+                );
+              }),
+            });
+          });
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page
+            .locator('[aria-busy="true"]')
+            .first()
+            .waitFor({ state: "attached" });
+          await styler({ settle: "still", heldReads: true })(page);
+          await save(page, `reload-${size}-${engine}`);
+          await expectSettled(() =>
+            page.locator('[data-slot="strip"]').count(),
+          ).toBe(0);
+          const skeleton = page.locator("[data-frame-placeholder]");
+          await expectSettled(() => skeleton.count()).toBe(1);
+          await expectSettled(() => skeleton.getByRole("status").count()).toBe(
+            1,
+          );
+          await expectSettled(() =>
+            skeleton.locator('[aria-busy="true"] [role=status]').count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            skeleton.locator('[data-slot="skeleton"]').count(),
+          ).toBeGreaterThan(1);
+          await expectSettled(() =>
+            skeleton.locator("button, a[href], [tabindex]").count(),
+          ).toBe(0);
+          expect(
+            await skeleton
+              .locator('[data-slot="skeleton"]')
+              .first()
+              .evaluate((el) => getComputedStyle(el).animationName),
+          ).toBe("none");
+          const loading = await drawnBox(skeleton.locator(".shell-main"));
+          const previewCorner = await skeleton
+            .locator('.shell-main [data-slot="skeleton"]')
+            .last()
+            .evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+          await page.evaluate(() =>
+            window.dispatchEvent(new Event("release-organizations")),
+          );
+          await composer.waitFor();
+          await style(page);
+          await expectSettled(() => skeleton.count()).toBe(0);
+          expect(loading).toEqual(await drawnBox(page.locator(".shell-main")));
+          await expectSettled(() =>
+            composer.evaluate((el) => getComputedStyle(el).borderTopLeftRadius),
+          ).toBe(previewCorner);
+        } finally {
+          await page.close();
+        }
+      }, 75_000);
+
+  for (const engine of engines)
+    for (const size of ["desktop", "phone"] as const)
+      test(`${engine}, ${size}: notifications sit at the top of the chat and stay dismissed on reload`, async () => {
+        const page = await open(engine, "/channel/bot_atlas_c0", "dark", size);
+        try {
+          // The HTTP fixture origin has no Push API. Offer in-page notifications, as in a
+          // browser that has yet to ask for permission. Never answer a permission prompt here.
+          await page.addInitScript(() => {
+            Object.defineProperty(window, "Notification", {
+              configurable: true,
+              value: { permission: "default" },
+            });
+          });
+          await page.reload({ waitUntil: "domcontentloaded" });
+          const prompt = page.locator("[data-notify-prompt]");
+          const composer = page.locator('[data-slot="composer"]');
+          await composer.waitFor();
+          await prompt.waitFor();
+          await style(page);
+          await save(page, `notification-${size}-${engine}`);
+          await expectSettled(() =>
+            composer.locator("[data-notify-prompt]").count(),
+          ).toBe(0);
+          const banner = page
+            .locator('[data-slot="banner-strip"] [data-slot="top-banner"]')
+            .filter({
+              has: page.getByRole("button", { name: "Enable notifications" }),
+            });
+          await expectSettled(() => banner.count()).toBe(1);
+          const box = await drawnBox(banner);
+          expect(box.y).toBe(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(SIZES[size].width);
+          const dismiss = banner.getByRole("button", {
+            name: "Dismiss notifications",
+          });
+          if (size === "phone")
+            expect((await drawnBox(dismiss)).width).toBeGreaterThanOrEqual(44);
+          const enable = banner.getByRole("button", {
+            name: "Enable notifications",
+          });
+          await enable.focus();
+          await page.keyboard.press(engine === "webkit" ? "Alt+Tab" : "Tab");
+          await expectSettled(() =>
+            dismiss.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await save(page, `notification-focus-${size}-${engine}`);
+          await expectSettled(() =>
+            dismiss.evaluate((el) => {
+              const style = getComputedStyle(el);
+              return (
+                (style.outlineStyle !== "none" &&
+                  Number.parseFloat(style.outlineWidth) >= 2) ||
+                style.boxShadow !== "none"
+              );
+            }),
+          ).toBe(true);
+          await page.keyboard.press("Enter");
+          await prompt.waitFor({ state: "detached" });
+          await expectSettled(() =>
+            composer.locator('[contenteditable="true"]:focus').count(),
+          ).toBe(1);
+          await page.reload();
+          await composer.waitFor();
+          await style(page);
+          await expectSettled(() => prompt.count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }, 75_000);
+
+  for (const engine of engines)
+    for (const size of ["desktop", "phone"] as const)
+      test(`${engine}, ${size}: Home has distinct named regions for navigation, notices and undo`, async () => {
+        const page = await open(engine, "/", "light", size);
+        try {
+          await page.locator('[data-slot="composer"]').waitFor();
+          await style(page);
+          const regionLabels = await page
+            .locator('[data-slot="toast-viewport"]')
+            .evaluateAll((regions) =>
+              regions.map((region) => region.getAttribute("aria-label")),
+            );
+          expect(regionLabels).toHaveLength(2);
+          expect(regionLabels.every(Boolean)).toBe(true);
+          expect(new Set(regionLabels).size).toBe(2);
+          const controls = page.locator(".shell-skips a, .shell-home-billing");
+          const inNav = await controls.evaluateAll((items) =>
+            items
+              .filter(
+                (el) =>
+                  el.getClientRects().length && !el.closest("nav[aria-label]"),
+              )
+              .map((el) => el.getAttribute("href")),
+          );
+          expect(inNav).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    test(`${engine}: Home shows a pointer over enabled tools, keeping the editing cursor for text`, async () => {
+      const page = await open(engine, "/", "dark", "desktop");
+      try {
+        const tools = page.locator(".shell-workspace, [data-head-search]");
+        await tools.first().waitFor();
+        await style(page);
+        const cursors = [];
+        for (const button of await tools.all()) {
+          await button.hover();
+          cursors.push(
+            await button.evaluate((tool) => {
+              const { x, y, width, height } = tool.getBoundingClientRect();
+              const target = document.elementFromPoint(
+                x + width / 2,
+                y + height / 2,
+              );
+              return target && tool.contains(target)
+                ? getComputedStyle(target).cursor
+                : null;
+            }),
+          );
+        }
+        expect(cursors).toEqual(["pointer", "pointer"]);
+        expect(
+          await page
+            .getByRole("textbox")
+            .first()
+            .evaluate((box) => getComputedStyle(box).cursor),
+        ).not.toBe("pointer");
+        expect(
+          await page
+            .locator("button:disabled, [aria-disabled=true]")
+            .evaluateAll(
+              (controls) =>
+                controls.filter(
+                  (control) => getComputedStyle(control).cursor === "pointer",
+                ).length,
+            ),
+        ).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`${engine}: General offers Appearance without controls for the old sidebar or skin`, async () => {
       for (const id of SKIN_IDS) {
         const page = await open(
           engine,
@@ -829,21 +1043,41 @@ describe.skipIf(!asked)("skins in the new design", () => {
           "desktop",
         );
         try {
-          const row = page.locator('[data-pref="skin"]');
-          await row.waitFor();
+          const appearance = page.getByRole("group", { name: "Appearance" });
+          await appearance.waitFor();
           await style(page);
-          // Right after Appearance, in the same list.
-          expect(
-            await row.evaluate((element) => {
-              let before = element.previousElementSibling;
-              while (before && !before.hasAttribute("data-pref"))
-                before = before.previousElementSibling;
-              return before?.getAttribute("data-pref");
-            }),
-          ).toBe("appearance");
-          await expectSettled(async () =>
-            (await row.getByRole("combobox").textContent())?.trim(),
-          ).toBe(SKINS[id].name);
+          await expectSettled(() =>
+            appearance.getByRole("button", { pressed: true }).count(),
+          ).toBe(1);
+          if (id === SKIN_IDS[0]) {
+            const link = page.locator(".settings-nav-item[href]").first();
+            await link.hover();
+            await expectSettled(() =>
+              link.evaluate((el) => {
+                const { x, y, width, height } = el.getBoundingClientRect();
+                const target = document.elementFromPoint(
+                  x + width / 2,
+                  y + height / 2,
+                );
+                return (
+                  target &&
+                  el.contains(target) &&
+                  getComputedStyle(target).cursor
+                );
+              }),
+            ).toBe("pointer");
+          }
+          for (const name of [
+            "Skin",
+            "Conversation list",
+            "Message list emphasis",
+          ])
+            await expectSettled(() =>
+              page.getByRole("combobox", { name }).count(),
+            ).toBe(0);
+          await expectSettled(() =>
+            page.locator('[aria-label="Message list preview"]').count(),
+          ).toBe(0);
           // A skin that carries the page's title in its own bar carries the one shown, never the
           // wide title and the phone's run together (OpenDuet once read "GeneralSettings").
           if (id === "openduet")
@@ -855,7 +1089,7 @@ describe.skipIf(!asked)("skins in the new design", () => {
                   .textContent()
               )?.trim(),
             ).toBe("General");
-          await save(page, `skins-${id}-picker`);
+          await save(page, `skins-${id}-appearance`);
         } finally {
           await page.close();
         }

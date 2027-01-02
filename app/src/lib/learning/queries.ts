@@ -125,14 +125,9 @@ export function learningOfferedQueryOptions() {
     staleTime: 60_000,
     // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
     retry: false,
-    queryFn: async ({ client, queryKey }): Promise<boolean> =>
-      (
-        await askDeployment(
-          client,
-          "Couldn't load what OpenBot can do.",
-          queryKey,
-        )
-      ).learning !== false,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot can do."))
+        .learning !== false,
   });
 }
 

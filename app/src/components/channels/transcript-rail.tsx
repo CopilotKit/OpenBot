@@ -1,9 +1,14 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { memo, useEffect, useRef } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { useFocusBand } from "@/hooks/use-focus-band";
+import { SCROLL_ROOT, useScrollParent } from "@/hooks/use-scroll-parent";
 import { cn } from "@/lib/utils";
 import type { Turn } from "./transcript-turns";
+import { useTranscriptIndex } from "./transcript-window";
 
 type RailProps = {
+  redesign?: boolean;
   turns: readonly Turn[];
   /** The id of the turn being read. */
   active: string | null;
@@ -25,6 +30,7 @@ function sameTurn(a: Turn, b: Turn): boolean {
  */
 export function sameRail(a: RailProps, b: RailProps): boolean {
   return (
+    a.redesign === b.redesign &&
     a.active === b.active &&
     a.onJump === b.onJump &&
     a.turns.length === b.turns.length &&
@@ -64,6 +70,7 @@ export const RAIL_FROM_TURNS = 3;
  * the middle of the view (staging key loop, 14 Dec 2026). Clear of the scroller's thin scrollbar.
  */
 export const TranscriptRail = memo(function TranscriptRail({
+  redesign,
   turns,
   active,
   onJump,
@@ -85,23 +92,85 @@ export const TranscriptRail = memo(function TranscriptRail({
       aria-label="Turns"
       className="pointer-events-none absolute inset-y-0 right-4 z-10 hidden items-center @4xl:flex"
     >
-      <ol
-        className="pointer-events-auto flex max-h-[min(60vh,32rem)] flex-col overflow-y-auto py-2 [scrollbar-width:none]"
-        ref={listRef}
-      >
-        {turns.map((turn) => (
-          <li key={turn.id}>
-            <RailMark
-              current={turn.id === active}
-              onJump={onJump}
-              turn={turn}
-            />
-          </li>
-        ))}
-      </ol>
+      {redesign && turns.length > 60 ? (
+        <LongRail turns={turns} active={active} onJump={onJump} />
+      ) : (
+        <ol
+          className="pointer-events-auto flex max-h-[min(60vh,32rem)] flex-col overflow-y-auto py-2 [scrollbar-width:none]"
+          ref={listRef}
+        >
+          {turns.map((turn) => (
+            <li key={turn.id}>
+              <RailMark
+                current={turn.id === active}
+                onJump={onJump}
+                turn={turn}
+              />
+            </li>
+          ))}
+        </ol>
+      )}
     </nav>
   );
 }, sameRail);
+
+/** A mark and its preview per turn otherwise grow as fast as the transcript itself. */
+function LongRail({ turns, active, onJump }: RailProps) {
+  const list = useRef<HTMLOListElement | null>(null);
+  const scroller = useScrollParent(list);
+  const { rangeExtractor, focusProps } = useFocusBand(8);
+  const { getItemKey, positions } = useTranscriptIndex(turns);
+  const marks = useVirtualizer({
+    count: turns.length,
+    getScrollElement: () => scroller,
+    getItemKey,
+    estimateSize: () => 12, // The mark's h-3.
+    overscan: 8,
+    paddingStart: 8,
+    paddingEnd: 8,
+    rangeExtractor,
+  });
+  const index = active === null ? -1 : (positions.get(active) ?? -1);
+  const height = marks.scrollRect?.height;
+  useLayoutEffect(() => {
+    // A phone has no rail. Find the current mark when a wider view shows it again.
+    if (height && index >= 0) marks.scrollToIndex(index, { align: "auto" });
+  }, [marks, index, height]);
+  return (
+    <div
+      {...SCROLL_ROOT}
+      className="pointer-events-auto max-h-[min(60vh,32rem)] overflow-y-auto [scrollbar-width:none]"
+    >
+      <ol
+        ref={list}
+        {...focusProps}
+        className="relative w-8"
+        style={{ height: marks.getTotalSize() }}
+      >
+        {marks.getVirtualItems().map((mark) => {
+          const turn = turns[mark.index];
+          if (!turn) return null;
+          return (
+            <li
+              key={turn.id}
+              data-index={mark.index}
+              aria-setsize={turns.length}
+              aria-posinset={mark.index + 1}
+              className="absolute inset-x-0"
+              style={{ top: mark.start }}
+            >
+              <RailMark
+                current={turn.id === active}
+                onJump={onJump}
+                turn={turn}
+              />
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
 
 const RailMark = memo(function RailMark({
   turn,

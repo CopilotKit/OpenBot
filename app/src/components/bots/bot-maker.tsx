@@ -95,6 +95,8 @@ import { announce } from "@/lib/announce";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { giveableAppsQueryOptions } from "@/lib/app-access/queries";
 import { appsQueryOptions } from "@/lib/apps/queries";
+import { useCopiedInstructions } from "@/lib/bot-determined/copied-instructions";
+import { replaceBotInstructionsMutationOptions } from "@/lib/bot-determined/mutations";
 import { type MakerStart, rememberBorn, returnFocusTo } from "@/lib/bot-maker";
 import {
   matchingTemplates,
@@ -358,6 +360,9 @@ function MakerFlow({
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
   const duplicate = useMutation(duplicateAgentMutationOptions(queryClient));
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  const replaceInstructions = useMutation(
+    replaceBotInstructionsMutationOptions(queryClient),
+  );
   const ids = useId();
   const paletteId = `${ids}-palette`;
 
@@ -373,9 +378,23 @@ function MakerFlow({
         : "",
   );
   const [nameError, setNameError] = useState<string>();
-  const [instructions, setInstructions] = useState(
-    () => copyFrom?.roleDescription ?? startTemplate?.instructions ?? "",
+  /*
+   * A copy's Instructions are what its original is told, never its What it does in their place:
+   * filled in once they are known (`useCopiedInstructions`), and the text they were filled with kept
+   * to tell an edit from none.
+   */
+  const copied = useCopiedInstructions(copyFrom);
+  const copiedText = useRef<string | null>(null);
+  const [instructions, setInstructions] = useState(() =>
+    copyFrom ? "" : (startTemplate?.instructions ?? ""),
   );
+  useEffect(() => {
+    if (!copyFrom || !copied.known || copiedText.current !== null) return;
+    copiedText.current = copied.text;
+    setInstructions(copied.text);
+  }, [copyFrom, copied.known, copied.text]);
+  /** A copy whose instructions New Bot can't change yet: they come with it, read-only. */
+  const instructionsKept = copyFrom !== undefined && copied.home === "own";
   /** The seed the new Bot is drawn from until it has its own: only its finish shows. */
   const [seed] = useState(() => `new-bot:${ids}`);
   const [finish, setFinish] = useState<FinishName>(() =>
@@ -461,7 +480,9 @@ function MakerFlow({
   const [isolated, setIsolated] = useState(copyFrom?.isolated ?? false);
   const [failure, setFailure] = useState<Failure>();
   const [creating, setCreating] = useState(false);
-  const busy = creating || checking;
+  // A copy isn't made before its original's instructions are known.
+  const busy =
+    creating || checking || (copyFrom !== undefined && !copied.known);
   const body = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -715,11 +736,23 @@ function MakerFlow({
     isolatedNow: boolean,
   ) => {
     const copy = await duplicate.mutateAsync(source.id);
-    const roleDescription = instructions.trim() || BLANK_INSTRUCTIONS;
+    /*
+     * The server copies the original's instructions as they are. Only an edit is sent, where the copy
+     * keeps them: its INSTRUCTIONS.md, or What it does for a Bot that runs on it. Never What it does
+     * for a Bot whose instructions are kept apart from it, which would change its description and
+     * leave what it is told as it was.
+     */
+    const told = instructions.trim();
+    const edited = told !== (copiedText.current ?? "").trim();
+    const roleDescription = told || BLANK_INSTRUCTIONS;
     const wanted = hosting.kind === "model" ? hosting.pick.model : null;
     const change = {
       ...(copy.name !== tidy ? { name: tidy } : {}),
-      ...(copy.roleDescription !== roleDescription ? { roleDescription } : {}),
+      ...(edited &&
+      copied.home === "description" &&
+      copy.roleDescription !== roleDescription
+        ? { roleDescription }
+        : {}),
       ...((copy.finish ?? null) !== finish ? { finish } : {}),
       ...(!personal && copy.visibility !== visibility ? { visibility } : {}),
       ...(copy.isolated !== isolatedNow ? { isolated: isolatedNow } : {}),
@@ -746,6 +779,19 @@ function MakerFlow({
           title: `The copy was made as ${copy.name}, but its changes weren't saved.`,
           description: failureSaid(
             failureOf(error, "Change them in its Setup."),
+          ),
+        });
+      }
+    }
+    if (edited && told && copied.home === "file") {
+      try {
+        await replaceInstructions.mutateAsync({ botId: copy.id, text: told });
+      } catch (error) {
+        toast.add({
+          type: "error",
+          title: `The copy was made as ${copy.name}, but its instructions weren't saved.`,
+          description: failureSaid(
+            failureOf(error, "Change them in its INSTRUCTIONS.md."),
           ),
         });
       }
@@ -906,12 +952,26 @@ function MakerFlow({
             )}
           </div>
           {template ? <TemplateNote template={template} /> : null}
+          {instructionsKept ? (
+            <small className="mk-hint" data-note="kept" id="mkKeptNote">
+              These instructions come with the copy.
+            </small>
+          ) : null}
           <textarea
-            aria-describedby={template ? "mkTemplateNote" : undefined}
+            aria-describedby={
+              template
+                ? "mkTemplateNote"
+                : instructionsKept
+                  ? "mkKeptNote"
+                  : undefined
+            }
             id="newGuide"
             maxLength={INSTRUCTIONS_MAX}
             onChange={(event) => setInstructions(event.target.value)}
             placeholder="What should this Bot do?"
+            readOnly={
+              instructionsKept || (copyFrom !== undefined && !copied.known)
+            }
             rows={4}
             value={instructions}
           />

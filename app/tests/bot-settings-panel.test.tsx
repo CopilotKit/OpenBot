@@ -193,11 +193,6 @@ function serving(
     }
     if (path === botOperationPath(bot.id, "lifecycle"))
       return lifecycleResponse(lifecycleOf(bot.id));
-    if (path === botOperationPath(bot.id, "pin")) {
-      writes.push(sent);
-      current = { ...current, pinned: true };
-      return noContent();
-    }
     // Any other write is kept, so a test sees what was asked of the server.
     if (sent.method !== "GET") writes.push(sent);
     return new Response(null, { status: 404 });
@@ -261,7 +256,7 @@ async function openPanel(view: ReturnType<typeof render>) {
   return panel;
 }
 
-test("Bot settings lists the Bot's rows, in the design's order, with Pin beside Close", async () => {
+test("Bot settings lists the Bot's rows, in the design's order, with Close and no Bot pin in the header", async () => {
   const writes: SentRequest[] = [];
   serving(BOT, writes);
   const view = draw(BOT.id);
@@ -293,20 +288,13 @@ test("Bot settings lists the Bot's rows, in the design's order, with Pin beside 
   expect(within(panel).queryByRole("link", { name: /Routines/ })).toBeNull();
   expect(within(panel).queryByRole("link", { name: /Proactivity/ })).toBeNull();
 
-  // Pin sits in the header, before Close, and says what it does.
-  const pin = within(panel).getByRole("button", { name: "Pin Bot" });
-  expect(pin.getAttribute("aria-pressed")).toBe("false");
-  const head = panel.querySelector(".side-panel-head");
-  const buttons = [...(head?.querySelectorAll("button") ?? [])].map((b) =>
-    b.getAttribute("aria-label"),
-  );
-  expect(buttons.indexOf("Pin Bot")).toBe(buttons.indexOf("Close panel") - 1);
-  fireEvent.click(pin);
-  await waitFor(() =>
-    expect(writes.map((w) => w.path)).toContain(
-      botOperationPath(BOT.id, "pin"),
-    ),
-  );
+  expect(
+    within(panel).getByRole("button", { name: "Close panel" }),
+  ).toBeTruthy();
+  expect(
+    within(panel).queryByRole("button", { name: /^(Unpin|Pin) Bot$/ }),
+  ).toBeNull();
+  expect(writes).toEqual([]);
 });
 
 test("Hide from my list hides the Bot and says its work continues; Show in my list says it is back", async () => {
@@ -417,8 +405,9 @@ test("Setup opens in the panel, Back returns to Bot settings, and Duplicate Bot 
 
   fireEvent.click(within(setup).getByRole("button", { name: "Back" }));
   const back = await view.findByRole("complementary", { name: "Bot settings" });
-  // The Pin toggle comes back with its page.
-  expect(within(back).getByRole("button", { name: "Pin Bot" })).toBeTruthy();
+  expect(
+    within(back).queryByRole("button", { name: /^(Unpin|Pin) Bot$/ }),
+  ).toBeNull();
 
   fireEvent.click(within(back).getByRole("button", { name: /Setup/ }));
   const again = await view.findByRole("complementary", { name: "Setup" });
@@ -517,8 +506,9 @@ test("every row the design opens as a page opens it in the panel, titled as the 
     ["Computer", "Computer settings"],
   ] as const) {
     [, panel] = await opensInPanel(view, panel, row, title, "Bot settings");
-    // Back lands on Bot settings, with its Pin.
-    expect(within(panel).getByRole("button", { name: "Pin Bot" })).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Close panel" }),
+    ).toBeTruthy();
   }
 
   // Setup's own rows open their pages too, and Back returns to Setup.
