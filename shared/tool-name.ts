@@ -1786,11 +1786,22 @@ export function readableValue(value: unknown, depth = 0): string {
       return settingLines(value as Record<string, unknown>, depth).join("\n");
     return Object.entries(value)
       .filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key))
-      .map(([, entry]) => readableValue(entry, depth + 1))
+      .map(([, entry]) => amongWords(entry, depth))
       .filter(Boolean)
       .join("\n");
   }
   return "";
+}
+
+/**
+ * One part of a structure read as its words (a message's blocks): its text. A yes or no or a number in
+ * it shapes the message (a list's `indent`, a link's `unfurl`) and says nothing without its name, so it
+ * is left out, never drawn bare: a bare "No" under a message reads as part of it (staging 349, 1 Jan
+ * 2027). A structure with no words is read by its settings' names instead (`settingLines`).
+ */
+function amongWords(entry: unknown, depth: number): string {
+  if (typeof entry === "boolean" || typeof entry === "number") return "";
+  return readableValue(entry, depth + 1);
 }
 
 /*
@@ -2101,7 +2112,16 @@ export function actionSummary(args: unknown): {
     const words = wordsOf(key);
     // A message's timestamp (`message_ts`) says which message, not what it says.
     const which = words.at(-1) === "ts" || words.at(-1) === "timestamp";
-    if (!which && words.some((word) => MESSAGE_WORDS.has(word)))
+    /*
+     * ONLY WORDS ARE THE MESSAGE. A flag or a number named for text (Gmail's `is_html: false`) is a
+     * setting, read on its own labelled row: FOUND ON STAGING 349 (1 Jan 2027), a draft's card showed
+     * a bare "No" under its body.
+     */
+    if (
+      !which &&
+      words.some((word) => MESSAGE_WORDS.has(word)) &&
+      carriesWords(value, key, 0)
+    )
       messages.push(plainText(line.value));
     else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
     else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);
@@ -2165,6 +2185,7 @@ export function approvalItemOf(
 const ACRONYMS: Record<string, string> = {
   url: "URL",
   id: "ID",
+  html: "HTML",
   // Slack names a message by its timestamp (`ts`, `thread_ts`): it is the message a person picks.
   ts: "message",
 };

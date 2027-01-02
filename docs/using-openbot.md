@@ -3418,7 +3418,9 @@ the place of what you're looking at: the count goes up, and the new one waits af
 again and the dock shows what it showed last, unless it was something from elsewhere and the chat itself asked you
 something: that comes first.
 
-A question or an approval is drawn once. While it waits in the dock, its place in the conversation shows only what
+An approval shows where the action goes and what it's called on labelled lines, the words it would write
+under them, and each of its settings on a line of its own with its name ("Include signature: No"), never a
+bare "Yes" or "No". A question or an approval is drawn once. While it waits in the dock, its place in the conversation shows only what
 it asks, marked as waiting, with **Review request**, which brings it up in the dock; you answer it there. A task's
 note that waits on you reads "Waits for your answer to:" and the question, once.
 

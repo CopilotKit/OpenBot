@@ -17,8 +17,8 @@ import {
   approvalPhrase,
   formatDateTime,
   settingsAsk,
-  shareWords,
   appName as sharedAppName,
+  shareWords,
 } from "./shared-copy/tool-name";
 
 /** What an approval is about, as the API sends it. Only what is read here. */
@@ -427,6 +427,7 @@ function internalArg(key: string): boolean {
 const ACRONYMS: Record<string, string> = {
   url: "URL",
   id: "ID",
+  html: "HTML",
   ts: "message",
 };
 
@@ -524,11 +525,20 @@ function readableValue(value: unknown, depth = 0): string {
       return settingLines(value as Record<string, unknown>, depth).join("\n");
     return Object.entries(value)
       .filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key))
-      .map(([, entry]) => readableValue(entry, depth + 1))
+      .map(([, entry]) => amongWords(entry, depth))
       .filter(Boolean)
       .join("\n");
   }
   return "";
+}
+
+/**
+ * One part of a structure read as its words: its text, never a bare yes, no or number, which shapes the
+ * message and says nothing without its name (staging 349). A copy of `amongWords` in shared/tool-name.ts.
+ */
+function amongWords(entry: unknown, depth: number): string {
+  if (typeof entry === "boolean" || typeof entry === "number") return "";
+  return readableValue(entry, depth + 1);
 }
 
 function carriesWords(

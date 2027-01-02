@@ -21,6 +21,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { type ReactNode, useState } from "react";
+import { ActionDetails } from "@/components/approvals/action-details";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { ChoiceCard } from "@/components/gallery/decisions";
 import { InboxRow } from "@/components/inbox/row";
@@ -451,4 +452,69 @@ test("a follow-up that waits on a question names the question once, from the ser
   expect(text).toContain(`Waits for your answer to: ${QUESTION}`);
   expect(text).not.toContain("Waiting for your answer");
   await act(() => settleReactWork());
+});
+
+/*
+ * FOUND ON STAGING 349 (1 Jan 2027): a Gmail draft's approval showed a bare "No" under its body. Its
+ * `is_html: false` is named for text, so it was taken for part of the message. What the card shows as
+ * the message is words only; a flag is a labelled row; and nothing in a message's structure is drawn as
+ * a bare yes, no or number. The arguments are Gmail's create-draft call as the Bot sent it there.
+ */
+test("an approval's message shows only words: no bare yes, no or number under it, and every flag on a labelled row", () => {
+  const view = render(
+    <ActionDetails
+      args={{
+        recipient_email: "proof-yes2@example.com",
+        subject: "Proof yes2",
+        body: "Hello, proof note.",
+        is_html: false,
+        include_signature: false,
+      }}
+    />,
+  );
+  const message = view.getByText("Hello, proof note.");
+  expect(message.textContent).toBe("Hello, proof note.");
+  const details = view.container.querySelector("[data-slot='action-details']");
+  const rows = [...(details?.querySelectorAll("dl > div") ?? [])].map((row) => [
+    row.querySelector("dt")?.textContent,
+    row.querySelector("dd")?.textContent,
+  ]);
+  expect(rows).toContainEqual(["Is HTML", "No"]);
+  expect(rows).toContainEqual(["Include signature", "No"]);
+  // Nothing outside a labelled row reads as a bare value.
+  const unlabelled = [...(details?.querySelectorAll("*") ?? [])].filter(
+    (node) =>
+      node.children.length === 0 &&
+      !node.closest("dl") &&
+      /^(Yes|No|true|false|null|\d+)$/.test(node.textContent?.trim() ?? ""),
+  );
+  expect(unlabelled).toEqual([]);
+  cleanup();
+
+  // A message sent as a structure (Slack's blocks): its words, never its flags and numbers bare.
+  const blocks = render(
+    <ActionDetails
+      args={{
+        channel: "#sales",
+        blocks: [
+          {
+            type: "rich_text",
+            elements: [
+              {
+                type: "rich_text_list",
+                indent: 0,
+                border: 0,
+                elements: [{ type: "text", text: "EMEA first" }],
+              },
+            ],
+            unfurl: false,
+          },
+        ],
+      }}
+    />,
+  );
+  const said = blocks.container.querySelector("[data-slot='action-details']");
+  expect(said?.textContent).toContain("EMEA first");
+  expect(said?.textContent).not.toMatch(/EMEA first\s*(No|0)/);
+  expect(said?.textContent).not.toMatch(/\n(No|0)\n?$/);
 });

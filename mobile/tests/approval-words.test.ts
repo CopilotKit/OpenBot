@@ -35,14 +35,14 @@ import {
   approvalAsk,
   approvalCaption,
   approvalCard,
-  approvalShareText,
-  isShare,
   approvalChange,
   approvalChoices,
   approvalDetails,
+  approvalShareText,
   approvalTitle,
   decisionDescription,
   decisionLabel,
+  isShare,
   offersStandingRule,
   ruleTitle,
   sharedApprovalChoices,
@@ -725,6 +725,54 @@ test("another action's arguments read as labelled lines, as on the web", () => {
   ];
   for (const each of args)
     expect(approvalDetails(each)).toEqual(webApprovalDetails(each));
+});
+
+/*
+ * FOUND ON STAGING 349 (1 Jan 2027): a Gmail draft's card showed a bare "No" under its body. A flag is a
+ * labelled line, and a message's structure reads as its words, never its flags or numbers bare; the phone
+ * as the web (app/tests/request-one-state.test.tsx holds the web card).
+ */
+test("no card line carries a bare yes, no or number: a flag is labelled, and a message's words come without its flags", () => {
+  const draft = {
+    recipient_email: "proof-yes2@example.com",
+    subject: "Proof yes2",
+    body: "Hello, proof note.",
+    is_html: false,
+    include_signature: false,
+  };
+  const slack = {
+    channel: "#sales",
+    blocks: [
+      {
+        type: "rich_text",
+        elements: [
+          {
+            type: "rich_text_list",
+            indent: 0,
+            border: 0,
+            elements: [{ type: "text", text: "EMEA first" }],
+          },
+        ],
+        unfurl: false,
+      },
+    ],
+  };
+  for (const each of [draft, slack]) {
+    const lines = approvalDetails(each);
+    expect(lines).toEqual(webApprovalDetails(each));
+    // A value of several lines is words: none of its lines is a bare value without its label.
+    for (const line of lines.filter((one) => one.value.includes("\n")))
+      for (const part of line.value.split("\n"))
+        expect(part.trim()).not.toMatch(/^(Yes|No|true|false|null|\d+)$/);
+  }
+  expect(approvalDetails(draft)).toContainEqual({
+    label: "Is HTML",
+    value: "No",
+  });
+  expect(approvalDetails(slack)).toContainEqual({
+    label: "Blocks",
+    value: "EMEA first",
+  });
 });
 
 /*
