@@ -564,9 +564,22 @@ export function channelSearchInfiniteQueryOptions(
   });
 }
 
+/**
+ * How long a conversation's own read stands for every part of a screen that shows it: read once as
+ * a screen opens, not once by each of the dozen parts that mount. The socket keeps it current after
+ * that (`use-channel-events.ts`), a reconnect reads it again, and so does every change made here.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read it 14 to 16 times in its
+ * first three seconds, one read for each part that showed it, with no time set for it to stand.
+ * TanStack Query reads again each time a part mounts unless a time is set (its "important
+ * defaults"), and sets that time as the way to stop it.
+ */
+export const CONVERSATION_FRESH_MS = 30_000;
+
 export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
+    staleTime: CONVERSATION_FRESH_MS,
     queryFn: async (): Promise<AgentChannel> =>
       channelOf(
         (

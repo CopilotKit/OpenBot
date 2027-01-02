@@ -25,16 +25,17 @@ import {
   SUSPENDED_NOW,
   suspendedHere,
 } from "@/lib/auth/held-out";
+import { withCancellationNoted } from "@/lib/cancelled-reads";
 import {
   askWhetherOpenBotAnswers,
   deploymentKeys,
+  deploymentMayHaveChanged,
 } from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
   queryRetryDelayMs,
   retryWhileConnectionLost,
 } from "@/lib/desktop/connection-lost";
-import { withCancellationNoted } from "@/lib/cancelled-reads";
 import { askAgainAfterMs, tooManyRequests } from "@/lib/load-failure";
 import {
   currentOrganizationId,
@@ -497,6 +498,12 @@ export const queryClient = new OpenBotQueryClient({
 });
 
 holdReadsWhileConnectionLost(queryClient, askWhetherOpenBotAnswers);
+
+// An answer read again because it changed never joins a read of the deployment begun before it did.
+queryClient.getQueryCache().subscribe((event) => {
+  if (event.type === "updated" && event.action.type === "invalidate")
+    deploymentMayHaveChanged();
+});
 
 /**
  * The client on the page, where TanStack Query's devtools extension looks for it

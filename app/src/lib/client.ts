@@ -202,26 +202,43 @@ function answeredByAPage(response: Response): boolean {
  * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
  * in the order it was asked, rather than going out.
  *
- * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default), and
- * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
- * skills on the home page, every team on a list) used to send them all together: in an organization
+ * WHY. OpenBot answers a person's requests only so many at once, and refuses one more with a 429.
+ * A screen that asks one request per item it shows (every Bot's skills on the home page, every team
+ * on a list) used to send them all together: in an organization
  * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
  * page to 6 connections per server, which held such a burst for us; over HTTP/2 a page may have a
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
- * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
- * 6 things at once, and at 6 the rest waited a whole round trip before going out.
+ * WHY 6. So one page alone is never refused, and a second tab or OpenBot Desktop beside it still
+ * fits. The browsers' own number over HTTP/1.1 (Chrome queues a request while "there are already six
+ * TCP connections open for this origin": its DevTools network reference). A safety net only: a
+ * screen keeps well under it by asking each thing once.
+ *
+ * FOUND ON STAGING (build 332, 1 Jan 2027): at 12 a person with two tabs was refused on their
+ * tasks, their requests and their conversations ("Try again in a second"). A screen opening now
+ * asks for far fewer things at once (each read once, however many parts show it), so the round trip
+ * a seventh waits is rare.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
  */
-export const REQUESTS_AT_ONCE = 12;
+export const REQUESTS_AT_ONCE = 6;
+
+/**
+ * The most of the page's {@link REQUESTS_AT_ONCE} places that requests sending a file may hold.
+ *
+ * WHY. A place is held until the answer's headers arrive, and a file's answer comes only once the
+ * whole file has gone out: on a slow connection, a few uploads held every place for minutes, and no
+ * read could start (the chat, the list, a Bot's answer waited behind them). At most half of the
+ * places go to files; the rest are always there for everything else.
+ */
+export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
 
 let inFlight = pLimit(REQUESTS_AT_ONCE);
+let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 
 /**
  * Every place free again, as on a page just loaded: what is in flight goes on, uncounted, and what
@@ -232,6 +249,28 @@ let inFlight = pLimit(REQUESTS_AT_ONCE);
 export function freeEveryPlace(): void {
   inFlight.clearQueue();
   inFlight = pLimit(REQUESTS_AT_ONCE);
+  uploadsInFlight.clearQueue();
+  uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
+}
+
+/** `send` through `limit`, failing at once, unsent, when its caller gives up while it waits. */
+function within<T>(
+  limit: () => ReturnType<typeof pLimit>,
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) return limit()(send);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const gaveUp = () => reject(signal.reason);
+    signal.addEventListener("abort", gaveUp, { once: true });
+    limit()(async () => {
+      if (signal.aborted) throw signal.reason;
+      return send();
+    })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", gaveUp));
+  });
 }
 
 /**
@@ -246,18 +285,29 @@ export function whenFree<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
 ): Promise<T> {
-  if (!signal) return inFlight(send);
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const gaveUp = () => reject(signal.reason);
-    signal.addEventListener("abort", gaveUp, { once: true });
-    inFlight(async () => {
-      if (signal.aborted) throw signal.reason;
-      return send();
-    })
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", gaveUp));
-  });
+  return within(() => inFlight, send, signal);
+}
+
+/** `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}). */
+function whenFreeForFile<T>(
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  return within(
+    () => uploadsInFlight,
+    () => whenFree(send, signal),
+    signal,
+  );
+}
+
+/** Whether a request sends a file: a body that isn't JSON's text, or one whose progress is followed. */
+function sendsFile(init: RequestInit, onUploadProgress?: UploadProgress) {
+  return (
+    onUploadProgress !== undefined ||
+    (init.body !== undefined &&
+      init.body !== null &&
+      typeof init.body !== "string")
+  );
 }
 
 /** How many bytes of a request's body have gone out so far. */
@@ -362,8 +412,14 @@ async function attempt(
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
     };
-    // One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`).
-    response = await whenFree(() => {
+    /*
+     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`);
+     * a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
+     */
+    const place = sendsFile(init, onUploadProgress)
+      ? whenFreeForFile
+      : whenFree;
+    response = await place(() => {
       watch = watchRequest(path, init.method);
       return onUploadProgress
         ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)

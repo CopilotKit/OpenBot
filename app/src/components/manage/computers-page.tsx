@@ -228,7 +228,8 @@ export function ComputersPage({
     ownCopies.data?.available === true &&
     computer.computer !== ownCopies.data.computer &&
     !isOwnBrowser(computer);
-  const hostAccess = useQuery(hostAccessQueryOptions());
+  // It draws what OpenBot Desktop is still asking: a new ask shows at once.
+  const hostAccess = useQuery(hostAccessQueryOptions({ showsAsks: true }));
   const hosted =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
   // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
