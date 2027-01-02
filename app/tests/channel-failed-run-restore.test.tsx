@@ -24,7 +24,7 @@ import {
   type RefusedTurn,
 } from "@/lib/channels/queries";
 import { NOT_SENT_AGAIN } from "@/lib/channels/unsent";
-import { unsentReason } from "@/lib/channels/unsent-record";
+import { sendStallPeriod, unsentReason } from "@/lib/channels/unsent-record";
 import { ClientError, NoAnswerError } from "@/lib/client";
 import { reportCopilotError } from "@/lib/copilot/provider";
 import {
@@ -2587,6 +2587,52 @@ test("a message the runtime client turns down before it leaves is said as not se
   expect(record?.message).toBe("run_never_started: agent_run_failed");
   expect(JSON.stringify(record)).not.toContain("Summarise my inbox");
 });
+
+/*
+ * SEEN IN REAL USE: a subthread's message was drawn as sent and its run never started;
+ * nothing failed, the person reloaded, and the next page could only say it had been lost. A send
+ * whose run has not started a while on is recorded while it waits, once, by the step it stands at,
+ * and a send whose run starts is never recorded.
+ */
+test("a send whose run never starts is recorded while it waits, by its step, and one that starts is not", async () => {
+  const stallAfter = sendStallPeriod.ms;
+  const quietAfter = quietRunPeriod.ms;
+  sendStallPeriod.ms = 300;
+  quietRunPeriod.ms = 1_000;
+  const stalls = () =>
+    appErrors
+      .filter(
+        (report) =>
+          report.source === "message_not_sent" &&
+          report.message?.startsWith("stalled") === true,
+      )
+      .map((report) => report.message);
+  try {
+    // Started at once: never recorded (it would be, 300 ms on, long before the second send's).
+    plans = [
+      { kind: "answers", text: "Three unread, none urgent." },
+      { kind: "silent" },
+    ];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    await live.findByText("Three unread, none urgent.");
+
+    // Taken, and never heard starting: recorded while it waits, by its step.
+    await send(live, "And my calendar");
+    await waitFor(() => expect(stalls()).toEqual(["stalled: run_sent"]));
+    expect(JSON.stringify(appErrors)).not.toContain("calendar");
+    // The turn ends once the server has no run (`quiet-run.ts`), and the stall is still said once.
+    await waitFor(
+      () =>
+        expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+      { timeout: 15_000 },
+    );
+    expect(stalls()).toEqual(["stalled: run_sent"]);
+  } finally {
+    sendStallPeriod.ms = stallAfter;
+    quietRunPeriod.ms = quietAfter;
+  }
+}, 20_000);
 
 /*
  * THE SAME RULE FOR ANY STEP OF A SEND, on the errors a send really fails with: one OpenBot never

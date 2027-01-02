@@ -2,13 +2,21 @@ import {
   type SwapGate,
   swapAnswered,
   swapGate,
+  swapPainted,
   swapPressed,
+  swapPressForgotten,
   swapRefuses,
   swapSettlesIn,
   swapShows,
   swapTurned,
 } from "@openbot/shared/swap-press";
 import { useEffect, useMemo, useReducer, useRef } from "react";
+import { keptByThePage } from "@/lib/page-memory";
+
+export { PANEL_SPOT, SEND_SPOT } from "@openbot/shared/swap-press";
+
+// The last press in each place is the page's: a page just loaded has none (lib/page-memory.ts).
+keptByThePage(swapPressForgotten);
 
 /**
  * ONE PRESS OF A CONTROL THAT TURNS INTO ITS OPPOSITE IN PLACE: the web app's hold on the rule in
@@ -20,7 +28,9 @@ import { useEffect, useMemo, useReducer, useRef } from "react";
  * second. `pending` is a press going elsewhere that this control waits on too (the computer's one
  * wheel, pressed from the panel, a card or the full-size view). A press that goes some other way (a
  * form's submit button) is told to the gate with `pressed`. Either way the control is busy: disabled,
- * yet still holding focus, and `aria-busy`.
+ * yet still holding focus, and `aria-busy`. Controls that take turns in one place name it (`place`):
+ * one drawn, or turned, within a second of a press there appeared under that press, and ignores a
+ * press for a second too. A control elsewhere is not touched by it.
  *
  * Spread `button` on the Button. `disabled` there is the control's own reason to be off (nothing to
  * take, someone else holds it), drawn as any disabled button is; busy and settling keep the button's
@@ -50,9 +60,16 @@ export function useSwapPress(
     disabled?: boolean;
     /** When a press made elsewhere last turned what this control stands for (the wheel's `turnedAt`). */
     turnedAt?: number | null;
+    /** The place it takes turns in with other controls (`SEND_SPOT`); absent, it has its own. */
+    place?: string;
   } = {},
 ): SwapPress {
-  const gate = useRef<SwapGate>(swapGate(action));
+  const now = Date.now();
+  /*
+   * A control drawn for the first time within a second of a press in its place appeared under that
+   * press (Stop the Bot in the box a new subthread's screen draws after Send), so it settles.
+   */
+  const gate = useRef<SwapGate>(swapGate(action, now, options.place ?? null));
   // A press going elsewhere when last drawn: what it turned the control into settles too.
   const pendingBefore = useRef(false);
   /*
@@ -60,7 +77,6 @@ export function useSwapPress(
    * it lands, never a render later. The same action again changes nothing, so drawing twice is safe.
    * A control drawn only now, in a screen the press opened, settles from the turn as well.
    */
-  const now = Date.now();
   gate.current = swapTurned(
     swapShows(
       gate.current,
@@ -75,6 +91,31 @@ export function useSwapPress(
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const live = useRef(options);
   live.current = options;
+
+  /*
+   * The second counts from the frame that shows what the control settles into: stamped once that frame
+   * is painted (the frame after the one the change is drawn in), so a press just under a second after
+   * the person could see it always misses. Once per turn: the stamp itself is never stamped again.
+   */
+  const drawnSince = gate.current.since;
+  const stamped = useRef<number | null>(null);
+  useEffect(() => {
+    if (drawnSince === null || drawnSince === stamped.current) return;
+    let next = 0;
+    const first = requestAnimationFrame(() => {
+      next = requestAnimationFrame(() => {
+        const painted = swapPainted(gate.current, Date.now());
+        if (painted === gate.current) return;
+        gate.current = painted;
+        stamped.current = painted.since;
+        redraw();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(next);
+    };
+  }, [drawnSince]);
 
   const settling = swapSettlesIn(gate.current, Date.now());
   // Drawn again when the settling ends, so the control reads as ready once it takes a press.

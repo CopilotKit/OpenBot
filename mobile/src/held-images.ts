@@ -100,6 +100,11 @@ export function showImageWords(host: string | undefined): string {
   return host ? `Show image from ${host}` : "Show image";
 }
 
+/** What a held picture's tile says it shows: the Bot's words for it, else the web app's plain stand-in. */
+export function heldImageLabel(alt: string): string {
+  return alt.trim() || "A picture from the web";
+}
+
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",

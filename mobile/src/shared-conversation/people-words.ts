@@ -69,7 +69,7 @@ export function removeBotConfirmation(name: string): Confirmation {
   };
 }
 
-/** Before handing it over, the web app's question (app/src/components/shared-people/shared-people-panel.tsx). */
+/** Before handing it over, the web app's question (app/src/components/shared-conversation/people-panel.tsx). */
 export function makeOwnerConfirmation(name: string): Confirmation {
   return {
     title: `Make ${name} the owner?`,

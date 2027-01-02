@@ -1,10 +1,11 @@
 /**
  * A run nobody was watching, paused at its step or spending limit to ask the person whether to go on
  * (`openbot_run_paused`): what its card says. The web app's words (app/src/lib/copilot/run-paused-words.ts),
- * which `tests/run-paused-words.test.ts` holds this copy to.
+ * which `tests/run-paused-words.test.ts` holds this copy to. The call's name is shared/run-paused.ts's own, in its
+ * copy.
  */
 
-export const RUN_PAUSED_TOOL = "openbot_run_paused";
+export { RUN_PAUSED_TOOL } from "./shared-copy/run-paused";
 
 export type PauseVerdict = "progressing" | "found" | "looping";
 export type PauseChoice = "keep_going" | "stop";

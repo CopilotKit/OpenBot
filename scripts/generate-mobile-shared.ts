@@ -37,7 +37,9 @@
  *   approval asks to do, and `shareWords`, what a request to share something private says under it, so the phone's
  *   card title and body are the web's. The phone named the rest from a copy of its own, which read a share to
  *   another person's Bot as "share private information on handoff:1Mt7…" over "Audience", "Recipients" and
- *   "Preview" (dogfooding, 18 Dec 2026).
+ *   "Preview" (dogfooding, 18 Dec 2026); and `TIME_ZONE_HEADER` (shared/person-time-zone.ts) and `CAPABILITIES_HEADER`
+ *   (shared/client-capabilities.ts), the headers every request names the phone's zone and what it understands in, so
+ *   the phone names them as the server reads them, never from a copy of its own.
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -61,6 +63,11 @@
  * - asked-order.ts: shared/asked-order.ts, word for word: the one order of what a person's Bots ask them, so the
  *   phone's dock and Inbox list a step's requests in the order the Bot asked them, as the web app's do. dock-order.ts
  *   imports it, copied beside it.
+ * - assistant-import.ts: shared/assistant-import.ts, word for word, so an import from another assistant is still
+ *   going, asked about again on the same pace, and carried on from the same parts on the phone as in the web app. Each
+ *   app kept its own copy of these rules, which nothing held to the other's.
+ * - approval-rule-words.ts: shared/approval-rule-words.ts, word for word, so what an approval rule does ("Ask before
+ *   taking action") reads on the phone's rules screen as on the web app's. Each app kept its own copy of the list.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
  *   Show button read on the phone as on the web app's phone Bots list.
  * - bot-templates.ts and bot-templates/*.ts: shared/bot-templates.ts and its folder, word for word, so New Bot's
@@ -70,6 +77,9 @@
  * - bot-text.ts: shared/bot-text.ts, word for word, so a Bot's name, title, what it does and instructions are held
  *   on the phone to the server's limits, counted as the server counts them, in the web app's words. The phone kept
  *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
+ * - company-sign-in-words.ts: shared/company-sign-in-words.ts, word for word, so the buttons that link a company
+ *   account read on the phone as in the web app ("Link your company account", "Link through acme.com"). Each app kept
+ *   its own copy of these words.
  * - conversation-actions.ts: shared/conversation-actions.ts, word for word, so a subthread's Rename, Move to… and
  *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
  * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
@@ -86,6 +96,8 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - held-for.ts: shared/held-for.ts, word for word, so a send the server held for a request it waits on is read as
+ *   held on the phone exactly when the web app reads it so. Each app kept its own copy of the rule.
  * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
  *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
  *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
@@ -129,8 +141,14 @@
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
  * - plan-meter-words.ts: shared/plan-meter-words.ts, word for word, so the phone's plan chip on Home counts the free
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
+ * - plan-trial.ts: shared/plan-trial.ts, word for word, so the phone's plan chip says the trial is ending, or ended,
+ *   exactly when the web app's message box and Plan row do. The phone kept its own copy of the rule.
+ * - run-paused.ts: shared/run-paused.ts, word for word, so the call a paused run ends on is named on the phone by the
+ *   one declaration the server, the web app and every chat surface read, never a second spelling of its own.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - scroll-edges.ts: shared/scroll-edges.ts, word for word, so the phone's dock fades an edge with more beyond it
+ *   exactly where the web app's box does. The phone kept its own copy of the rule.
  * - search-covers.ts: shared/search-covers.ts, word for word, so the phone's Subthreads and Bots searches cover what
  *   every search in the web app covers (a Bot by name, its main chat, every subthread) in the same groups. The
  *   phone's Subthreads search dropped a Bot's main chat, which a search on the phone had always found (1 Jan 2027).
@@ -170,7 +188,7 @@ const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts, shared/desktop-step.ts and shared/client-capabilities.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -185,8 +203,10 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
+  "approval-rule-words.ts",
   "approval-settings-words.ts",
   "asked-order.ts",
+  "assistant-import.ts",
   "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",
@@ -197,6 +217,7 @@ export const COPIED = [
   "bot-templates/plan-my-day.ts",
   "bot-templates/status-update.ts",
   "bot-text.ts",
+  "company-sign-in-words.ts",
   "conversation-actions.ts",
   "conversation-names.ts",
   "conversation-state.ts",
@@ -205,6 +226,7 @@ export const COPIED = [
   "dock-order.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
+  "held-for.ts",
   "home-recipient.ts",
   "job-end.ts",
   "job-end-words.ts",
@@ -222,8 +244,11 @@ export const COPIED = [
   "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
+  "plan-trial.ts",
   "reply-model.ts",
   "retry-wait.ts",
+  "run-paused.ts",
+  "scroll-edges.ts",
   "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",
@@ -327,7 +352,8 @@ const TOOL_NAME_ENTRY = [
   'export { readLiveCheckIn } from "../../../shared/live-check-in";',
   'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
   'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
-  'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
+  'export { deviceTimeZone, deviceZoneDiffers, TIME_ZONE_HEADER, zoneName } from "../../../shared/person-time-zone";',
+  'export { CAPABILITIES_HEADER } from "../../../shared/client-capabilities";',
   'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
   'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
   'export { latestSteers, readTaskReport, supersededAcknowledgements, TOLD_IT } from "../../../shared/orchestration";',

@@ -11,7 +11,11 @@ import {
   desktopConnectionQueryOptions,
   desktopKeys,
 } from "./queries";
-import { openbotUnreachable, subscribeReachability } from "./reachability";
+import {
+  openbotUnreachable,
+  setReachabilityCheck,
+  subscribeReachability,
+} from "./reachability";
 import { desktopShell } from "./shell";
 
 /**
@@ -235,6 +239,8 @@ export function holdReadsWhileConnectionLost(
   askWhetherOpenBotAnswers: () => Promise<void> = async () => undefined,
 ): void {
   client.setQueryDefaults(desktopKeys.all, { networkMode: "always" });
+  // A request with no answer asks this before the line shows (`reachability.ts` `noteNoAnswer`).
+  setReachabilityCheck(askWhetherOpenBotAnswers);
   if (desktopShell() !== null)
     void client.prefetchQuery(desktopConnectionQueryOptions());
 
@@ -277,7 +283,19 @@ export function holdReadsWhileConnectionLost(
       lost = connectionLost(client);
       setOnline(!lost && !browserOffline());
       if (lost && !was) {
-        void client.resetQueries({ predicate: failed });
+        /*
+         * Asked again now, which waits for OpenBot (the client is offline): a read with nothing to
+         * show waits as it does while loading, its failure put away, and one with an answer keeps
+         * it on screen. Never reset: that drops what a read holds and that it was ever settled, so
+         * every list gated on it (lib/settled-read.ts) emptied under the line. SEEN ON STAGING:
+         * the Bot rail, the Subthreads and the Routines lists went blank while one read failed.
+         */
+        void client
+          .refetchQueries(
+            { predicate: failed, type: "active" },
+            { cancelRefetch: false },
+          )
+          .catch(() => undefined);
         checkLater();
       }
       if (!lost && was) {
