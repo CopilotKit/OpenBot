@@ -4865,7 +4865,11 @@ export function ChannelChat({
       try {
         await whileObserved(target, () =>
           // The versions it answers ride beside the answers, so the server takes them for those only.
-          startRun(copilotkit, { agent: target, resume, forwardedProps }, askedIn),
+          startRun(
+            copilotkit,
+            { agent: target, resume, forwardedProps },
+            askedIn,
+          ),
         );
       } finally {
         watching.unsubscribe();

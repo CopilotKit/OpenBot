@@ -566,9 +566,10 @@ test("a host that switches people without a page load never shows the next one w
   // Ann signs out of the host and Ben signs in to it; the page stays. Her OpenBot session ends.
   hostPerson = "ben";
   session = null;
-  // The next read of who is signed in is refused, renews with the host's assertion (lib/client.ts),
-  // and answers whoever that names now.
+  // The next read of who is signed in is refused and renews with the host's assertion (lib/client.ts),
+  // which is Ben's now: not sent again as him, and the refusal sends the page through the gate.
   await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
   expect(signedInNow()).toBe("person-ben");
 
   const sent: string[] = [];
@@ -626,6 +627,7 @@ test("a host that switches people without a page load forgets what the page kept
   hostPerson = "ben";
   session = null;
   await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
   expect(signedInNow()).toBe("person-ben");
 
   // Ben's bug report carries nothing of Ann's.

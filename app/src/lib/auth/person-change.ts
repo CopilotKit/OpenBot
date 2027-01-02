@@ -77,7 +77,8 @@ export async function forgetThePerson(
   clearOnboardingAttempts();
   clearSkin();
   if (leaving) queryClient.removeQueries();
-  else void queryClient.resetQueries();
+  // Never inside the cache's own notice of an answer (`answered`): the reset starts reads of its own.
+  else queueMicrotask(() => void queryClient.resetQueries());
   // And what this browser keeps for them: the lists and their conversations' copies.
   await forgetPersistedReads();
   if (replaced !== undefined) await forgetDeviceCopiesOf(replaced);
@@ -103,8 +104,11 @@ appQueryClient.getQueryCache().subscribe((event) => {
   if (event.type !== "updated" || event.action.type !== "success") return;
   const id = (event.query.state.data as AuthenticatedUser | null | undefined)
     ?.id;
-  // After the answer is in: the reset it may start must not run inside the cache's own notice.
-  if (id) queueMicrotask(() => answered(id, appQueryClient));
+  /*
+   * As the answer is heard, so nothing kept for the next person in the same moment (a queue, a draft)
+   * is forgotten after it; only the reset of the cached answers waits (`forgetThePerson`).
+   */
+  if (id) answered(id, appQueryClient);
 });
 
 /**
