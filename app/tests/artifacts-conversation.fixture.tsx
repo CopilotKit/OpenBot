@@ -17,7 +17,7 @@ import {
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
-import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/panel-title";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
