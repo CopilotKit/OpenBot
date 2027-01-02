@@ -19,7 +19,7 @@ import {
   stepsUnderWay,
   type TranscriptItem,
   useAppName,
-  useReportsDesktopActivity,
+  useReportsComputerActivity,
   WorkAppIcons,
   WorkingNow,
   WorkStepIcons,
@@ -371,11 +371,11 @@ function WorkLine({
   // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
   const app = onlyApp(work.rows.map((row) => row.item));
   /*
-   * A WINDOWS COMPUTER'S STEP UNDER WAY OPENS THE COMPUTER PANEL FROM HERE, the line, as its row did
-   * when the rows were drawn while the turn ran. They are drawn once the line is opened now, so the
-   * line says it for them, folded or not (`useReportsDesktopActivity`).
+   * A COMPUTER STEP UNDER WAY IS SAID FROM HERE, the line, as its row did when the rows were drawn
+   * while the turn ran. They are drawn once the line is opened now, so the line says it for them,
+   * folded or not (`useReportsComputerActivity`).
    */
-  useReportsDesktopActivity(
+  useReportsComputerActivity(
     running
       ? work.rows.flatMap(({ item }) =>
           item.kind === "tools"

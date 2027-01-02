@@ -363,7 +363,7 @@ import {
   type TranscriptItem,
   useAppName,
   useDrawnTool,
-  useReportsDesktopActivity,
+  useReportsComputerActivity,
   type Waiting,
 } from "./tool-activity";
 import {
@@ -3622,7 +3622,7 @@ export const ToolRow = memo(function ToolRow({
 }: ToolRowProps) {
   const [only] = steps;
   const isDrawn = useDrawnTool();
-  useReportsDesktopActivity(steps, active);
+  useReportsComputerActivity(steps, active);
   /*
    * A ROW THAT THROWS IS ITS CALLS' PLAIN LINES, not the conversation's error screen. Only a lone
    * call's own card had a boundary, and a lone call on an app became a step row (`drawnAsSteps`), so

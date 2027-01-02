@@ -8,6 +8,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { VisibleChatItem } from "@/components/channels/chat-messages";
+import { useReportsComputerActivity } from "@/components/channels/tool-activity";
 import { ComputerPanelButton } from "@/components/computer/redesign-computer";
 import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import {
@@ -15,6 +17,7 @@ import {
   SidePanelProvider,
 } from "@/components/redesign-shell/side-panel/side-panel";
 import type { ComputerStatus } from "@/lib/api/generated/model";
+import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { reportComputerActivity } from "@/lib/copilot/computer-activity";
 import {
   type DeploymentCapabilities,
@@ -37,6 +40,8 @@ import { settleReactWork } from "./settle-react-work";
  *   timer to run out (it used to stay on ten seconds after Stop, its own timer's);
  * - a run this browser isn't making (a job, a routine, another tab): the server's hint at the run's first step
  *   lights the dot with the panel closed (it never lit), and its hint at the end clears it;
+ * - a chat opened while a run is already on the computer: the running step in the turn it loaded lights the dot,
+ *   with the panel closed and no read;
  * - a Bot between steps: a hint that finds the computer still in use keeps the dot.
  *
  * Opening the chat reads nothing for the dot: the status is read only after a hint or the Bot's own call, so a cold
@@ -129,8 +134,35 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/**
+ * The turn on screen as a chat opened mid-run loads it: the Bot's computer step still running (no result yet),
+ * said the way the transcript's row says it (`useReportsComputerActivity`).
+ */
+function TurnOnScreen({ steps }: { steps: readonly VisibleChatItem[] }) {
+  useActiveBot("ops");
+  useReportsComputerActivity(
+    steps.filter((step) => step.kind === "tool"),
+    true,
+  );
+  return null;
+}
+
+/** A browser step the Bot is taking on its computer, under way. */
+const RUNNING_STEP = {
+  kind: "tool",
+  id: "call_navigate",
+  toolCall: {
+    id: "call_navigate",
+    type: "function",
+    function: {
+      name: "computer_navigate",
+      arguments: JSON.stringify({ url: "https://example.com" }),
+    },
+  },
+} satisfies VisibleChatItem;
+
 /** The conversation heading's Computer button, in the new design's frame, on a server that sends `computers` hints. */
-async function drawButton() {
+async function drawButton(turn?: readonly VisibleChatItem[]) {
   noteKindsSent(["computers"]);
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
@@ -145,12 +177,15 @@ async function drawButton() {
   } satisfies DeploymentCapabilities);
   const root = createRootRoute({
     component: () => (
-      <ShellProvider>
-        <SidePanelProvider>
-          <ComputerPanelButton botId="ops" name="Operations" />
-          <SidePanelHost />
-        </SidePanelProvider>
-      </ShellProvider>
+      <ActiveBotProvider>
+        <ShellProvider>
+          <SidePanelProvider>
+            <ComputerPanelButton botId="ops" name="Operations" />
+            <SidePanelHost />
+            {turn ? <TurnOnScreen steps={turn} /> : null}
+          </SidePanelProvider>
+        </ShellProvider>
+      </ActiveBotProvider>
     ),
   });
   const router = createRouter({
@@ -195,6 +230,7 @@ test("a run this browser drives: its call lights the dot, and Stop clears it on 
     reportComputerActivity("ops");
   });
   await view.findByRole("img", IN_USE);
+  expect(statusReads).toBe(0);
 
   // The person presses Stop: the server writes the run's end and says the computer changed.
   activity = "idle";
@@ -218,6 +254,22 @@ test("a run this browser isn't making: the dot shows at the run's first step, wi
   activity = "idle";
   computersHint();
   await waitFor(() => expect(view.queryByRole("img", IN_USE)).toBeNull());
+});
+
+test("a chat opened while a run is already on the computer: the dot shows with the panel closed, from the turn it loaded, with no read", async () => {
+  activity = "working";
+  const view = await drawButton([RUNNING_STEP]);
+  await view.findByRole("img", IN_USE);
+  await settleReactWork();
+  // Said from the running step the chat already loaded: no read of the status of its own.
+  expect(statusReads).toBe(0);
+  expect(view.getByRole("img", IN_USE)).toBeTruthy();
+
+  // The run ends: the server's hint reads the status once, and the dot goes.
+  activity = "idle";
+  computersHint();
+  await waitFor(() => expect(view.queryByRole("img", IN_USE)).toBeNull());
+  expect(statusReads).toBe(1);
 });
 
 test("a Bot between steps: a hint that finds the computer still in use keeps the dot", async () => {

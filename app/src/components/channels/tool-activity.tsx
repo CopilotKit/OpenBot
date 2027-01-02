@@ -2115,25 +2115,34 @@ export function StepOutput({
 }
 
 /**
- * A Windows computer's step (desktop_*) runs on the server, so nothing in this browser reports it the way a
- * browser computer's call does (`callComputer`). Said here, while it runs in the newest turn, so the
- * conversation opens the computer panel on it as it does for the browser.
+ * A step on the Bot's computer that is running in the newest turn, said as the computer's activity, so the
+ * Computer button's In use dot shows it (`useComputerInUse`).
+ *
+ * Only the browser that makes a browser computer's call reports it (`callComputer`). A Windows computer's
+ * step (desktop_*) runs on the server, and a chat opened while a run is already on the computer (a job, a
+ * routine, another tab) made none of its calls. Each of these still has the running step in the turn the
+ * chat loaded, so it is said here, from what is on screen, with no read of its own.
  */
-export function useReportsDesktopActivity(
+export function useReportsComputerActivity(
   steps: readonly ToolItem[],
   active: boolean,
 ): void {
   const botId = useDeclaredBotId();
-  const runningDesktopCall = active
+  const runningComputerCall = active
     ? steps.find(
         (step) =>
           step.result === undefined &&
-          step.toolCall.function.name.startsWith("desktop_"),
+          isComputerStep(step.toolCall.function.name),
       )?.toolCall.id
     : undefined;
   useEffect(() => {
-    if (runningDesktopCall && botId) reportComputerActivity(botId);
-  }, [runningDesktopCall, botId]);
+    if (runningComputerCall && botId) reportComputerActivity(botId);
+  }, [runningComputerCall, botId]);
+}
+
+/** A step the Bot takes on its computer: its browser's or its files' (computer_*), or Windows' (desktop_*). */
+function isComputerStep(name: string): boolean {
+  return name.startsWith("computer_") || name.startsWith("desktop_");
 }
 
 /**

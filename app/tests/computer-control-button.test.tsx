@@ -382,13 +382,7 @@ test("a Bot using its computer marks the button and never opens the Computer", a
   }
   const view = render(await withQueries(<Chat />));
   await view.findByRole("button", { name: "Open Computer" });
-  // The server's first read of the computer has answered: nothing uses it.
-  await waitFor(() =>
-    expect(
-      queryClient.getQueryState(["computers", "status", "in-use"])
-        ?.dataUpdatedAt,
-    ).toBeGreaterThan(0),
-  );
+  // Nothing uses it yet, and opening the chat reads nothing for the mark.
   expect(view.queryByRole("img", { name: "In use" })).toBeNull();
 
   // Another Bot's computer is not this one.

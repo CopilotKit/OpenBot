@@ -24,19 +24,19 @@ type Reached = { at: number; announcement: number };
  * a Bot thought for longer than that between steps, and never lit for a run this browser wasn't making (a job, a
  * routine, another tab). The server says a run's end the moment it is written, so the mark goes with it.
  *
- * A CALL THIS BROWSER MAKES LIGHTS IT AT ONCE, before the server's next read can say so, and the first read of
- * the status after that call decides from then on. A call taken back (refused, so nothing happened) ends the mark
- * if it was the last one. A server that sends no `computers` hint is read again a quiet gap after the last call,
- * so the mark never stays on for good.
+ * A STEP ON THE COMPUTER LIGHTS IT AT ONCE: a call this browser makes (`callComputer`), or a computer step running
+ * in the turn on screen (`useReportsComputerActivity`), which is how a chat opened while a run is already on the
+ * computer lights it. The first read of the status after that step decides from then on. A call taken back
+ * (refused, so nothing happened) ends the mark if it was the last one.
  *
- * A SERVER THAT DOESN'T SAY (no `activity` in its status, as before it did) leaves the mark to this browser's own
- * calls, as it always was: on with each, and off a quiet gap after the last.
+ * OPENING A CHAT READS NOTHING MORE (cold-load-requests.test.tsx). The mark reads the status only after the
+ * server hints that the computer changed (at a run's first step on it, and at its end); otherwise it shows what
+ * is already loaded (the panel's read, the same query) and the steps on screen. A server that sends no
+ * `computers` hint is read after a step instead, and again a quiet gap after the last, so the mark never stays on
+ * for good.
  *
- * OPENING A CHAT READS NOTHING MORE. Until the server hints that the computer changed, or this browser reaches it,
- * the mark reads the status only from what is already loaded (the panel's read, the same query), never a read of
- * its own (cold-load-requests.test.tsx). The server hints at a run's first step on the computer and at its end, so
- * a run that starts while the chat is open lights the mark then. A run already under way when the chat opened
- * lights it when the panel reads the status, or at the run's next hint.
+ * A SERVER THAT DOESN'T SAY (no `activity` in its status, as before it did) leaves the mark to the steps alone,
+ * as it always was: on with each, and off a quiet gap after the last.
  */
 export function useComputerInUse(botId: string | undefined): boolean {
   const [reached, setReached] = useState<Reached | null>(null);
@@ -66,7 +66,8 @@ export function useComputerInUse(botId: string | undefined): boolean {
     const stopActivity = onComputerActivity((activity) => {
       if (activity.botId !== botId) return;
       latest = activity.announcement;
-      setWanted(true);
+      // A server that hints reads the status at the run's hints; one that doesn't, after each step.
+      if (!hintsSent("computers")) setWanted(true);
       setReached({ at: Date.now(), announcement: activity.announcement });
       setQuietLit(true);
       clearTimeout(quiet);
@@ -92,9 +93,13 @@ export function useComputerInUse(botId: string | undefined): boolean {
   }, [botId]);
 
   if (!botId) return false;
-  if (!status.data?.activity) return quietLit;
-  if (computerStanding(status.data) === "in-use") return true;
-  // Lit by this browser's own call until a read of the status taken after it answers, or is refused.
+  const data = status.data;
+  // A server that doesn't say: the steps alone.
+  if (data && !data.activity) return quietLit;
+  if (data && computerStanding(data) === "in-use") return true;
+  // Lit by a step until a read of the status taken after it answers, or is refused.
   const answeredAt = Math.max(status.dataUpdatedAt, status.errorUpdatedAt);
-  return reached !== null && answeredAt <= reached.at;
+  if (reached === null || answeredAt > reached.at) return false;
+  // Nothing read yet: a server that hints reads at the run's end hint; one that doesn't, the quiet gap ends it.
+  return data !== undefined || hintsSent("computers") ? true : quietLit;
 }
