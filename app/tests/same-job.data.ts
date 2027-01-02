@@ -33,7 +33,13 @@ export const TASK = {
   },
 } as const;
 
-export type Scene = "ask" | "closed" | "started" | "followed" | "correction";
+export type Scene =
+  | "ask"
+  | "closed"
+  | "started"
+  | "followed"
+  | "finished"
+  | "correction";
 
 const NOW = new Date().toISOString();
 

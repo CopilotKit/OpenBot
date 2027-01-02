@@ -443,6 +443,56 @@ describe.skipIf(!asked)("a task started, checked again, or told more", () => {
       }, 120_000);
 });
 
+/*
+ * MORE FOR A TASK THAT FINISHED IS THAT TASK'S NEXT RUN (Mike's R04). Seen on staging: a follow-up on a
+ * finished draft task drew a new task's card ("Checks again:") under the refused call's "Nothing passed
+ * on". The server now passes it on to the finished task itself; the chat draws that task's own rows,
+ * both leading to its thread, with no new task and no refused line, on first draw and after a reload.
+ */
+describe.skipIf(!asked)("more for a task that had finished", () => {
+  /** Each row the page draws, where it leads, and any line a new task or a refusal would draw. */
+  const drawnRows = (page: Page) =>
+    page.evaluate(() => ({
+      to: [
+        ...document.querySelectorAll(
+          "[data-slot=hand-row] a[data-slot=hand-row-link]",
+        ),
+      ].map((link) => link.getAttribute("href")),
+      checksAgain: document.querySelectorAll("[data-slot=hand-follows]")
+        .length,
+      startedItsNextTurn: document.querySelectorAll(
+        "[data-slot=follow-up-new-turn]",
+      ).length,
+      // The refused call's line: the words are what's under test, the contradiction seen on staging.
+      nothingPassedOn:
+        document.body.textContent?.includes("Nothing passed on") ?? false,
+    }));
+  const SAME_TASK = {
+    to: [
+      `/channel/${TASK.signup.channelId}`,
+      `/channel/${TASK.signup.channelId}`,
+    ],
+    checksAgain: 0,
+    startedItsNextTurn: 1,
+    nothingPassedOn: false,
+  };
+  for (const theme of THEMES)
+    for (const width of WIDTHS)
+      test(`draws that task's own card at work again, with no new task, in ${theme}, at ${width}px, and the same after a reload`, async () => {
+        const { page } = await open("finished", { theme, width });
+        try {
+          await page.locator("[data-slot=follow-up-new-turn]").waitFor();
+          await expectSettled(() => drawnRows(page)).toEqual(SAME_TASK);
+          await shoot(page, `same-job-finished-${theme}-${width}`);
+          await page.reload();
+          await page.locator("[data-slot=follow-up-new-turn]").waitFor();
+          await expectSettled(() => drawnRows(page)).toEqual(SAME_TASK);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+});
+
 describe.skipIf(!asked)(
   "a correction sent before the first message is confirmed",
   () => {

@@ -217,6 +217,31 @@ const MESSAGES: Record<Scene, Message[]> = {
       },
     ),
   ],
+  /**
+   * More for a task that had finished (R04): passed on to that task as its next run, so the call names
+   * it, and the task is read at work again. No new task, and nothing refused.
+   */
+  finished: [
+    ...turn(
+      "review",
+      "Review open pull requests on signup",
+      DELEGATE_TOOL,
+      { title: signup.title, brief: "Review the open pull requests." },
+      { ...signup, next: "It reports back here." },
+    ),
+    ...turn(
+      "more",
+      "Also add a line on the flaky test",
+      FOLLOW_UP_TOOL,
+      { task: signup.taskId, message: "Also add a line on the flaky test" },
+      {
+        ...signup,
+        message: "Also add a line on the flaky test",
+        delivery: "new_turn",
+        next: "It starts now.",
+      },
+    ),
+  ],
   /** A correction waiting behind a message the server hasn't confirmed yet (R14). */
   correction: [
     { id: "u-first", role: "user", content: "Summarise the signup review" },

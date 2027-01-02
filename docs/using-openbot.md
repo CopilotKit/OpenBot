@@ -1140,6 +1140,10 @@ started or is new work.
 - **The same message twice starts nothing new.** If you press Send twice, or send again after a lost
   connection, the task it started says **Already started from this message**.
 - **Asking again for a task that's running** goes to that task. It doesn't start a second one.
+- **Asking for more on a task that finished**, such as a change to what it made, goes to that same
+  task. It runs again, and the note under its row says **Started its next turn with this**. A task
+  you stopped takes nothing more: ask for the work again and the Bot starts a task of its own. A Bot
+  that now works on its own does the extra work itself.
 - **Asking to check again with today's data** starts a new task linked to the earlier one. Its row
   says **Checks again:** with the earlier task's title. Select it to open the earlier task.
 - **A different subject** starts a separate task. Both keep going on their own, and you can stop one
