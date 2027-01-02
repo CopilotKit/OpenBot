@@ -333,7 +333,12 @@ export function retimeReads(queryClient: QueryClient): void {
  * server's resync, asks for, since any hint sent while the socket was down was never heard.
  */
 export function applyEveryHint(queryClient: QueryClient): void {
-  applyHint(queryClient, { changed: HINT_KINDS.filter(missedHintsReread) });
+  applyHint(queryClient, { changed: missedHintKinds() });
+}
+
+/** The kinds a hint missed while the socket was down is read again for (`missedHintsReread`). */
+export function missedHintKinds(): HintKind[] {
+  return HINT_KINDS.filter(missedHintsReread);
 }
 
 /**
