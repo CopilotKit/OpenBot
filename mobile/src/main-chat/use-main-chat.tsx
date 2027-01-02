@@ -36,7 +36,12 @@ import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
-import { canHandBack, composerLocked, type Waiting } from "./driver";
+import {
+  canHandBack,
+  composerLocked,
+  handBackWork,
+  type Waiting,
+} from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { type ChatPaint, useChatPaint } from "./paint";
@@ -192,6 +197,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     queries.organizations(),
     on && Boolean(session),
   ).data?.currentId;
+  // The job done in this subthread, newest first, for the name Hand back gives the work (`handBackWork`).
+  const jobTitle = useLoad(
+    queries.tasks(),
+    place?.kind === "subthread" && Boolean(session),
+  )
+    .data?.filter((task) => task.conversationId === conversation?.id)
+    .reduce<{ title: string; updatedAt: string } | null>(
+      (last, task) =>
+        last === null || task.updatedAt > last.updatedAt ? task : last,
+      null,
+    )?.title;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -391,14 +407,19 @@ export function useMainChat(input: MainChatInput): MainChat {
                 ? CHECKS_SAID.handBack
                 : `Hand back to ${lead.name}`,
               image: "arrow.uturn.backward",
+              // The + says so: "Attach a file or hand back to {Bot}", as the web app's does.
+              named: true,
               onPress: () =>
                 router.push({
                   pathname: "/hand-back",
                   params: {
                     channelId: conversation.id,
                     bot: lead.name,
-                    // The Bot and the work first (shared/hand-back-words.ts).
-                    work: conversation.name,
+                    // The Bot and the work first: the job's own name, else the subthread's, never the Bot's
+                    // (`handBackWork`, shared/hand-back-words.ts).
+                    work:
+                      handBackWork(lead.name, jobTitle, conversation.name) ??
+                      "",
                     waiting:
                       input.waiting.kind === "none" ? "" : input.waiting.kind,
                     // The work waits at the Bot's computer: Hand back leaves it, and says so.

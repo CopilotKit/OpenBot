@@ -6,6 +6,7 @@
  * asks the host for a fresh assertion and trades it in again, without asking the person anything.
  */
 import { withClientName } from "../client";
+import { holdSends, pagePerson } from "../page-person";
 import {
   apiUrl,
   embedConfig,
@@ -51,7 +52,46 @@ export const embedSessionDeps = {
     const { authClient } = await import("../auth/client");
     return authClient.signOut();
   },
+  /** Whether the renewed session is still `was`'s, another's, or can't be told (lib/auth/person-change.ts). */
+  afterRenewal: async (
+    was: string | undefined,
+  ): Promise<"same" | "another" | "unknown"> => {
+    const { whoAfterRenewal } = await import("../auth/person-change");
+    return whoAfterRenewal(was);
+  },
+  /** The first wait between tries; each one after waits about twice as long. */
   retryDelayMs: 250,
+};
+
+/** The refusal's code for a session renewed as another person than the page's (`ANOTHER_PERSON`). */
+export const EMBED_ANOTHER_PERSON = "EMBED_ANOTHER_PERSON";
+
+/** The refusal's code for a session renewed when OpenBot never said whose it is (`UNCONFIRMED`). */
+export const EMBED_UNCONFIRMED = "EMBED_UNCONFIRMED";
+
+/** What the person reads when whose the session is couldn't be told, and nothing was sent. */
+export const EMBED_UNCONFIRMED_MESSAGE =
+  "Couldn't confirm who's signed in. Nothing was sent. Try again in a moment.";
+
+/**
+ * The session was renewed, but OpenBot never said whose it is, though it was asked a few times. The
+ * page is not forgotten, and nothing refused or waiting is sent: it stays where it was (a message in
+ * its box). Until OpenBot says, every send asks again first (lib/page-person.ts). The signed-in gate
+ * goes on, and reads who it is itself.
+ */
+export const UNCONFIRMED: EmbedRefusal = {
+  code: EMBED_UNCONFIRMED,
+  message: EMBED_UNCONFIRMED_MESSAGE,
+};
+
+/**
+ * The session was renewed, but as another person: the host switched people without loading the page.
+ * The page was forgotten (lib/auth/person-change.ts), and nothing refused is sent again, since the
+ * session is no longer the one it was asked under. The signed-in gate goes on as the new person.
+ */
+export const ANOTHER_PERSON: EmbedRefusal = {
+  code: EMBED_ANOTHER_PERSON,
+  message: EMBED_REFUSED_DEFAULT_MESSAGE,
 };
 
 /** How many times ending such a session is tried before it is left to the sign-in gate. */
@@ -127,6 +167,12 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   };
   const config = embedConfig();
   if (!config) return noAssertion;
+  /*
+   * Whose the refused requests were, noted before the host is asked: an answer read meanwhile (a
+   * screen reading who is signed in as the window gets focus) may make the page the next person's
+   * before the renewal is done.
+   */
+  const was = pagePerson();
   const startedUnder = embedConfigGeneration();
   /** The host configured the app afresh since this began: what it asked for is not for the new one. */
   const stale = () => embedConfigGeneration() !== startedUnder;
@@ -139,6 +185,29 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
   // Signed out while the host was asked: nothing is traded in.
   if (embeddedSignedOut()) return SIGNED_OUT;
   if (stale()) return UNAVAILABLE;
+  /*
+   * From the trade until whose the new session is known, nothing else is sent: a request sent then
+   * would carry the new session, whoever's it is (lib/page-person.ts). What waited is sent once it is
+   * the same person, and dropped otherwise.
+   */
+  const release = holdSends();
+  let waited: "send" | "drop" = "send";
+  try {
+    return await trade(assertion, was, stale, () => {
+      waited = "drop";
+    });
+  } finally {
+    release(waited);
+  }
+}
+
+/** Trade the host's assertion for a session, and find out whose it is (`renew`). */
+async function trade(
+  assertion: string,
+  was: string | undefined,
+  stale: () => boolean,
+  dropWaiting: () => void,
+): Promise<"ok" | EmbedRefusal> {
   let response: Response;
   try {
     response = await fetch(apiUrl(EMBED_SESSION_PATH), {
@@ -166,6 +235,22 @@ async function renew(): Promise<"ok" | EmbedRefusal> {
     if (stale()) {
       await discard();
       return UNAVAILABLE;
+    }
+    /*
+     * WHO IT IS NOW, BEFORE ANYTHING IS SENT AGAIN. The host vouches for whoever it has signed in
+     * now, who may not be the person this page was theirs: it can switch people without a load.
+     * Every caller (a request refused, a socket, the signed-in gate) shares this one renewal, so none
+     * of them resends the last person's request under the next one's session. Another person: the
+     * page was forgotten, and what waited was asked for before, so it is not sent. Can't be told:
+     * nothing is forgotten, and nothing is sent.
+     */
+    const who = await embedSessionDeps
+      .afterRenewal(was)
+      .catch(() => "unknown" as const);
+    if (who === "another") return ANOTHER_PERSON;
+    if (who === "unknown") {
+      dropWaiting();
+      return UNCONFIRMED;
     }
     return "ok";
   }

@@ -29,7 +29,10 @@ import {
 } from "@openbot/shared/person-time-zone";
 import pLimit from "p-limit";
 import {
+  ANOTHER_PERSON_SAID,
   keepPendingWrite,
+  RENEWAL_ANOTHER_PERSON,
+  type RenewalEnd,
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
@@ -54,9 +57,17 @@ import { type Lane, laneLimit, laneNow } from "@/lib/request-lanes";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
+  EMBED_UNCONFIRMED,
   embedRenewalAllowed,
   renewEmbedSession,
 } from "./embed/session";
+import {
+  clearToSend,
+  isCheckingWho,
+  NotSentError,
+  pageEra,
+  resetPagePersonForTests,
+} from "./page-person";
 
 /**
  * This app as it names itself to its OpenBot: `web/<release>`, the release it was built from
@@ -238,8 +249,9 @@ function answeredByAPage(response: Response): boolean {
  * not come through here, and the server does not count them either.
  *
  * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
- * first (`lib/request-lanes.ts`): at 4, a Bot's chat opened cold had its messages wait behind about 35
- * reads of panels that were closed (staging build 345).
+ * first, and a conversation's messages ahead of the rest of what it shows (`lib/request-lanes.ts`): at
+ * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
+ * (staging build 345).
  */
 export const REQUESTS_AT_ONCE = 4;
 
@@ -263,26 +275,38 @@ let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
  * one test made would go out in the next, to that test's server (app/tests/preload.ts).
  */
 export function freeEveryPlace(): void {
+  resetPagePersonForTests();
   inFlight.clearQueue();
   inFlight = laneLimit(REQUESTS_AT_ONCE);
   uploadsInFlight.clearQueue();
   uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 }
 
-/** `send` through `run`, failing at once, unsent, when its caller gives up while it waits. */
+/**
+ * `send` through `run`, failing at once, unsent, when its caller gives up while it waits. Nor is it
+ * sent once its place is free if the page is no longer the person's who asked for it (`askedIn`,
+ * lib/page-person.ts), and it waits while whose the session is is being found out.
+ */
 function within<T>(
   run: (send: () => Promise<T>) => Promise<T>,
   send: () => Promise<T>,
   signal?: AbortSignal | null,
+  askedIn = pageEra(),
 ): Promise<T> {
-  if (!signal) return run(send);
+  // The one read a hold waits on, of whose a renewed session is: it waits for nothing.
+  if (isCheckingWho(signal)) return send();
+  const cleared = async () => {
+    await clearToSend(askedIn);
+    return send();
+  };
+  if (!signal) return run(cleared);
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const gaveUp = () => reject(signal.reason);
     signal.addEventListener("abort", gaveUp, { once: true });
     run(async () => {
       if (signal.aborted) throw signal.reason;
-      return send();
+      return cleared();
     })
       .then(resolve, reject)
       .finally(() => signal.removeEventListener("abort", gaveUp));
@@ -301,8 +325,9 @@ export function whenFree<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
   lane: Lane = laneNow(signal),
+  askedIn = pageEra(),
 ): Promise<T> {
-  return within((go) => inFlight(go, lane), send, signal);
+  return within((go) => inFlight(go, lane), send, signal, askedIn);
 }
 
 /**
@@ -313,11 +338,13 @@ export function whenFree<T>(
 function whenFreeForFile<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
+  askedIn = pageEra(),
 ): Promise<T> {
   return within(
     (go) => uploadsInFlight(go),
-    () => whenFree(send, signal, "later"),
+    () => whenFree(send, signal, "later", askedIn),
     signal,
+    askedIn,
   );
 }
 
@@ -418,7 +445,9 @@ function headersOf(raw: string): Headers {
 async function attempt(
   path: string,
   init: RequestInit,
-  onUploadProgress?: UploadProgress,
+  onUploadProgress: UploadProgress | undefined,
+  /** The page's era the request was asked for in (lib/page-person.ts): sent only while it lasts. */
+  askedIn: number,
 ): Promise<Response> {
   /*
    * A request that fails, gets no answer, or is slow is kept for the troubleshooting logs: timed
@@ -441,8 +470,13 @@ async function attempt(
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
-      // What can wait goes after the page's own at the browser too (the Fetch Priority API).
-      ...(lane === "later" ? { priority: "low" as const } : {}),
+      // What can wait goes after the page's own at the browser too, and what the screen is there to
+      // show ahead of it (the Fetch Priority API).
+      ...(lane === "later"
+        ? { priority: "low" as const }
+        : lane === "now"
+          ? { priority: "high" as const }
+          : {}),
     };
     /*
      * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`),
@@ -455,9 +489,11 @@ async function attempt(
         : fetch(apiUrl(path), sent);
     };
     response = await (file
-      ? whenFreeForFile(go, init.signal)
-      : whenFree(go, init.signal, lane));
+      ? whenFreeForFile(go, init.signal, askedIn)
+      : whenFree(go, init.signal, lane, askedIn));
   } catch (error) {
+    // Never sent: nothing was asked of OpenBot, and nothing is known of it.
+    if (error instanceof NotSentError) throw error;
     /*
      * A request given up, by its own signal or by the page leaving, got no answer because nobody
      * waits for one: it says nothing about whether OpenBot answers, and fails as given up, with the
@@ -497,13 +533,19 @@ async function attempt(
  * `init` as it was, which is only the same body for a string (JSON); a stream is spent by the first
  * send. A hosted sign-in's own renewal (`OpenBot-Sign-In`, `lib/auth/renewal.ts`) is left to that,
  * and nothing renews while a hover's preload reads (`withoutEmbedRenewal`).
+ *
+ * WHOSE REQUEST IT IS. A request notes the page's era when it is asked for (lib/page-person.ts), and
+ * is sent only while it lasts: not once its place is free, nor again after the renewal, if the page
+ * has been another person's since. A renewal is the same person's only when OpenBot says so; when it
+ * can't be told, the request is not sent again ({@link NotSentError}), and its caller keeps it.
  */
 async function request(
   path: string,
   init: RequestInit,
   onUploadProgress?: UploadProgress,
 ): Promise<Response> {
-  const response = await attempt(path, init, onUploadProgress);
+  const askedIn = pageEra();
+  const response = await attempt(path, init, onUploadProgress, askedIn);
   if (
     response.status !== 401 ||
     !embedConfig() ||
@@ -512,8 +554,17 @@ async function request(
     !embedRenewalAllowed()
   )
     return response;
-  if ((await renewEmbedSession()) !== "ok") return response;
-  return attempt(path, init, onUploadProgress);
+  // Refused late, after the page was another person's: it is not theirs to renew, nor to send.
+  if (pageEra() !== askedIn) return response;
+  const renewed = await renewEmbedSession();
+  if (renewed !== "ok") {
+    if (renewed.code === EMBED_UNCONFIRMED)
+      throw new NotSentError(renewed.message);
+    return response;
+  }
+  // Renewed as the same person, but perhaps after the page was another's: a late refusal.
+  if (pageEra() !== askedIn) return response;
+  return attempt(path, init, onUploadProgress, askedIn);
 }
 
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
@@ -670,6 +721,18 @@ async function refusal(
 }
 
 /**
+ * A write that waited for a renewal and is never sent (lib/auth/renewal.ts): the window finished as
+ * another person, or as someone OpenBot couldn't name. Another person is not a 401, which reads as
+ * being signed out: the new person is signed in. Undefined for an end that keeps the refusal.
+ */
+function notSentAfter(ended: RenewalEnd | null): Error | undefined {
+  if (ended === "another person")
+    return new ClientError(ANOTHER_PERSON_SAID, 409, RENEWAL_ANOTHER_PERSON);
+  if (ended === "not known") return new NotSentError();
+  return undefined;
+}
+
+/**
  * A request the generated API client has already shaped: its method, headers and serialised body.
  *
  * For `lib/api/request.ts` only, which is how every operation in api/openapi.yaml reaches the server.
@@ -705,9 +768,10 @@ export async function clientRequest(
       renew !== false && renewalRequired(error)
         ? waitForRenewal(init.method)
         : null;
-    if (renewal && (await renewal))
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
       return clientRequest(path, init, fallback, renew, onUploadProgress);
-    throw error;
+    throw notSentAfter(ended) ?? error;
   }
   return response;
 }
@@ -744,11 +808,12 @@ export async function client<T>(
     const error = await refusal(response, options.fallback, { path, init });
     // A write refused for renewal waits for it, then is sent again, as in `clientRequest`.
     const renewal = renewalRequired(error) ? waitForRenewal(init.method) : null;
-    if (renewal && (await renewal))
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
       return typeof keyOrOptions === "string"
         ? client<T>(path, keyOrOptions, maybeOptions)
         : client(path, keyOrOptions);
-    throw error;
+    throw notSentAfter(ended) ?? error;
   }
 
   if (key === undefined) return response;

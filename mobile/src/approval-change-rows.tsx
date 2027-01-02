@@ -11,7 +11,7 @@ import { cn, Text } from "./components";
 export function ChangeRows({ change }: { change: ApprovalChange }) {
   return (
     <View className="gap-2">
-      <Text>{change.summary}</Text>
+      {change.summary ? <Text>{change.summary}</Text> : null}
       {change.rows.length > 0 ? (
         <View className="overflow-hidden rounded-md border border-border">
           {change.rows.map((row, index) => (

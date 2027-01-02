@@ -1,3 +1,5 @@
+import { withoutTitle } from "@openbot/shared/title-once";
+import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import {
@@ -153,6 +155,30 @@ export function settingsChangeOf(value: unknown): SettingsChange | null {
     ...(change.protection !== undefined
       ? { protection: change.protection }
       : {}),
+  };
+}
+
+/**
+ * The change an approval would make, as every approval body draws it (the conversation's card, the
+ * decision dock, Inbox): its summary never opens by saying the card's title again
+ * (shared/title-once.ts). The stop-all card read "Stop 2 jobs in this conversation" over "Stop 2 jobs
+ * in this conversation. What each finished stays done". Null when the approval makes no change.
+ */
+export function approvalChangeOf(action: {
+  toolRef: string;
+  scope: string;
+  args?: unknown;
+  target?: unknown;
+}): SettingsChange | null {
+  const change = settingsChangeOf(
+    action.target && typeof action.target === "object"
+      ? (action.target as { change?: unknown }).change
+      : undefined,
+  );
+  if (!change) return null;
+  return {
+    ...change,
+    summary: withoutTitle(approvalPhrase(action), change.summary),
   };
 }
 
