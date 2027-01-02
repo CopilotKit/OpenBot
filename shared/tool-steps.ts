@@ -1,5 +1,4 @@
 import { isDecisionTool } from "./decision-tools";
-import { asksThePersonOnly } from "./tool-name";
 
 /**
  * A step: the tool calls a model asks for in one response, which AG-UI carries as one assistant
@@ -25,12 +24,7 @@ import { asksThePersonOnly } from "./tool-name";
  * its searches and the chart and table meant to show them in one step, so the figures were written
  * before any search came back. A component in the same step as any other kind of call is not drawn,
  * and its call is answered as an error, so the Bot draws it again from the results. A component on
- * its own, or beside other components only, is drawn as it always was. So is one beside a call that
- * only asks the person to act (`asksThePersonOnly`): it reads nothing the drawing could be made from,
- * as the OpenAI Apps SDK splits the tools that fetch data from the one that renders it
- * (https://developers.openai.com/apps-sdk/build/chatgpt-ui). Seen on a job: it drew a table and asked
- * the person to take over its browser in one step; the table was answered not drawn, so it showed
- * nowhere after Hand back unless the model happened to draw it again.
+ * its own, or beside other components only, is drawn as it always was.
  *
  * Read from both sides: the browser and the server's headless turns answer calls with these
  * sentences, and the transcript reads them back.
@@ -80,19 +74,14 @@ export function answeredTooEarly(content: unknown): boolean {
 
 /**
  * The components of a step that are not drawn: every one of them, when the step also holds a call
- * that is not a component and does more than ask the person (`asksThePersonOnly`, said with each tool
- * in `shared/tool-name.ts`). `isComponent` says which calls draw a component; a call it does not know
+ * that is not a component. `isComponent` says which calls draw a component; a call it does not know
  * is not one.
  */
 export function drawnTooEarly(
   calls: readonly StepCall[],
   isComponent: (name: string) => boolean,
 ): ReadonlySet<string> {
-  const mixed = calls.some(
-    (call) =>
-      !isComponent(call.function.name) &&
-      !asksThePersonOnly(call.function.name),
-  );
+  const mixed = calls.some((call) => !isComponent(call.function.name));
   if (!mixed) return new Set();
   return new Set(
     calls

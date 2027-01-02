@@ -92,26 +92,6 @@ let mostInFlight = 0;
 let gate: (ref: string) => Response;
 let originalFetch: typeof fetch;
 let originalSocket: typeof WebSocket;
-/** How many times the Bot asked for the person's help on its computer. */
-let helped = 0;
-
-/** The computer's control once the person has done what the Bot asked and handed it back. */
-const handedBackControl = () => ({
-  holder: "bot",
-  since: SINCE,
-  requested: false,
-  transitioning: false,
-  resumeSnapshotRequired: true,
-  recoveryRequired: false,
-  request: {
-    id: "request-help",
-    status: "completed",
-    reason: "Please sign in to the box office so I can read the seats.",
-    source: "model",
-    createdAt: SINCE,
-    updatedAt: SINCE,
-  },
-});
 
 const GALLERY = [...CHARTS, ...TABLES, ...DECISIONS];
 
@@ -316,20 +296,6 @@ beforeAll(() => {
           { error: "There is no file at brief.md." },
           { status: 404 },
         );
-      // A request for the person's help: they did their part and handed the computer back at once.
-      if (
-        url.pathname.startsWith(
-          `/api/v2/organizations/default/computers/${bot}/control`,
-        )
-      ) {
-        helped += url.pathname.endsWith("/control/request") ? 1 : 0;
-        return NativeResponse.json(handedBackControl());
-      }
-      if (
-        url.pathname ===
-        `/api/v2/organizations/default/computers/${bot}/snapshot`
-      )
-        return NativeResponse.json({ snapshotId: 7, elements: [] });
       if (
         url.pathname.startsWith(
           `/api/v2/organizations/default/computers/${bot}`,
@@ -380,7 +346,6 @@ beforeEach(() => {
   runs = [];
   turns = [];
   gated = [];
-  helped = 0;
   inFlight = 0;
   mostInFlight = 0;
   gate = () =>
@@ -715,101 +680,5 @@ test("an approval card asked for beside a search is not shown, and the Bot is to
   seen.stop();
 
   expect(answersIn(runs[1])["approve-early"]).toBe(NOT_ASKED);
-  expect(seen.shown()).toEqual([]);
-});
-
-/**
- * Seen on a job: its one step drew a table of tonight's seats and asked the person to take over its
- * browser to sign in. The table was answered "not drawn" and showed nowhere after the person handed
- * the browser back, unless the model drew it again. A request for the person's help reads nothing the
- * table is made from, so the table is drawn where the step drew it; asking the person a question
- * beside it still holds it back, since its answer is what a table could only have guessed.
- *
- * The Bot here is any AG-UI agent: the browser runs the step's calls, the table and the request for
- * help, as it runs them for a connected Bot that knows nothing of OpenBot.
- */
-test("a table asked for beside a request for the person's help is drawn once, and stays once when opened again", async () => {
-  const seats = table("Seats left tonight");
-  turns = [
-    {
-      step: [
-        { id: "table-seats", name: "showTable", args: seats },
-        {
-          id: "help",
-          name: "computer_request_help",
-          args: {
-            reason: "Please sign in to the box office so I can read the seats.",
-          },
-        },
-      ],
-    },
-    { reply: "Row F has the most seats left tonight." },
-  ];
-  const view = render(app());
-
-  await ask(view, "Compare tonight's seats.");
-  expect(
-    await view.findByText(
-      "Row F has the most seats left tonight.",
-      {},
-      { timeout: 10_000 },
-    ),
-  ).toBeTruthy();
-
-  // The person was asked once, and the Bot was told the table is on screen, beside what they did.
-  expect(helped).toBe(1);
-  const answers = answersIn(runs[1]);
-  expect(answers["table-seats"]).not.toBe(NOT_DRAWN);
-  expect(JSON.parse(String(answers.help))).toMatchObject({
-    ok: true,
-    handoffStatus: "completed",
-  });
-  // The Bot was not asked for it again, and it is on the page once.
-  expect(runs).toHaveLength(2);
-  expect(view.getAllByText("Seats left tonight")).toHaveLength(1);
-
-  // Opened again, from the thread as it is stored: once still.
-  cleanup();
-  const reopened = render(app());
-  expect(
-    await reopened.findByText(
-      "Row F has the most seats left tonight.",
-      {},
-      { timeout: 5000 },
-    ),
-  ).toBeTruthy();
-  expect(reopened.getAllByText("Seats left tonight")).toHaveLength(1);
-});
-
-test("a table asked for beside a question to the person is still held back", async () => {
-  turns = [
-    {
-      step: [
-        {
-          id: "table-guess",
-          name: "showTable",
-          args: table("Guessed before asking"),
-        },
-        {
-          id: "ask",
-          name: "ask_person",
-          args: { question: "Which venue?" },
-          // Answered by the Bot's own runtime, as OpenBot's tools are inside its run.
-          answered: "The Crocodile.",
-        },
-      ],
-    },
-    { reply: "I asked which venue first." },
-  ];
-  const seen = watch(["Guessed before asking"]);
-  const view = render(app());
-
-  await ask(view, "Compare tonight's seats.");
-  expect(
-    await view.findByText("I asked which venue first.", {}, { timeout: 5000 }),
-  ).toBeTruthy();
-  seen.stop();
-
-  expect(answersIn(runs[1])["table-guess"]).toBe(NOT_DRAWN);
   expect(seen.shown()).toEqual([]);
 });
