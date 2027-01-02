@@ -241,10 +241,13 @@ test("the new design's sheets and questions say the design's words; the old desi
     "The Bot you choose gets this subthread and responds from here.",
   );
   expect(copied.MOVE_SUBTHREAD.placeholder).toBe("Search Bots");
-  expect(copied.DELETE_SUBTHREAD).toEqual({
-    title: "Delete subthread?",
-    confirm: "Delete",
-  });
+  // Delete names what it deletes (FOUND ON STAGING, 1.5, 351: a group was asked "Delete subthread?").
+  expect(copied.DELETE_BY_KIND.confirm).toBe("Delete");
+  expect(copied.DELETE_BY_KIND.subthread.title).toBe("Delete subthread?");
+  expect(copied.DELETE_BY_KIND.group.title).toBe("Delete group?");
+  expect(copied.deleteByKindOutcome("group", "", "personal")).toBe(
+    "This group and all its messages will be deleted. Its Bots stay. You can't undo this.",
+  );
   expect(copied.LEAVE_SUBTHREAD).toEqual({
     title: "Leave this group?",
     confirm: "Leave",
@@ -253,10 +256,10 @@ test("the new design's sheets and questions say the design's words; the old desi
     "You’ll lose access to Q3 plan. Everyone else keeps the conversation.",
   );
   // What Delete says it does stays what the server does: in a team, only you leave a shared one.
-  expect(copied.deleteSubthreadOutcome("Q3 plan", "team")).toBe(
+  expect(copied.deleteByKindOutcome("subthread", "Q3 plan", "team")).toBe(
     "“Q3 plan” and all its messages will be deleted. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.",
   );
-  expect(copied.deleteSubthreadOutcome("", "personal")).toBe(
+  expect(copied.deleteByKindOutcome("subthread", "", "personal")).toBe(
     "This subthread and all its messages will be deleted. The Bot stays. You can't undo this.",
   );
   // The old design's words are today's, in both apps.
@@ -280,8 +283,8 @@ test("the phone's subthread sheets and questions read the new design's words, ne
     "RENAME_SUBTHREAD.label",
     "MOVE_SUBTHREAD.title",
     "MOVE_SUBTHREAD.description",
-    "DELETE_SUBTHREAD.title",
-    "deleteSubthreadOutcome(",
+    "DELETE_BY_KIND[kind].title",
+    "deleteByKindOutcome(kind,",
     "LEAVE_SUBTHREAD.title",
     "leaveSubthreadOutcome(",
   ])
@@ -294,6 +297,25 @@ test("the phone's subthread sheets and questions read the new design's words, ne
     "leaveConfirmation(",
   ])
     expect(uses).not.toContain(word);
+});
+
+test("the phone's Delete names a group or a subthread by the web app's rule, from both places it is asked", () => {
+  // Other people in it, or several Bots, make it a group, as the web app's group screen opens it.
+  for (const others of [true, false, undefined])
+    for (const botCount of [1, 2, 3]) {
+      const kind = copied.deleteKindOf({ botCount, shared: others });
+      expect(kind).toBe(others === true || botCount > 1 ? "group" : "subthread");
+      expect(kind).toBe(shared.deleteKindOf({ botCount, shared: others }));
+    }
+  expect(copied.DELETE_BY_KIND).toEqual(shared.DELETE_BY_KIND);
+  const read = (...path: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...path), "utf8");
+  // The row's menu and the open subthread's bar both say which it is.
+  for (const caller of [
+    read("src", "subthreads", "list.tsx"),
+    read("src", "subthreads", "use-subthread-menu.ts"),
+  ])
+    expect(caller).toMatch(/confirmDelete\(\{[\s\S]{0,200}kind: deleteKindOf\(/);
 });
 
 test("the phone asks what the web app asks, and offers Move to… by the web app's rule", () => {
