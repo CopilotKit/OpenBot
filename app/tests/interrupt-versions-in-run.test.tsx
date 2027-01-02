@@ -11,6 +11,7 @@ import {
   INTERRUPT_VERSIONS_PROP,
   interruptVersion,
 } from "@openbot/shared/interrupt-version";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Observable } from "rxjs";
@@ -86,12 +87,15 @@ afterAll(async () => {
 function drawCard(agent: Held) {
   const copilotkit = new CopilotKitCore({});
   return render(
-    <BotApprovalNotice
-      agent={agent as never}
-      botName="Ledger"
-      ready
-      run={(input) => copilotkit.runAgent({ agent, ...input })}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <BotApprovalNotice
+        agent={agent as never}
+        botName="Ledger"
+        conversationId="conv-1"
+        ready
+        run={(input) => copilotkit.runAgent({ agent, ...input })}
+      />
+    </QueryClientProvider>,
   );
 }
 

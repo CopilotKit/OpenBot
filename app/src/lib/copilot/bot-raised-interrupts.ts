@@ -125,6 +125,8 @@ export function interruptRunInput(
   pending: readonly HeldInterrupt[],
   approved: boolean,
   now = new Date(),
+  /** Waits the server closed without an answer: let go, never answered (`closed-bot-waits.ts`). */
+  closed: ReadonlySet<string> = new Set(),
 ): InterruptRunInput | null {
   const drawn = new Map(
     botRaisedInterrupts(shown).map((interrupt) => [
@@ -139,7 +141,7 @@ export function interruptRunInput(
     )
   )
     return null;
-  const resume = answersFor(waiting, approved, now);
+  const resume = answersFor(waiting, approved, now, closed);
   return {
     resume,
     forwardedProps: {
@@ -157,9 +159,12 @@ export function answersFor(
   pending: readonly HeldInterrupt[],
   approved: boolean,
   now = new Date(),
+  closed: ReadonlySet<string> = new Set(),
 ): InterruptAnswer[] {
   return botRaisedInterrupts(pending).map((interrupt) =>
-    asksForApproval(interrupt) && !expired(interrupt, now)
+    asksForApproval(interrupt) &&
+    !expired(interrupt, now) &&
+    !closed.has(interrupt.id)
       ? { interruptId: interrupt.id, status: "resolved", payload: { approved } }
       : { interruptId: interrupt.id, status: "cancelled" },
   );

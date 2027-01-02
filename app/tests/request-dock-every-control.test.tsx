@@ -342,6 +342,7 @@ function Conversation() {
         <BotApprovalNotice
           agent={heldAgent}
           botName="Ledger"
+          conversationId={channelId}
           ready
           run={async (input) => {
             resumed.push(input.resume);

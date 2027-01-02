@@ -216,6 +216,7 @@ import {
   waitsOnPerson,
   withHeldTurn,
 } from "@/lib/copilot/carried-turn";
+import { letGoOfClosedWaits } from "@/lib/copilot/closed-bot-waits";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import {
   CUT_OFF,
@@ -252,6 +253,7 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  asksHowLastRunEnded,
   askTimes,
   endedWhole,
   finishedRunId,
@@ -355,7 +357,7 @@ import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
-import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { answerSurface, useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
   HELD_QUIETLY,
   type HeldFor,
@@ -364,6 +366,7 @@ import {
   heldOnThePage,
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
+import { closedRequestsQueryOptions } from "@/lib/requests/queries";
 import { onTaskEnded } from "@/lib/tasks/finished";
 import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
@@ -2160,20 +2163,16 @@ export function ChannelChat({
        * server keeps how the run ended either way, so it is asked here too, and the notice is the same
        * live and after a reload.
        */
-      const endUnheard =
-        joined === "connected" &&
-        lastRun.running() &&
-        ended === null &&
-        keptEnded === null &&
-        saidStopped === null;
-      /*
-       * NOR WHEN THE JOIN FAILED. A connect that fails settles the join as over, the same as one that
-       * replayed the whole thread, and nothing was said of how the last run ended. FOUND ON STAGING
-       * 361, WEBKIT: a reload whose join the browser turned away ("access control checks").
-       */
-      const joinBroke = joined === "connected" && lastRun.broke();
+      // And when the join failed, or brought no run at all: one rule (`asksHowLastRunEnded`).
       if (
-        (joined !== "connected" || endUnheard || joinBroke) &&
+        asksHowLastRunEnded({
+          joined: joined === "connected",
+          broke: lastRun.broke(),
+          running: lastRun.running(),
+          heardRun: lastRun.runId(),
+          saidFromReplay: ended !== null,
+          saidFromKept: keptEnded !== null || saidStopped !== null,
+        }) &&
         current &&
         turnsRef.current === 0
       ) {
@@ -3824,6 +3823,16 @@ export function ChannelChat({
     // A wait the server already answered must not hold this message back. See the module.
     releaseServerOwnedInterrupts(target);
     /*
+     * Nor a wait the Bot raised that the server closed without an answer (its answer was stopped, the
+     * conversation went past it): the run names each as `cancelled`, as AG-UI lets a person give one
+     * up, or the agent refuses it before it leaves (`closed-bot-waits.ts`). Only on the server's word.
+     */
+    const letGo = letGoOfClosedWaits(
+      target.pendingInterrupts ?? [],
+      queryClient.getQueryData(closedRequestsQueryOptions().queryKey),
+      channel.id,
+    );
+    /*
      * Whether the run got past the agent's own checks and left the browser. One refused there (an
      * interrupt something else still waits on) never reaches a subscriber's `onRunFailed`, and
      * `copilotkit.runAgent` resolves as if it had answered, so without this the message was counted
@@ -4018,6 +4027,8 @@ export function ChannelChat({
                 copilotkit,
                 {
                   agent: target,
+                  // The Bot's own waits the server closed (a stopped answer) are let go of here.
+                  ...(letGo.length > 0 ? { resume: letGo } : {}),
                   ...(!carriedOn && firstTaskRun
                     ? { runId: firstTaskRun.runId }
                     : {}),
@@ -5614,10 +5625,17 @@ export function ChannelChat({
     redirect: channel.active ? redirecting.start : undefined,
   });
   const cardsElsewhere = useContext(PendingCardsElsewhere);
+  /*
+   * OpenBot's own questions and approvals are server records, so the dock lists every one while it is
+   * on: by the one rule (`answerSurface`), it alone answers them, and the transcript's question notice
+   * and approval cards draw no answers of their own.
+   */
+  const ownRequestsInDock =
+    answerSurface({ closed: false, dockInCharge: requestDock.on }) === "dock";
   const inlineQuestion =
-    !requestDock.on && question && questionUsesComposer(question);
+    !ownRequestsInDock && question && questionUsesComposer(question);
   const questionNotice =
-    question && channel.active && !requestDock.on ? (
+    question && channel.active && !ownRequestsInDock ? (
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
@@ -6191,7 +6209,7 @@ export function ChannelChat({
           ) : null}
           {/* With the dock in charge, a waiting approval is answered there: its step keeps its line. */}
           <PendingCardsElsewhere.Provider
-            value={requestDock.on || cardsElsewhere}
+            value={ownRequestsInDock || cardsElsewhere}
           >
             <ConversationView
               mainChat={channel.main === true}
@@ -6479,6 +6497,7 @@ export function ChannelChat({
                   <BotApprovalNotice
                     agent={agent}
                     botName={botName}
+                    conversationId={channel.id}
                     ready={isReady && !restoring && channel.active}
                     run={answerBotWait}
                   />

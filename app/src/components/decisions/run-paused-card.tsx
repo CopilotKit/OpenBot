@@ -25,8 +25,10 @@ import {
   PAUSE_REPEATED_LABEL,
   pausedAfter,
 } from "@/lib/copilot/run-paused-words";
+import { useToolPlace } from "@/lib/copilot/tool-place";
 import type { Failure } from "@/lib/load-failure";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { useAnswerSurface } from "@/lib/requests/drawn-once";
 import { RunLimitDecision } from "./run-limit-decision";
 
 /**
@@ -125,6 +127,14 @@ export function RunPausedCard({
 }) {
   const title = PAUSE_HEADINGS[args.verdict];
   const redesign = useRedesignDrawn();
+  /*
+   * Where the dock lists this pause, the dock alone offers Keep going and Stop (`answerSurface`):
+   * the card is drawn as the decision card leads to the dock, never as a second live radio group.
+   */
+  const toolCallId = useToolPlace()?.toolCallId;
+  const inDock =
+    useAnswerSurface(!answered && !settled ? toolCallId : null).surface ===
+    "dock";
   const lookAtIt = conversationId ? (
     <Button
       render={
@@ -136,7 +146,7 @@ export function RunPausedCard({
     </Button>
   ) : null;
   // The new design: the design's "Keep going?" card, its answers a radio group.
-  if (redesign) {
+  if (redesign && !inDock) {
     const answer = answerLine(answered, settled);
     return (
       <section
