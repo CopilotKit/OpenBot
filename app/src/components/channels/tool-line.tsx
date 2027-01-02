@@ -99,6 +99,7 @@ export function ToolLine({
   failedLabel,
   notYet,
   interrupted,
+  cutOff,
   byYou,
   bare,
   detailOnOneLine,
@@ -170,6 +171,11 @@ export function ToolLine({
    */
   interrupted?: boolean;
   /**
+   * A group's line whose own words already say a step of it was cut off ("Ran a command, stopped"):
+   * it carries the same word for what reads the line, as `interrupted` does, words unchanged.
+   */
+  cutOff?: boolean;
+  /**
    * The step was handed to the person and they did it themselves. Muted like a success, because it
    * was done, and labelled so it does not read as the Bot having done it.
    */
@@ -224,7 +230,9 @@ export function ToolLine({
   const text = (
     <span
       // How a step that never finished ended, for what reads the line: "stopped" or "interrupted".
-      data-cut-off={interrupted ? cutOffWord : undefined}
+      data-cut-off={interrupted || cutOff ? cutOffWord : undefined}
+      // Still under way, for what reads the line: the shimmer's "In progress".
+      data-running={running ? "" : undefined}
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
         running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}

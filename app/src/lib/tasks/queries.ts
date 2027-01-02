@@ -483,6 +483,28 @@ export function jobUnderWay(
 }
 
 /**
+ * WHETHER A JOB IS AT WORK: accepted or working, not waiting on the person and not ended. A step cut
+ * off at the end of its conversation is then being carried on (after Hand back, an answer or an
+ * approval), and reads as under way, never "interrupted" (`carriedOnAtEnd` in chat-transcript.tsx).
+ * From an older server that says no job state, its status says the same.
+ */
+export function jobAtWork(
+  task:
+    | { status?: TaskStatus; stoppedAt?: string | null; jobState?: string }
+    | undefined,
+): boolean {
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+      return true;
+    case undefined:
+      return task?.status === "working";
+    default:
+      return false;
+  }
+}
+
+/**
  * WHETHER A JOB'S BOT STILL DRIVES THE CONVERSATION IT WORKS IN: only while the job is under way
  * (`jobUnderWay`). Once it has ended, however it ended (done, couldn't finish, stopped by the person
  * or by OpenBot), nothing runs or waits there, so nothing says its Bot is driving, and nothing offers

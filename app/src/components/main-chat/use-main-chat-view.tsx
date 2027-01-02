@@ -48,6 +48,7 @@ import {
 } from "@/lib/main-chat/unread-divider";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
+  jobAtWork,
   jobEnded,
   jobEndedLabel,
   jobKeepsItsBotDriving,
@@ -124,6 +125,11 @@ export type MainChatView = {
    * own word, in place of "interrupted" (`JobStoppedByYou`).
    */
   jobStoppedByYou?: boolean;
+  /**
+   * This subthread's job is at work (`jobAtWork`): a step cut off at its very end is being carried
+   * on, after Hand back, an answer or an approval, and reads as under way, never "interrupted".
+   */
+  jobCarriesOn?: boolean;
   /**
    * How this subthread's job ended, once it has (`jobEnded`): its last line and where it stands,
    * drawn at the end of the subthread (`JobEnded`). Absent while it is under way, and with no job.
@@ -404,6 +410,10 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
      * id); closing the reply brings the bar back. Nothing else gets round the lock.
      */
     ...(stoppedByYou(latestJob ?? undefined) ? { jobStoppedByYou: true } : {}),
+    // While the person drives, a held step waits on them: carried on only once its Bot drives again.
+    ...(chat.driver === "bot" && jobAtWork(latestJob ?? undefined)
+      ? { jobCarriesOn: true }
+      : {}),
     ...(ended && endedLabel && latestJob
       ? {
           jobEnded: {

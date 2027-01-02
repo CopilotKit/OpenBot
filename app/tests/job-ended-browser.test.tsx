@@ -120,6 +120,27 @@ const HOME_FOLDER = [
   { id: "r-ls", role: "tool", toolCallId: "ls", content: CUT_OFF },
 ];
 
+/**
+ * Staging's Hand back, between the hand back and the carried turn's first event: the step that
+ * waited on the person, cut off when its run stopped for them, with nothing after it yet.
+ */
+const HANDED_BACK = [
+  { id: "brief", role: "user", content: "Where am I on the computer?" },
+  {
+    id: "a-pwd",
+    role: "assistant",
+    content: null,
+    toolCalls: [
+      {
+        id: "pwd",
+        name: "computer_run_command",
+        args: JSON.stringify({ command: "pwd" }),
+      },
+    ],
+  },
+  { id: "r-pwd", role: "tool", toolCallId: "pwd", content: CUT_OFF },
+];
+
 const QUESTION = "Which pipeline stage should this job check?";
 /** Staging's "E2E job beta": the brief, the question put to the person, and the Bot's "Checked." */
 const ASKED = [
@@ -342,6 +363,10 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               driverBar: 0,
             });
             if (ending.end === "stopped") {
+              // A finished turn's steps are folded under what it worked through: opened, they show.
+              const folded = page.locator('[data-slot="worked-for"]');
+              if (await folded.count())
+                await folded.first().locator("summary").first().click();
               // The step or the ask the Stop ended says stopped, never interrupted, with nothing to answer.
               await expectSettled(() =>
                 page.locator('[data-cut-off="stopped"]').count(),
@@ -375,6 +400,48 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
               driverBar: 0,
             });
           });
+
+    /*
+     * FOUND ON STAGING (1.5, build 348), a real Hand back: the step that had waited on the person
+     * read "Run a command, interrupted pwd" for about five seconds after Hand back, until the carried
+     * turn answered it ("Ran a command"). The server runs that step first in the carried turn, so
+     * nothing was interrupted: with the job at work again and its Bot driving, and nothing after the
+     * step, it reads as under way. Its word is read from the job's state, live and after a reload.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, window] of [
+        ["desktop", DESKTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`handed back: the step that waited reads as under way until the carried turn answers it, never interrupted, on a ${size}, ${theme}, in ${engine}`, async () => {
+          jobsNow = [job({ status: "working", jobState: "at_work" })];
+          threadNow = HANDED_BACK;
+          const page = await open(engine, window, theme);
+          await page
+            .locator('[data-slot="driver-bar"]')
+            .waitFor({ timeout: 10_000 });
+          const reads = async () => ({
+            ended: await ended(page).count(),
+            cutOff: await page.locator("[data-cut-off]").count(),
+            running: (await page.locator("[data-running]").count()) > 0,
+          });
+          await expectSettled(reads).toEqual({
+            ended: 0,
+            cutOff: 0,
+            running: true,
+          });
+          await styleConversation(page);
+          await shoot(page, shots, `handed-back-${size}-${theme}-${engine}`);
+          await page.reload();
+          await page
+            .locator('[data-slot="driver-bar"]')
+            .waitFor({ timeout: 10_000 });
+          await expectSettled(reads).toEqual({
+            ended: 0,
+            cutOff: 0,
+            running: true,
+          });
+        });
 
     test(`live: a job at work says nothing of an end; stopped, it says so without a reload, in ${engine}`, async () => {
       jobsNow = [job({})];

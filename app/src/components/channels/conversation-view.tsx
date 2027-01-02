@@ -174,6 +174,7 @@ export function ConversationView({
   finish,
   transcriptLabel,
   jobStoppedByYou,
+  jobCarriesOn,
   jobEnded,
 }: {
   /**
@@ -181,6 +182,11 @@ export function ConversationView({
    * (`JobStoppedByYou`). Redesign only.
    */
   jobStoppedByYou?: boolean;
+  /**
+   * This conversation's job is at work: a step cut off at the very end of it is being carried on,
+   * and reads as under way (`ChatTranscript`'s `carriesOn`). Redesign only.
+   */
+  jobCarriesOn?: boolean;
   /** How this conversation's job ended, drawn at the end of its transcript (`JobEnded`). */
   jobEnded?: JobEndedView;
   /**
@@ -1191,6 +1197,7 @@ export function ConversationView({
                 readOnly={readOnly}
                 kept={kept}
                 {...(carriedCalls ? { carriedCalls } : {})}
+                {...(jobCarriesOn ? { carriesOn: true } : {})}
                 older={older}
                 {...(newer ? { newer } : {})}
                 {...(stopped ? { stopped } : {})}
