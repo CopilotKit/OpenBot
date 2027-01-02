@@ -125,6 +125,10 @@ type Scene = {
   first: readonly unknown[];
   /** Holds every join's replay back until it resolves, as a slow link does. */
   replayHeld: PromiseWithResolvers<void> | null;
+  /** How many joins are waiting on `replayHeld` with the page still there for them. */
+  joinsWaiting: number;
+  /** Whether every join is answered with a server error, so the page never hears the run's events. */
+  joinFails: boolean;
 };
 /**
  * A step of the Bot's own, as one connected over AG-UI does its work inside one with nothing on
@@ -163,6 +167,8 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   atOnce: false,
   first: [],
   replayHeld: null,
+  joinsWaiting: 0,
+  joinFails: false,
   ...over,
 });
 
@@ -423,9 +429,16 @@ async function answer(
   // Joining the thread replays every run's events, as the runtime's runners do: here as slowly
   // as the scene says, as a long thread's replay reaches a phone.
   if (path.endsWith("/connect")) {
+    if (scene.joinFails) return json({ error: "Bad gateway" }, 502);
     if (scene.opening?.going) return joinGoing(scene.opening);
     if (scene.replayAfterMs > 0) await sleep(scene.replayAfterMs);
-    await scene.replayHeld?.promise;
+    if (scene.replayHeld) {
+      const gone = Promise.withResolvers<void>();
+      request.signal.addEventListener("abort", () => gone.resolve());
+      scene.joinsWaiting += 1;
+      await Promise.race([scene.replayHeld.promise, gone.promise]);
+      scene.joinsWaiting -= 1;
+    }
     return stream(scene.recorded, scene.recorded.length, 0);
   }
   if (path.endsWith("/run")) return run(scene, await request.json());
@@ -1008,12 +1021,34 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
         CHECK,
       ],
       [
+        "had started a helper Bot",
+        {
+          ending: LIMITED,
+          refusalKind: "rate_limit",
+          first: [
+            {
+              type: "SUBAGENT_STARTED",
+              subagentRunId: "run-helper",
+              name: "helper",
+            },
+          ],
+        },
+        CHECK,
+        CHECK,
+      ],
+      [
         "did nothing",
         {
           ending: LIMITED,
           refusalKind: "rate_limit",
           first: FIRST_MODEL_CALL,
         },
+        CHECK,
+        TRY_AGAIN,
+      ],
+      [
+        "did nothing, from a connected AG-UI Bot that says only that it failed",
+        { ending: LIMITED, refusalKind: "rate_limit", first: [] },
         CHECK,
         TRY_AGAIN,
       ],
@@ -1077,6 +1112,126 @@ describe.concurrent.skipIf(!asked)("a turn that ended in an error", () => {
           await stop();
         }
       }, 120_000);
+
+  /*
+   * LISTENING FOR THE RUN DRAWS NOTHING AND RUNS NOTHING. The thread has an answer already, so a second
+   * copy of it would show; and the listening stops when the person goes elsewhere or sends a message.
+   */
+  for (const engine of engines)
+    test(`listening for a run on a slow link draws no reply twice, starts no run, and ends when the person leaves or sends, in ${engine}`, async () => {
+      const { origin, scene, stop } = stage({ atOnce: true, finishes: true });
+      const page = await phone(engine);
+      const stopped = page.getByTestId("transcript-stopped");
+      const AGAIN = "And on Sunday?";
+      const tries = () =>
+        stopped.getByRole("button", { name: "Try again" }).count();
+      const drawn = async () => ({
+        answers: await page.getByText(ANSWERED).count(),
+        first: await page.getByText(ASKED).count(),
+        second: await page.getByText(AGAIN).count(),
+      });
+      const opensSlow = async () => {
+        scene.replayHeld = Promise.withResolvers<void>();
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await stopped.waitFor({ timeout: 20_000 });
+        await composer(page);
+        await expectSettled(() => scene.joinsWaiting).toBeGreaterThan(0);
+        expect(await stopped.innerText()).toContain(MAY_HAVE_STARTED);
+        expect(await tries()).toBe(0);
+      };
+      const once = { answers: 1, first: 1, second: 1 };
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await page.getByText(ANSWERED).waitFor({ timeout: 15_000 });
+        scene.finishes = false;
+        scene.ending = LIMITED;
+        scene.refusalKind = "rate_limit";
+        scene.first = FIRST_MODEL_CALL;
+        await send(page, AGAIN);
+        await stopped.waitFor({ timeout: 15_000 });
+        expect(scene.runs).toBe(2);
+
+        await opensSlow();
+        expect(await drawn()).toEqual(once);
+        scene.replayHeld?.resolve();
+        await expectSettled(tries).toBe(1);
+        expect(await drawn()).toEqual(once);
+        await expectSettled(() => scene.joinsWaiting).toBe(0);
+
+        // Somewhere else in OpenBot: nothing is left listening.
+        await opensSlow();
+        await go(page, "/somewhere-else");
+        await expectSettled(() => scene.joinsWaiting).toBe(0);
+
+        // A message sent: it goes, and the turn before it is no longer listened for.
+        await opensSlow();
+        expect(scene.runs).toBe(2);
+        scene.finishes = true;
+        await send(page, "Never mind, thanks.");
+        await expectSettled(() => scene.runs).toBe(3);
+        await expectSettled(() => page.getByText(ANSWERED).count()).toBe(2);
+        await expectSettled(() => scene.joinsWaiting).toBe(0);
+      } finally {
+        scene.replayHeld?.resolve();
+        await page.close();
+        await stop();
+      }
+    }, 180_000);
+
+  /*
+   * THE JOIN FAILS ON A RELOAD, after a run that took a tool step and was then refused with a sentence
+   * that asks for a new conversation. The server says why the run failed, not what it did, so the page
+   * can't tell it did work and doesn't remind the person to check. It still offers the sentence's own
+   * way on, and never to run the work again.
+   */
+  for (const engine of engines)
+    test(`a refused turn that took a tool step, its join failing on a reload, offers New conversation and never Try again, in ${engine}`, async () => {
+      const toolCallId = "call-before-refusal";
+      const { origin, scene, stop } = stage({
+        atOnce: true,
+        ending: UNREADABLE,
+        refusalKind: "malformed_request",
+        first: [
+          ...FIRST_MODEL_CALL,
+          { type: "TOOL_CALL_START", toolCallId, toolCallName: TOOL },
+          { type: "TOOL_CALL_ARGS", toolCallId, delta: '{"day":"Friday"}' },
+          { type: "TOOL_CALL_END", toolCallId },
+        ],
+      });
+      const page = await phone(engine);
+      const stopped = page.getByTestId("transcript-stopped");
+      const ways = async () => ({
+        tryAgain: await stopped
+          .getByRole("button", { name: "Try again" })
+          .count(),
+        newConversation: await stopped
+          .getByRole("link", { name: "New conversation" })
+          .count(),
+      });
+      const wayOn = { tryAgain: 0, newConversation: 1 };
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await stopped.waitFor({ timeout: 15_000 });
+        await composer(page);
+        await expectSettled(ways).toEqual(wayOn);
+        await shoot(page, `way-on-join-fails-1-live-${engine}`);
+
+        scene.joinFails = true;
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await stopped.waitFor({ timeout: 20_000 });
+        await composer(page);
+        await expectSettled(ways).toEqual(wayOn);
+        expect(await stopped.innerText()).toContain(
+          "Start a new conversation to keep going.",
+        );
+        await shoot(page, `way-on-join-fails-2-reloaded-${engine}`);
+      } finally {
+        await page.close();
+        await stop();
+      }
+    }, 120_000);
 
   /* A server from before it said why a run failed: the turn says it stopped part way, as before. */
   for (const engine of engines)

@@ -390,6 +390,11 @@ conversation, **New conversation** under it opens one; when it asks for somethin
 another model, do that first. If OpenBot can't read the reason back, the turn says only that the Bot
 stopped before it finished.
 
+**Try again** is there only when the Bot did nothing with your message, so sending it again is safe.
+When the Bot may have started on it, the turn says "This may have started. Check before sending
+again." and doesn't offer **Try again**: look at what was done first. On a slow connection the turn can
+say that for a moment, until OpenBot knows what the Bot did.
+
 When a Bot you connected runs into a problem on its own side, the turn says so in one sentence that
 names the Bot, and you can send your message again to try again. What the Bot itself said about the
 problem is under **Details**, beneath that sentence; press it to read it.
