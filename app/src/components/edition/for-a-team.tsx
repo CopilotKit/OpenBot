@@ -9,6 +9,7 @@ import { PageEmpty } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { readSettled } from "@/lib/settled-read";
 import { NotReadYet } from "@/lib/value-unknown";
 
 /** The sentence an Admin setting that needs a team shows in the personal edition. */
@@ -64,14 +65,14 @@ export function useEdition(): "team" | "personal" | undefined {
 
 /**
  * The edition, with the read that says it: a section that waits for the edition draws that read
- * (`NotReadYet`, or `ValueUnknownLine` where it is drawn only in one edition), so while it waits
- * offline or is asked again the section says it couldn't load rather than nothing.
+ * (`NotReadYet`, or `ValueUnknownLine` where it is drawn only in one edition), so while its first
+ * read is on its way, or waits offline, the section says so rather than nothing.
  */
 export function useEditionRead() {
   const read = useQuery(deploymentCapabilitiesQueryOptions());
-  const edition: "team" | "personal" | undefined = read.isPending
-    ? undefined
-    : (read.data?.edition ?? "team");
+  const edition: "team" | "personal" | undefined = readSettled(read)
+    ? (read.data?.edition ?? "team")
+    : undefined;
   return { edition, read };
 }
 

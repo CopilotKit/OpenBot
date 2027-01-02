@@ -23,13 +23,16 @@ export function EventsCard({
   appName,
   items,
   changed,
+  from,
 }: {
   appId: string;
   appName: string;
   items: readonly EventItem[];
   changed: boolean;
+  /** When the reads asked their events from, where a call said: the day asked about. */
+  from?: string | undefined;
 }) {
-  const days = byDay(items);
+  const days = byDay(items, new Date(), from);
   const [only] = days;
   const count = `${items.length} ${items.length === 1 ? "event" : "events"}`;
   return (
@@ -107,11 +110,41 @@ type Day = {
 const startOf = (event: EventItem) =>
   event.allDay ? localDay(event.start) : new Date(event.start);
 
-/** The events by the day they start on, days in order, all-day first in each, then by time. */
-export function byDay(items: readonly EventItem[], now = new Date()): Day[] {
+const endOf = (event: EventItem) =>
+  event.end === undefined
+    ? undefined
+    : event.allDay
+      ? localDay(event.end)
+      : new Date(event.end);
+
+/**
+ * The day an event is laid on: the day it starts, or, for one that began before the window the reads
+ * asked from (`from`) and still runs in it, the window's first day. A calendar's agenda shows an
+ * entry on each day of the view it covers, so a week's leave asked about on its Saturday is under
+ * Saturday, not under the Monday it began.
+ */
+function dayOf(event: EventItem, from: Date | undefined): Date {
+  const at = startOf(event);
+  if (!from || at.getTime() >= from.getTime()) return at;
+  const end = endOf(event);
+  if (!end || !(end.getTime() > from.getTime())) return at;
+  return new Date(from.getFullYear(), from.getMonth(), from.getDate());
+}
+
+/**
+ * The events by the day they are laid on (`dayOf`), days in order, all-day first in each, then by
+ * time.
+ */
+export function byDay(
+  items: readonly EventItem[],
+  now = new Date(),
+  from?: string,
+): Day[] {
+  const asked = from === undefined ? undefined : new Date(from);
+  const start = asked && Number.isFinite(asked.getTime()) ? asked : undefined;
   const days = new Map<string, { at: Date; events: EventItem[] }>();
   for (const event of items) {
-    const at = startOf(event);
+    const at = dayOf(event, start);
     if (!Number.isFinite(at.getTime())) continue;
     const key = dayKey(at);
     const day = days.get(key) ?? { at, events: [] };

@@ -23,13 +23,14 @@ import {
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
-import { groupKeys } from "@/lib/groups";
+import { groupKeys, membersChanged } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
 import {
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { createResumeCursor } from "@/lib/live/resume-cursor";
 import {
   liveNow,
   noteReadStarts,
@@ -90,8 +91,9 @@ import { noteUnreadChange, rowUnread } from "./unread";
 /**
  * Keep the roster live.
  *
- * The query remains the source of truth; socket events only patch its cache. Reconnects refetch the
- * list to recover events missed while disconnected.
+ * The query remains the source of truth; socket events only patch its cache. A reconnect picks up
+ * where the socket left off where OpenBot can say what it missed (lib/live/resume-cursor.ts), and
+ * otherwise reads the lists again to recover what was missed while disconnected.
  *
  * Two connections can drop and only one is this one. `onopen` covers this socket. The other is the
  * server's subscription to Postgres, which stays invisible here — so the server sends a resync when
@@ -169,6 +171,11 @@ export function parseChannelSocketMessage(
   if (isResync(parsed)) return parsed;
   if (typeof parsed.channelId !== "string") return null;
   if (!inOrganization(parsed, organization)) return null;
+  // Where the socket stands (lib/live/resume-cursor.ts), not what the conversation says: kept off its rows.
+  if ("cursor" in parsed) {
+    const { cursor: _cursor, ...activity } = parsed;
+    return activity;
+  }
   return parsed;
 }
 
@@ -224,6 +231,12 @@ export type ChannelActivityEvent = {
   deleted?: true;
   /** Present and true for a shared conversation (asyncapi.yaml, ConversationActivity.shared). */
   shared?: true;
+  /**
+   * Who is in the conversation changed, whoever changed it: its people and Bots are read again with
+   * the transcript (`membersChanged` in lib/groups.ts), running reply or not. Absent on any other
+   * event, and from a server older than this.
+   */
+  membersChanged?: true;
   /**
    * This member's pin, changed. Absent on an ordinary activity event.
    *
@@ -1091,6 +1104,13 @@ export function useChannelEvents() {
     let stopTellingView: (() => void) | undefined;
     /** Whether the next `connect` is this screen's first, which takes the socket opened early. */
     let firstConnect = true;
+    /** Where the socket left off, named again as it reopens (lib/live/resume-cursor.ts). */
+    const resume = createResumeCursor();
+    /**
+     * Whether the read waiting is only this opening's, after a reconnect: the one an answer of
+     * `resumed: true` makes needless, as everything missed was just sent again.
+     */
+    let readOnlyForOpening = false;
 
     const retryLater = () => {
       if (stopped) return;
@@ -1144,7 +1164,10 @@ export function useChannelEvents() {
      * an artifact open on screen is read again with it, and the hint listeners are told.
      */
     const readAgain = () => {
+      // Called off (`resumed`): everything it would have read again was sent again instead.
+      if (readTimer === undefined) return;
       readTimer = undefined;
+      readOnlyForOpening = false;
       if (missed) resyncArtifacts();
       void resync(queryClient, live, { missed });
       missed = false;
@@ -1155,11 +1178,35 @@ export function useChannelEvents() {
      * drops and comes back again before it reads, or does so before its first opening's read, reads
      * once, as of the latest time it was live.
      */
-    const readAgainSoon = (after: { missed: boolean; live?: number }) => {
+    const readAgainSoon = (after: {
+      missed: boolean;
+      live?: number;
+      opening?: boolean;
+    }) => {
       live = after.live ?? liveNow();
       missed ||= after.missed;
-      if (readTimer !== undefined) return;
+      if (readTimer !== undefined) {
+        // Waiting for more than an opening now: an answer of `resumed` no longer calls it off.
+        readOnlyForOpening &&= after.opening === true;
+        return;
+      }
+      readOnlyForOpening = after.opening === true;
       readTimer = window.setTimeout(readAgain, resyncDelayMs());
+    };
+
+    /**
+     * OpenBot sent again everything this socket missed (`resumed: true`): the read this reconnect was
+     * waiting on is called off, so a short drop reads nothing afresh. An artifact open on screen is
+     * read again still, as what changes on one is never sent again. Not resumed, or no answer from an
+     * OpenBot from before it, and the read goes ahead as it always did.
+     */
+    const resumed = () => {
+      if (readTimer === undefined || !readOnlyForOpening) return;
+      window.clearTimeout(readTimer);
+      readTimer = undefined;
+      readOnlyForOpening = false;
+      if (missed) resyncArtifacts();
+      missed = false;
     };
 
     const connect = () => {
@@ -1168,11 +1215,12 @@ export function useChannelEvents() {
       /*
        * The first time, the socket the sign-in gate opened before the page's first reads
        * (`early-socket.ts`), with what it heard until now; after that, and where there is none, one
-       * of this screen's own, as always.
+       * of this screen's own, as always, naming where the last one left off.
        */
       const early = firstConnect ? takeEarlySocket() : undefined;
       firstConnect = false;
-      socket = early?.socket ?? new WebSocket(conversationEventsUrl());
+      socket =
+        early?.socket ?? new WebSocket(conversationEventsUrl(resume.query()));
       /*
        * Where in the order of reads started the socket went live, for an opening heard before this
        * screen took it (`Heard`): the moment it went live, not the moment it is handled here.
@@ -1211,7 +1259,7 @@ export function useChannelEvents() {
          * the socket it opened early is live (`early-socket.ts`), so on a load they all start after,
          * and nothing is read again. An artifact open on screen reads again as it always has.
          */
-        if (wasOpen) readAgainSoon({ missed: true });
+        if (wasOpen) readAgainSoon({ missed: true, opening: true });
         else {
           resyncArtifacts();
           if (readBeforeLive(queryClient, liveAt))
@@ -1221,6 +1269,19 @@ export function useChannelEvents() {
       };
 
       socket.onmessage = (message) => {
+        /*
+         * Where the socket stands (lib/live/resume-cursor.ts): a message already acted on, sent
+         * again on resuming and live as well, is dropped; the answer to opening says whether what was
+         * missed was all sent again.
+         */
+        const place = resume.take(message.data);
+        if (place.kind === "again") return;
+        if (place.kind === "answer") {
+          if (place.answer.resumed === true) resumed();
+          // Not resumed: what this opening waits on is read, whatever a later opening answers.
+          else if (place.answer.resumed === false) readOnlyForOpening = false;
+          return;
+        }
         /*
          * What changed on an artifact this person has open (lib/artifacts/activity.ts): its own
          * listeners take it, and the roster never sees it. It names no conversation.
@@ -1265,6 +1326,12 @@ export function useChannelEvents() {
         }
 
         const activity = parsed;
+        /*
+         * Somebody, here or anywhere, changed who is in it: its members are read with it this time,
+         * though a reply is running and those reads skip them. Before the read below asks for it.
+         */
+        if (activity.membersChanged === true)
+          membersChanged(queryClient, activity.channelId);
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
           queryKey: groupKeys.detail(activity.channelId),

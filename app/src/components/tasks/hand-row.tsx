@@ -10,6 +10,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { useKnownBot } from "@/components/agents/known-bots";
 import { ArtifactCard } from "@/components/artifacts/artifact-card";
 import { ComputerRequestCard } from "@/components/computer/redesign-computer";
+import { ThreadAppCards } from "@/components/connector-cards";
 import { IconChevronRight } from "@/components/icons";
 import {
   type CardState,
@@ -44,6 +45,7 @@ import {
   successLimitLabel,
   successLine,
   taskQueryOptions,
+  taskThreadQueryOptions,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 
@@ -461,6 +463,7 @@ export function HandOffReport({
   words,
   underCard = false,
   shape = null,
+  appCards = false,
   children,
 }: {
   taskId: string;
@@ -469,13 +472,18 @@ export function HandOffReport({
   underCard?: boolean;
   /** What kind of report it is beyond its kind: a Stop's two moments, or a partial result. */
   shape?: TaskReportShape | null;
+  /** This is the task's newest result, where its apps' cards are drawn (`resultsWithAppCards`). */
+  appCards?: boolean;
   children: ReactNode;
 }) {
   const redesign = useRedesign();
   const made = kind === "result" ? <MadeByTask taskId={taskId} /> : null;
+  const cards =
+    kind === "result" && appCards ? <TaskAppCards taskId={taskId} /> : null;
   if (!redesign)
     return (
       <>
+        {cards}
         <TaskReport
           kind={kind}
           taskId={taskId}
@@ -495,10 +503,37 @@ export function HandOffReport({
       data-slot="task-report"
       data-task-id={taskId}
     >
+      {cards}
       {children}
       {made}
     </div>
   );
+}
+
+/**
+ * What a task's apps answered, as their cards, with its result where the person asked for the work.
+ *
+ * SEEN IN REAL USE: asked "is Saturday free?", the Bot handed the read to a task, whose calendar read
+ * found three entries. Its result said them in bullets, and no calendar card was drawn where the
+ * person asked: the task's steps are in its own thread, and this conversation held only the handing
+ * out and the result. As ChatGPT and Claude draw what an agent found with the answer it gave, the
+ * task's thread is read, and each app's answer drawn as the card it is in that thread, above the
+ * words, once: at the task's newest result (`resultsWithAppCards`).
+ */
+function TaskAppCards({ taskId }: { taskId: string }) {
+  const task = useQuery(taskQueryOptions(taskId)).data;
+  const thread = useQuery({
+    ...taskThreadQueryOptions({
+      id: taskId,
+      agentId: task?.agentId ?? "",
+      threadId: task?.threadId ?? null,
+      updatedAt: task?.updatedAt ?? "",
+    }),
+    enabled: Boolean(task?.threadId),
+  });
+  const messages =
+    thread.data?.availability === "ready" ? thread.data.messages : null;
+  return messages?.length ? <ThreadAppCards messages={messages} /> : null;
 }
 
 /**

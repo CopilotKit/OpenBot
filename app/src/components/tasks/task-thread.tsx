@@ -20,6 +20,7 @@ import {
   IconProgress,
 } from "@/components/icons";
 import {
+  HELD_BY_YOU_ICON,
   STOPPED_BY_OPENBOT_ICON,
   STOPPED_BY_YOU_ICON,
 } from "@/components/tasks/stop-icons";
@@ -37,8 +38,9 @@ import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
-  jobEnded,
-  jobStateOf,
+  JOB_HELD_LABEL,
+  type JobStanding,
+  jobStanding,
   type Reaction,
   reactionsQueryOptions,
   TASK_DONE_LABEL,
@@ -65,20 +67,15 @@ import { queryClient } from "@/query-client";
 
 /**
  * Where a task stands, in the words its card uses. The states A2A gives a task (working,
- * input-required, completed, failed), in the person's words.
+ * input-required, completed, failed), in the person's words, and held: the person took it over.
  */
-export type CardState =
-  | "working"
-  | "needs"
-  | "done"
-  | "failed"
-  | "stopped"
-  | "stopped_short";
+export type CardState = JobStanding;
 
 /**
- * A task the person stopped is told apart from one that couldn't finish by when it was stopped: its
- * status is `failed` either way, and only a stop sets `stoppedAt`. One OpenBot stopped before its Bot
- * finished (`stopped`: the step limit, or a Bot that kept repeating) is neither: it waits on a reply.
+ * Where the task stands, by the one rule every surface that shows a job reads (`jobStanding`,
+ * shared with the phone): by its job state where the server says one, else by its status. A held
+ * job reads held, never working: FOUND IN 1.5, its card read "Working" while its subthread said the
+ * person had taken it over.
  */
 export function cardState(
   task:
@@ -89,22 +86,7 @@ export function cardState(
       }
     | undefined,
 ): CardState {
-  /*
-   * A server that says the job's state is read by it first: it is the one word for where the job
-   * stands, and says Stopped for the person's own stop. An older server, or a state this app doesn't
-   * know, is read by its status, as before.
-   */
-  // An ended job, by the one rule every place that shows a job reads (`jobEnded`).
-  const ended = jobEnded(task);
-  if (ended) return ended;
-  switch (jobStateOf(task)) {
-    case "accepted":
-    case "at_work":
-      return "working";
-    case "waiting_for_you":
-      return "needs";
-  }
-  return task?.status === "needs_input" ? "needs" : "working";
+  return jobStanding(task);
 }
 
 const STATE: Record<
@@ -122,6 +104,13 @@ const STATE: Record<
     icon: IconHandStop,
     dot: "bg-warning",
     text: "text-warning",
+  },
+  // The person's own turn: quiet, as a wait on them is not, and never a stop or a failure.
+  held: {
+    label: JOB_HELD_LABEL,
+    icon: HELD_BY_YOU_ICON,
+    dot: "bg-muted-foreground",
+    text: "text-muted-foreground",
   },
   done: {
     label: TASK_DONE_LABEL,
@@ -420,7 +409,8 @@ export function TaskCard({
           />
         ) : channelId ? (
           <>
-            {taskId && (state === "working" || state === "needs") ? (
+            {taskId &&
+            (state === "working" || state === "needs" || state === "held") ? (
               <StopTask onError={setStopError} taskId={taskId} />
             ) : null}
             <OpenThread
@@ -766,6 +756,7 @@ export function TaskReport({
 const ANSWERED: Record<CardState, string> = {
   working: "You answered this. It's carrying on.",
   needs: "You answered this. It needs you again in its thread.",
+  held: "You answered this. You've taken it over since.",
   done: "You answered this, and it's done.",
   failed: "You answered this, but it couldn't finish.",
   stopped: "You stopped this task, so it no longer needs this.",

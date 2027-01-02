@@ -74,7 +74,7 @@ export function MessageBoxDock({
 
 /**
  * The stack: the glass, then what sits on it. In a conversation it also makes the transcript run on
- * under it (`useUnderlap`): the last message stays readable over a spacer as tall as the overlap.
+ * under it (`useUnderlap`): the last message stays readable over room as tall as the overlap.
  */
 export function MessageBoxStack({
   place,

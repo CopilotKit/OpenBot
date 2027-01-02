@@ -22,7 +22,7 @@ info:
 
     OpenBot's own apps name themselves on every request in the header `OpenBot-Client`: `<kind>/<version>`, where kind is web, desktop, mobile or recorder, such as `OpenBot-Client: desktop/1.1.0`. A header may name more than one, separated by spaces: OpenBot Desktop adds its own to the one its window's page sent. getDeployment says which API versions this OpenBot serves and the oldest release of each app it serves (minimumClients). Every other operation under /api/v2 refuses an app older than that with 400 and the code CLIENT_UPDATE_REQUIRED, whose problem names the app (client) and its minimum (minimumVersion) and whose detail tells the person to update OpenBot. When that minimum was raised because of a security problem in older releases, the problem also says security: true, and getDeployment lists it under securityMinimumClients. A program of your own need not send the header; without it nothing is refused for a version.
 
-    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, and `artifact-activity`, the socket is sent artifactActivity (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket; and `request-held`, a message that only agrees (such as "yes", "ok" or "go ahead", alone or with "please" or "thanks") sent into a conversation where a request waits on the caller is held: it is not posted, no run starts and no request is answered or closed, and the send is answered with that request's id (sendConversationMessage's heldFor; a run through the chat runtime, with the problem REQUEST_WAITING and its heldFor). A request without a token is answered as before its shape existed. A program of your own need not send the header.
+    An app says which newer answers it understands in the header `OpenBot-Capabilities`: lowercase tokens separated by spaces, such as `OpenBot-Capabilities: computer-step-taken`. The server sends a newer shape of an answer only to a request naming its token, and the shape before it to every other request, so an app never gets an answer it can't read, whatever its version. A token the server doesn't know is ignored. The conversation events socket takes the same list in its `capabilities` query parameter, since a browser can't set a header on a WebSocket. The tokens: `computer-step-taken`, a computer step the server already ran or is running is answered as such, `taken` from runComputerStep and the problems COMPUTER_STEP_RUNNING and COMPUTER_STEP_OUTCOME_UNKNOWN from a direct computer call that names its step by threadId and toolCallId; `conversation-work-turn`, a conversation's work can name the person's own turn that the server is carrying on (kind turn); and, on the conversation events socket only, `data-changed`, the socket is sent dataChanged, `artifact-activity`, the socket is sent artifactActivity, and `resume-cursor`, the socket's messages carry a cursor and it may pick up where it left off when it is opened again (api/asyncapi.yaml); and `shared-conversations`, shared conversations are sent: listed, read by their id, and told about on the conversation events socket. Without it one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not listed and not found; and `browser-ticket`, OpenBot Mobile can open an address with a request header, so connectApp and authorizeConnectionAction may answer it browserTicket; and `request-held`, a message that only agrees (such as "yes", "ok" or "go ahead", alone or with "please" or "thanks") sent into a conversation where a request waits on the caller is held: it is not posted, no run starts and no request is answered or closed, and the send is answered with that request's id (sendConversationMessage's heldFor; a run through the chat runtime, with the problem REQUEST_WAITING and its heldFor). A request without a token is answered as before its shape existed. A program of your own need not send the header.
 
     An app names the IANA time zone its device is set to in the header `OpenBot-Time-Zone`, on every request, such as `OpenBot-Time-Zone: America/Los_Angeles`. While the signed-in person has no time zone of their own yet, OpenBot keeps it as theirs: the one their morning brief and every run no app starts are read in. A zone kept is never changed from here, by this device or another; the person changes it with updateMorningBriefSettings. A device's UTC, and a name that is no IANA zone, are never kept. Optional: a request without it keeps nothing, and nothing is refused for it.
 
@@ -33766,7 +33766,7 @@ paths:
         - Conversations
       operationId: stopConversationRun
       summary: Stop a Bot's run in a conversation
-      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
+      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run that has ended, whose Stop also stopped something it left going (a step the person allowed, or the turn that went on from one), answers 202 and still says how it ended, a success as 200 is. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
       security:
         - webSession: []
         - appOAuth:
@@ -33790,7 +33790,7 @@ paths:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
         '202':
-          description: The run is being stopped. Its outcome is null until it ends.
+          description: The run is being stopped, and its outcome is null until it ends. Or the run had ended, and what it left going was stopped now; its outcome then says how the run itself ended.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -49291,6 +49291,19 @@ components:
           type: string
           format: date-time
           description: When it was last brought in or brought up to date.
+    ConversationSharingBot:
+      type: object
+      description: A Bot whose audience a shared conversation reaches.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: The Bot's id.
+        name:
+          type: string
+          description: The Bot's name, as the conversation's members read it.
     ConversationAudience:
       type: object
       description: Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.
@@ -49304,6 +49317,12 @@ components:
         shareable:
           type: boolean
           description: 'Whether its starter may share it with its Bots'' audience (setConversationAudience): only one started while one of its Bots shared its conversations.'
+        sharedBy:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ConversationSharingBot'
+          description: 'The Bots that share it with their audience right now, so the app names the Bots whose people can read it: each one the conversation was started with while its Share conversations was on, and whose Share conversations is still on. Empty when none does, private or not. Absent from an older server: the app then names no Bot, and never guesses one from the conversation''s members.'
     ConversationMemberAccess:
       type: string
       x-extensible-enum:
@@ -67576,7 +67595,8 @@ components:
             - error_boundary
             - window_error
             - unhandled_rejection
-          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.
+            - message_not_sent
+          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).
         type:
           type: string
           description: The error's name, such as TypeError.
@@ -75477,6 +75497,9 @@ components:
             - 'null'
           format: date-time
           description: On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.
+        jobState:
+          $ref: '#/components/schemas/TaskJobState'
+          description: 'On a task''s entry in Needs you or Being handled, where its job stands, as the task''s own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.'
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.
@@ -99778,6 +99801,7 @@ components:
       value:
         private: true
         shareable: true
+        sharedBy: []
     BotRoutineEventCatalogueExample:
       summary: A Bot with Gmail and HubSpot on, and HubSpot not connected by the caller.
       value:

@@ -35,6 +35,7 @@ import {
 import { OUTSIDE_STEPS } from "./shared-copy/outside-steps";
 import { readUntilOver } from "./shared-copy/sign-in-wait";
 import { closeSignIn, openSignIn } from "./sign-in-browser";
+import { pressSaid } from "./unsent";
 
 const wait = (seconds: number) =>
   new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -119,9 +120,7 @@ export function AiSignInPanel({
           failure instanceof ApiError &&
           failure.status === 422
           ? CHATGPT_NO_CODE
-          : failure instanceof Error
-            ? failure.message
-            : "Couldn't sign in. Try again.",
+          : pressSaid(failure, "Couldn't sign in. Try again."),
       );
     } finally {
       if (mine === run.current) setBusy(false);
@@ -144,9 +143,7 @@ export function AiSignInPanel({
       // A code the server refused (another sign-in's, or none in it): the box stays for the right one.
       if (!(failure instanceof ApiError && failure.status === 400))
         setBegun(null);
-      setError(
-        failure instanceof Error ? failure.message : SIGN_IN_DIDNT_FINISH,
-      );
+      setError(pressSaid(failure, SIGN_IN_DIDNT_FINISH));
     } finally {
       if (mine === run.current) setBusy(false);
     }

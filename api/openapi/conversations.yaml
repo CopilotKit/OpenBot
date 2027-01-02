@@ -340,7 +340,10 @@ paths:
         the runId its events carry. A run that is going answers 202 with
         outcome null, since it ends on the replica that runs it a moment
         later. A run that has ended already answers 200, saying how it ended,
-        so asking twice is harmless. A run this server keeps no record of, or
+        so asking twice is harmless. A run that has ended, whose Stop also
+        stopped something it left going (a step the person allowed, or the
+        turn that went on from one), answers 202 and still says how it ended,
+        a success as 200 is. A run this server keeps no record of, or
         one of another conversation, is not found. Only a person in the
         conversation may stop a run in it. A client offers Stop only where
         getDeployment says runStop.
@@ -366,7 +369,10 @@ paths:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
         '202':
-          description: The run is being stopped. Its outcome is null until it ends.
+          description: >-
+            The run is being stopped, and its outcome is null until it ends.
+            Or the run had ended, and what it left going was stopped now; its
+            outcome then says how the run itself ended.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -6668,9 +6674,13 @@ components:
             - error_boundary
             - window_error
             - unhandled_rejection
+            - message_not_sent
           description: How the app caught it. error_boundary when its error screen
-            was shown, window_error for an error the page threw, and
-            unhandled_rejection for a promise nobody handled.
+            was shown, window_error for an error the page threw,
+            unhandled_rejection for a promise nobody handled, and
+            message_not_sent for a person's message the app said was not sent
+            without its request reaching OpenBot, its type MessageNotSent and
+            its message the reason by name (never the message's words).
         type:
           type: string
           description: The error's name, such as TypeError.

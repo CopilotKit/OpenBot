@@ -67,6 +67,7 @@ import { giveNewBotApps, offerTemplateSkills } from "./new-bot-settle";
 import { queries } from "./queries";
 import { queryClient } from "./query-client";
 import { BOT_TEMPLATES, type BotTemplate } from "./shared-copy/bot-templates";
+import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
 /** The orb's seed while the Bot is being made: any stable seed, as a chosen finish draws the same whatever it is. */
@@ -163,11 +164,7 @@ export function NewBotScreen() {
           "Add them on the Bot's Skills page.",
         );
     } catch (error) {
-      setFailure(
-        error instanceof Error
-          ? error.message
-          : "Couldn't create the Bot. Try again.",
-      );
+      setFailure(pressSaid(error, "Couldn't create the Bot. Try again."));
     } finally {
       setBusy(false);
     }

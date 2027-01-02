@@ -7,6 +7,7 @@ import {
   proactiveSettingsQueryOptions,
   proactivityPauseQueryOptions,
 } from "@/lib/proactive";
+import { readSettled } from "@/lib/settled-read";
 
 /**
  * Whether this Bot looks for the person now, and if not why (`botLooking`), or null until that is
@@ -37,7 +38,7 @@ export function useBotLookingRead(botId: string) {
   });
   const looking: BotLooking | null = !settings.isSuccess
     ? null
-    : asks && pause.isPending && pause.failureCount === 0
+    : asks && !readSettled(pause) && pause.failureCount === 0
       ? null
       : botLooking({ checks, off, pause: pause.data ?? null, readOnly });
   return { looking, pause, asks };

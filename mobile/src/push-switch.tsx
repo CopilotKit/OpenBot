@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ListRow, RowGlyph, Toggle } from "./components";
 import { IconBell } from "./icons";
 import { offersPushAgain, pushTurnedOn, registerPush } from "./notifications";
+import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
 /**
@@ -29,9 +30,7 @@ export function usePushSwitch(onError: (message: string) => void) {
       .then(refresh)
       .catch((failure) =>
         onError(
-          failure instanceof Error
-            ? failure.message
-            : "Couldn't turn on notifications. Try again.",
+          pressSaid(failure, "Couldn't turn on notifications. Try again."),
         ),
       )
       .finally(() => setTurningOn(false));

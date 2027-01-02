@@ -49,7 +49,7 @@ export function DescribeField({
       const unusable = await write(described);
       setProblem(unusable === null ? null : { message: unusable });
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(failureOf(thrown, "Couldn't describe the rule. Try again."));
     } finally {
       setWriting(false);
     }

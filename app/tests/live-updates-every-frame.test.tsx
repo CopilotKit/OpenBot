@@ -170,6 +170,8 @@ let world: World;
 let asked: Asked[];
 let questions = 0;
 let lastPingId: string | null = null;
+/** Who the server holds as driving the shared conversation, and on which run: Mira, until a take over. */
+let driving = { driverPersonId: MIRA.userId, run: 3 };
 
 const originalFetch = globalThis.fetch;
 const originalWebSocket = globalThis.WebSocket;
@@ -184,6 +186,7 @@ beforeEach(() => {
   asked = [];
   questions = 0;
   lastPingId = null;
+  driving = { driverPersonId: MIRA.userId, run: 3 };
   ServerSocket.made = [];
   queryClient.clear();
   hideCardNeeded();
@@ -229,8 +232,7 @@ beforeEach(() => {
             lastMessageAt: "2026-12-31T09:00:00Z",
             shared: true,
             driver: "person",
-            driverPersonId: MIRA.userId,
-            run: 3,
+            ...driving,
           },
         });
       if (
@@ -361,7 +363,9 @@ test("in the new design's frame, somebody else taking the shared conversation ov
   // Mira drives it: nothing is said above the box.
   expect(drivingLine()).toBeNull();
 
-  // Ines takes it over in her own browser; the server tells everybody in it.
+  // Ines takes it over in her own browser: the server holds her as the driver, on the next run, and
+  // tells everybody in it. The page reads the conversation again on the event, and gets her.
+  driving = { driverPersonId: INES.userId, run: 4 };
   act(() =>
     socket.say({
       channelId: CHANNEL,

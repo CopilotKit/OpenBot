@@ -28,9 +28,11 @@ import {
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 
 const row = (change: Partial<RowMenuInput> = {}): RowMenuInput => ({
+  main: false,
+  shared: false,
+  owner: true,
   pinned: false,
   archived: false,
-  owner: true,
   sortable: false,
   index: 0,
   pins: 0,
@@ -39,6 +41,8 @@ const row = (change: Partial<RowMenuInput> = {}): RowMenuInput => ({
 });
 
 const bar = (change: Partial<SubthreadMenuInput> = {}): SubthreadMenuInput => ({
+  main: false,
+  shared: false,
   owner: true,
   pinned: false,
   archived: false,
@@ -64,13 +68,13 @@ test("a row's menu gives its starter Rename and Delete, in the design's order, D
   expect(items.at(-1)).toMatchObject({ title: "Delete", destructive: true });
 });
 
-test("a row somebody else started offers neither Rename nor Delete", () => {
-  expect(ids(rowMenu(row({ owner: false })))).toEqual([
-    "open",
-    "pin",
-    "options",
-    "archive",
-  ]);
+test("a row somebody else owns offers neither Rename nor Delete, and Leave group in Delete's place", () => {
+  const items = rowMenu(row({ owner: false }));
+  expect(ids(items)).toEqual(["open", "pin", "options", "archive", "leave"]);
+  expect(items.at(-1)).toMatchObject({
+    title: "Leave group",
+    destructive: true,
+  });
 });
 
 test("a pin sorts among the pins from the row's menu, and archive shows only where the server keeps the order", () => {

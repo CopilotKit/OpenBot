@@ -526,9 +526,14 @@ export const recordAppErrorBodyOsVersionRegExp = new RegExp("^\\d{1,6}$");
 export const RecordAppErrorBody = zod
   .object({
     source: zod
-      .enum(["error_boundary", "window_error", "unhandled_rejection"])
+      .enum([
+        "error_boundary",
+        "window_error",
+        "unhandled_rejection",
+        "message_not_sent",
+      ])
       .describe(
-        "How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.",
+        "How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).",
       ),
     type: zod
       .string()
@@ -700,9 +705,14 @@ export const recordSignedOutAppErrorBodyOsVersionRegExp = new RegExp(
 export const RecordSignedOutAppErrorBody = zod
   .object({
     source: zod
-      .enum(["error_boundary", "window_error", "unhandled_rejection"])
+      .enum([
+        "error_boundary",
+        "window_error",
+        "unhandled_rejection",
+        "message_not_sent",
+      ])
       .describe(
-        "How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.",
+        "How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).",
       ),
     type: zod
       .string()

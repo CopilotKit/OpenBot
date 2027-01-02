@@ -22,6 +22,7 @@ import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { readSettled } from "@/lib/settled-read";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
 import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
@@ -37,7 +38,7 @@ import { briefDays, CHECKS_PATH, NavRow } from "./parts";
 export function ChecksAcrossBotsSlot({ today }: { today: ReactNode }) {
   const redesign = useQuery(redesignQueryOptions());
   if (redesign.data === true) return <NotificationsChecksRows />;
-  if (redesign.isPending && redesign.fetchStatus !== "idle") return null;
+  if (!readSettled(redesign) && redesign.fetchStatus !== "idle") return null;
   return today;
 }
 
