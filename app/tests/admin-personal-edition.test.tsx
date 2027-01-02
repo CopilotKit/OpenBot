@@ -30,6 +30,7 @@ import {
 import { answerBotsList } from "./bots-api";
 import { MODEL_CATALOGUE_PATH } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -161,10 +162,25 @@ beforeEach(() => {
   servePersonal();
 });
 
-async function draw(page: () => React.ReactNode) {
+/**
+ * A route file's page at its real address under its real id (through real-route-ids.ts), or a page
+ * component of the admin's own, drawn alone.
+ */
+async function draw(page: { options: unknown } | (() => React.ReactNode)) {
+  const root = createRootRoute(
+    typeof page === "function" ? { component: page } : {},
+  );
+  const routeTree =
+    typeof page === "function" ? root : routeTreeWith(root, [real(page)]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: page }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: [
+        typeof page === "function"
+          ? "/"
+          : (page as unknown as { fullPath: string }).fullPath,
+      ],
+    }),
   });
   await router.load();
   return render(
@@ -173,9 +189,6 @@ async function draw(page: () => React.ReactNode) {
     </QueryClientProvider>,
   );
 }
-
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => React.ReactNode;
 
 test.each([
   ["People", PeopleRoute, "Here, you're the only person, and the admin."],
@@ -195,7 +208,7 @@ test.each([
 ])(
   "%s keeps its page and says it applies to a team",
   async (title, route, more) => {
-    const view = await draw(component(route));
+    const view = await draw(route);
     expect(
       await view.findByRole("heading", { level: 1, name: title }),
     ).toBeTruthy();
@@ -228,14 +241,14 @@ test.each([
 );
 
 test("Approvals and Automatic learning link to where the person sets their own", async () => {
-  const approvals = await draw(component(ApprovalsRoute));
+  const approvals = await draw(ApprovalsRoute);
   expect(
     (
       await approvals.findByRole("link", { name: "Settings → Approvals" })
     ).getAttribute("href"),
   ).toBe("/settings/approvals");
   cleanup();
-  const learning = await draw(component(LearningRoute));
+  const learning = await draw(LearningRoute);
   expect(
     (await learning.findByRole("link", { name: "Skills" })).getAttribute(
       "href",
@@ -276,7 +289,7 @@ test("Proactivity shows how proactivity went, and the switch is for a team", asy
 });
 
 test("Computers keeps the idle and network settings in place, for a team", async () => {
-  const view = await draw(component(ComputersRoute));
+  const view = await draw(ComputersRoute);
   for (const title of ["Idle computers", "Network"]) {
     const section = (
       await view.findByRole("heading", { level: 2, name: title })
@@ -288,7 +301,7 @@ test("Computers keeps the idle and network settings in place, for a team", async
 
 test("in the team edition the same pages are the team's, and ask for what they show", async () => {
   edition("team");
-  const view = await draw(component(PeopleRoute));
+  const view = await draw(PeopleRoute);
   await view.findByRole("heading", { level: 1, name: "People" });
   await settleReactWork();
   expect(view.queryByText(FOR_A_TEAM)).toBeNull();
@@ -315,7 +328,7 @@ test.each([
       name: "Dana",
       role: "admin",
     } as never);
-    const view = await draw(component(route));
+    const view = await draw(route);
     await view.findByRole("heading", { level: 1, name: title });
     await settleReactWork();
     expect(asked).not.toContain(SETTINGS_PATH);

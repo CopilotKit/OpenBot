@@ -18,6 +18,7 @@ import {
   conversationState,
   waitsOnPerson,
 } from "../shared-copy/conversation-state";
+import { shownTitle } from "../shared-copy/conversation-title";
 
 /** What a row is waiting on, most pressing first. */
 export const ATTENTION_ORDER = [
@@ -239,7 +240,7 @@ export function requestAttention(
 /** A subthread as the list draws it: the rules' row, with the conversation it came from. */
 export type ListRow = SubthreadRow & {
   conversation: ConversationSummary;
-  /** What the row says: the conversation's name, or "New subthread" for one nobody has named. */
+  /** What the row says: the conversation's name, its people's, or "New subthread" for one nobody has named. */
   title: string;
   /** The Bot it belongs to (its first), for its finish and, at Home, its name. */
   botId: string | undefined;
@@ -275,14 +276,13 @@ export function listRow(
     ...(said ? { attention: said.attention, later: said.later } : {}),
     conversation,
     /*
-     * The web app's row title (subthreadTitle): its name (the server fills `summary` with the name
-     * given, the sweep's, else its task's or finding's title), else the person's first words, else
-     * "New subthread". Never its last message: a row the Bot waited in was titled with its question.
+     * The web app's row title, by the one rule both read (shared/conversation-title.ts `shownTitle`):
+     * its name (the server fills `summary` with the name given, the sweep's, else its task's or
+     * finding's title), else the person's first words, else, for a shared conversation, who else is
+     * in it, else "New subthread". Never its last message: a row the Bot waited in was titled with
+     * its question.
      */
-    title:
-      conversation.summary?.trim() ||
-      conversation.opening?.trim() ||
-      "New subthread",
+    title: shownTitle({ ...conversation, main: false }, ""),
     botId: conversation.botIds[0],
   };
 }

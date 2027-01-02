@@ -10,14 +10,15 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
+import { EMBED_SIGNED_OUT } from "@/lib/embed/session";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
-import { EMBED_SIGNED_OUT } from "@/lib/embed/session";
 import {
   Route as EmbedRefusedRoute,
   embedRefusedDeps,
   embedRefusedDestination,
 } from "@/routes/embed-refused";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /** The page an embedded sign-in that was refused lands on, with a home to go back to. */
@@ -39,18 +40,6 @@ afterAll(async () => {
 
 function openPage(start: string) {
   const root = createRootRoute();
-  const options = EmbedRefusedRoute.options as unknown as Record<
-    string,
-    unknown
-  >;
-  const refused = createRoute({
-    getParentRoute: () => root,
-    path: "/embed-refused",
-    ...{
-      validateSearch: options.validateSearch,
-      component: options.component,
-    },
-  } as never);
   const home = createRoute({
     getParentRoute: () => root,
     path: "/",
@@ -62,7 +51,11 @@ function openPage(start: string) {
     component: () => <p>The conversation</p>,
   });
   const router = createRouter({
-    routeTree: root.addChildren([refused, home, conversation]),
+    routeTree: routeTreeWith(root, [
+      real(EmbedRefusedRoute, { take: ["validateSearch", "component"] }),
+      home,
+      conversation,
+    ]),
     history: createMemoryHistory({ initialEntries: [start] }),
   });
   return Object.assign(render(<RouterProvider router={router as never} />), {

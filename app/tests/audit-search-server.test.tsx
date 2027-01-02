@@ -9,7 +9,6 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentType } from "react";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
@@ -19,6 +18,7 @@ import {
   auditExport,
   auditPage,
 } from "./audit-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -103,10 +103,9 @@ async function activity(auditSearch: boolean | undefined) {
     { id: "research-assistant", name: "Research Assistant" },
   ]);
   queryClient.setQueryData(agentKeys.list(true), []);
-  const Page = AuditRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(AuditRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/admin/audit"] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

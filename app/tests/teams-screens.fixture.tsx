@@ -21,11 +21,13 @@ import { TeamDetailPage } from "@/components/teams/team-page";
 import { TeamsPage } from "@/components/teams/teams-page";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
 import { Route as AdminOverviewRoute } from "@/routes/_authed/admin/index";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as AdminTeamsRoute } from "@/routes/_authed/admin/teams";
 import { Route as AdminNewTeamRoute } from "@/routes/_authed/admin/teams_.new";
-import { queryClient } from "@/query-client";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The team screens and a Bot's Sharing page, as a page of their own for
@@ -39,9 +41,6 @@ import { queryClient } from "@/query-client";
  * answer for, as every test does (preload.ts, which a page loaded in a browser does not run).
  */
 setCurrentOrganization("default");
-
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
 
 function TeamDetail() {
   const { teamId } = useParams({ strict: false }) as { teamId: string };
@@ -69,10 +68,9 @@ function Sharing() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-/** Admin's frame: the same sidebar and inset panel as the app's own Admin layout. */
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
+/** Admin's frame: the same sidebar and inset panel as the app's own Admin layout, in its place. */
+const adminFrame = real(AdminRoute, {
+  take: [],
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AdminSidebar />
@@ -82,8 +80,6 @@ const adminRoute = createRoute({
     </SidebarShell>
   ),
 });
-const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
 
 /** The app's frame: the same sidebar and inset panel as `routes/_authed/_app.tsx`. */
 const appRoute = createRoute({
@@ -103,14 +99,13 @@ const app = (path: string, page: () => ReactNode) =>
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin", component(AdminOverviewRoute)),
-      admin("/admin/people", component(PeopleRoute)),
-      admin("/admin/teams", component(AdminTeamsRoute)),
-      admin("/admin/teams/new", component(AdminNewTeamRoute)),
-      admin("/admin/teams/$teamId", AdminTeamDetail),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    adminFrame,
+    real(AdminOverviewRoute),
+    real(PeopleRoute),
+    real(AdminTeamsRoute),
+    real(AdminNewTeamRoute),
+    under(AdminRoute, { path: "/teams/$teamId", component: AdminTeamDetail }),
     appRoute.addChildren([
       app("/settings/teams", TeamsPage),
       app("/settings/teams/new", NewTeamPage),

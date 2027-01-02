@@ -21,6 +21,7 @@ import { appKeys } from "@/lib/apps/queries";
 import { Route as BotAppRoute } from "@/routes/_authed/admin/plugins/$key_.bots.$agentId";
 import { type AppsFixture, seedAppReads, type TodayServer } from "./apps-api";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 type PluginTool = NonNullable<TodayServer["tools"]>[number];
 
@@ -163,86 +164,27 @@ async function waitForFailedRefetch(queryClient: QueryClient) {
 
 /*
  * This screen's component calls `useParams({ from: "/_authed/admin/plugins/$key_/bots/$agentId" })`,
- * which resolves that id against the router's matched routes, so the tree has to produce exactly
- * that id — decoy pathless/static parents are enough, as `agent-roster-error.test.tsx` establishes,
- * and the real ancestors (a session check, the admin shell) are not what this file is about.
- *
- * `routeTree.gen.ts` fixes both halves: id `/plugins/$key_/bots/$agentId` under `/_authed/admin`,
- * path `/plugins/$key/bots/$agentId` — the trailing underscore opts the route out of nesting and
- * never appears in a URL.
- *
- * Capture and restore of the exported `Route` singleton is that file's scheme verbatim, and for its
- * reason: `.update()` merges into the live object and `createRouter()` derives `_id`/`parentRoute`
- * off it, so a render here would otherwise leave the real router (`router.test.ts` builds one in
- * this same bun process) pointed at a decoy parent.
+ * so it is mounted under that real id (real-route-ids.ts), a copy of the route, never the route file's
+ * own `Route` moved into this tree.
  */
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) {
-      delete (route as Record<string, unknown>)[key];
-    }
-  }
-  Object.assign(route, snapshot);
-}
-
-/** Captured once, at module scope, before any `test()` body in this file has run — the state this
- *  file must hand back, whatever it happens to be. See `agent-roster-error.test.tsx`. */
-const pristineBotAppRouteState = captureRouteState(BotAppRoute);
-
-let botAppRouteSnapshot: Record<string, unknown>;
-
-beforeEach(() => {
-  botAppRouteSnapshot = captureRouteState(pristineBotAppRouteState);
-});
-
-afterEach(() => {
-  restoreRouteState(BotAppRoute, botAppRouteSnapshot);
-});
-
 function renderScreen(queryClient: QueryClient) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
   // The two Back links this screen can draw. Registered so `Link` has a real route to build an
   // href from; neither is navigated to here.
   const pluginsRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
+    path: "/admin/plugins/",
+    getParentRoute: () => rootRoute,
     component: () => null,
   });
   const appRoute = createRoute({
-    path: "/plugins/$key",
-    getParentRoute: () => adminRoute,
+    path: "/admin/plugins/$key",
+    getParentRoute: () => rootRoute,
     component: () => null,
   });
-  const wired = (
-    BotAppRoute as unknown as {
-      update: (options: unknown) => typeof BotAppRoute;
-    }
-  ).update({
-    id: "/plugins/$key_/bots/$agentId",
-    path: "/plugins/$key/bots/$agentId",
-    getParentRoute: () => adminRoute,
-  });
-  const tree = rootRoute.addChildren([
-    authedRoute.addChildren([
-      adminRoute.addChildren([pluginsRoute, appRoute, wired]),
-    ]),
+  const tree = routeTreeWith(rootRoute, [
+    pluginsRoute,
+    appRoute,
+    real(BotAppRoute, { take: "all" }),
   ]);
   const router = createRouter({
     routeTree: tree,

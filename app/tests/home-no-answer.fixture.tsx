@@ -16,6 +16,7 @@ import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The home screen, for home-no-answer.test.tsx to bundle and load in a browser: the app's own route,
@@ -66,13 +67,8 @@ const rootRoute = createRootRoute({
 });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  routeTree: routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",
