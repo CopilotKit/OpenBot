@@ -30,6 +30,7 @@ import {
 } from "@/lib/desktop/organization";
 import { editionOf } from "@/lib/edition-guard";
 import { embedConfig } from "@/lib/embed/config";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import {
   currentOrganizationId,
   organizationSignal,
@@ -740,6 +741,8 @@ export function receivedInvitationsQueryOptions() {
      * back to the window: always, however lately it was read, so the count agrees with the web.
      */
     refetchOnWindowFocus: "always",
+    // After what a screen shows: a count beside the organizations (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }
 

@@ -50,6 +50,7 @@ import {
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { type Lane, laneLimit, laneNow } from "@/lib/request-lanes";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -213,35 +214,47 @@ function answeredByAPage(response: Response): boolean {
  * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
  * in the order it was asked, rather than going out.
  *
- * WHY. OpenBot answers a person's requests only so many at once on each server (12 on OpenBot
- * Cloud, 24 on a server of your own unless set), and
- * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
- * skills on the home page, every team on a list) used to send them all together: in an organization
+ * WHY. OpenBot answers a person's requests only so many at once, and refuses one more with a 429.
+ * A screen that asks one request per item it shows (every Bot's skills on the home page, every team
+ * on a list) used to send them all together: in an organization
  * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
  * page to 6 connections per server, which held such a burst for us; over HTTP/2 a page may have a
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 4. A third of the fewest a server takes from one person at once: OpenBot Cloud takes 12 (a
- * server of your own, 24 unless set), so two tabs together hold 8, well inside it, and a third tab
- * or OpenBot Desktop beside them still fits. Below the browsers' own number over HTTP/1.1 (Chrome
- * queues a request while "there are already six TCP connections open for this origin": its
- * DevTools network reference). A safety net only: a screen keeps its load small by asking each
+ * WHY 4. So two tabs together stay well inside what a server takes from one person at once, and a
+ * third tab or OpenBot Desktop beside them still fits. Below the browsers' own number over
+ * HTTP/1.1 (Chrome queues a request while "there are already six TCP connections open for this
+ * origin": its DevTools network reference). A safety net only: a screen keeps its load small by asking each
  * thing once (`SAME_SCREEN_MS`, query-client.ts), so few wait their turn.
  *
- * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): at 12 (half of 24) one tab alone had as many in
- * flight as OpenBot Cloud takes, and with two tabs a Bot's chat and its computer page were refused
- * on reads at random ("Try again in a second"): 30 in flight at once across the two. At 6, two tabs
- * would meet the 12 exactly.
+ * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): at 12, with two tabs a Bot's chat and its
+ * computer page were refused on reads at random ("Try again in a second"), with 30 in flight at once
+ * across the two.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
+ *
+ * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
+ * first (`lib/request-lanes.ts`): at 4, a Bot's chat opened cold had its messages wait behind about 35
+ * reads of panels that were closed (staging build 345).
  */
 export const REQUESTS_AT_ONCE = 4;
 
-let inFlight = pLimit(REQUESTS_AT_ONCE);
+/**
+ * The most of the page's {@link REQUESTS_AT_ONCE} places that requests sending a file may hold.
+ *
+ * WHY. A place is held until the answer's headers arrive, and a file's answer comes only once the
+ * whole file has gone out: on a slow connection, a few uploads held every place for minutes, and no
+ * read could start (the chat, the list, a Bot's answer waited behind them). At most half of the
+ * places go to files; the rest are always there for everything else.
+ */
+export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
+
+let inFlight = laneLimit(REQUESTS_AT_ONCE);
+let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 
 /**
  * Every place free again, as on a page just loaded: what is in flight goes on, uncounted, and what
@@ -251,13 +264,35 @@ let inFlight = pLimit(REQUESTS_AT_ONCE);
  */
 export function freeEveryPlace(): void {
   inFlight.clearQueue();
-  inFlight = pLimit(REQUESTS_AT_ONCE);
+  inFlight = laneLimit(REQUESTS_AT_ONCE);
+  uploadsInFlight.clearQueue();
+  uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
+}
+
+/** `send` through `run`, failing at once, unsent, when its caller gives up while it waits. */
+function within<T>(
+  run: (send: () => Promise<T>) => Promise<T>,
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) return run(send);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const gaveUp = () => reject(signal.reason);
+    signal.addEventListener("abort", gaveUp, { once: true });
+    run(async () => {
+      if (signal.aborted) throw signal.reason;
+      return send();
+    })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", gaveUp));
+  });
 }
 
 /**
- * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free. A request its caller gives
- * up on while it waits fails at once with the signal's reason, and is never sent: its place goes to
- * the next.
+ * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free, in its `lane`
+ * (`lib/request-lanes.ts`): by default its read's, or `first`. A request its caller gives up on while
+ * it waits fails at once with the signal's reason, and is never sent: its place goes to the next.
  *
  * For the few requests the app makes to its OpenBot without `client` (a file's bodyless probe), so
  * they wait their turn with everything else.
@@ -265,19 +300,35 @@ export function freeEveryPlace(): void {
 export function whenFree<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
+  lane: Lane = laneNow(signal),
 ): Promise<T> {
-  if (!signal) return inFlight(send);
-  if (signal.aborted) return Promise.reject(signal.reason);
-  return new Promise<T>((resolve, reject) => {
-    const gaveUp = () => reject(signal.reason);
-    signal.addEventListener("abort", gaveUp, { once: true });
-    inFlight(async () => {
-      if (signal.aborted) throw signal.reason;
-      return send();
-    })
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", gaveUp));
-  });
+  return within((go) => inFlight(go, lane), send, signal);
+}
+
+/**
+ * `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}), and then in
+ * the `later` lane: a file's part holds its place until the whole part has gone out, so it never goes
+ * ahead of the reads a screen shows, which are answered in a moment (`lib/request-lanes.ts`).
+ */
+function whenFreeForFile<T>(
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  return within(
+    (go) => uploadsInFlight(go),
+    () => whenFree(send, signal, "later"),
+    signal,
+  );
+}
+
+/** Whether a request sends a file: a body that isn't JSON's text, or one whose progress is followed. */
+function sendsFile(init: RequestInit, onUploadProgress?: UploadProgress) {
+  return (
+    onUploadProgress !== undefined ||
+    (init.body !== undefined &&
+      init.body !== null &&
+      typeof init.body !== "string")
+  );
 }
 
 /** How many bytes of a request's body have gone out so far. */
@@ -381,20 +432,31 @@ async function attempt(
    * a last report or "I closed it"). Given up as a cancelled read is (`lib/cancelled-reads.ts`).
    */
   if (pageGone() && !init.keepalive) throw leftWithThePage();
+  // Its lane, known now, before anything here waits (`lib/request-lanes.ts`); a file's is `later`.
+  const file = sendsFile(init, onUploadProgress);
+  const lane = file ? "later" : laneNow(init.signal);
   try {
     const sent: RequestInit = {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
+      // What can wait goes after the page's own at the browser too (the Fetch Priority API).
+      ...(lane === "later" ? { priority: "low" as const } : {}),
     };
-    // One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`).
-    response = await whenFree(() => {
+    /*
+     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`),
+     * in its lane; a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
+     */
+    const go = () => {
       watch = watchRequest(path, init.method);
       return onUploadProgress
         ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
         : fetch(apiUrl(path), sent);
-    }, init.signal);
+    };
+    response = await (file
+      ? whenFreeForFile(go, init.signal)
+      : whenFree(go, init.signal, lane));
   } catch (error) {
     /*
      * A request given up, by its own signal or by the page leaving, got no answer because nobody

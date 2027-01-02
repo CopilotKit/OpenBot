@@ -5,9 +5,12 @@ import {
   RELEASE,
 } from "@openbot/shared/client-version";
 import {
+  isCancelledError,
+  type Query,
   QueryClient,
   QueryClientContext,
   type QueryFunctionContext,
+  type QueryKey,
   QueryObserver,
   queryOptions,
   useQuery,
@@ -579,6 +582,71 @@ export function deploymentReadQueryOptions() {
   });
 }
 
+/** A count that moves on at each invalidation and each read begun, to tell which came first. */
+let moment = 0;
+/** When each query was last invalidated, and when each read of the deployment began, as `moment`s. */
+const invalidatedAt = new WeakMap<Query, number>();
+const begunAt = new WeakMap<Query, number>();
+const noting = new WeakSet<QueryClient>();
+
+/** Keep, for `client`, when each query is invalidated and each read of the deployment begins. */
+function noteChanges(client: QueryClient): void {
+  if (noting.has(client)) return;
+  noting.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type === "invalidate")
+      invalidatedAt.set(event.query, ++moment);
+    else if (
+      event.action.type === "fetch" &&
+      event.query.queryKey[0] === deploymentKeys.all[0] &&
+      event.query.queryKey[1] === "read"
+    )
+      begunAt.set(event.query, ++moment);
+  });
+}
+
+/**
+ * AN ANSWER READ AGAIN BECAUSE IT CHANGED IS NEVER TAKEN FROM A READ BEGUN BEFORE THE CHANGE. An
+ * answer is invalidated when the server has just said it changed (a refusal for Bot Admin,
+ * query-client.ts and lib/bot-admin/refused.ts). Joined to the read already on its way, it took the
+ * old answer and kept it as fresh. Here it waits for that read to land, and the read after it is
+ * begun afresh, one read shared by every answer waiting the same way.
+ *
+ * FOUND IN REVIEW (1 Jan 2027). The one read stays shared at every other time, as page loads ask.
+ */
+async function readBegunSince(
+  client: QueryClient,
+  readKey: QueryKey,
+  asker: QueryKey,
+  signal: AbortSignal,
+): Promise<void> {
+  const cache = client.getQueryCache();
+  const asking = cache.find({ queryKey: asker, exact: true });
+  const read = cache.find({ queryKey: readKey, exact: true });
+  const changed = asking ? invalidatedAt.get(asking) : undefined;
+  if (
+    !read ||
+    changed === undefined ||
+    read.state.fetchStatus !== "fetching" ||
+    (begunAt.get(read) ?? 0) > changed
+  )
+    return;
+  await new Promise<void>((landed) => {
+    const finish = () => {
+      signal.removeEventListener("abort", finish);
+      stop();
+      landed();
+    };
+    const stop = cache.subscribe((event) => {
+      if (event.query !== read) return;
+      if (event.type === "removed" || read.state.fetchStatus !== "fetching")
+        finish();
+    });
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
 /**
  * The deployment, for one answer's query: the shared read ({@link deploymentReadQueryOptions}),
  * joined while it is on its way or waiting to try again, else asked afresh. A failure the server put
@@ -588,11 +656,14 @@ export function deploymentReadQueryOptions() {
  * retrying on its own would ask the server once more for each answer on the page.
  */
 export async function askDeployment(
-  { client, signal }: QueryFunctionContext,
+  { client, signal, queryKey }: QueryFunctionContext,
   fallback: string,
 ): Promise<Deployment> {
   signal.throwIfAborted();
+  noteChanges(client);
   const read = deploymentReadQueryOptions();
+  await readBegunSince(client, read.queryKey, queryKey, signal);
+  signal.throwIfAborted();
   // One observer per answer, so leaving a screen releases just its share.
   // TanStack aborts the transport when the last observer leaves. Only
   // fetchQuery starts the read, so all answers share one retry schedule.
@@ -600,7 +671,15 @@ export async function askDeployment(
   const leave = observer.subscribe(() => {});
   signal.addEventListener("abort", leave, { once: true });
   try {
-    const deployment = await client.fetchQuery(read);
+    let deployment: Deployment;
+    try {
+      deployment = await client.fetchQuery(read);
+    } catch (error) {
+      // Retry a shared cancellation only while this screen still wants the answer.
+      if (!isCancelledError(error)) throw error;
+      signal.throwIfAborted();
+      deployment = await client.fetchQuery(read);
+    }
     signal.throwIfAborted();
     return deployment;
   } catch (error) {

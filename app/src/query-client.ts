@@ -45,6 +45,7 @@ import {
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { refusedInOrganization } from "@/lib/organizations/left";
 import { askWhetherStillMember } from "@/lib/organizations/queries";
+import { askedIn, laneOfRead, withLane } from "@/lib/request-lanes";
 
 /**
  * What is the same whichever organization the person works in: the list of their organizations,
@@ -278,6 +279,8 @@ class OpenBotQueryClient extends QueryClient {
         ? undefined
         : (cache.get(queryHash) as AnyQuery | undefined);
     const queryFn = resolved.queryFn;
+    // What this read shows goes out first, and what can wait after it (lib/request-lanes.ts).
+    const lane = laneOfRead(resolved.meta);
     const retries = retryWhileConnectionLost<TError>(
       this,
       (failureCount, error) => {
@@ -320,11 +323,17 @@ class OpenBotQueryClient extends QueryClient {
     );
     return {
       ...resolved,
-      // A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`).
+      /*
+       * A read cancelled on purpose is never reported as an error (`lib/cancelled-reads.ts`). A read
+       * that can wait sends its requests in the `later` lane, by its signal and, for one that never
+       * reads its signal, as it is asked (`lib/request-lanes.ts`).
+       */
       ...(typeof queryFn === "function"
         ? {
             queryFn: (context: Parameters<typeof queryFn>[0]) =>
-              queryFn(withCancellationNoted(context)),
+              askedIn(lane, () =>
+                queryFn(withLane(withCancellationNoted(context), lane)),
+              ),
           }
         : {}),
       /*

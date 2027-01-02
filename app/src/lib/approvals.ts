@@ -58,6 +58,7 @@ import { apiUrl } from "@/lib/embed/config";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { taskKeys } from "@/lib/tasks/queries";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
@@ -365,67 +366,76 @@ export const approvalQueueOptions = () =>
 /**
  * What the person set for themselves and what the organization set for everybody: their preferences
  * and rules, and the organization's settings and rules. They change when somebody changes them, and
- * every write that does invalidates {@link approvalKeys.all}, so they are read once and kept.
+ * every write that does invalidates {@link approvalKeys.all}, so they are read once and kept. After
+ * what a screen shows: no screen opens on them (lib/request-lanes.ts).
  */
 export const approvalSettingsOptions = () =>
-  queryOptions({
-    queryKey: approvalKeys.settings,
-    queryFn: async ({ signal }): Promise<ApprovalSettingsData> => {
-      const options = {
-        signal,
-        fallback: "Your approval settings could not be loaded.",
-      };
-      const [preferences, rules, team, teamRules] = await Promise.all([
-        getApprovalPreferences(organizationId(), ME, options),
-        everyPage(async (cursor) => {
-          const answer = await listPersonApprovalRules(
-            organizationId(),
-            ME,
-            page(cursor),
-            options,
-          );
-          return { items: answer.approvalRules, nextCursor: answer.nextCursor };
-        }),
-        getApprovalSettings(organizationId(), options),
-        everyPage(async (cursor) => {
-          const answer = await listApprovalRules(
-            organizationId(),
-            page(cursor),
-            options,
-          );
-          return { items: answer.approvalRules, nextCursor: answer.nextCursor };
-        }),
-      ]);
-      return {
-        enabled: preferences.enabled,
-        rules,
-        teamRules,
-        preferences: {
+  queryOptions(
+    afterFirstContent({
+      queryKey: approvalKeys.settings,
+      queryFn: async ({ signal }): Promise<ApprovalSettingsData> => {
+        const options = {
+          signal,
+          fallback: "Your approval settings could not be loaded.",
+        };
+        const [preferences, rules, team, teamRules] = await Promise.all([
+          getApprovalPreferences(organizationId(), ME, options),
+          everyPage(async (cursor) => {
+            const answer = await listPersonApprovalRules(
+              organizationId(),
+              ME,
+              page(cursor),
+              options,
+            );
+            return {
+              items: answer.approvalRules,
+              nextCursor: answer.nextCursor,
+            };
+          }),
+          getApprovalSettings(organizationId(), options),
+          everyPage(async (cursor) => {
+            const answer = await listApprovalRules(
+              organizationId(),
+              page(cursor),
+              options,
+            );
+            return {
+              items: answer.approvalRules,
+              nextCursor: answer.nextCursor,
+            };
+          }),
+        ]);
+        return {
           enabled: preferences.enabled,
-          autoReview: preferences.autoReview,
-          hostCommands: preferences.hostCommands,
-          // Kept missing from a server without approval modes, so no choice of mode is offered.
-          ...(preferences.effectiveMode === undefined
-            ? {}
-            : {
-                mode:
-                  preferences.mode == null
-                    ? null
-                    : approvalModeOf(preferences.mode),
-                effectiveMode: approvalModeOf(preferences.effectiveMode),
-              }),
-        },
-        team: (({ defaultMode, ...rest }) => ({
-          ...rest,
-          ...(defaultMode === undefined
-            ? {}
-            : { defaultMode: approvalModeOf(defaultMode) }),
-        }))(team),
-        hostCommands: preferences.effectiveHostCommands,
-      };
-    },
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+          rules,
+          teamRules,
+          preferences: {
+            enabled: preferences.enabled,
+            autoReview: preferences.autoReview,
+            hostCommands: preferences.hostCommands,
+            // Kept missing from a server without approval modes, so no choice of mode is offered.
+            ...(preferences.effectiveMode === undefined
+              ? {}
+              : {
+                  mode:
+                    preferences.mode == null
+                      ? null
+                      : approvalModeOf(preferences.mode),
+                  effectiveMode: approvalModeOf(preferences.effectiveMode),
+                }),
+          },
+          team: (({ defaultMode, ...rest }) => ({
+            ...rest,
+            ...(defaultMode === undefined
+              ? {}
+              : { defaultMode: approvalModeOf(defaultMode) }),
+          }))(team),
+          hostCommands: preferences.effectiveHostCommands,
+        };
+      },
+      staleTime: Number.POSITIVE_INFINITY,
+    }),
+  );
 
 /**
  * "Allow for this conversation" answers still in force in one conversation, by its thread. Made by a
@@ -438,23 +448,26 @@ export const approvalSettingsOptions = () =>
  * `conversationId` answers every conversation's, so the caller keeps its own check on the thread.
  */
 export const conversationGrantsOptions = (threadId: string) =>
-  queryOptions({
-    queryKey: approvalKeys.conversationGrants(threadId),
-    queryFn: ({ signal }): Promise<ConversationGrant[]> =>
-      everyPage(async (cursor) => {
-        const answer = await listConversationGrants(
-          organizationId(),
-          ME,
-          { conversationId: threadId, ...page(cursor) },
-          { signal, fallback: "Your approvals could not be loaded." },
-        );
-        return {
-          items: answer.conversationGrants,
-          nextCursor: answer.nextCursor,
-        };
-      }),
-    ...hinted("approvals"),
-  });
+  // After what a screen shows: its lines are read when a card or a menu asks (lib/request-lanes.ts).
+  queryOptions(
+    afterFirstContent({
+      queryKey: approvalKeys.conversationGrants(threadId),
+      queryFn: ({ signal }): Promise<ConversationGrant[]> =>
+        everyPage(async (cursor) => {
+          const answer = await listConversationGrants(
+            organizationId(),
+            ME,
+            { conversationId: threadId, ...page(cursor) },
+            { signal, fallback: "Your approvals could not be loaded." },
+          );
+          return {
+            items: answer.conversationGrants,
+            nextCursor: answer.nextCursor,
+          };
+        }),
+      ...hinted("approvals"),
+    }),
+  );
 
 /** One request the person was asked, as the inbox and a conversation's own list both hold it. */
 export type ApprovalRequest = ApprovalQueueData["requests"][number];
