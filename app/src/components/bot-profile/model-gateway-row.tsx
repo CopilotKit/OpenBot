@@ -18,10 +18,14 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { ClientError } from "@/lib/client";
 import { failureOf, failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The row's title, which also names its switch. */
 export const MODEL_GATEWAY_TITLE = "Use this OpenBot's models";
+
+const GATEWAY_UNREAD =
+  "Couldn't load whether this Bot uses OpenBot's models. Try again in a moment.";
 
 /**
  * Whether this row belongs on a Bot's Connection section: a Bot at an address of its own that OpenBot
@@ -78,16 +82,30 @@ export function ModelGatewayRow({ agent }: { agent: AgentProfile }) {
   const change = useMutation(setModelGatewayMutationOptions(queryClient));
   const titleId = `model-gateway-${agent.id}`;
 
-  if (gateway.isPending) return null;
   if (gateway.error instanceof ClientError && gateway.error.status === 404)
     return null;
+  // Not read yet: the row keeps its place, and says it is loading or couldn't load.
+  if (gateway.isPending)
+    return (
+      <>
+        <Separator />
+        <Item data-model-gateway="" size="sm">
+          <ItemContent>
+            <ItemTitle id={titleId}>{MODEL_GATEWAY_TITLE}</ItemTitle>
+            <NotReadYet
+              loading="Loading whether this Bot uses OpenBot's models"
+              read={gateway}
+              said={GATEWAY_UNREAD}
+              shape="line"
+            />
+          </ItemContent>
+        </Item>
+      </>
+    );
 
   const data = gateway.data;
   const description = gateway.error
-    ? loadFailure(
-        gateway.error,
-        "Couldn't load whether this Bot uses OpenBot's models.",
-      )
+    ? loadFailure(gateway.error, GATEWAY_UNREAD)
     : (failureSaid(
         change.error
           ? failureOf(change.error, "Couldn't save. Try again.")

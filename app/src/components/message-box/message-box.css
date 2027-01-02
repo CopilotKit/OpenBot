@@ -888,11 +888,15 @@
   }
   /*
    * The conversation's decision dock on that surface (`MessageBoxDock`): its rim and shadow stay, its
-   * fill is the glass's, so the transcript shows through it blurred. With anything above the stack
-   * (no overlap), it keeps its own fill, as the design's does.
+   * fill is the glass's, so the transcript shows through it blurred.
+   *
+   * ALWAYS, with a notice above the stack too (no overlap). The dock's surface runs on 27px under the
+   * box's top edge, to fill the box's rounded corners, and the box on this surface is see-through. A
+   * dock that kept its own fill there showed it through the box: a band across the box's top, the
+   * dock's edge cutting through its words, in light most of all (found in dogfooding, an approval in
+   * the dock under a notice). On the one sheet nothing of the dock is drawn inside the box.
    */
   :root:where([data-redesign]:not([data-reduce-transparency]))
-    [data-slot="conversation"]:not([data-underlap="off"])
     [data-slot="message-box-stack"]
     [data-slot="request-dock"]::before {
     background: none;
@@ -1061,12 +1065,17 @@
   :root:where([data-redesign]) [data-slot="composer"][data-glass]::before {
     display: none;
   }
-  /* The dock's own opaque fill back, as wide as the glass took it. */
+  /* The dock's own opaque fill back (request-dock.css), under the opaque box that covers its tuck. */
   :root:where([data-redesign])
-    [data-slot="conversation"]:not([data-underlap="off"])
     [data-slot="message-box-stack"]
     [data-slot="request-dock"]::before {
-    background: var(--rd-fill);
+    background:
+      linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--rd-hero) 3.5%, transparent),
+        transparent 50%
+      ),
+      var(--rd-fill);
   }
   :root:where([data-redesign]) [data-slot="conversation"][data-underlap] {
     --underlap: 0px;

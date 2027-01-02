@@ -67,6 +67,9 @@ export const REDESIGN_MOVES_TO: Record<string, string> = {
   // A Bot's own choices: the side panel's Proactivity, opened from Bot settings (REDESIGN_PANELS).
   proactive: "panel: a Bot's Proactivity",
   "wakes-when": "panel: a Bot's Proactivity",
+  // Its Reports to and Schedule pages, opened from Proactivity's rows in the same panel.
+  "reports-to": "panel: a Bot's Proactivity",
+  schedule: "panel: a Bot's Proactivity",
   proactivity: "_authed/settings/notifications.tsx",
   "chief-of-staff-coverage": "_authed/settings/notifications_.checks_.bots.tsx",
   "morning-brief": "_authed/settings/notifications_.brief.tsx",
@@ -91,6 +94,9 @@ export const REDESIGN_MOVES_TO: Record<string, string> = {
  */
 export const REDESIGN_PANELS: Record<string, string> = {
   "components/planning/proactivity-view.tsx": "panel: a Bot's Proactivity",
+  // The pages Proactivity's rows open (Reports to, Schedule, Add focus, Add event, What it has
+  // learned, a focus's page) are steps of the same panel, with Back to Proactivity: one screen.
+  "components/planning/proactivity-pages.tsx": "panel: a Bot's Proactivity",
 };
 
 /** What a page that held a panel's settings draws in their place: the controls today, else the panel. */

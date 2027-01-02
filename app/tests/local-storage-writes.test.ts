@@ -132,6 +132,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person opens or closes a Bot in the sidebar",
   },
+  "app/src/lib/channels/start-try.ts": {
+    calls: 1,
+    when: "a person sends a new conversation's first message, and once more as its request's body is built: the try, under the person and the organization, until the conversation opens or the server refuses it (sessionStorage)",
+  },
   "app/src/lib/chunk-recovery.ts": {
     calls: 1,
     when: "once, when a new release's code fails to load",
@@ -240,7 +244,7 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   },
   "app/src/lib/sidebar-layout/device.ts": {
     calls: 1,
-    when: "a person shows or hides Bot names, folds a section or picks a list's filter in the new design",
+    when: "a person shows or hides Bot names, folds a section, picks a list's filter, or lets go of the list's edge after resizing it in the new design",
   },
   "app/src/lib/support-access/session-memory.ts": {
     calls: 1,

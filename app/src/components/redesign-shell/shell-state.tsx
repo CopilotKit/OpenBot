@@ -1,3 +1,4 @@
+import { botsReaderMayBeShown } from "@openbot/shared/way-back";
 import { PHONE } from "@openbot/tokens/redesign";
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
@@ -204,9 +205,10 @@ export function leadBotOf(
   shows: (botId: string) => boolean = () => true,
 ): string | undefined {
   // A Bot no list draws (the checks across Bots' own, in the new design) leads no list either.
-  const listed = agentIds.filter(shows);
-  if (mine === undefined) return botItSitsUnder({ agentIds: listed });
-  return listed.find((id) => mine.includes(id));
+  if (mine === undefined)
+    return botItSitsUnder({ agentIds: agentIds.filter(shows) });
+  // The one rule for which of its Bots the reader may be shown (shared/way-back.ts).
+  return botsReaderMayBeShown(agentIds, mine, shows)?.[0];
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {

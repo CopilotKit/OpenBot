@@ -17,10 +17,20 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type * as React from "react";
+import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
+import { AllowlistPreview } from "@/components/admin/controls/network-describe";
+import { BotKeyPage } from "@/components/bot-profile/key-page";
+import { ModelGatewayRow } from "@/components/bot-profile/model-gateway-row";
 import { BotSectionPage } from "@/components/bot-settings/bot-pages";
+import { BotsToIncludePage } from "@/components/checks-across-bots/bots-page";
 import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
+import { ClosedSection } from "@/components/chief-of-staff/closed-section";
+import { AppsSection } from "@/components/chief-of-staff/sees-more";
 import { CheckInsSection } from "@/components/settings/check-ins";
+import { NativeDevices } from "@/components/settings/devices";
 import { ConversationListRows } from "@/components/settings/message-list-preference";
+import { SessionsPage } from "@/components/settings/sessions";
+import { UpdateKindChannels } from "@/components/settings/update-routing";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { CONVERSATION_VIEW_STORAGE_KEY } from "@/lib/settings/conversation-view";
@@ -44,6 +54,8 @@ import { settleReactWork } from "./settle-react-work";
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(async () => {
   cleanup();
+  holdReads = false;
+  for (const answer of held.splice(0)) answer();
   onlineManager.setOnline(true);
   await settleReactWork();
   queryClient.clear();
@@ -57,12 +69,21 @@ afterAll(async () => {
 const originalFetch = global.fetch;
 let preferencesAsked = 0;
 let preferencesAnswer: () => Response;
+/** While set, every read is held on its way, as a slow server holds it, until the test ends. */
+let holdReads = false;
+const held: (() => void)[] = [];
 
 beforeEach(() => {
   preferencesAsked = 0;
   preferencesAnswer = () =>
     Response.json({ error: "Storage down" }, { status: 500 });
   global.fetch = (async (input: RequestInfo | URL) => {
+    if (holdReads)
+      return new Promise<Response>((answer) =>
+        held.push(() =>
+          answer(Response.json({ error: "not served" }, { status: 404 })),
+        ),
+      );
     if (pathOf(input) === pathOf(PREFERENCES_PATH)) {
       preferencesAsked += 1;
       return preferencesAnswer();
@@ -215,3 +236,112 @@ test("a value read says nothing, and a first read on its way says nothing yet", 
   );
   expect(view.container.querySelector("[data-value-unknown]")).toBeNull();
 });
+
+/*
+ * A SETTINGS SECTION THAT DRAWS NOTHING UNTIL ITS READ ANSWERS SAYS WHICH WAY IT IS: its own
+ * "Couldn't load…" line while the read waits offline, and the app's loading rows (one status, named
+ * for what is loading) once a first read takes longer than a moment, never a can't-load line then.
+ * One section per screen family, through the real screen and the app's own query client.
+ *
+ * FOUND ON THE NEW DESIGN'S SETTINGS: offline, these sections drew nothing at all, so "nothing here"
+ * and "couldn't load" looked the same; their line waited for `error`, which a paused read never has.
+ */
+const SECTIONS: readonly {
+  name: string;
+  node: () => React.ReactNode;
+  said: RegExp;
+  loading: string;
+}[] = [
+  {
+    name: "Admin, Artifacts: Working together",
+    node: () => <ArtifactCollaborationSection />,
+    said: /Couldn't load the artifact settings/,
+    loading: "Loading the artifact settings",
+  },
+  {
+    name: "A Bot's Connection: Use this OpenBot's models",
+    node: () => <ModelGatewayRow agent={{ ...BOT, builtIn: false }} />,
+    said: /Couldn't load whether this Bot uses OpenBot's models/,
+    loading: "Loading whether this Bot uses OpenBot's models",
+  },
+  {
+    name: "Chief of Staff settings: Apps it reads",
+    node: () => <AppsSection off={null} />,
+    said: /Couldn't load your connectors/,
+    loading: "Loading your connectors",
+  },
+  {
+    name: "Checks across Bots: Bots to include",
+    node: () => <BotsToIncludePage />,
+    said: /Couldn't load the Bots you use/,
+    loading: "Loading the Bots you use",
+  },
+  {
+    name: "Notifications: where one kind of update goes",
+    node: () => <UpdateKindChannels kind="progress" />,
+    said: /Couldn't load where your updates go/,
+    loading: "Loading where your updates go",
+  },
+  {
+    name: "Settings, Security: where you're signed in",
+    node: () => <SessionsPage />,
+    said: /Couldn't load where you're signed in/,
+    loading: "Loading where you're signed in",
+  },
+  {
+    name: "Admin, Network: what a policy would stop on recent page visits",
+    node: () => (
+      <AllowlistPreview
+        candidate={{
+          scopeKind: "organization",
+          scopeId: "org-1",
+          mode: "allow_all",
+          rules: [],
+          locked: false,
+        }}
+      />
+    ),
+    said: /Couldn't check recent page visits/,
+    loading: "Checking recent page visits",
+  },
+  {
+    name: "A Bot's page: its key",
+    node: () => <BotKeyPage agentId={BOT.id} />,
+    said: /Couldn't open this Bot/,
+    loading: "Opening this Bot",
+  },
+  {
+    name: "Chief of Staff: what it closed",
+    node: () => <ClosedSection enabled />,
+    said: /Couldn't load what it closed/,
+    loading: "Loading what it closed",
+  },
+  {
+    name: "Settings, Notifications: your devices",
+    node: () => <NativeDevices />,
+    said: /Couldn't load your devices/,
+    loading: "Loading your devices",
+  },
+];
+
+for (const section of SECTIONS) {
+  test(`offline: ${section.name} says it couldn't load, rather than nothing`, async () => {
+    onlineManager.setOnline(false);
+    const view = inRouter(section.node());
+    const line = await view.findByText(section.said);
+    expect(line.closest("[data-value-unknown]")?.getAttribute("role")).toBe(
+      "alert",
+    );
+    expect(view.queryByRole("status", { name: section.loading })).toBeNull();
+  });
+
+  test(`slow first read: ${section.name} shows it is loading after a moment, not that it couldn't load`, async () => {
+    holdReads = true;
+    const view = inRouter(section.node());
+    // Not at once: a read that answers quickly never flashes the placeholder.
+    expect(view.queryByRole("status", { name: section.loading })).toBeNull();
+    const loading = await view.findByRole("status", { name: section.loading });
+    expect(loading.closest("[data-value-loading]")).not.toBeNull();
+    expect(view.container.querySelector("[data-value-unknown]")).toBeNull();
+  });
+}
