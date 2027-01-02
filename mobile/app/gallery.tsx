@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -376,7 +376,12 @@ function Part({
 export default function Gallery() {
   const { theme } = useUniwind();
   // `/gallery?only=messages&theme=dark`: one part, in one theme, for a screenshot without scrolling.
-  const params = useLocalSearchParams<{ only?: string; theme?: string }>();
+  // `&bare=1` leaves out the header and the heading row, so a tall part (the dock on a short phone) fits one screenshot whole.
+  const params = useLocalSearchParams<{
+    only?: string;
+    theme?: string;
+    bare?: string;
+  }>();
   useEffect(() => {
     if (params.theme === "light" || params.theme === "dark")
       Uniwind.setTheme(params.theme);
@@ -398,19 +403,24 @@ export default function Gallery() {
   if (!__DEV__) return <Redirect href="/" />;
   return (
     <View className="flex-1 bg-background">
+      {params.bare === "1" ? (
+        <Stack.Screen options={{ headerShown: false }} />
+      ) : null}
       <ScrollScreen>
-        <View className="flex-row items-center justify-between">
-          <Text variant="title">Components</Text>
-          <Button
-            size="sm"
-            variant="outline"
-            onPress={() =>
-              Uniwind.setTheme(theme === "dark" ? "light" : "dark")
-            }
-          >
-            {theme === "dark" ? "Light" : "Dark"}
-          </Button>
-        </View>
+        {params.bare === "1" ? null : (
+          <View className="flex-row items-center justify-between">
+            <Text variant="title">Components</Text>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() =>
+                Uniwind.setTheme(theme === "dark" ? "light" : "dark")
+              }
+            >
+              {theme === "dark" ? "Light" : "Dark"}
+            </Button>
+          </View>
+        )}
 
         <Part only={params.only} title="Text">
           <View className="gap-1">

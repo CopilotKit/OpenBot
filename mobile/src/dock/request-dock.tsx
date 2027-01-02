@@ -1,8 +1,9 @@
+import { pressSaid } from "../unsent";
 /**
  * The decision dock, above the message box in a Bot's conversation on the phone, in the new design: what the Bot waits
  * on the person for, one request at a time (focus), all of them (list), folded to one line (folded), or a reply being
  * written to one (reply). The phone's copy of the web app's dock (app/src/components/channels/requests/request-dock.tsx),
- * with the order and the views from ./dock-order.ts, the same rules the web app keeps.
+ * with the order and the views from ../shared-copy/dock-order.ts, the web app's own rules (shared/dock-order.ts).
  *
  * Shown only where the new design is on and the server serves requests (`useRedesign().requests`); otherwise nothing
  * is drawn here and the conversation's own question and approval cards answer, as before. In a Bot's main chat it
@@ -68,19 +69,20 @@ import { offersTakeOver } from "../main-chat/driver";
 import { KINDS, openReadFailed, queries } from "../queries";
 import { readAgain } from "../query-client";
 import { heldAnnouncement } from "../shared-copy/affirmation-words";
-import { INBOX_WORDS } from "../shared-copy/inbox-words";
-import { useLoad } from "../use-load";
-import { useRedesign } from "../use-redesign";
-import { useRedesignColors } from "../use-redesign-colors";
-import { replyDraftKey } from "./dock-memory";
 import {
   type DockAction,
   type DockItem,
   dockPaging,
   dockReducer,
   EMPTY_DOCK,
-} from "./dock-order";
+} from "../shared-copy/dock-order";
+import { INBOX_WORDS } from "../shared-copy/inbox-words";
+import { useLoad } from "../use-load";
+import { useRedesign } from "../use-redesign";
+import { useRedesignColors } from "../use-redesign-colors";
+import { replyDraftKey } from "./dock-memory";
 import { type DockReply, dockMemory, showDockReply } from "./dock-reply";
+import { dockRoom } from "./dock-room";
 import { countNews, countWords, loadFailedWords, rowTitle } from "./dock-words";
 import { onHeldHere } from "./held-for";
 import {
@@ -561,9 +563,7 @@ export function RequestDockShown({
       setProblem(
         error instanceof ApiError && error.code === "DRIVER_CHANGED"
           ? "Someone else changed who drives this work. Look again."
-          : error instanceof Error
-            ? error.message
-            : "Couldn't take it over. Try again.",
+          : pressSaid(error, "Couldn't take it over. Try again."),
       );
     }
   };
@@ -583,7 +583,7 @@ export function RequestDockShown({
       void client.invalidateQueries({ queryKey: ["requests", "open"] });
     } catch (error) {
       setStopping(null);
-      setProblem(error instanceof Error ? error.message : "Couldn't stop it.");
+      setProblem(pressSaid(error, "Couldn't stop it."));
     }
   };
   const putOff = async (request: BotRequest, back: boolean) => {
@@ -670,9 +670,7 @@ export function RequestDockShown({
   const replyTarget = orphan?.request ?? replying;
   const heldHere = state.heldHere ? byId.get(state.heldHere) : undefined;
   const writing = Boolean(orphan || state.view === "reply");
-  const contentsHeight = low
-    ? Math.max(92, Math.min(window.height - 205, 228))
-    : Math.min(370, window.height * 0.42 - 44);
+  const contentsHeight = dockRoom(window.height, low);
 
   let contents: ReactNode = null;
   let cardShown = false;
@@ -807,6 +805,8 @@ export function RequestDockShown({
         source={sourceOf(selected)}
         paint={paintOf(selected)}
         replyBegun={draftBegun(selected)}
+        room={contentsHeight}
+        windowHeight={window.height}
         onReply={() => openReply(selected)}
         onOpenConversation={onOpenConversation}
         onTyping={(typing) => {
@@ -974,13 +974,9 @@ export function RequestDockShown({
       ) : (
         <>
           {cardShown ? (
-            // A card scrolls what it says inside this room and keeps its answers in view below it.
-            <View
-              style={{ maxHeight: contentsHeight }}
-              className="-mx-2.5 px-2.5"
-            >
-              {contents}
-            </View>
+            // A card scrolls what it says inside this room and keeps its controls whole below it; it sizes
+            // itself by the room (dock-room.ts), which grows where its controls need more.
+            <View className="-mx-2.5 px-2.5">{contents}</View>
           ) : (
             <ScrollView
               style={{ maxHeight: contentsHeight }}

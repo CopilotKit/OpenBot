@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { desktopShell } from "@/lib/desktop/shell";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient } from "@/query-client";
 import {
   ADD_MODEL_KEY_PATH,
@@ -56,7 +57,7 @@ export function useConnectProviderAddress(
     queryClient,
   );
   if (!enabled) return null;
-  if (connection.isPending || personal.isPending) return null;
+  if (!readSettled(connection) || !readSettled(personal)) return null;
   return connectAddressOf(
     personal.data?.available === true,
     connection.data?.editable === true,
@@ -108,7 +109,8 @@ export function useConnectAiFix(enabled = true): ConnectAiFix | null {
   );
   const me = useQuery({ ...currentUserQueryOptions(), enabled }, queryClient);
   if (!enabled) return null;
-  if (connection.isPending || personal.isPending || me.isPending) return null;
+  if (!readSettled(connection) || !readSettled(personal) || !readSettled(me))
+    return null;
   const address = connectAddressOf(
     personal.data?.available === true,
     connection.data?.editable === true,

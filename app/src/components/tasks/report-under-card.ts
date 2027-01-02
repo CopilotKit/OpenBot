@@ -22,6 +22,23 @@ function cardOf(item: TranscriptItem): string | null {
   return null;
 }
 
+/**
+ * The rows where a task's app cards are drawn with its result: each task's newest result, one per
+ * task. The cards are read from the task's whole thread, so drawn under each of its results a task
+ * that carried on showed its first answer's calendar twice (`TaskAppCards`).
+ */
+export function resultsWithAppCards(
+  items: readonly TranscriptItem[],
+): ReadonlySet<string> {
+  const newest = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== "text") continue;
+    const report = readTaskReport(item.id);
+    if (report?.kind === "result") newest.set(report.taskId, item.id);
+  }
+  return new Set(newest.values());
+}
+
 /** The rows where "You told it" is drawn (`latestSteers`, shared/orchestration.ts). */
 export function steerLines(items: readonly TranscriptItem[]): Set<string> {
   return latestSteers(

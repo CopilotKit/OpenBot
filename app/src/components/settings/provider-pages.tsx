@@ -139,6 +139,7 @@ export function ProvidersSettingsPage() {
   const connection = useQuery(aiConnectionQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
   const cloud = personal.data?.available === true;
+  // not a gate: it only holds back the "nothing here" line while the page's reads load.
   const settled = !connection.isPending && !personal.isPending;
   /*
    * Nothing to set here: a member of a team OpenBot, whose admin sets the AI, in a plain browser.

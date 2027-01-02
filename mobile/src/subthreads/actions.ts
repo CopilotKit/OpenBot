@@ -22,11 +22,12 @@ import {
   LEAVE_SUBTHREAD,
   leaveSubthreadOutcome,
 } from "../shared-copy/conversation-actions";
+import { pressSaid } from "../unsent";
 import { deleteSubthread, leaveSubthread } from "./writes";
 
 /** The server's words for a refusal, else ours. */
 const said = (failure: unknown, fallback: string) =>
-  failure instanceof Error && failure.message ? failure.message : fallback;
+  pressSaid(failure, fallback);
 
 /** The edition the phone holds, for what Delete says it does. */
 function edition(): "team" | "personal" | undefined {

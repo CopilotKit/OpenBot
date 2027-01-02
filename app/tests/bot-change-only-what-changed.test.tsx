@@ -16,6 +16,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -221,9 +222,14 @@ test("a tab that read the Bot again after the other tab's change still sends onl
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: agentKeys.all });
   });
-  // The read can finish before the second tab renders the new value.
-  expect(await view.findByDisplayValue(TAB_A_DOES)).toBe(
-    view.getByLabelText("What it does"),
+  // The read can finish before the second tab renders the new value. Read the field by its label:
+  // a Bot with no instructions of its own shows What it does in Instructions too, so the value alone
+  // names two fields.
+  await waitFor(() =>
+    expect(view.getByLabelText("What it does")).toHaveProperty(
+      "value",
+      TAB_A_DOES,
+    ),
   );
 
   await tabBRenames(view);

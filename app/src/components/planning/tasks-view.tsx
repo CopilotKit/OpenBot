@@ -29,6 +29,7 @@ import {
 import { WorkButton } from "@/components/licence/work-button";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
+import { HELD_BY_YOU_ICON } from "@/components/tasks/stop-icons";
 import { PlaceLink } from "@/components/tasks-list/place-link";
 import { Button } from "@/components/ui/button";
 import type { TaskListEntry } from "@/lib/api/generated/model";
@@ -216,6 +217,8 @@ export const TASK_ICONS = {
   paused: IconPlayerPause,
   failed: IconRefresh,
   working: IconLoader2,
+  // Taken over by the person: the Take over glyph, still, never the spinner of a Bot at work.
+  held: HELD_BY_YOU_ICON,
   done: IconCircleCheck,
   found: IconRadar,
 } as const;
@@ -324,6 +327,7 @@ export function TaskRow({
       data-entry={entry.id}
       data-short={isStacked ? undefined : ""}
       data-task-state={entry.state}
+      data-job-held={kind === "held" ? "" : undefined}
       ref={row}
     >
       {place && place.kind !== "answer" ? (
