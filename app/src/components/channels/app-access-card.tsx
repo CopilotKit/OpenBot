@@ -183,7 +183,7 @@ function LiveAppAccessCard({
   const becameReady = blockedWhenAsked || sawBlocked;
   /*
    * A RUN NOBODY COULD ANSWER CARRIED ON WITHOUT THE APP (`ConnectPrompt.carriedOn`). FOUND ON A
-   * WALK-AWAY TASK (candidate 4, HX-06): a Reconnect card was put up with nobody there, and the task
+   * WALK-AWAY TASK (HX-06): a Reconnect card was put up with nobody there, and the task
    * then read Needs you. Claude Code's unattended runs ask nobody: the call is refused, Claude is told
    * nobody can approve it, the run carries on, and a server that needs signing in is said in a notice
    * (code.claude.com/docs/en/headless, /mcp). So this is OpenBot's notice, drawn as the run guard's:

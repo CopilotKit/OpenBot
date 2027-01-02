@@ -1,6 +1,6 @@
 /**
  * A MEMBER OF SOMEBODY ELSE'S GROUP NEVER READS THEIR BOT BY ID, AND A BOT THAT ISN'T FOUND NEVER
- * THROWS. FOUND ON STAGING (1.5, E2E 337): Jordan opened a group Avery owns, with Avery's General
+ * THROWS. SEEN IN REAL USE: Jordan opened a group Avery owns, with Avery's General
  * Assistant in it, and the app asked for that Bot's state (`/bots/{id}/lifecycle`) and its main chat
  * (`/bots/{id}/main-conversation`). Both answered 404 BOT_NOT_FOUND, the state read was asked twice,
  * and the page threw "Couldn't find that Bot." uncaught.

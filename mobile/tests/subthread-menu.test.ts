@@ -248,11 +248,11 @@ test("the new design's sheets and questions say the design's words; the old desi
     "The Bot you choose gets this subthread and responds from here.",
   );
   expect(copied.MOVE_SUBTHREAD.placeholder).toBe("Search Bots");
-  // Delete names what it deletes (FOUND ON STAGING, 1.5, 351: a group was asked "Delete subthread?").
+  // Delete names what it deletes (SEEN IN REAL USE: a group was asked "Delete subthread?").
   expect(copied.DELETE_BY_KIND.confirm).toBe("Delete");
   expect(copied.DELETE_BY_KIND.subthread.title).toBe("Delete subthread?");
   expect(copied.DELETE_BY_KIND.group.title).toBe("Delete group?");
-  // The menu's row names the same thing as the question it opens, in both apps (FOUND, 1.5, Jan 2027: a group's owner
+  // The menu's row names the same thing as the question it opens, in both apps (SEEN ON THE PHONE: a group's owner
   // was offered "Delete subthread", which asked "Delete group?").
   expect(copied.DELETE_BY_KIND.subthread.menu).toBe("Delete subthread");
   expect(copied.DELETE_BY_KIND.group.menu).toBe("Delete group");

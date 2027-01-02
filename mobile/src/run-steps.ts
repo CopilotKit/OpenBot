@@ -87,7 +87,7 @@ const REFUSED = "Refused.";
 
 /**
  * A subtask OpenBot didn't start: one of its own limits or rules, said with a code from servers that code it
- * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Found in candidate 3 (EBNX14):
+ * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Seen in real use (EBNX14):
  * subtasks the one-round rule declined read as a red "Blocked".
  */
 const NOT_STARTED =
@@ -140,8 +140,23 @@ export function stepOutcome(
     drewNothing(answer)
   )
     return "failed";
+  /*
+   * A step its run was cut off under before its answer was recorded, in the words the server tells the Bot that with
+   * (`cutOffStep`, app/src/lib/plugins/tool-result.ts): it never finished, and the web app says so. The phone drew it
+   * as done.
+   */
+  if (answer.trimStart().startsWith(CUT_OFF_ANSWER)) return "interrupted";
   return undefined;
 }
+
+/** How a call's answer begins when its run was cut off before the result was recorded. */
+const CUT_OFF_ANSWER = "Outcome unknown:";
+
+/**
+ * What a cut-off step says happened to it, as the web app says it (`CutOffWord`): "stopped" in the latest turn of a job
+ * the person stopped, where their Stop cut it off; "interrupted" otherwise, cut off by nobody's choice.
+ */
+export type CutOffWord = "interrupted" | "stopped";
 
 /** The runtime's answer to a drawing that drew nothing (`drewNothing` in tool-result.ts). */
 function drewNothing(answer: string): boolean {
@@ -169,6 +184,7 @@ function withOutcome(
    */
   words: { attempted: string; failed?: string; running?: string },
   answer: string,
+  cutOff: CutOffWord = "interrupted",
 ): StepLine {
   const { attempted } = words;
   if (!outcome) return line;
@@ -194,7 +210,7 @@ function withOutcome(
           : outcome === "not-yet"
             ? `${attempted}, not done yet`
             : outcome === "interrupted"
-              ? `${words.running ?? line.label}, interrupted`
+              ? `${words.running ?? line.label}, ${cutOff}`
               : (words.failed ?? `${line.label}, didn't work`),
     ...(reason
       ? { reason }
@@ -338,6 +354,8 @@ function callOf(
 export function stepLines(
   steps: readonly ConversationMessage[],
   known: KnownCalls,
+  /** What a step cut off here says happened to it (`CutOffWord`). */
+  cutOff: CutOffWord = "interrupted",
 ): StepLine[] {
   const said: {
     step: KnownCall | string;
@@ -380,6 +398,7 @@ export function stepLines(
           outcome,
           { attempted: "Use a tool" },
           answer,
+          cutOff,
         )
       : withOutcome(
           stepLine(step, alone),
@@ -393,6 +412,7 @@ export function stepLines(
             running: readToolName(step.name, true).label,
           },
           answer,
+          cutOff,
         ),
   );
 }

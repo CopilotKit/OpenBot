@@ -16,7 +16,7 @@ import type { MenuItem } from "./menu";
  * them. As the platforms' own menus do it: Apple's menus split groups with a separator, and Material uses a divider to
  * group, never between every item.
  *
- * FOUND (1.5, Jan 2027): this sheet was a bordered card with grey bands between its groups and a red last row, where
+ * SEEN ON THE PHONE: this sheet was a bordered card with grey bands between its groups and a red last row, where
  * the design has plain rows, one rule and an orange Delete.
  */
 export function OptionsList<Id extends string>({

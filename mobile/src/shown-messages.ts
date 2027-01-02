@@ -2,6 +2,8 @@ import type { ConversationMessage } from "./api/generated/model";
 import { isMadeForTheModel } from "./shared-copy/app-note";
 import { personsAnswer } from "./shared-copy/person-answer";
 import {
+  latestSteers,
+  readTaskReport,
   supersededAcknowledgements,
   withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
@@ -20,18 +22,21 @@ import {
  * none of them reads a note as the answer. A message with no note is the same object.
  *
  * A job's Stop is one message, as on the web: its receipt ("I got your Stop…") gives way to its outcome once that is
- * said (`supersededAcknowledgements`, shared/orchestration.ts). The messages are newest first, as the API answers.
+ * said (`supersededAcknowledgements`, shared/orchestration.ts). What the person told a job in its thread is shown
+ * once per job, at the latest thing they told it, where they said it (`latestSteers`, drawn as "You told it" by
+ * `isSteerLine`). The messages are newest first, as the API answers.
  */
 export function shownMessages(
   messages: readonly ConversationMessage[],
 ): ConversationMessage[] {
-  // The rule reads the conversation in the order it was said; the phone's messages are newest first.
-  const superseded = supersededAcknowledgements(
-    messages.map((message) => message.id).reverse(),
-  );
+  // The rules read the conversation in the order it was said; the phone's messages are newest first.
+  const said = messages.map((message) => message.id).reverse();
+  const superseded = supersededAcknowledgements(said);
+  const steers = latestSteers(said);
   return messages.flatMap((message) => {
     if (message.role === "system") return [];
     if (superseded.has(message.id)) return [];
+    if (isSteerLine(message) && !steers.has(message.id)) return [];
     if (message.role === "person") {
       if (
         isMadeForTheModel({
@@ -56,4 +61,12 @@ export function shownMessages(
     const text = withoutOpenBotNotes(message.text);
     return [text === message.text ? message : { ...message, text }];
   });
+}
+
+/**
+ * What the person told a job in its thread, said back in the chat that asked for it: their words, drawn as "You told
+ * it", never as the Bot's (the web app's `TaskSteer`).
+ */
+export function isSteerLine(message: ConversationMessage): boolean {
+  return message.role === "bot" && readTaskReport(message.id)?.kind === "steer";
 }

@@ -204,7 +204,7 @@ const LISTS: {
     reads: /useListedBots\(/,
   },
   {
-    // E2E 357: a finding's screen said "Raised by Chief of Staff", with its orb.
+    // Seen in real use: a finding's screen said "Raised by Chief of Staff", with its orb.
     list: "a finding's Raised by",
     file: "app/check-in-item.tsx",
     reads: /useListedConversation\(/,

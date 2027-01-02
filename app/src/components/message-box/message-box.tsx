@@ -270,7 +270,7 @@ function watchPhone(changed: () => void) {
 }
 
 /** Whether the design takes its phone measures now (`PHONE_QUERY`). */
-function usePhone(): boolean {
+export function usePhone(): boolean {
   return useSyncExternalStore(
     watchPhone,
     () => window.matchMedia(PHONE_QUERY).matches,

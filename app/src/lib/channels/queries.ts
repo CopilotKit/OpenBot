@@ -659,7 +659,7 @@ export const SUBTHREAD_PAGE = 50;
  *
  * With `withSubthreads` (only where getDeployment says `mainConversations`), the subthreads the
  * person started from the Bot's main chat and the work the Bot handed out are on it too: the list a
- * Bot's plain conversations make leaves every one of them out. FOUND ON STAGING (1.5, candidate 237):
+ * Bot's plain conversations make leaves every one of them out. SEEN IN REAL USE:
  * a task the Bot started and a subthread the person started never showed here, even after a reload.
  */
 export function subthreadsInfiniteQueryOptions(
@@ -755,7 +755,7 @@ const WAITING_ON_PAGE = 200;
  * `listFilters`. A request saved for Later, or past this page, leaves its conversation off it: the
  * dock reads that one by its id.
  *
- * FOUND ON STAGING (build 345, 1 Jan 2027): a Bot's main chat, opened cold with requests from eight
+ * SEEN IN REAL USE (1 Jan 2027): a Bot's main chat, opened cold with requests from eight
  * older subthreads, read each of them by its id, eight reads on top of the screen's own.
  *
  * Under the searches' key (`channelKeys.waitingOn`), so every event patches its rows in place (a take
@@ -864,7 +864,7 @@ export function channelSearchInfiniteQueryOptions(
  * a screen opens, not once by each of the dozen parts that mount. The socket keeps it current after
  * that (`use-channel-events.ts`), a reconnect reads it again, and so does every change made here.
  *
- * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read it 14 to 16 times in its
+ * SEEN IN REAL USE (1 Jan 2027): opening a conversation read it 14 to 16 times in its
  * first three seconds, one read for each part that showed it, with no time set for it to stand.
  * TanStack Query reads again each time a part mounts unless a time is set (its "important
  * defaults"), and sets that time as the way to stop it.

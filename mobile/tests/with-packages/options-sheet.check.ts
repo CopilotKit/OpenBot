@@ -4,7 +4,7 @@
  * one rule between groups and nothing between the rows of a group, no card and no band; the last row, Delete or Leave,
  * in the design's orange `alert`, words and symbol, in light and in dark; and Delete naming what it deletes.
  *
- * FOUND (1.5, Jan 2027, a headless iOS look at every kind's sheet): a bordered card with grey bands between groups, a
+ * SEEN ON THE PHONE (a headless iOS look at every kind's sheet): a bordered card with grey bands between groups, a
  * red last row, and "Delete subthread" for the owner of a group or a shared conversation, which then asked "Delete
  * group?".
  *

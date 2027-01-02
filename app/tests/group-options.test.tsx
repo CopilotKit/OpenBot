@@ -2,7 +2,7 @@
  * A GROUP'S SUBTHREAD OPTIONS, at the top of a shared conversation in the new design, on the group
  * screen's real route (the design's `conversationMenu` for a group, P:9559-9565).
  *
- * FOUND IN END-TO-END (1.5 candidate 348, WebKit and Chromium): a shared conversation's head had no
+ * SEEN IN REAL USE (WebKit and Chromium): a shared conversation's head had no
  * Conversation options at all, so a member had no Leave group there and its owner no Delete, and
  * the list's "All subthread options" opened a group with nothing open. The design gives whoever
  * owns it Delete, and everybody else Leave group and no Delete (H:12875); the Delete row names a
@@ -279,7 +279,7 @@ test("its owner's Subthread options have Rename and Delete group, and no Leave g
   expect(
     within(menu).queryByRole("menuitem", { name: "Leave group" }),
   ).toBeNull();
-  // FOUND (1.5, Jan 2027): the row said "Delete subthread" and opened "Delete group?".
+  // SEEN ON THE PHONE, the same here: the row said "Delete subthread" and opened "Delete group?".
   expect(
     within(menu).queryByRole("menuitem", { name: "Delete subthread" }),
   ).toBeNull();

@@ -16,3 +16,9 @@ export const JOB_STOPPED_WORD = "Stopped";
 
 /** A job that couldn't finish. */
 export const JOB_COULD_NOT_FINISH_WORD = "Couldn't finish";
+
+/**
+ * A job the person holds (`jobHeld`): they took it over while it was under way. Never an ending and
+ * never a Stop, so never one of the words above: the person's own doing, wherever it is listed.
+ */
+export const JOB_HELD_LABEL = "You took over";

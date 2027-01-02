@@ -379,6 +379,7 @@ export const ALLOWED: Allowed[] = [
   },
   ...[
     "app/src/lib/channels/use-channel-events.ts",
+    "app/src/lib/channels/early-socket.ts",
     "app/src/components/computer/live-screen.tsx",
     "app/src/components/computer/live-terminal.tsx",
     "app/src/lib/artifacts/events.ts",

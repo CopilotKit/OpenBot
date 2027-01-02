@@ -533,7 +533,7 @@ test("what the coordinator found is from Checks across Bots, and opens the findi
 });
 
 /*
- * E2E 357: a finding's page named the coordinator's Bot "Chief of Staff" until the rule's answer came,
+ * Seen in real use: a finding's page named the coordinator's Bot "Chief of Staff" until the rule's answer came,
  * which is read after the page's first content. The page names no Bot until it has that answer.
  */
 test("a finding the coordinator raised never says Chief of Staff, even while its state is on the way", async () => {
@@ -579,7 +579,7 @@ test("a finding the coordinator raised never says Chief of Staff, even while its
 /*
  * The list leaves the coordinator's Bot out, never the person's work: a routine that Bot runs is
  * listed in Routines for all Bots, in a group from "Checks across Bots" that opens no Bot, beside the
- * person's own Bots' groups, each opening its Bot's Routines (post-ready check on staging 342: a
+ * person's own Bots' groups, each opening its Bot's Routines (seen in real use: a
  * hidden owner's routines were listed nowhere).
  */
 test("Routines for all Bots lists the coordinator's routine, from Checks across Bots", async () => {

@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { answerLine } from "@/lib/channels/unsent";
 import { failureSaid } from "@/lib/load-failure";
 import {
   type TeamBotConsentDecision,
@@ -82,7 +83,7 @@ export function TeamBotConsentCard({
       )}
       {answer.error ? (
         <p className="text-destructive" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
     </div>

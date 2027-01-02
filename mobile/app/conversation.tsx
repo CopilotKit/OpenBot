@@ -164,6 +164,12 @@ import {
 } from "../src/main-chat/conversation-menu";
 import { HandRows } from "../src/main-chat/hand-row-view";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
+import {
+  JobEndedStrip,
+  JobEndingLine,
+  placeEndings,
+  type SubthreadJob,
+} from "../src/main-chat/job-ended";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
 import { type MainChat, useMainChat } from "../src/main-chat/use-main-chat";
@@ -197,13 +203,14 @@ import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
+import type { JobEnd } from "../src/shared-copy/job-end";
 import {
   GROUP_PROMPT,
   messagePrompt,
 } from "../src/shared-copy/message-box-words";
-import { readLiveCheckIn } from "../src/shared-copy/tool-name";
+import { readLiveCheckIn, TOLD_IT } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
-import { shownMessages } from "../src/shown-messages";
+import { isSteerLine, shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
@@ -323,7 +330,10 @@ type Item =
     }
   | { kind: "approval"; key: string; request: Approval }
   // A Bot's computer waiting on the person (../src/browser-wait.ts).
-  | { kind: "browserWait"; key: string; wait: OpenWait };
+  | { kind: "browserWait"; key: string; wait: OpenWait }
+  // A line a subthread's job ended on, and the strip that closes it while that end stands (../src/main-chat/job-ended.tsx).
+  | { kind: "jobEnding"; key: string; text: string }
+  | { kind: "jobEnded"; key: string; end: JobEnd; label: string };
 
 type OpenWait = Extract<BrowserWait, { state: "open" }>;
 type EndedWait = Extract<BrowserWait, { state: "ended" }>;
@@ -416,6 +426,31 @@ function rowsOf(read: readonly ConversationMessage[]): Item[] {
     }
   }
   return out.reverse();
+}
+
+/**
+ * The rows read, newest first, with each line a subthread's job ended on at its moment (`SubthreadJob.endings`): above
+ * the row of the message that came after it, or in front of them all when nothing read has come since. One whose
+ * message is not read yet (an older page) waits for it.
+ */
+function withEndings(
+  read: readonly Item[],
+  job: SubthreadJob | undefined,
+): readonly Item[] {
+  if (!job) return read;
+  return placeEndings(
+    read,
+    job.endings,
+    (item, id) =>
+      item.kind === "message"
+        ? item.message.id === id
+        : item.kind === "steps" && item.steps.some((step) => step.id === id),
+    (ending, index) => ({
+      kind: "jobEnding",
+      key: `ending:${index}:${ending.at}`,
+      text: ending.text,
+    }),
+  );
 }
 
 /**
@@ -1366,8 +1401,10 @@ function PlainConversation({
       item.kind === "day" ? (
         <MessageDay label={item.label} />
       ) : item.kind === "steps" ||
+        item.kind === "browserWait" ||
+        item.kind === "jobEnding" ||
         item.kind ===
-          "browserWait" ? // Drawn by the list, which knows the calls the steps are named from and reads the computer (Transcript).
+          "jobEnded" ? // Drawn by the list, which knows the calls the steps are named from, reads the computer and the job (Transcript).
       null : item.kind === "approval" ? (
         <ApprovalHere
           request={item.request}
@@ -1719,6 +1756,7 @@ function PlainConversation({
                     scroll={scroll}
                     side={side}
                     stopped={stopped}
+                    job={mainChat.job}
                   />
                 </ReplyModelLines.Provider>
               </MentionableContext.Provider>
@@ -1971,7 +2009,10 @@ const Transcript = memo(function Transcript({
   scroll,
   side,
   stopped,
+  job,
 }: {
+  /** In a subthread, its job: the lines it ended on and, while that end stands, the strip that closes it. */
+  job?: SubthreadJob | undefined;
   store: LiveStore;
   list: RefObject<FlatList<Item> | null>;
   /** The newest page as read: what a live run wrote that it already holds is drawn from it, not again. */
@@ -2078,6 +2119,49 @@ const Transcript = memo(function Transcript({
           ],
     [waitItems, approvalItems, rows, mineItems],
   );
+  /*
+   * What the list draws: the rows, with each line the subthread's job ended on at its moment, and under the last thing
+   * said the strip that closes it while its end stands and nothing runs here now (../src/main-chat/job-ended.tsx).
+   */
+  const busyHere =
+    sending || mineItems.length > 0 || runs.some((run) => !run.ended);
+  const drawnItems = useMemo<Item[]>(() => {
+    if (!job || (job.endings.length === 0 && !job.end)) return items;
+    const read = withEndings(rows.read, job);
+    const strip: Item[] =
+      job.end && job.label && !busyHere
+        ? [
+            {
+              kind: "jobEnded",
+              key: "job-ended",
+              end: job.end,
+              label: job.label,
+            },
+          ]
+        : [];
+    return [
+      ...strip,
+      ...waitItems,
+      ...approvalItems,
+      ...rows.live,
+      ...mineItems,
+      ...read,
+    ];
+  }, [job, items, rows, waitItems, approvalItems, mineItems, busyHere]);
+  /*
+   * The steps of the latest turn of a job the person stopped: a step their Stop cut off there says "stopped", as the
+   * web app's does, never "interrupted" (../src/run-steps.ts `CutOffWord`). Read from the job's state, live and after a
+   * reload; an earlier turn's cut-off step was cut off by nobody's choice.
+   */
+  const stoppedSteps = useMemo(() => {
+    if (!job?.stoppedByYou) return null;
+    for (const item of items) {
+      if (item.kind === "message" && item.message.role === "person")
+        return null;
+      if (item.kind === "steps") return item.key;
+    }
+    return null;
+  }, [job?.stoppedByYou, items]);
   const { cancel, cancelling, problem } = browser;
   // A run of steps is said in the words of the calls the socket carried, which can come after its messages; a step
   // still under way, as what the Bot is doing now.
@@ -2107,6 +2191,19 @@ const Transcript = memo(function Transcript({
           />
         );
       }
+      if (item.kind === "jobEnding") return <JobEndingLine text={item.text} />;
+      if (item.kind === "jobEnded")
+        return (
+          <JobEndedStrip
+            end={item.end}
+            label={item.label}
+            bot={{
+              name: speaker.name,
+              seed: speaker.seed,
+              finish: speaker.finish,
+            }}
+          />
+        );
       if (item.kind !== "steps") return renderItem(info);
       if (item.going)
         return (
@@ -2125,7 +2222,15 @@ const Transcript = memo(function Transcript({
             liveStepCall(step) === wait.toolCallId,
         ),
       );
-      const line = <StepsLine steps={stepLines(item.steps, known)} />;
+      const line = (
+        <StepsLine
+          steps={stepLines(
+            item.steps,
+            known,
+            item.key === stoppedSteps ? "stopped" : "interrupted",
+          )}
+        />
+      );
       if (!ended) return line;
       return (
         <View className="gap-3">
@@ -2147,12 +2252,20 @@ const Transcript = memo(function Transcript({
       cancelling,
       problem,
       endedWaits,
+      stoppedSteps,
       toolNames,
     ],
   );
   const drawnFrom = useMemo(
-    () => ({ known, endedWaits, cancelling, problem, toolNames }),
-    [known, endedWaits, cancelling, problem, toolNames],
+    () => ({
+      known,
+      endedWaits,
+      cancelling,
+      problem,
+      stoppedSteps,
+      toolNames,
+    }),
+    [known, endedWaits, cancelling, problem, stoppedSteps, toolNames],
   );
   // The cards' setting changes only when what it says does, so a card is drawn again only when it changes.
   const arrivingNow = useLive(store, arriving, sameSet);
@@ -2213,7 +2326,7 @@ const Transcript = memo(function Transcript({
             ref={list}
             className="flex-1"
             inverted
-            data={items}
+            data={drawnItems}
             // A run of steps is named from the calls, and a computer's request is read from the computer: either can
             // change while the messages don't.
             extraData={drawnFrom}
@@ -2367,6 +2480,14 @@ const MessageLine = memo(function MessageLine({
       </View>
     );
   }
+  // What the person told a job in its thread: their words, where they said them, never the Bot's (`isSteerLine`).
+  if (isSteerLine(message))
+    return message.text.trim() ? (
+      <MessageEvent
+        icon={IconCornerDownRight}
+        text={`${TOLD_IT} “${message.text.trim()}”`}
+      />
+    ) : null;
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;
