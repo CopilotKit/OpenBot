@@ -6,6 +6,9 @@
  *
  * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over
  * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.
+ * Requests raised at one moment keep the order the server listed them in, which is the order the
+ * model made its calls in: the server raises a step's requests together and lists them so. The dock
+ * never orders them any other way of its own.
  *
  * A request that arrives never takes the selection (the orchestrator design's R46): it joins after
  * what is shown, before Later, and the count goes up once; what the person is on, and their words,
@@ -38,16 +41,14 @@ export type DockItem = {
   botDriven?: boolean;
   /**
    * A card drawn here that can't take an answer yet: cards asked in one step are answered one after
-   * another, and this one's turn hasn't come. Raised at the same moment as the one that can, it goes
-   * after it, so the dock opens on the card the person can answer now. People saw it open on the
-   * second, which couldn't take an answer yet, while the first waited in the chat.
+   * another, and this one's turn hasn't come. Where the dock chose it itself, it gives way to the one
+   * raised with it that can take an answer now.
    */
   waitsItsTurn?: boolean;
 };
 
 /** Where a request goes among those that arrive together: lower first. */
 const rank = (item: DockItem) => (item.here ? 0 : item.botDriven ? 1 : 2);
-const turn = (item: DockItem) => (item.waitsItsTurn ? 1 : 0);
 
 export type DockView = "focus" | "list" | "folded" | "reply";
 
@@ -135,40 +136,6 @@ function firstWaiting(order: readonly string[], later: ReadonlySet<string>) {
   return order.find((id) => !later.has(id)) ?? order[0] ?? null;
 }
 
-/**
- * REQUESTS RAISED TOGETHER FOLLOW WHOSE TURN IT IS. Cards a Bot asks in one step are raised at the
- * same moment and answered one after another, and which of them can take an answer changes as they
- * are answered. The dock's read of the list and the first card coming live land in either order, so
- * among requests raised at one moment, the one that can take an answer goes first every time, not
- * only when it came live before the list was read: the dock opened on the second card, which couldn't
- * take an answer yet, whenever the list was read first.
- */
-function turnsInOrder(
-  order: readonly string[],
-  items: ReadonlyMap<string, DockItem>,
-): string[] {
-  const sorted = [...order];
-  let start = 0;
-  while (start < sorted.length) {
-    const at = items.get(sorted[start] ?? "")?.at;
-    let end = start + 1;
-    while (end < sorted.length && items.get(sorted[end] ?? "")?.at === at)
-      end += 1;
-    if (end - start > 1) {
-      const together = sorted
-        .slice(start, end)
-        .sort(
-          (a, b) =>
-            (items.get(a)?.waitsItsTurn ? 1 : 0) -
-            (items.get(b)?.waitsItsTurn ? 1 : 0),
-        );
-      sorted.splice(start, end - start, ...together);
-    }
-    start = end;
-  }
-  return sorted;
-}
-
 /** The requests that arrived and left, and the order that keeps everybody's place. */
 function sync(
   state: DockState,
@@ -181,20 +148,18 @@ function sync(
   const restored = state.order.length === 0 ? action.rememberedOrder : null;
   const known = new Set(restored ?? state.order);
   const shown = [...known].filter((id) => items.has(id));
+  // Stable: requests raised at one moment stay in the server's order, the model's.
   const arrivals = action.items
     .filter((item) => !known.has(item.id))
-    .sort((a, b) => rank(a) - rank(b) || b.at - a.at || turn(a) - turn(b));
+    .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
   // New questions here lead on reopening. Once open, arrivals follow what is shown (R46).
   const order = laterLast(
-    turnsInOrder(
-      restored
-        ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
-        : [...shown, ...arrived],
-      items,
-    ),
+    restored
+      ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
+      : [...shown, ...arrived],
     later,
   );
   const firstFill = state.order.length === 0 && order.length > 0;

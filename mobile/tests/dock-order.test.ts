@@ -50,7 +50,7 @@ const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
 const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
 const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
-// One step's three questions, raised at one moment, listed in the order asked, with ids that sort the other way.
+// One step's three questions, as the server lists them: raised at one moment, in the order asked, whatever the ids.
 const stepCity = item("rq_zz_city", "2027-01-02T09:05:00.000Z");
 const stepDay = item("rq_mm_day", "2027-01-02T09:05:00.000Z");
 const stepTime = item("rq_aa_time", "2027-01-02T09:05:00.000Z");
@@ -216,8 +216,9 @@ const SCENARIOS: Record<string, DockAction[]> = {
       { type: "sync", items: [] },
     ],
   /*
-   * A step's requests, raised at one moment: the dock keeps the list's order and opens on the first, whatever the ids.
-   * A card it chose that waits its turn gives way to the live one; one the person paged to stays.
+   * The server raises a step's requests at one moment and lists them in the order the model asked them: the dock keeps
+   * that order and opens on the first. A card it chose that waits its turn gives way to the live one; one the person
+   * paged to stays.
    */
   "a step's requests, raised together, keep the server's order": [
     { type: "sync", items: [stepCity, stepDay, stepTime] },
