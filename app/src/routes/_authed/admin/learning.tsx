@@ -477,11 +477,24 @@ export function LearningPage() {
               : "Container changes apply to new conversations. Existing ones keep their first container. Until you choose another, Bots learn into this organization's default container."
         }
       >
-        {(settingsQuery.isPending || organizationSpace.isPending) && (
-          <p role="status" className="mt-4">
-            Loading Learning settings…
-          </p>
-        )}
+        {/* Never "Loading" while a read waits offline or is asked again: that says it couldn't. */}
+        {settingsQuery.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading Learning settings"
+            read={settingsQuery}
+            rows={3}
+            said="Couldn't load Learning settings. Try again in a moment."
+          />
+        ) : organizationSpace.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading Learning settings"
+            read={organizationSpace}
+            rows={3}
+            said="Couldn't load Learning settings. Try again in a moment."
+          />
+        ) : null}
         {settingsError && (
           <p role="alert" className="mt-4 text-destructive text-sm">
             {failureSaid(settingsError)}
