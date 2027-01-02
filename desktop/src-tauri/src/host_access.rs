@@ -2477,11 +2477,7 @@ impl SandboxBackend for ContainerSandbox {
             .stderr
             .take()
             .ok_or_else(|| HostAccessError::Runtime("Could not capture host stderr.".into()))?;
-        // Drained to the end, keeping the last `output_limit` bytes. A reader that stopped at the
-        // cap left the command blocked on a full pipe until the timeout stopped it.
-        let output_limit = config.output_limit;
-        let stdout_reader = thread::spawn(move || read_tail(stdout, output_limit));
-        let stderr_reader = thread::spawn(move || read_tail(stderr, output_limit));
+        let printed = Printed::read(stdout, stderr, config.output_limit);
         let deadline = Instant::now() + config.operation_timeout + Duration::from_secs(2);
         loop {
             if child
@@ -2507,15 +2503,7 @@ impl SandboxBackend for ContainerSandbox {
         let status = child.wait().map_err(|error| {
             HostAccessError::Runtime(format!("Could not reap host process: {error}"))
         })?;
-        let (mut combined, stdout_cut) = stdout_reader
-            .join()
-            .map_err(|_| HostAccessError::Runtime("Host stdout reader panicked.".into()))??;
-        let (stderr_bytes, stderr_cut) = stderr_reader
-            .join()
-            .map_err(|_| HostAccessError::Runtime("Host stderr reader panicked.".into()))??;
-        combined.extend(stderr_bytes);
-        let (output, combined_cut) = keep_tail(combined, output_limit);
-        let truncated = stdout_cut || stderr_cut || combined_cut;
+        let (output, truncated) = printed.join()?;
         if status.success() {
             return Ok(Ran {
                 exit_code: 0,
@@ -3611,6 +3599,44 @@ impl ContainerEnd {
 /// `timeout --kill-after` sends to a command that ignored the first signal.
 const TIMEOUT_EXIT: i64 = 124;
 const KILLED_EXIT: i64 = 137;
+
+/// What a running command prints, read from its two pipes on threads of their own.
+struct Printed {
+    stdout: thread::JoinHandle<HostAccessResult<(Vec<u8>, bool)>>,
+    stderr: thread::JoinHandle<HostAccessResult<(Vec<u8>, bool)>>,
+    limit: usize,
+}
+
+impl Printed {
+    /// Drained to the end, keeping the last `limit` bytes. A reader that stopped at the cap left
+    /// the command blocked on a full pipe until the timeout stopped it.
+    fn read<O, E>(stdout: O, stderr: E, limit: usize) -> Self
+    where
+        O: Read + Send + 'static,
+        E: Read + Send + 'static,
+    {
+        Self {
+            stdout: thread::spawn(move || read_tail(stdout, limit)),
+            stderr: thread::spawn(move || read_tail(stderr, limit)),
+            limit,
+        }
+    }
+
+    /// Once the command ended: stdout then stderr, within `limit`, and whether any was cut.
+    fn join(self) -> HostAccessResult<(Vec<u8>, bool)> {
+        let (mut combined, stdout_cut) = self
+            .stdout
+            .join()
+            .map_err(|_| HostAccessError::Runtime("Host stdout reader panicked.".into()))??;
+        let (stderr_bytes, stderr_cut) = self
+            .stderr
+            .join()
+            .map_err(|_| HostAccessError::Runtime("Host stderr reader panicked.".into()))??;
+        combined.extend(stderr_bytes);
+        let (output, combined_cut) = keep_tail(combined, self.limit);
+        Ok((output, stdout_cut || stderr_cut || combined_cut))
+    }
+}
 
 /// Read to the end, keeping only the last `limit` bytes. Never stops early: a command whose output
 /// is not read blocks on a full pipe.
@@ -7594,6 +7620,73 @@ mod tests {
         let (kept, truncated) = read_tail(std::io::Cursor::new(b"short".to_vec()), 64).unwrap();
         assert!(!truncated);
         assert_eq!(kept, b"short");
+    }
+
+    /// FOUND ON STAGING (1 Jan 2027): a failing command printed 3,000 lines and the Bot read only
+    /// their end, so the first error, the one that usually matters, was lost. A real command's
+    /// output, read from its pipes as the sandbox reads it, reaches the Bot with its real first
+    /// line, its real last line, and one marker counting exactly what is left out between them.
+    #[cfg(unix)]
+    #[test]
+    fn a_long_failing_output_keeps_its_real_start_and_end_with_the_middle_counted() {
+        const LINE: &str = "assertion failed: expected the build to pass, but it failed at this step";
+        let mut child = Command::new("sh")
+            .args([
+                "-c",
+                &format!(
+                    "i=1; while [ $i -le 3000 ]; do echo \"FAILLINE $i {LINE}\"; i=$((i+1)); \
+                     done; exit 1"
+                ),
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let printed = Printed::read(
+            child.stdout.take().unwrap(),
+            child.stderr.take().unwrap(),
+            DEFAULT_OUTPUT_LIMIT,
+        );
+        let status = child.wait().unwrap();
+        let (output, truncated) = printed.join().unwrap();
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let ran = Ran {
+            exit_code: status.code().unwrap().into(),
+            oom_killed: false,
+            ran_for: Duration::from_millis(10),
+            output,
+            truncated,
+        };
+        let answer = command_answer(ran, &config, false).unwrap();
+
+        let whole: String = (1..=3000)
+            .map(|line| format!("FAILLINE {line} {LINE}\n"))
+            .collect();
+        assert!(whole.len() > 200_000, "{}", whole.len());
+        let (_, shown) = answer
+            .split_once("What it printed:\n")
+            .unwrap_or_else(|| panic!("{}", &answer[..200.min(answer.len())]));
+        assert!(
+            shown.starts_with(&format!("FAILLINE 1 {LINE}\n")),
+            "starts: {:?}",
+            &shown[..120.min(shown.len())]
+        );
+        assert!(shown.ends_with(&format!("FAILLINE 3000 {LINE}\n")));
+        assert_eq!(shown.matches(" characters truncated] ...").count(), 1);
+        let (head, rest) = shown.split_once("\n\n... [").unwrap();
+        let (count, tail) = rest.split_once(" characters truncated] ...\n\n").unwrap();
+        let count: usize = count.parse().unwrap();
+        assert!(whole.starts_with(head) && whole.ends_with(tail));
+        assert_eq!(
+            head.chars().count() + count + tail.chars().count(),
+            whole.chars().count()
+        );
     }
 
     #[test]
