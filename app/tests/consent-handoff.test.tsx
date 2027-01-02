@@ -1,7 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH } from "./accounts-api";
@@ -333,14 +333,20 @@ async function launchDesktop(
 /** A path in OpenBot Desktop's window. */
 const inWindow = (path: string) => `${DESKTOP_ORIGIN}${path}`;
 
+// Connect starts a live five-second countdown. Compile and apply the app's
+// stylesheet before the press so the first test in WebKit gets all five seconds.
+async function readyToConnect(button: Locator) {
+  await button.waitFor();
+  await styled(button.page());
+}
+
 /** An app's page under Connections, with its Connect on screen. */
 async function accountPage(page: Page, app: string) {
   await page.goto(`${ORIGIN}/connections/${app}`, {
     waitUntil: "domcontentloaded",
   });
   const connect = page.getByRole("button", { name: "Connect", exact: true });
-  await connect.waitFor();
-  await styled(page);
+  await readyToConnect(connect);
   return connect;
 }
 
@@ -620,7 +626,7 @@ describe.skipIf(!asked)(
           name: "Connect",
           exact: true,
         });
-        await connect.waitFor();
+        await readyToConnect(connect);
         // From here on the apps list fails: the page already holds Gmail, and so does the step.
         await page.route(
           (url) => url.pathname === APPS_PATH,
@@ -643,7 +649,7 @@ describe.skipIf(!asked)(
           name: "Connect",
           exact: true,
         });
-        await connect.waitFor();
+        await readyToConnect(connect);
         await connect.click();
 
         await expectStep(page);
@@ -671,7 +677,7 @@ describe.skipIf(!asked)(
           name: "Connect",
           exact: true,
         });
-        await connect.waitFor();
+        await readyToConnect(connect);
 
         await connect.click();
         let step = await expectStep(page);
@@ -698,7 +704,7 @@ describe.skipIf(!asked)(
         const add = page
           .getByTestId("directory-gmail")
           .getByRole("button", { name: "Connect Gmail" });
-        await add.waitFor();
+        await readyToConnect(add);
         await add.click();
 
         const step = await expectStep(page);
@@ -720,7 +726,7 @@ describe.skipIf(!asked)(
         const connect = page
           .getByTestId("directory-gmail")
           .getByRole("button", { name: "Connect" });
-        await connect.waitFor();
+        await readyToConnect(connect);
         await connect.click();
 
         await expectStep(page);
@@ -736,7 +742,7 @@ describe.skipIf(!asked)(
           waitUntil: "domcontentloaded",
         });
         const connect = page.getByRole("button", { name: "Connect" });
-        await connect.waitFor();
+        await readyToConnect(connect);
 
         await connect.click();
         const step = await expectStep(page);
@@ -833,8 +839,7 @@ describe.skipIf(!asked || !shots)("the screens, for a look", () => {
           const press = desktop.page
             .getByRole("button", { name: button, exact: true })
             .first();
-          await press.waitFor();
-          await styled(desktop.page);
+          await readyToConnect(press);
           await press.click();
           await desktop.page.getByRole("dialog").waitFor();
           await styled(desktop.page);
