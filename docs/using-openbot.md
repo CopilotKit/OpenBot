@@ -2571,11 +2571,14 @@ account is signed in.
 
 ## Report a bug
 
-Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. Under
-a Bot's answer, **Report a problem with this response** in its menu does the same, with that answer
-named. Say what went wrong and what you expected, add a screenshot if you have one, and press **Send
-report**. You go back to where you were, at that answer if you reported one, and a note says the
-report went. Press **Cancel**, or the back link above the title, to go back without sending.
+Press your picture at the bottom of the sidebar, open **Help**, and choose **Report a bug**. In the
+new design, it's in **Settings**, **Help**; or search for "report a bug" (Cmd+K or Ctrl+K) over any
+page. Under a Bot's answer, **Report a problem with this response** in its menu does the same, with
+that answer named. Say what went wrong and what you expected, add a screenshot if you have one, and
+press **Send report**. The report says which page you were on when you chose it: from Settings,
+the page you opened Settings from. You go back to where you chose it, at that answer if you
+reported one, and a note says the report went. Press **Cancel**, or the back link above the title,
+to go back without sending.
 
 The report goes to OpenBot by CopilotKit and nowhere else. OpenBot adds its version and recent errors
 itself. None of your messages are sent. Whoever runs your OpenBot can turn bug reporting off
@@ -3633,7 +3636,9 @@ and offers **Retry**.
 that paused at its limit. It shows one at a time; tap "2 / 3" to see them all. Answer right there, or tap **Write a
 reply** to answer a question in your own words in the message box. A question asked in parts shows one part at a
 time, as on the web: the card says where you are ("Question 1 of 2"), **Next** moves on once you've answered, **Back**
-returns to the part before, and **Send answers** on the last part sends them all. **Later** puts a request behind the others without
+returns to the part before, and **Send answers** on the last part sends them all. To answer a part in your own words
+instead of its options, tap **Other** and type in the field it opens. On a small screen the Bot's words scroll and
+the answers always stay whole below them. **Later** puts a request behind the others without
 deciding anything, and **Bring back** returns it. The dock folds to one line while you type. If a request changed or
 was answered elsewhere before your answer arrived, it says so and shows it as it is now; what you wrote can be copied
 or discarded, and is never sent to the changed request. Something new the Bot asks while you're there never takes

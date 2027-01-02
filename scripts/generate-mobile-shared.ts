@@ -218,6 +218,7 @@ export const COPIED = [
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
+  "turn-stopped.ts",
   "unsent-words.ts",
   "unread.ts",
   "way-back.ts",

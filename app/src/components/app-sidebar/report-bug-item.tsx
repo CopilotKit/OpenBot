@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { IconBug } from "@/components/icons";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { reportedFrom } from "@/lib/bug-reports/from";
 import { useOffersBugReports } from "@/lib/deployment/queries";
 
 /**
@@ -12,11 +13,10 @@ export function ReportBugMenuItem({ className }: { className?: string }) {
   const path = useRouterState({ select: (state) => state.location.pathname });
   const offered = useOffersBugReports();
   if (!offered) return null;
-  const from = path === "/report-a-bug" ? undefined : path;
   return (
     <DropdownMenuItem
       className={className}
-      render={<Link search={from ? { from } : {}} to="/report-a-bug" />}
+      render={<Link search={reportedFrom(path)} to="/report-a-bug" />}
     >
       <IconBug />
       Report a bug

@@ -153,7 +153,16 @@ function Conversation() {
       messages={held}
       threadId={search.has("reactions") ? "thread-long" : undefined}
       restoring={restoring}
-      {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
+      {...(more && held.length > 0
+        ? {
+            older: {
+              reading,
+              failed,
+              before: held[0]?.id ?? "",
+              load,
+            },
+          }
+        : {})}
     />
   );
   // As the conversation lays it out: the transcript takes what the column under it leaves.

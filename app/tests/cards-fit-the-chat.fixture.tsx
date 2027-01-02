@@ -118,17 +118,28 @@ const CONVERSATION: Record<string, () => ReactNode> = {
   "connector-cards/events-card": () => (
     <EventsCard
       {...APP("googlecalendar", "Google Calendar")}
-      items={TWELVE.map((index) => ({
-        title:
-          index === 11
-            ? "Last thing: book the offsite"
-            : `Meeting ${index + 1}: ${LONG}`,
-        start: `2026-12-1${1 + (index % 3)}T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
-        end: `2026-12-1${1 + (index % 3)}T${String(9 + index).padStart(2, "0")}:30:00.000Z`,
-        allDay: false,
-        location: "Room 4, second floor, by the kitchen",
-        calendar: "Work",
-      }))}
+      // Asked from the first day: leave that began the week before is laid on it, all day.
+      from="2026-12-11T00:00:00"
+      items={[
+        ...["Ann", "Bo", "Cy"].map((name) => ({
+          title: `${name} PTO`,
+          start: "2026-12-07",
+          end: "2026-12-15",
+          allDay: true,
+          calendar: "Employee Leave Calendar",
+        })),
+        ...TWELVE.map((index) => ({
+          title:
+            index === 11
+              ? "Last thing: book the offsite"
+              : `Meeting ${index + 1}: ${LONG}`,
+          start: `2026-12-1${1 + (index % 3)}T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
+          end: `2026-12-1${1 + (index % 3)}T${String(9 + index).padStart(2, "0")}:30:00.000Z`,
+          allDay: false,
+          location: "Room 4, second floor, by the kitchen",
+          calendar: "Work",
+        })),
+      ]}
     />
   ),
   "connector-cards/emails-card": () => (

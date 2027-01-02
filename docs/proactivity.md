@@ -220,6 +220,8 @@ do, marked **sent by** the Bot (or your reply, if you wrote one), and then the B
 Bot says the work looks done, its row in the Inbox opens to the result, with **Copy**, **Mark done**
 and **Keep open**. If the Bot's work couldn't start or finish, the subthread still opens on the
 finding, says **Couldn't finish** with the reason above the message box, and offers **Try again**.
+That is the only notice for it: the conversation doesn't also say under the ask that the turn
+failed. A message you send after it that fails says so under that message, as usual.
 
 **A finding you started says where its work stands.** Open it again (from its Bot's **Findings**
 list, say) and its page says so: the Bot is working on it, needs your answer, has answered, is
