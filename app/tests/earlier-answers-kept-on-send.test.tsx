@@ -361,7 +361,9 @@ for (const [kind, which] of Object.entries(BOTS)) {
     expectSameStart(first, next);
     // The answer it was sent stays; what came of it reaches the Bot in the server's note, by call.
     expect(stepAnswered(next)).toBe(UNANSWERED);
-    expect(JSON.stringify(next.messages)).not.toContain("the app made this change");
+    expect(JSON.stringify(next.messages)).not.toContain(
+      "the app made this change",
+    );
 
     // And again: nothing decided since, the start only added to.
     expectSameStart(next, await says(chat, "And the subject line?"));
