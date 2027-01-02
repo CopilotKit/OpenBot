@@ -36,6 +36,7 @@ import {
   withThinkingBinding,
 } from "./reasoning-carry";
 import { withDefaultToolCallIndexes } from "./tool-call-index";
+import { withWorkingLines, workingLinesAsWritten } from "./working-lines";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
 const SUPPORTED_PROVIDERS = new Set(["openai", "anthropic"]);
@@ -141,10 +142,13 @@ async function buildModel(runPass?: RunPass) {
   });
   if (!responsesApi) return openai.chat(model);
   // Stateless, each step's reasoning handed back with its encrypted content, where the route
-  // carries it so (reasoning-carry.ts).
-  return withStatelessReasoning(
-    openai.responses(model),
-    routeAt("openai", model, baseURL, viaGateway),
+  // carries it so (reasoning-carry.ts). A line the model marks as about its work is a progress
+  // line (working-lines.ts).
+  return withWorkingLines(
+    withStatelessReasoning(
+      openai.responses(model),
+      routeAt("openai", model, baseURL, viaGateway),
+    ),
   );
 }
 const port = listenPort(process.env.PORT, 4213);
@@ -349,6 +353,9 @@ const openbot = new Agent({
     const pass = runPassFrom(requestContext);
     return pass ? buildModel(pass) : deploymentModel;
   },
+  // Every line GPT marked as about its work, said to the person as a progress line, goes back to
+  // the model as it wrote it, before Mastra's own history rules run (working-lines.ts).
+  inputProcessors: [workingLinesAsWritten],
   /*
    * Mastra keeps its own stability error processors alongside this one, except its stream retry,
    * which this one takes the place of (the same id).

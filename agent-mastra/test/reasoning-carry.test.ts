@@ -504,3 +504,154 @@ describe("a Mastra Bot carries each step's reasoning to every later step and tur
     ).toEqual([]);
   });
 });
+
+/**
+ * A LINE GPT MARKS AS ABOUT ITS WORK IS A PROGRESS LINE, NEVER THE BOT'S WORDS. OpenAI's Responses
+ * API marks each assistant message `phase: "commentary"` (an update while it works, such as the
+ * preamble before a call) or `"final_answer"` (developers.openai.com/api/docs/guides/reasoning,
+ * "phase parameter"). Seen in real use on GPT-6.3 Astra: a GPT Bot's reply opened with the line
+ * below, written while it worked, before its answer. Every engine now sends such a line on AG-UI's
+ * reasoning channel, where the apps draw it as a status line in the turn's fold
+ * (shared/progress-update.ts `isWorkingPhase`), and gives it back to the model as it wrote it.
+ */
+describe("a Mastra Bot shows GPT's working lines as progress lines", () => {
+  /** The line a GPT Bot's reply opened with, as it was shown to the person. */
+  const WORKING =
+    "The pricing thread changed course: the team skipped the proposed A/B test. I'll separate decisions like that from updates that don't identify who approved them.";
+  const ANSWER =
+    "8 decisions in #openbot-general from Dec 25 to Jan 1, each with who made it and a link.";
+  const gpt = {
+    BOT_PROVIDER: "openai",
+    BOT_MODEL: "gpt-6.3-astra",
+    OPENAI_API_KEY: "deployment-token",
+    OPENAI_BASE_URL: "{provider}/api/model-provider/openai/v1",
+    TURN_ROUTE: JSON.stringify({ via: "openai", token: "run-token" }),
+  };
+
+  const wordsOf = (message: Message | undefined) =>
+    typeof message?.content === "string" ? message.content : "";
+  /** The assistant items a request sends back: reasoning, the model's messages, its calls. */
+  const history = (request: Recorded | undefined) =>
+    ((request?.body.input ?? []) as Record<string, unknown>[])
+      .filter(
+        (item) =>
+          item.type === "reasoning" ||
+          item.type === "function_call" ||
+          item.role === "assistant",
+      )
+      .map((item) =>
+        item.type === "reasoning"
+          ? `reasoning:${String(item.encrypted_content)}`
+          : item.type === "function_call"
+            ? `call:${String(item.call_id)}`
+            : `${String(item.phase ?? "words")}:${String(item.content)}`,
+      );
+
+  test("a commentary line is a progress line before its call, goes back to the model marked commentary, and stays in place in the thread as saved", async () => {
+    const { requests, first } = await twoTurns(gpt, [
+      {
+        reasoning: [{ id: "rs_1", encrypted: "enc-1" }],
+        commentary: WORKING,
+        calls: [call("c1")],
+      },
+      {
+        reasoning: [{ id: "rs_2", encrypted: "enc-2" }],
+        text: ANSWER,
+        phase: "final_answer",
+      },
+      { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
+    ]);
+    expect(requests).toHaveLength(3);
+    for (const request of requests) expect(request.refused).toBeUndefined();
+
+    // The thread as the run left it and as it is saved and read back (what a reload shows): the
+    // line is a reasoning row after the step's own reasoning and right before the step's message,
+    // and no message of the Bot's holds it as words.
+    const step = first.findIndex((message) =>
+      (message.toolCalls ?? []).some((toolCall) => toolCall.id === "c1"),
+    );
+    expect(step).toBeGreaterThan(0);
+    expect(first[step - 1]?.role).toBe("reasoning");
+    expect(first[step - 1]?.content).toBe(WORKING);
+    expect(typeof first[step - 1]?.encryptedValue).toBe("string");
+    expect(first[step - 2]?.role).toBe("reasoning");
+    expect(wordsOf(first[step])).toBe("");
+    const words = first
+      .filter((message) => message.role === "assistant")
+      .map(wordsOf);
+    expect(words.join("\n")).not.toContain(WORKING);
+    expect(words.at(-1)).toBe(ANSWER);
+
+    // The model is sent its line back as it wrote it, marked as commentary, after its reasoning and
+    // before its call: on the next step, and on the next turn from the thread as it was saved.
+    const stepItems = [
+      "reasoning:enc-1",
+      `commentary:${WORKING}`,
+      "call:c1",
+    ] as const;
+    expect(history(requests[1])).toEqual([...stepItems]);
+    expect(history(requests[2])).toEqual([
+      ...stepItems,
+      "reasoning:enc-2",
+      `words:${ANSWER}`,
+    ]);
+  });
+
+  test("a step that ends the turn with only a commentary line says it as its words, so no turn ends silent", async () => {
+    const { requests, first } = await twoTurns(gpt, [
+      { reasoning: [{ id: "rs_1", encrypted: "enc-1" }], commentary: WORKING },
+      { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: "Twelve." },
+    ]);
+    expect(requests.map((request) => request.refused)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const bot = first.filter((message) => message.role === "assistant");
+    expect(bot.map(wordsOf)).toEqual([WORKING]);
+    expect(
+      first.some(
+        (message) =>
+          message.role === "reasoning" && message.content === WORKING,
+      ),
+    ).toBe(false);
+  });
+
+  test("a Claude model carrying on a GPT thread is sent the line as the words GPT wrote", async () => {
+    const thread = await twoTurns(gpt, [
+      {
+        reasoning: [{ id: "rs_1", encrypted: "enc-1" }],
+        commentary: WORKING,
+        calls: [call("c1")],
+      },
+      { reasoning: [{ id: "rs_2", encrypted: "enc-2" }], text: ANSWER },
+      { reasoning: [{ id: "rs_3", encrypted: "enc-3" }], text: "Twelve." },
+    ]);
+    const { requests } = await twoTurns(
+      {
+        BOT_PROVIDER: "anthropic",
+        BOT_MODEL: "claude-opus-5-5",
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_BASE_URL: "{provider}",
+        TURN_FROM: JSON.stringify(thread.first),
+      },
+      [{ thinking: [{ thinking: "", signature: "sig-1" }], text: "Twelve." }],
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.refused).toBeUndefined();
+    const step = (
+      (requests[0]?.body.messages ?? []) as { role: string; content: unknown }[]
+    ).find(
+      (message) =>
+        message.role === "assistant" &&
+        Array.isArray(message.content) &&
+        message.content.some(
+          (block: { type?: string }) => block.type === "tool_use",
+        ),
+    );
+    expect(
+      ((step?.content ?? []) as { type: string; text?: string }[]).map(
+        (block) => (block.type === "text" ? `text:${block.text}` : block.type),
+      ),
+    ).toEqual([`text:${WORKING}`, "tool_use"]);
+  });
+});

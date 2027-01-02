@@ -24,6 +24,13 @@ export type Step = {
   thinking?: { thinking: string; signature: string }[];
   /** Responses reasoning items. */
   reasoning?: { id: string; encrypted: string }[];
+  /**
+   * Responses API: a message marked `phase: "commentary"` (a line about the work, such as the
+   * preamble before a call), after the reasoning and before the step's words and calls.
+   */
+  commentary?: string;
+  /** Responses API: the `phase` the step's words (`text`) are marked with; none by default. */
+  phase?: "commentary" | "final_answer";
 };
 export type Recorded = {
   path: string;
@@ -152,37 +159,60 @@ function responses(body: Record<string, unknown>, step: Step): Response {
     });
     output.push(done);
   }
-  if (step.text) {
+  // Each message item marked with its phase when it has one, on the item as it opens and as it is
+  // done, as the Responses API streams it.
+  const messages: { id: string; text: string; phase?: string }[] = [
+    ...(step.commentary
+      ? [
+          {
+            id: "msg_fake_commentary",
+            text: step.commentary,
+            phase: "commentary",
+          },
+        ]
+      : []),
+    ...(step.text
+      ? [
+          {
+            id: "msg_fake",
+            text: step.text,
+            ...(step.phase ? { phase: step.phase } : {}),
+          },
+        ]
+      : []),
+  ];
+  for (const message of messages) {
     const done = {
-      id: "msg_fake",
+      id: message.id,
       type: "message",
       role: "assistant",
       status: "completed",
-      content: [{ type: "output_text", text: step.text, annotations: [] }],
+      content: [{ type: "output_text", text: message.text, annotations: [] }],
+      ...(message.phase ? { phase: message.phase } : {}),
     };
     const output_index = item({ ...done, status: "in_progress", content: [] });
     events.push(
       {
         type: "response.content_part.added",
         output_index,
-        item_id: "msg_fake",
+        item_id: message.id,
         content_index: 0,
         part: { type: "output_text", text: "", annotations: [] },
       },
       {
         type: "response.output_text.delta",
         output_index,
-        item_id: "msg_fake",
+        item_id: message.id,
         content_index: 0,
-        delta: step.text,
+        delta: message.text,
         logprobs: [],
       },
       {
         type: "response.output_text.done",
         output_index,
-        item_id: "msg_fake",
+        item_id: message.id,
         content_index: 0,
-        text: step.text,
+        text: message.text,
         logprobs: [],
       },
       { type: "response.output_item.done", output_index, item: done },
