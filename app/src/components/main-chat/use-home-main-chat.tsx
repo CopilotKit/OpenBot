@@ -4,6 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
+import { keepInRoomLeft } from "@/components/channels/composer/kept-first-message";
 import {
   forgetSavedDraft,
   returnFollowUpTo,
@@ -249,6 +250,7 @@ export function useHomeMainChat({
         // The main chat's box sends only this submission. Giving it later typing too would
         // prevent the send (sendOnOpen protects an existing draft) or send words never submitted.
         forgetSavedDraft(draftKey);
+        keepInRoomLeft(main.id);
         keepLater();
       }
       notUsed?.();

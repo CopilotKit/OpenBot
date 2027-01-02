@@ -87,6 +87,10 @@ import {
   MentionableContext,
 } from "../components/mention-words";
 import {
+  TRANSCRIPT_CONTENT,
+  TranscriptCell,
+} from "../components/transcript-cell";
+import {
   botNames,
   botsHere,
   formerIn,
@@ -792,7 +796,10 @@ export function SharedConversation({
                     keyboardDismissMode="interactive"
                     keyboardShouldPersistTaps="handled"
                     style={side ? { paddingHorizontal: side } : undefined}
-                    contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+                    contentContainerClassName="grow justify-end px-4 py-5"
+                    // The lines' gap, and a line that draws nothing gives it back (../transcript-rows.ts).
+                    contentContainerStyle={TRANSCRIPT_CONTENT}
+                    CellRendererComponent={TranscriptCell}
                     // The bottom of an inverted list: "Thinking" while a send that owes a reply waits for its Bot.
                     ListHeaderComponent={
                       sending?.owes && !working ? (

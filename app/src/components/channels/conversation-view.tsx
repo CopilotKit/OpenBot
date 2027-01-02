@@ -33,7 +33,12 @@ import {
   type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
-import { putInBox } from "@/components/channels/composer/kept-first-message";
+import {
+  keepUnsentOnly,
+  putInBox,
+  queueKeepsUnsent,
+  sentUnderOf,
+} from "@/components/channels/composer/kept-first-message";
 import {
   putHeldWordsInBox,
   reopenBox,
@@ -52,6 +57,7 @@ import {
   queueShown,
   type ReadByTheBot,
   readByTheBotIn,
+  queueSaved,
   setQueuedIn,
   showingQueue,
 } from "@/components/channels/composer/queue-store";
@@ -760,7 +766,12 @@ export function ConversationView({
     setTimeout(() => setBusyRetry((tick) => tick + 1), wait);
   }, []);
   const restoreFailedRun = useCallback(
-    (messages: readonly QueuedMessage[], error?: unknown) => {
+    (
+      messages: readonly QueuedMessage[],
+      error?: unknown,
+      /** The half of the run that goes back to the box instead (`queueTookBack`). */
+      live?: ComposerDraft,
+    ) => {
       if (visit.aborted || messages.length === 0) {
         return;
       }
@@ -785,7 +796,12 @@ export function ConversationView({
        */
       if (
         error instanceof HeldForRequestError &&
-        heldBackInBox(channelId, messages)
+        // With a half typed in the box, that box settles the copy as it takes its own words back.
+        heldBackInBox(
+          channelId,
+          messages,
+          live ? undefined : sentUnderOf(error),
+        )
       )
         return;
       const stillWorking = error instanceof StillWorkingError;
@@ -793,9 +809,10 @@ export function ConversationView({
       // true by the moment the queue is non-empty again rather than one statement later.
       heldBack.current = !stillWorking;
       apply({ messages, type: "restore" });
+      queueTookBack(key, channelId, error, live);
       if (stillWorking) tryAgainSoon();
     },
-    [apply, channelId, tryAgainSoon, visit],
+    [apply, channelId, key, tryAgainSoon, visit],
   );
   /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
   const freeToSendRef = useRef(freeToSend);
@@ -933,7 +950,7 @@ export function ConversationView({
         void started.catch((error: unknown) => {
           // Parked whole with the live draft, above.
           if (error instanceof StillWorkingError) return;
-          restoreFailedRun(carried, error);
+          restoreFailedRun(carried, error, draft);
         });
       }
       return parkWhenBusy;
@@ -1547,6 +1564,7 @@ export function ConversationView({
  * (`conversationQueueKey`), kept where a reload finds it, as a typed message's is.
  */
 export function queueBehindTurn(key: string, text: string): void {
+  // Its kept copy, if a run had carried it, is let go by the caller (`queueTookBack`).
   if (queuedIn(key).some((message) => message.text === text)) return;
   applyToQueue(
     key,
@@ -1564,6 +1582,25 @@ export function queueBehindTurn(key: string, text: string): void {
     },
     true,
   );
+}
+
+/**
+ * A SEND THAT FAILED IS IN THE QUEUE AGAIN, which keeps it from here on: the copy its send kept
+ * (`keepUnsent`) goes, in the same step, and only if a reload would find the queue (`queueSaved`).
+ * Left on its way as well, the next page would put the words in the box and send them from the queue
+ * too. `live`: the half of the run that was typed in the box and goes back there: the copy is that
+ * half's until the box has saved it.
+ */
+export function queueTookBack(
+  key: string,
+  channelId: string | undefined,
+  error: unknown,
+  live?: ComposerDraft,
+): void {
+  const sentAs = sentUnderOf(error);
+  if (!sentAs || !channelId || !queueSaved(key)) return;
+  if (live) keepUnsentOnly(channelId, sentAs, live.text, live.attachments);
+  else queueKeepsUnsent(channelId, sentAs);
 }
 
 /** How long after a message the Bot read goes unseen the conversation is read again for it, at most. */
@@ -1614,6 +1651,8 @@ function withReadByTheBot(
 function heldBackInBox(
   channelId: string | undefined,
   messages: readonly QueuedMessage[],
+  /** The id they went under, when a send had carried them. */
+  sentAs?: string,
 ): boolean {
   if (channelId === undefined) return false;
   const text = messages
@@ -1622,11 +1661,11 @@ function heldBackInBox(
     .join("\n");
   const attachments = messages.flatMap((message) => message.attachments);
   // Held words carry no files (the rule holds only words that agree): the box on screen takes them.
-  if (attachments.length === 0 && putHeldWordsInBox(channelId, text))
+  if (attachments.length === 0 && putHeldWordsInBox(channelId, text, sentAs))
     return true;
   // No box open here (the person went to another conversation): kept for it, read as it opens.
   if (text.trim() || attachments.length > 0)
-    putInBox(channelId, text, attachments);
+    putInBox(channelId, text, attachments, sentAs);
   reopenBox(channelId);
   return true;
 }
@@ -1782,12 +1821,13 @@ function sendQueuedWhenTurnEndsAway({
         // Held for a request: back in the box, never the queue (`restoreFailedRun`).
         if (
           error instanceof HeldForRequestError &&
-          heldBackInBox(channelId, carried)
+          heldBackInBox(channelId, carried, sentUnderOf(error))
         ) {
           stop();
           return;
         }
         applyToQueue(key, { messages: carried, type: "restore" }, true);
+        queueTookBack(key, channelId, error);
         if (
           error instanceof StillWorkingError &&
           tries < AWAY_TRIES &&
