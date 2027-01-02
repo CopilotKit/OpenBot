@@ -251,6 +251,12 @@ function GroupBody({
   // Where Subthread options are drawn, what doesn't fit folds into them, as a chat's head does.
   const optionsShown = redesign && inNewFrame && channel !== undefined && !out;
   const fold = useHeadFold(optionsShown);
+  // Keep private or Share again, for whoever started it: a row of the options once folded.
+  const reach = useGroupReach(channelId, audience, shared);
+  const privacyChange =
+    reach?.starter && audience?.shareable
+      ? { private: audience.private }
+      : undefined;
   return (
     // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
     <GroupKnownBots channelId={channelId} shared={shared}>
@@ -304,6 +310,7 @@ function GroupBody({
                     channel={channel}
                     folded={fold.folded}
                     openFiles={openFiles}
+                    privacyChange={privacyChange}
                     shared={shared}
                   />
                 ) : null}
@@ -445,6 +452,28 @@ function GroupPrivacy({
   audience: ConversationAudience;
   shared: boolean;
 }) {
+  const reach = useGroupReach(channelId, audience, shared);
+  if (!reach) return null;
+  return (
+    <ConversationPrivacy
+      audience={audience}
+      botName={reach.botName}
+      conversationId={channelId}
+      starter={reach.starter}
+      withPeople={shared}
+    />
+  );
+}
+
+/**
+ * Whether the group says who it reaches (Bot Admin, on one that is private or shared), and whether
+ * the person reading started it: undefined where it says nothing.
+ */
+function useGroupReach(
+  channelId: string,
+  audience: ConversationAudience | undefined,
+  shared: boolean,
+): { starter: boolean; botName: string } | undefined {
   const botAdmin = useBotAdmin();
   const group = useQuery({
     ...groupQueryOptions(channelId, { shared }),
@@ -452,20 +481,14 @@ function GroupPrivacy({
     enabled: botAdmin,
   });
   const me = useQuery(currentUserQueryOptions()).data;
-  if (!botAdmin) return null;
+  if (!botAdmin || !audience) return undefined;
   // Only a conversation that is private, or a shared one, says who it reaches.
-  if (!audience.private && !shared) return null;
-  const starter =
-    group.data?.people.some(
-      (person) => person.creator && person.userId === me?.id,
-    ) ?? false;
-  return (
-    <ConversationPrivacy
-      audience={audience}
-      botName={group.data?.bots[0]?.name || "this Bot"}
-      conversationId={channelId}
-      starter={starter}
-      withPeople={shared}
-    />
-  );
+  if (!audience.private && !shared) return undefined;
+  return {
+    starter:
+      group.data?.people.some(
+        (person) => person.creator && person.userId === me?.id,
+      ) ?? false,
+    botName: group.data?.bots[0]?.name || "this Bot",
+  };
 }

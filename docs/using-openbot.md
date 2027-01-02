@@ -968,10 +968,13 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   the bar, and on the narrowest phones **Start voice call** is too.
 - Wherever the bar is too narrow for everything in it, such as beside a side panel, what doesn't
   fit moves into the options, never on top of anything else: first the Chief of Staff's **All
-  tasks**, **Made** and **Chief of Staff settings**, then **Files and links**, **Open canvas**,
+  tasks**, **Made** and **Chief of Staff settings**, then **Keep private** or **Share again** (for
+  the person who started a conversation, where Bot Admin is on), **Files and links**, **Open canvas**,
   **Computer**, **Start a group** (Add people), **Bot settings**, **Task details**, the Bot's
   **Tasks**, **Routines** and **Goals** (Work), **Look now**, and **Start voice call** last. A
-  group conversation's bar does the same: its **Files and links** moves into its Subthread options.
+  group conversation's bar does the same: its **Keep private** or **Share again**, then its **Files
+  and links**, move into its Subthread options. Who it reaches (**Private**, or **Shared with people
+  who use** its Bot) stays, as its icon alone.
   The chat's name keeps room to be read. Widen the window or close the side panel and they come back
   to the bar.
 

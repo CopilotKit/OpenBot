@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { getGetChiefOfStaffResponseMock } from "@/lib/api/generated/chief-of-staff/chief-of-staff.msw";
 import { getGetConversationResponseMock } from "@/lib/api/generated/conversations/conversations.msw";
+import { getGetArtifactCollaborationSettingResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
@@ -38,7 +40,9 @@ setDefaultTimeout(120_000);
  * side panel open and shut. At each: no two of the head's controls overlap, the name keeps a readable
  * width, and everything the head carries is either in it or a row of its Chat options. A group
  * conversation's head, drawn by the group's own route under a long title, is held to the same, with
- * what it folds a row of its Subthread options.
+ * what it folds a row of its Subthread options. It is a shared conversation four colleagues have open,
+ * started by the reader, a Bot Admin, so its head also carries their faces, who it reaches and Keep
+ * private: where those crowded the title down to a few letters before.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/chat-head-fold-browser.test.tsx
  *
@@ -74,6 +78,14 @@ const GROUP_SCENE: GroupFixture = {
       name: "Sam Rivera",
       creator: true,
     },
+    ...["Ines Duarte", "Morgan Reyes", "Priya Natarajan", "Lee Okafor"].map(
+      (name) => ({
+        userId: name.split(" ")[0]?.toLowerCase() ?? name,
+        email: `${name.split(" ")[0]?.toLowerCase()}@northwind.example`,
+        name,
+        creator: false,
+      }),
+    ),
   ],
   messages: [
     {
@@ -125,6 +137,8 @@ async function headServer(request: Request): Promise<Response | undefined> {
       sharedConversations: true,
       sharedConversationsStart: true,
       conversationFiles: true,
+      // Bot Admin: a conversation says who it reaches, and its starter may change it.
+      botAdmin: true,
     });
   if (path === conversationPath(GROUP) && request.method === "GET")
     return json({
@@ -132,10 +146,31 @@ async function headServer(request: Request): Promise<Response | undefined> {
         ...getGetConversationResponseMock().conversation,
         id: GROUP,
         name: GROUP_NAME,
+        // A subthread is titled by its summary.
+        summary: GROUP_NAME,
         botIds: [BOT_ID, OTHER_BOT],
         threadId: "group-thread",
         main: false,
+        /*
+         * Shared with four colleagues, who all have it open, and reaching its Bot's people too: Sam
+         * started it, so Keep private is Sam's to press (Bot Admin).
+         */
+        shared: true,
+        audience: { private: false, shareable: true },
       },
+    });
+  if (path === `${ORGANIZATION}/settings/artifact-collaboration`)
+    return json(getGetArtifactCollaborationSettingResponseMock());
+  if (
+    path === conversationPath(GROUP, "/presence") &&
+    request.method !== "DELETE"
+  )
+    return json({
+      people: GROUP_SCENE.people.map((person) => ({
+        personId: person.userId,
+        name: person.name,
+      })),
+      nextCursor: null,
     });
   const group = answerGroupRead(
     request.url,
@@ -181,6 +216,7 @@ const CARRIED: [head: string[], row: string][] = [
 
 /** What a group's head carries that can fold, and its row in Subthread options. */
 const GROUP_CARRIED: [head: string[], row: string][] = [
+  [["Keep private"], "Keep private"],
   [["Files and links"], "Files and links"],
 ];
 
@@ -225,8 +261,10 @@ async function open(engine: string, width: number, panel: boolean) {
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
   );
+  // The Chief of Staff's main chat is headed by the checks across Bots, not the Bot's name.
   await page
-    .getByRole("heading", { name: `Chat with ${NAME}` })
+    .locator('[data-slot="conversation-header"]')
+    .getByRole("heading", { name: CHECKS_SAID.from })
     .waitFor({ timeout: 20_000 });
   await page
     .getByRole("navigation", { name: "Chief of Staff lists" })
@@ -262,6 +300,15 @@ async function openGroup(engine: string, width: number, panel: boolean) {
   );
   await page
     .getByRole("heading", { name: GROUP_NAME })
+    .waitFor({ timeout: 20_000 });
+  const head = page.locator('[data-slot="conversation-header"]');
+  // Its starter's Keep private, in the head or folded away, once its people are read.
+  await head
+    .getByRole("button", { name: "Keep private", includeHidden: true })
+    .waitFor({ state: "attached", timeout: 20_000 });
+  // Who else has it open: four faces' worth.
+  await head
+    .getByRole("region", { name: "Here now" })
     .waitFor({ timeout: 20_000 });
   if (panel) {
     await page
@@ -322,7 +369,9 @@ const headAsSeen = (page: Page) =>
           )
             overlaps.push(`${one.name} over ${two.name}`);
       // The name the head keeps room for: a Bot's, or a subthread's or group's title.
-      const title = head.querySelector<HTMLElement>("[data-head-title]");
+      const title = head.querySelector<HTMLElement>(
+        '[data-slot="main-chat-bot-name"], [data-slot="subthread-title"], #pageHeading > a > span',
+      );
       return {
         overlaps,
         titleHasRoom:
@@ -368,7 +417,11 @@ const WIDTHS = [
 
 describe.skipIf(!asked)("a group's head at a computer", () => {
   for (const engine of engines)
-    for (const [width, panel] of WIDTHS)
+    for (const [width, panel] of [
+      ...WIDTHS,
+      // The narrowest window the side panel still sits beside the conversation in (COMPACT_PANEL).
+      [1120, true],
+    ] as const)
       test(`folds what doesn't fit into Subthread options, nothing overlapping, at ${width}px${panel ? " beside the side panel" : ""} in ${engine}`, async () => {
         const page = await openGroup(engine, width, panel);
         await expectSettled(async () => {

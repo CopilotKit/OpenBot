@@ -26,10 +26,14 @@ import {
  * The order things fold in, the first to go first: what the design's head gives up first on a phone
  * (Files, Canvas, Computer, Add people, the Bot's settings), then Work, then Call last (its 439px and
  * 379px); the Chief of Staff's lists go before all of them, as they always have, and its Look now,
- * that conversation's own action, just before Call.
+ * that conversation's own action, just before Call. A conversation's Keep private or Share again
+ * (Bot Admin, for whoever started it) goes next after the lists, before Files: a change made once,
+ * not a control used while talking. With it the marker of who it reaches ("Private", "Shared with
+ * people who use …") gives up its words and stays as its icon.
  */
 export const HEAD_FOLD_ORDER = [
   "lists",
+  "privacy",
   "files",
   "canvas",
   "computer",
