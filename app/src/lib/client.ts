@@ -29,7 +29,10 @@ import {
 } from "@openbot/shared/person-time-zone";
 import pLimit from "p-limit";
 import {
+  ANOTHER_PERSON_SAID,
   keepPendingWrite,
+  RENEWAL_ANOTHER_PERSON,
+  type RenewalEnd,
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
@@ -718,6 +721,18 @@ async function refusal(
 }
 
 /**
+ * A write that waited for a renewal and is never sent (lib/auth/renewal.ts): the window finished as
+ * another person, or as someone OpenBot couldn't name. Another person is not a 401, which reads as
+ * being signed out: the new person is signed in. Undefined for an end that keeps the refusal.
+ */
+function notSentAfter(ended: RenewalEnd | null): Error | undefined {
+  if (ended === "another person")
+    return new ClientError(ANOTHER_PERSON_SAID, 409, RENEWAL_ANOTHER_PERSON);
+  if (ended === "not known") return new NotSentError();
+  return undefined;
+}
+
+/**
  * A request the generated API client has already shaped: its method, headers and serialised body.
  *
  * For `lib/api/request.ts` only, which is how every operation in api/openapi.yaml reaches the server.
@@ -753,9 +768,10 @@ export async function clientRequest(
       renew !== false && renewalRequired(error)
         ? waitForRenewal(init.method)
         : null;
-    if (renewal && (await renewal))
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
       return clientRequest(path, init, fallback, renew, onUploadProgress);
-    throw error;
+    throw notSentAfter(ended) ?? error;
   }
   return response;
 }
@@ -792,11 +808,12 @@ export async function client<T>(
     const error = await refusal(response, options.fallback, { path, init });
     // A write refused for renewal waits for it, then is sent again, as in `clientRequest`.
     const renewal = renewalRequired(error) ? waitForRenewal(init.method) : null;
-    if (renewal && (await renewal))
+    const ended = renewal ? await renewal : null;
+    if (ended === "renewed")
       return typeof keyOrOptions === "string"
         ? client<T>(path, keyOrOptions, maybeOptions)
         : client(path, keyOrOptions);
-    throw error;
+    throw notSentAfter(ended) ?? error;
   }
 
   if (key === undefined) return response;
