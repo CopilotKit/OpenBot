@@ -5,7 +5,13 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
@@ -58,6 +64,7 @@ import {
 } from "@/components/channels/voice-call-slot";
 import {
   ChiefOfStaffActions,
+  ChiefOfStaffFoldedRows,
   ChiefOfStaffIntro,
   ChiefOfStaffLinks,
   ChiefOfStaffOverConversation,
@@ -82,6 +89,7 @@ import {
 } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { ConversationOptions } from "@/components/main-chat/conversation-options";
+import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import { MainChatHeading } from "@/components/main-chat/main-chat-heading";
 import { chatPlaceOf } from "@/components/main-chat/use-main-chat-view";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
@@ -321,6 +329,13 @@ function RouteComponent() {
   }, [lostAccess, channelId]);
   // The Chief of Staff's own conversation is its page: it adds what it has to this one.
   const chief = useIsChiefOfStaffConversation(channelId);
+  // Where the head ends in its options, what it can't fit folds into them (head-fold.tsx).
+  const optionsShown =
+    inNewFrame &&
+    mainHeading !== null &&
+    leadBot !== undefined &&
+    channel.data !== undefined;
+  const fold = useHeadFold(optionsShown);
   /*
    * Under a skin's bar that names this conversation (`SkinVariant.names`), the head's tools are in
    * the bar (head-slot.tsx), and a head left with nothing to show is kept for screen readers only:
@@ -474,6 +489,16 @@ function RouteComponent() {
 
   // On a phone, under the new design, the header steps aside while the person reads down.
   const reading = useConversationReading();
+  // The head is both the reading header's and the fold's to measure.
+  const readingHeadRef = reading.on ? reading.headerProps.ref : undefined;
+  const foldRef = fold.ref;
+  const headRef = useCallback(
+    (element: HTMLElement | null) => {
+      foldRef(element);
+      readingHeadRef?.(element);
+    },
+    [foldRef, readingHeadRef],
+  );
 
   // An artifact opened from a card in the conversation, in the same pane.
   const isShowingArtifact = artifact !== undefined;
@@ -676,9 +701,13 @@ function RouteComponent() {
                     data-in-skin-bar={headInBar ? "" : undefined}
                     data-work-panels={workPanelsDrawn ? "shown" : undefined}
                     {...(reading.on ? reading.headerProps : {})}
+                    ref={headRef}
                   >
                     {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <div
+                      className="flex min-w-0 flex-1 items-center gap-1.5"
+                      data-head-start=""
+                    >
                       <SidebarToggle />
                       {mainHeading}
                       {mainHeading ? null : (
@@ -707,6 +736,7 @@ function RouteComponent() {
                                 : { opacity: 1, transform: "translateY(0px)" }
                             }
                             className="min-w-0 truncate font-medium text-sm"
+                            data-head-title=""
                             data-slot="conversation-title"
                             title={named?.name}
                             initial={
@@ -739,7 +769,11 @@ function RouteComponent() {
                           importedFrom={channel.data.importedFrom}
                         />
                       ) : null}
-                      {chief ? <ChiefOfStaffLinks /> : null}
+                      {chief ? (
+                        <HeadFold name="lists">
+                          <ChiefOfStaffLinks folds={optionsShown} />
+                        </HeadFold>
+                      ) : null}
                       {/* Bot Admin: a chat no Bot shares says it is private. */}
                       {botAdmin && channel.data?.audience?.private ? (
                         <ConversationPrivacy
@@ -752,34 +786,48 @@ function RouteComponent() {
                     </div>
                     <InSkinHead into={namedByBar}>
                       <div className="conversation-head-tools flex shrink-0 flex-row items-center gap-1.5">
+                        {/*
+                         * What doesn't fit folds into the options, the least needed first, in
+                         * HEAD_FOLD_ORDER (head-fold.tsx); each folded control is a row there.
+                         */}
                         {mainHeading && leadBot ? (
-                          <PlanHeadingButtons
-                            bot={{ id: leadBot.id, name: leadBot.name }}
-                            chat={channelId}
-                          />
+                          <HeadFold name="work">
+                            <PlanHeadingButtons
+                              bot={{ id: leadBot.id, name: leadBot.name }}
+                              chat={channelId}
+                            />
+                          </HeadFold>
                         ) : null}
                         {redesign ? (
                           <>
-                            <HeaderCallButton slot={callSlot} />
+                            <HeadFold name="call">
+                              <HeaderCallButton slot={callSlot} />
+                            </HeadFold>
                             <HeaderCallPanel slot={callSlot} />
                           </>
                         ) : null}
-                        {chief ? <ChiefOfStaffActions /> : null}
+                        {chief ? (
+                          <HeadFold name="look">
+                            <ChiefOfStaffActions />
+                          </HeadFold>
+                        ) : null}
                         {task ? (
-                          <Button
-                            aria-label="Task details"
-                            aria-pressed={isShowingDetails}
-                            className={
-                              isShowingDetails ? "bg-foreground/5" : undefined
-                            }
-                            onClick={() =>
-                              show(isShowingDetails ? null : "details")
-                            }
-                            variant="ghost"
-                            size="icon"
-                          >
-                            <IconListDetails className="size-4.5" />
-                          </Button>
+                          <HeadFold name="task">
+                            <Button
+                              aria-label="Task details"
+                              aria-pressed={isShowingDetails}
+                              className={
+                                isShowingDetails ? "bg-foreground/5" : undefined
+                              }
+                              onClick={() =>
+                                show(isShowingDetails ? null : "details")
+                              }
+                              variant="ghost"
+                              size="icon"
+                            >
+                              <IconListDetails className="size-4.5" />
+                            </Button>
+                          </HeadFold>
                         ) : null}
                         {/*
                          * Add people starts a new shared conversation with this Bot and the people picked,
@@ -791,73 +839,83 @@ function RouteComponent() {
                         channel.data &&
                         !task &&
                         !toolsInOptions ? (
-                          <Button
-                            aria-label="Add people"
-                            render={
-                              // The new design starts the group in place (Start a group); today's goes to New chat.
-                              redesign ? (
-                                <Link
-                                  from={Route.fullPath}
-                                  search={(prev) => ({
-                                    ...prev,
-                                    startGroup: true,
-                                  })}
-                                  to="."
-                                />
-                              ) : (
-                                <Link
-                                  search={{ from: channelId }}
-                                  to="/channel/new"
-                                />
-                              )
-                            }
-                            size="icon"
-                            variant="ghost"
-                          >
-                            <IconUserPlus className="size-4.5" />
-                          </Button>
+                          <HeadFold name="people">
+                            <Button
+                              aria-label="Add people"
+                              render={
+                                // The new design starts the group in place (Start a group); today's goes to New chat.
+                                redesign ? (
+                                  <Link
+                                    from={Route.fullPath}
+                                    search={(prev) => ({
+                                      ...prev,
+                                      startGroup: true,
+                                    })}
+                                    to="."
+                                  />
+                                ) : (
+                                  <Link
+                                    search={{ from: channelId }}
+                                    to="/channel/new"
+                                  />
+                                )
+                              }
+                              size="icon"
+                              variant="ghost"
+                            >
+                              <IconUserPlus className="size-4.5" />
+                            </Button>
+                          </HeadFold>
                         ) : null}
                         {toolsInOptions ? null : (
                           <>
-                            <FilesAndLinksButton
-                              actions={filesActions}
-                              conversationId={
-                                channel.data ? channelId : undefined
-                              }
-                              onOpenChange={(open) =>
-                                filesPanel
-                                  ? filesPanel.setOpen(open)
-                                  : show(open ? "files" : null)
-                              }
-                              open={
-                                filesPanel ? filesPanel.open : isShowingFiles
-                              }
-                              overPanel={
-                                !filesPanel &&
-                                (isShowingArtifact || isShowingCanvas)
-                              }
-                            />
-                            <CanvasButton
-                              threadId={threadId}
-                              open={
-                                canvasPanel ? canvasPanel.open : isShowingCanvas
-                              }
-                              onOpenChange={(open) =>
-                                canvasPanel
-                                  ? canvasPanel.setOpen(open)
-                                  : show(open ? "canvas" : null)
-                              }
-                            />
+                            <HeadFold name="files">
+                              <FilesAndLinksButton
+                                actions={filesActions}
+                                conversationId={
+                                  channel.data ? channelId : undefined
+                                }
+                                onOpenChange={(open) =>
+                                  filesPanel
+                                    ? filesPanel.setOpen(open)
+                                    : show(open ? "files" : null)
+                                }
+                                open={
+                                  filesPanel ? filesPanel.open : isShowingFiles
+                                }
+                                overPanel={
+                                  !filesPanel &&
+                                  (isShowingArtifact || isShowingCanvas)
+                                }
+                              />
+                            </HeadFold>
+                            <HeadFold name="canvas">
+                              <CanvasButton
+                                threadId={threadId}
+                                open={
+                                  canvasPanel
+                                    ? canvasPanel.open
+                                    : isShowingCanvas
+                                }
+                                onOpenChange={(open) =>
+                                  canvasPanel
+                                    ? canvasPanel.setOpen(open)
+                                    : show(open ? "canvas" : null)
+                                }
+                              />
+                            </HeadFold>
                           </>
                         )}
                         {toolsInOptions ? null : openComputerPanel &&
                           agentId &&
                           !noComputers ? (
-                          <ComputerPanelButton
-                            botId={agentId}
-                            chat={channelId}
-                            name={channel?.data?.name}
-                          />
+                          <HeadFold name="computer">
+                            <ComputerPanelButton
+                              botId={agentId}
+                              chat={channelId}
+                              name={channel?.data?.name}
+                            />
+                          </HeadFold>
                         ) : (
                           <ComputerChatControls
                             computerId={agentId}
@@ -869,30 +927,32 @@ function RouteComponent() {
                         )}
                         {/* On a phone, Chat options already has Bot settings. */}
                         {toolsInOptions ? null : (
-                          <Button
-                            aria-label={
-                              sidePanel
-                                ? "Bot settings"
-                                : "This conversation's Bot"
-                            }
-                            aria-expanded={
-                              sidePanel ? botSettingsOpen : undefined
-                            }
-                            aria-pressed={
-                              sidePanel ? undefined : classicSettingsOpen
-                            }
-                            className={
-                              classicSettingsOpen
-                                ? "bg-foreground/5"
-                                : undefined
-                            }
-                            disabled={agentId === undefined}
-                            onClick={toggleSettings}
-                            variant="ghost"
-                            size="icon"
-                          >
-                            <IconSettings className="size-4.5" />
-                          </Button>
+                          <HeadFold name="settings">
+                            <Button
+                              aria-label={
+                                sidePanel
+                                  ? "Bot settings"
+                                  : "This conversation's Bot"
+                              }
+                              aria-expanded={
+                                sidePanel ? botSettingsOpen : undefined
+                              }
+                              aria-pressed={
+                                sidePanel ? undefined : classicSettingsOpen
+                              }
+                              className={
+                                classicSettingsOpen
+                                  ? "bg-foreground/5"
+                                  : undefined
+                              }
+                              disabled={agentId === undefined}
+                              onClick={toggleSettings}
+                              variant="ghost"
+                              size="icon"
+                            >
+                              <IconSettings className="size-4.5" />
+                            </Button>
+                          </HeadFold>
                         )}
                         {/* Show work panels: a Bot's main chat, where it is wide enough (planning.css). */}
                         {workPanels ? <WorkPanelsToggle /> : null}
@@ -905,32 +965,56 @@ function RouteComponent() {
                             bot={leadBot}
                             callSlot={callSlot}
                             channel={channel.data}
-                            tools={
-                              toolsInOptions
+                            folded={fold.folded}
+                            foldedRows={
+                              chief &&
+                              (fold.folded.has("lists") ||
+                                fold.folded.has("look")) ? (
+                                <ChiefOfStaffFoldedRows
+                                  lists={fold.folded.has("lists")}
+                                  look={fold.folded.has("look")}
+                                />
+                              ) : null
+                            }
+                            taskDetails={
+                              task
+                                ? () =>
+                                    show(isShowingDetails ? null : "details")
+                                : undefined
+                            }
+                            tools={{
+                              // On a phone the head has none of these; wider, only what it folded.
+                              ...(toolsInOptions || fold.folded.has("files")
                                 ? {
                                     files: () =>
                                       filesPanel
                                         ? filesPanel.setOpen(true)
                                         : void show("files"),
+                                  }
+                                : {}),
+                              ...(toolsInOptions || fold.folded.has("canvas")
+                                ? {
                                     canvas: () =>
                                       canvasPanel
                                         ? canvasPanel.setOpen(true)
                                         : void show("canvas"),
-                                    ...(openComputerPanel &&
-                                    agentId &&
-                                    !noComputers
-                                      ? {
-                                          computer: () =>
-                                            openComputerPanel({
-                                              botId: agentId,
-                                              name: channel?.data?.name,
-                                              chat: channelId,
-                                            }),
-                                        }
-                                      : {}),
                                   }
-                                : undefined
-                            }
+                                : {}),
+                              ...((toolsInOptions ||
+                                fold.folded.has("computer")) &&
+                              openComputerPanel &&
+                              agentId &&
+                              !noComputers
+                                ? {
+                                    computer: () =>
+                                      openComputerPanel({
+                                        botId: agentId,
+                                        name: channel?.data?.name,
+                                        chat: channelId,
+                                      }),
+                                  }
+                                : {}),
+                            }}
                           />
                         ) : null}
                         <HeadSearchButton />

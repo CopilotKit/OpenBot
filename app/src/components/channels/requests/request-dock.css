@@ -333,6 +333,72 @@
   border: 0;
 }
 
+/*
+ * A CARD TALLER THAN THE DOCK'S ROOM KEEPS ITS ANSWERS IN VIEW. The card sits in its bounded box above
+ * the pager, as the design's does. What the card says (its question, the Bot's words, a tool's body
+ * such as a list of jobs or a before and after, Keep going?'s summary and findings, a questionnaire's
+ * questions) is the part that gives way: it scrolls in the room left, while the answers (Allow and
+ * Deny, a question's choices and Write a reply, Add a source, Keep going?'s button, Send answers) keep
+ * their size below it, on a phone or a laptop, light or dark. Actions stay in place while the content
+ * above them scrolls, as dialogs do. Nothing is painted over the dock's glass, and a card that fits is
+ * drawn exactly as before.
+ */
+.request-dock .rd-contents:has(> .rd-card) {
+  display: flex;
+  flex-direction: column;
+}
+
+.request-dock .rd-contents > .rd-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.request-dock .rd-card > .rd-source {
+  flex: none;
+}
+
+.request-dock .rd-card > .rd-decision {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.request-dock .rd-card > .rd-decision > * {
+  flex: none;
+}
+
+.request-dock
+  .rd-card
+  > .rd-decision
+  > :is(.rd-said, .run-limit, [data-slot="questionnaire"]) {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* The words and body, laid out as the card's own column; the inset keeps the title's focus ring whole. */
+.request-dock .rd-said {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+  margin: -3px -4px;
+  padding: 3px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.request-dock
+  .rd-card
+  > .rd-decision
+  > .run-limit
+  > :is(.run-limit-said, .run-limit-found) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 .request-dock [data-kind="approval"] .rd-choices button {
   height: auto;
   min-height: 36px;
@@ -950,8 +1016,22 @@
   }
 }
 
+/* Keep going?, the tallest card the design draws, gets the design's larger room (`.limitReview`). */
+@media (min-height: 530px) {
+  .request-dock .rd-contents:has(.run-limit) {
+    max-height: min(362px, calc(var(--rd-room) - 252px));
+  }
+}
+
+@media (max-height: 529px) {
+  .request-dock .rd-contents:has(.run-limit) {
+    max-height: clamp(106px, calc(var(--rd-room) - 205px), 275px);
+  }
+}
+
 @media (min-width: 520px) and (max-height: 370px) {
-  .request-dock:not([data-editing]) .rd-contents {
+  .request-dock:not([data-editing]) .rd-contents,
+  .request-dock .rd-contents:has(.run-limit) {
     max-height: clamp(92px, calc(var(--rd-room) - 160px), 212px);
   }
 }
