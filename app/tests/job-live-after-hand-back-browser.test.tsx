@@ -26,7 +26,7 @@ setDefaultTimeout(120_000);
  * shows the Bot's next step as it runs, then done, without a reload and without the page starting a
  * run of its own.
  *
- * FOUND ON STAGING (1.5, build 358): after Hand back, the Bot's next step appeared in the job's
+ * FOUND ON STAGING (1.5): after Hand back, the Bot's next step appeared in the job's
  * thread only once it was done. A subthread open as a turn of its job started never joined it.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/job-live-after-hand-back-browser.test.tsx
@@ -430,9 +430,9 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
            */
           await takeOver.click();
           await expectSettled(() => takeOvers.length).toBe(1);
-          await expectSettled(() =>
-            both().then((now) => now.cut),
-          ).toBe("stopped:held");
+          await expectSettled(() => both().then((now) => now.cut)).toBe(
+            "stopped:held",
+          );
           await styleConversation(page);
           await shoot(page, shots, `job-held-live-${size}-${theme}-${engine}`);
           // The run has wound down: still held, and nothing runs.

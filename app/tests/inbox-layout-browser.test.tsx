@@ -1012,10 +1012,10 @@ describe.skipIf(!asked)("the Inbox", () => {
           });
           const held = rowOf(said.page);
           await held.waitFor();
-          expect({
+          await expectSettled(async () => ({
             state: await held.getAttribute("data-state"),
             held: await held.getAttribute("data-job-held"),
-          }).toEqual({ state: "being_handled", held: "" });
+          })).toEqual({ state: "being_handled", held: "" });
           await held.scrollIntoViewIfNeeded();
           await restyle(said.page);
           await shoot(said.page, `held-in-progress-${key}${suffix}`);
@@ -1027,10 +1027,10 @@ describe.skipIf(!asked)("the Inbox", () => {
           });
           const before = rowOf(older.page);
           await before.waitFor();
-          expect({
+          await expectSettled(async () => ({
             state: await before.getAttribute("data-state"),
             held: await before.getAttribute("data-job-held"),
-          }).toEqual({ state: "being_handled", held: null });
+          })).toEqual({ state: "being_handled", held: null });
         }, 120_000);
 
         test(`what was done before today opens under Done today, inside the page, ${key}, in ${engine}`, async () => {
