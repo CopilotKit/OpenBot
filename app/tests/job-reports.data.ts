@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import {
   DELEGATE_TOOL,
+  FOLLOW_UP_TOOL,
   shapedReportOnce,
   taskReportMessageId,
 } from "@openbot/shared/orchestration";
@@ -151,12 +152,52 @@ export const HELD_WORDS =
   "You took over. I've paused, and I'll carry on from here when you hand it back.";
 
 /**
- * The main chat with its four jobs (`history`), two of them finished (their links gone), then a job
- * the person took over, and its word.
+ * More for a job that had already finished: the Bot passed it on with no words of its own. Its row
+ * goes, as the finished job's link does, and its notes say nothing, so the call's row draws nothing
+ * in a shape other than an empty card (the row's wrapper holds the notes' empty box).
+ */
+export function passedOnAfterDone(): Message[] {
+  return [
+    { id: "u-more-done", role: "user", content: "Add the flaky test too." },
+    {
+      id: "a-more-done",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "call-more-done",
+          type: "function",
+          function: {
+            name: FOLLOW_UP_TOOL,
+            arguments: JSON.stringify({
+              task: DONE.id,
+              message: "Add the flaky test too.",
+            }),
+          },
+        },
+      ],
+    },
+    {
+      id: "r-more-done",
+      role: "tool",
+      toolCallId: "call-more-done",
+      content: JSON.stringify({
+        taskId: DONE.id,
+        channelId: DONE.thread,
+        title: DONE.title,
+      }),
+    },
+  ];
+}
+
+/**
+ * The main chat with its four jobs (`history`), two of them finished (their links gone), more passed
+ * on to a finished one (`passedOnAfterDone`), then a job the person took over, and its word.
  */
 export function heldHistory(): Message[] {
   return [
     ...history(),
+    ...passedOnAfterDone(),
     ...handedOut(HELD, "Draft the pricing page."),
     {
       id: taskReportMessageId(
