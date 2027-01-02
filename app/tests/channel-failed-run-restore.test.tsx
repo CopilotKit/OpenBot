@@ -16,6 +16,7 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import type { AppError } from "@/lib/api/generated/model";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -23,6 +24,9 @@ import {
   type RefusedTurn,
 } from "@/lib/channels/queries";
 import { NOT_SENT_AGAIN } from "@/lib/channels/unsent";
+import { unsentReason } from "@/lib/channels/unsent-record";
+import { ClientError, NoAnswerError } from "@/lib/client";
+import { reportCopilotError } from "@/lib/copilot/provider";
 import {
   askTimes,
   QUIET_RUN_MS,
@@ -41,6 +45,8 @@ import {
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
 } from "@/lib/copilot/stopped-turn";
+import { resetAppErrorReports } from "@/lib/error-reporting";
+import { NotSentError } from "@/lib/page-person";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -185,6 +191,8 @@ let recorded = new Map<string, unknown[]>();
 /** The thread's stored messages: what was said, and nothing about how a run ended. */
 let stored = new Map<string, Message[]>();
 let stopRequests: string[] = [];
+/** What the app reported to OpenBot's app-errors address, in order. */
+let appErrors: AppError[] = [];
 /**
  * How each run ended, as the server keeps it (its `bot_runs` row) and getConversationRun answers:
  * by run id, the outcome its last event said and when. A run with no row is not found.
@@ -817,6 +825,13 @@ beforeAll(() => {
         return botComponentsResponse();
       if (url.pathname === MY_CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: {}, enforced: false });
+      // What the app tells OpenBot of errors, and of messages it said weren't sent (`recordAppError`).
+      if (
+        /^\/api\/v2(\/organizations\/[^/]+)?\/app-errors$/.test(url.pathname)
+      ) {
+        appErrors.push((await request().json()) as AppError);
+        return new NativeResponse(null, { status: 202 });
+      }
       if (url.pathname.endsWith("/info"))
         return NativeResponse.json({
           version: "fixture",
@@ -985,6 +1000,8 @@ afterEach(() => {
   recorded = new Map();
   stored = new Map();
   stopRequests = [];
+  appErrors = [];
+  resetAppErrorReports();
   endings = new Map();
   refusedTurns = [];
   stalled = null;
@@ -995,6 +1012,7 @@ afterEach(() => {
   transport = "sse";
   joinGoes = "replays";
   keptRun = undefined;
+  toolCantBeWritten = false;
 });
 /*
  * How soon the server is asked again about a run, at the scale of the 200 ms quiet period these tests
@@ -1026,11 +1044,39 @@ function BrowserStep() {
   return null;
 }
 
+/**
+ * A tool the runtime client can't write a schema for: it throws while building the run, before
+ * anything leaves this browser, and the client reports AGENT_RUN_FAILED and answers as if the run had
+ * gone (`runAgent` in @copilotkit/core). Offered only while `toolCantBeWritten` is set.
+ */
+let toolCantBeWritten = false;
+const UNWRITABLE = {
+  "~standard": {
+    version: 1,
+    vendor: "unwritable",
+    validate: (value: unknown) => ({ value }),
+  },
+};
+function UnwritableTool() {
+  useFrontendTool({
+    name: "fixture_unwritable",
+    description: "A tool whose schema can't be written.",
+    parameters: UNWRITABLE as never,
+    handler: async () => ({ ok: true }),
+  });
+  return null;
+}
+
 function conversation(selected: AgentChannel) {
   return (
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+      {/* The app's own handler, as its provider has it (lib/copilot/provider.tsx). */}
+      <CopilotKitProvider
+        onError={reportCopilotError}
+        runtimeUrl="http://localhost/api/copilotkit"
+      >
         <BrowserStep />
+        {toolCantBeWritten ? <UnwritableTool /> : null}
         {/* Keyed as the channel route keys it, so another conversation is a fresh mount. */}
         <ChannelChat
           channel={selected}
@@ -2481,6 +2527,111 @@ test("a turn whose run never began hands the words back to send again", async ()
   await send(live, "Summarise my inbox");
   await live.findByTestId("transcript-stopped");
   await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
+});
+
+/*
+ * A FAULT IS SAID IN THE GENERAL SENTENCE, AND TRY AGAIN SENDS IT. As ChatGPT ("Something went
+ * wrong", help.openai.com/en/articles/7996703) and Claude (support.claude.com/en/articles/12466728)
+ * say a fault the person can do nothing about, with a retry that works.
+ */
+test("a message the back end failed on says the general sentence, and Try again sends it and the Bot answers", async () => {
+  plans = [
+    { kind: "breaks" },
+    { kind: "answers", text: "Your inbox is clear." },
+  ];
+  const live = open();
+  const user = await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(within(shown).getByRole("alert").textContent).toBe(RUN_NOT_STARTED);
+  await user.click(within(shown).getByRole("button", { name: "Try again" }));
+  await live.findByText("Your inbox is clear.");
+  await waitFor(() =>
+    expect(live.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+  // The same message, sent once more: the server has it once.
+  expect(runInputs).toHaveLength(2);
+  expect(JSON.stringify(runInputs[1]?.messages ?? [])).toContain(
+    "Summarise my inbox",
+  );
+});
+
+/*
+ * SEEN IN REAL USE: a subthread's first message said "Something went wrong, so your message wasn't
+ * sent" with no run, no model call and no line on the server: the browser turned the run down before
+ * it left, and only its console said why. A send that never leaves is recorded by name, with the
+ * runtime client's own code, and never the message's words.
+ */
+test("a message the runtime client turns down before it leaves is said as not sent, and recorded by name", async () => {
+  toolCantBeWritten = true;
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const shown = await live.findByTestId("transcript-stopped");
+  expect(within(shown).getByRole("alert").textContent).toBe(RUN_NOT_STARTED);
+  await waitFor(() => expect(typed(live)).toBe("Summarise my inbox"));
+  // Nothing reached the runtime.
+  expect(runInputs).toHaveLength(0);
+  await waitFor(() =>
+    expect(
+      appErrors.filter((report) => report.source === "message_not_sent"),
+    ).toHaveLength(1),
+  );
+  const [record] = appErrors.filter(
+    (report) => report.source === "message_not_sent",
+  );
+  expect(record?.type).toBe("MessageNotSent");
+  // The runtime client's own code (`CopilotKitCoreErrorCode.AGENT_RUN_FAILED`), as it says it.
+  expect(record?.message).toBe("run_never_started: agent_run_failed");
+  expect(JSON.stringify(record)).not.toContain("Summarise my inbox");
+});
+
+/*
+ * THE SAME RULE FOR ANY STEP OF A SEND, on the errors a send really fails with: one OpenBot never
+ * answered is recorded by why (it threw here, by its class; nothing answered; only a gateway
+ * answered), and one OpenBot answered or held is not, since the server writes its own line for it.
+ */
+test("a failed send is recorded by name only where OpenBot never answered it", () => {
+  expect(unsentReason(new NotSentError())).toEqual({
+    reason: "threw_before_sending",
+    cause: "NotSentError",
+  });
+  expect(unsentReason(new TypeError("x is undefined"))).toEqual({
+    reason: "threw_before_sending",
+    cause: "TypeError",
+  });
+  expect(
+    unsentReason(new NoAnswerError(new TypeError("Failed to fetch"))),
+  ).toEqual({ reason: "unreached" });
+  // A proxy's page in OpenBot's place.
+  expect(
+    unsentReason(new ClientError("Bad gateway", 502, undefined, undefined)),
+  ).toEqual({ reason: "unreached", cause: "HTTP_502" });
+  // OpenBot's own refusal, with its code: the server's line says it.
+  expect(
+    unsentReason(
+      new ClientError("That model isn't allowed.", 403, "MODEL_NOT_ALLOWED", {
+        type: "https://open.bot/errors/model-not-allowed",
+        status: 403,
+        detail: "That model isn't allowed.",
+        code: "MODEL_NOT_ALLOWED",
+      }),
+    ),
+  ).toBeNull();
+  // A hold is a status, not a fault.
+  expect(
+    unsentReason(
+      new ClientError(
+        "You're sending messages too fast.",
+        429,
+        "RATE_LIMITED",
+        {
+          type: "https://open.bot/errors/too-many-requests",
+          status: 429,
+          detail: "You're sending messages too fast. Try again in a minute.",
+          code: "RATE_LIMITED",
+        },
+      ),
+    ),
+  ).toBeNull();
 });
 
 /*

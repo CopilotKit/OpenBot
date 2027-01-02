@@ -67595,7 +67595,8 @@ components:
             - error_boundary
             - window_error
             - unhandled_rejection
-          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled.
+            - message_not_sent
+          description: How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, unhandled_rejection for a promise nobody handled, and message_not_sent for a person's message the app said was not sent without its request reaching OpenBot, its type MessageNotSent and its message the reason by name (never the message's words).
         type:
           type: string
           description: The error's name, such as TypeError.
