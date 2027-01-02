@@ -36,6 +36,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [Installer runbook](installer-runbook.md): build an installer, release it, install it on a clean machine, and check that it is the build you meant.
 - [Windows desktop signing](windows-signing.md): protected Azure Key Vault signing and verification of the app and NSIS installer.
 - [Desktop install](desktop-install.md): the desktop app's setup flow, who owns each step, and the decisions behind it.
+- [OpenBot Desktop on a company network](desktop-company-network.md): the proxy variables it reads, what HTTPS inspection breaks, and the hosts to allow.
 - [Desktop updates](desktop-updates.md): how OpenBot Desktop updates itself, and how the installation follows it.
 - [Desktop provider OAuth](../desktop/PROVIDER_OAUTH.md): xAI and Cloudflare model sign-in and what a distributor configures for it in a desktop build.
 - [Desktop telemetry](../desktop/TELEMETRY.md): every event the desktop app sends, and what it carries.
