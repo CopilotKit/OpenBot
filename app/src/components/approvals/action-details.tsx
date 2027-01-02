@@ -1,5 +1,5 @@
 import {
-  actionSummary,
+  approvalCardLines,
   approvalDetails,
   approvalItemOf,
 } from "@openbot/shared/tool-name";
@@ -45,7 +45,7 @@ export function CommandPreview({ command }: { command: string }) {
  *
  * FOUND IN THE PARITY RUNS (PX-33, PX-44): a "Send message on Slack" card showed no channel and no
  * text, so the person approved a post they could not see. Every app's action now says where and what,
- * read from the names of its arguments (`actionSummary`), so an app nobody has seen before reads the
+ * read from the names of its arguments, so an app nobody has seen before reads the
  * same way. Nothing is shown as JSON.
  *
  * AND WHAT AN ID NAMES (found on staging, 12 Dec 2026): a "Send draft on Gmail" card showed only the
@@ -64,24 +64,8 @@ export function ActionDetails({
   /** The screenshots it sends, drawn beside this (`ApprovalPictures`). */
   pictures?: ApprovalRequest["action"]["pictures"];
 }) {
-  const described = actionSummary(item);
-  const called = actionSummary(args);
-  const lines = withoutPictureNames(
-    [
-      ...described.where,
-      ...described.title,
-      ...described.rest,
-      ...called.where,
-      ...called.title,
-      ...called.rest,
-    ],
-    pictures,
-  ).filter(
-    // A row the item and the arguments both give (a subject) is shown once, as the app has it.
-    (line, index, all) =>
-      all.findIndex((other) => other.label === line.label) === index,
-  );
-  const message = called.message ?? described.message;
+  const { lines: cardLines, message, preview } = approvalCardLines(item, args);
+  const lines = withoutPictureNames(cardLines, pictures);
   if (lines.length === 0 && !message) return null;
   return (
     <div className="space-y-2" data-slot="action-details">
@@ -91,10 +75,7 @@ export function ActionDetails({
         </div>
       ) : null}
       {message ? (
-        <ShareText
-          label={called.message ? undefined : "Preview"}
-          text={message}
-        />
+        <ShareText label={preview ? "Preview" : undefined} text={message} />
       ) : null}
     </div>
   );
