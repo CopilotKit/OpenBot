@@ -540,9 +540,8 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           jobsNow = [job(STOPPED_THEN_WROTE)];
           threadNow = WROTE_AGAIN;
           const page = await open(engine, window, theme);
-          await page
-            .getByText("Your desktop has 3 items.")
-            .waitFor({ timeout: 10_000 });
+          await page.getByText("Your desktop has 3 items.").waitFor();
+          // clock: a look for the stop line that may not come, so a build without it is shot, then failed.
           await page
             .locator('[data-slot="job-ending"]')
             .waitFor({ timeout: 4_000 })
@@ -567,9 +566,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           };
           await expectSettled(reads).toEqual(expected);
           await page.reload();
-          await page
-            .getByText("Your desktop has 3 items.")
-            .waitFor({ timeout: 10_000 });
+          await page.getByText("Your desktop has 3 items.").waitFor();
           await expectSettled(reads).toEqual(expected);
         });
 
@@ -577,13 +574,11 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
       jobsNow = [job(STOPPED)];
       threadNow = HOME_FOLDER;
       const page = await open(engine, DESKTOP, "light");
-      await ended(page)
-        .locator('[data-slot="job-ended-strip"]')
-        .waitFor({ timeout: 10_000 });
+      await ended(page).locator('[data-slot="job-ended-strip"]').waitFor();
       await box(page).click();
       await page.keyboard.type(AGAIN);
       await page.keyboard.press("Enter");
-      await page.getByText(AGAIN).first().waitFor({ timeout: 10_000 });
+      await page.getByText(AGAIN).first().waitFor();
       await expectSettled(async () => ({
         strip: await page.locator('[data-slot="job-ended-strip"]').count(),
         lines: await page.locator('[data-slot="job-ending"]').count(),
