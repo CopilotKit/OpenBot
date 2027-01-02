@@ -146,9 +146,7 @@ test("Desktop's Status lands on This computer, scrolled to once its section draw
   });
   await descriptionOf(view);
   expect(view.container.querySelector("#this-computer")).toBeNull();
-  await waitFor(() => expect(scrolledTo).toContain("this-computer"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(scrolledTo).toContain("this-computer"));
   expect(view.container.querySelector("#this-computer")).not.toBeNull();
 });
 

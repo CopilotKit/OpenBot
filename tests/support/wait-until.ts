@@ -59,6 +59,22 @@ import { AsyncResource } from "node:async_hooks";
  */
 export const WAIT_WITHIN_MS = 60_000;
 
+/**
+ * HOW LONG A TESTING LIBRARY WAIT WAITS: a `findBy…`, `waitFor` or `waitForElementToBeRemoved` in a
+ * test of the web app that gives no limit of its own. Four seconds, where Testing Library's own
+ * default is one (https://testing-library.com/docs/dom-testing-library/api-configuration,
+ * `asyncUtilTimeout`). A screen's first drawing took 1.0 to 1.6 s on a busy machine, and tests that
+ * passed alone failed on the one second; tests had taken to writing 2 or 3 s into each wait they saw
+ * fail, one at a time. Four is Cypress's default for a retried query
+ * (https://docs.cypress.io/app/core-concepts/retry-ability), and it stays under bun's five seconds a
+ * test (https://bun.com/docs/test), so a wait for something that never comes fails inside its test
+ * and says what it never found. app/tests/preload.ts sets it before every test;
+ * app/tests/find-limit.test.tsx fails a wait that writes a shorter limit as a bare number. A wait that
+ * is a claim about speed ("at once", "before the next read") keeps its shorter limit under a name
+ * that says so.
+ */
+export const FIND_WITHIN_MS = 4_000;
+
 export type WaitOptions = {
   /** How long to sleep between checks, in ms. Testing Library's and Vitest's default: 50. */
   every?: number;

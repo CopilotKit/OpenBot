@@ -409,9 +409,7 @@ test("a help request is drawn in the conversation, and after the hand-back the B
   await user.click(await view.findByRole("button", { name: "Take control" }));
   await waitFor(() => expect(control.holder).toBe("human"));
   await user.keyboard("{Escape}");
-  await user.click(
-    await view.findByRole("button", { name: "Hand back" }, { timeout: 3000 }),
-  );
+  await user.click(await view.findByRole("button", { name: "Hand back" }));
 
   // The Bot's next run carries what happened and asks for the next step said out loud.
   await waitFor(() => expect(runs).toHaveLength(2), { timeout: 5000 });

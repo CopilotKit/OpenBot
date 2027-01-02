@@ -18,13 +18,13 @@ import { sendGroupMessageMutationOptions } from "@/lib/groups";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
-import { answerBotsList, TEAM_BOTS_PATH } from "./bots-api";
-import { listedBot } from "./bots-list-server";
 import {
   answerSharing,
   type SharingServer,
   sharingOff,
 } from "./bot-sharing-server";
+import { answerBotsList, TEAM_BOTS_PATH } from "./bots-api";
+import { listedBot } from "./bots-list-server";
 import {
   answerGroupRead,
   conversationPath,
@@ -480,9 +480,7 @@ test("lowered to Read while it is open, the refused send turns the box into the 
     "CONVERSATION_READ_ONLY",
   );
   await user.click(view.getByRole("button", { name: "Send now" }));
-  await waitFor(() => expect(readOnlyLine(view)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(readOnlyLine(view)).toBeTruthy());
   expect(box(view)).toBeNull();
 });
 

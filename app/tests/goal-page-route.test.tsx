@@ -114,11 +114,7 @@ test("an address for a goal that isn't there says so, not an empty page", async 
 test("a failed read says so and Retry loads the goal", async () => {
   goals = "fail";
   const view = await visit("goal-1");
-  const retry = await view.findByRole(
-    "button",
-    { name: "Retry" },
-    { timeout: 3000 },
-  );
+  const retry = await view.findByRole("button", { name: "Retry" });
   expect(view.getByText("Couldn't load this goal. Try again.")).toBeTruthy();
   goals = "ok";
   fireEvent.click(retry);

@@ -10,12 +10,12 @@ import {
   RejoinWaitsContext,
 } from "@/components/channels/use-shared-turn-streams";
 import { GALLERY as CHARTS } from "@/components/gallery/charts";
-import { groupKeys } from "@/lib/groups";
-import type { AgUiFrameEvent } from "@/lib/live/run-reply";
-import type { followRun, RunEnd } from "@/lib/live/run-stream";
 import { ActiveBotProvider } from "@/lib/copilot/active-bot";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
 import { GalleryTools } from "@/lib/copilot/gallery-tools";
+import { groupKeys } from "@/lib/groups";
+import type { AgUiFrameEvent } from "@/lib/live/run-reply";
+import type { followRun, RunEnd } from "@/lib/live/run-stream";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -216,7 +216,7 @@ async function open(shared: boolean) {
 
 /** The bar chart's own figure, drawn from the call's arguments: its title, and a bar for each point. */
 async function chartIn(view: ReturnType<typeof render>) {
-  const figure = await view.findByRole("figure", {}, { timeout: 3000 });
+  const figure = await view.findByRole("figure");
   // The Bot's own title, from what it gave the tool: the figure is this call's.
   expect(figure.querySelector("figcaption")?.textContent).toContain(
     "Sales by region",
@@ -315,7 +315,7 @@ test("a chart draws live while the turn streams, for everyone watching, and the 
       "e2",
     ),
   );
-  const drawing = await view.findByRole("figure", {}, { timeout: 3000 });
+  const drawing = await view.findByRole("figure");
   expect(drawing.querySelector("[aria-busy='true']")).not.toBeNull();
   run.say(
     frame(

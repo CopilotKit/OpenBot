@@ -56,12 +56,10 @@ afterEach(() => {
 const stepOf = (view: OnboardingView) =>
   (view.router.state.location.search as { step?: string }).step;
 const press = async (view: OnboardingView, name: string) => {
-  const button = (await view.findByRole(
-    "button",
-    { name },
-    { timeout: 3_000 },
-  )) as HTMLButtonElement;
-  await waitFor(() => expect(button.disabled).toBe(false), { timeout: 3_000 });
+  const button = (await view.findByRole("button", {
+    name,
+  })) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
 };
 
@@ -75,22 +73,17 @@ async function walk(
 ): Promise<Seen> {
   const seen: Seen = { steps: [], said: {} };
   for (let turn = 0; turn < 10; turn += 1) {
-    const step = await waitFor(
-      () => {
-        const at = stepOf(view);
-        if (!at) throw new Error("no step yet");
-        return at;
-      },
-      { timeout: 3_000 },
-    );
+    const step = await waitFor(() => {
+      const at = stepOf(view);
+      if (!at) throw new Error("no step yet");
+      return at;
+    });
     seen.steps.push(step);
     // Wait for the step itself, then read what it says.
-    await waitFor(
-      () =>
-        expect(
-          view.container.querySelector(`[data-onboarding-step="${step}"] h1`),
-        ).not.toBeNull(),
-      { timeout: 3_000 },
+    await waitFor(() =>
+      expect(
+        view.container.querySelector(`[data-onboarding-step="${step}"] h1`),
+      ).not.toBeNull(),
     );
     const body = view.container.querySelector(
       `[data-onboarding-step="${step}"]`,
@@ -131,10 +124,8 @@ async function walk(
           server.state.connected.push("composio-gmail");
           await queryClient.invalidateQueries();
         }
-        await waitFor(
-          () =>
-            expect(view.container.querySelector("[data-apps]")).not.toBeNull(),
-          { timeout: 3_000 },
+        await waitFor(() =>
+          expect(view.container.querySelector("[data-apps]")).not.toBeNull(),
         );
         seen.said.apps =
           body?.querySelector("[data-apps-description]")?.textContent ?? "";
@@ -177,22 +168,18 @@ async function walk(
         }
         seen.said.task = body?.textContent ?? "";
         // Start task sends the decision card's selected suggestion.
-        const picked = await waitFor(
-          () => {
-            const found = view.container.querySelector<HTMLInputElement>(
-              "[data-first-task] input[type=radio]:checked",
-            );
-            if (!found) throw new Error("no suggestions");
-            return found;
-          },
-          { timeout: 3_000 },
-        );
+        const picked = await waitFor(() => {
+          const found = view.container.querySelector<HTMLInputElement>(
+            "[data-first-task] input[type=radio]:checked",
+          );
+          if (!found) throw new Error("no suggestions");
+          return found;
+        });
         const send = view.getByRole("button", { name: "Start task" });
         expect(send.closest("[data-first-task]")).not.toBeNull();
         fireEvent.click(send);
-        await waitFor(
-          () => expect(view.router.state.location.pathname).toBe("/"),
-          { timeout: 3_000 },
+        await waitFor(() =>
+          expect(view.router.state.location.pathname).toBe("/"),
         );
         expect(
           (view.router.state.location.state as { firstTask?: string })
@@ -204,13 +191,11 @@ async function walk(
       default:
         throw new Error(`a step the walk doesn't know: ${step}`);
     }
-    await waitFor(
-      () =>
-        expect(
-          view.router.state.location.pathname !== "/onboarding" ||
-            stepOf(view) !== step,
-        ).toBe(true),
-      { timeout: 3_000 },
+    await waitFor(() =>
+      expect(
+        view.router.state.location.pathname !== "/onboarding" ||
+          stepOf(view) !== step,
+      ).toBe(true),
     );
   }
   throw new Error("the walk never reached a first task");

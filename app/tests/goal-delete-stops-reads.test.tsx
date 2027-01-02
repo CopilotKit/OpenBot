@@ -133,10 +133,7 @@ test("a deleted goal's triggers and runs are never asked for again", async () =>
   );
   const dialog = await view.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-  await waitFor(
-    () => expect(router.state.location.pathname).toBe("/routines"),
-    { timeout: 3_000 },
-  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/routines"));
   // Long enough for a read started by the delete to have gone out.
   await new Promise((resolve) => setTimeout(resolve, 200));
 

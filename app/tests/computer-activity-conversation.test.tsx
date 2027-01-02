@@ -575,7 +575,7 @@ test("a command the gate runs at once shows in Activity with what it printed and
   expect(direct.filter((route) => route === "/exec")).toEqual([]);
 
   const pane = activityOf(view);
-  await waitFor(() => expect(entries(view)).toHaveLength(2), { timeout: 3000 });
+  await waitFor(() => expect(entries(view)).toHaveLength(2));
   expect(pane.getByText("uname -a")).toBeTruthy();
   expect(pane.getByText("Linux bot 6.1.0 x86_64 GNU/Linux")).toBeTruthy();
   expect(pane.getByText("ls /nope")).toBeTruthy();
@@ -684,7 +684,7 @@ test("a command that waits for approval shows once the person allows it and its 
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(await pane.findByText("date", {}, { timeout: 3000 })).toBeTruthy();
+  expect(await pane.findByText("date")).toBeTruthy();
   expect(pane.getByText("Tue Nov 3 09:01:02 UTC 2026")).toBeTruthy();
   expect(entries(view)).toHaveLength(1);
   expect(gated).toHaveLength(1);
@@ -768,9 +768,7 @@ test("a command the person declines shows as declined in their words, not in the
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(
-    await pane.findByText("rm -rf build", {}, { timeout: 3000 }),
-  ).toBeTruthy();
+  expect(await pane.findByText("rm -rf build")).toBeTruthy();
   expect(pane.getByText("You declined it.")).toBeTruthy();
   // Said as declined, not as what it would have done: "Ran" read as if it had run.
   const [declinedEntry] = entries(view);
@@ -881,7 +879,7 @@ test("a command the person did themselves shows as done by them, not as refused,
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(await pane.findByText("passwd", {}, { timeout: 3000 })).toBeTruthy();
+  expect(await pane.findByText("passwd")).toBeTruthy();
   expect(pane.getByText("You did it yourself.")).toBeTruthy();
   expect(entries(view)).toHaveLength(1);
   // Done, so nothing in the entry is drawn as a refusal or a failure.
@@ -931,7 +929,7 @@ test("a file the Bot saves shows its path and size, never its contents, beside a
     await view.findByText("Saved and checked.", {}, { timeout: 5000 }),
   ).toBeTruthy();
 
-  await waitFor(() => expect(entries(view)).toHaveLength(2), { timeout: 3000 });
+  await waitFor(() => expect(entries(view)).toHaveLength(2));
   const [read, saved] = entries(view);
   // The save went through the gate; the read, which changes nothing, straight to the computer.
   expect(gated.map((step) => step.toolName)).toEqual(["computer_write_file"]);
@@ -969,9 +967,7 @@ test("reopening a conversation shows what was already done, once each, without c
   expect(
     await first.findByText("The disk is 21% full.", {}, { timeout: 5000 }),
   ).toBeTruthy();
-  await waitFor(() => expect(entries(first)).toHaveLength(2), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(entries(first)).toHaveLength(2));
   const [note, df] = entries(first);
   expect(df).toContain("df -h /");
   expect(df).toContain("/dev/root  20G  4.1G  16G  21% /");
@@ -1055,7 +1051,7 @@ test("a Bot that only browses lists each page it opened and each click and field
     ),
   ).toBeTruthy();
 
-  await waitFor(() => expect(entries(view)).toHaveLength(3), { timeout: 3000 });
+  await waitFor(() => expect(entries(view)).toHaveLength(3));
   expect(activityOf(view).queryByText(/Nothing yet/)).toBeNull();
   const [click, typed, opened] = entries(view);
   expect(opened).toContain("Opened page");
@@ -1111,7 +1107,7 @@ test("reopening a conversation that only browsed lists what the Bot read and whe
   expect(
     await view.findByText("It is 1.0.1.", {}, { timeout: 5000 }),
   ).toBeTruthy();
-  await waitFor(() => expect(entries(view)).toHaveLength(3), { timeout: 3000 });
+  await waitFor(() => expect(entries(view)).toHaveLength(3));
   expect(activityOf(view).queryByText(/Nothing yet/)).toBeNull();
   const [blocked, looked, opened] = entries(view);
   expect(opened).toContain("Opened page");
@@ -1165,9 +1161,7 @@ test("a command the person declines on the Bot's own approval card is listed onc
   ).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(
-    await pane.findByText("rm -f notes.md", {}, { timeout: 3000 }),
-  ).toBeTruthy();
+  expect(await pane.findByText("rm -f notes.md")).toBeTruthy();
   expect(pane.getByText("You declined it.")).toBeTruthy();
   // Said as declined, not as what it would have done: "Ran" read as if it had run.
   const [declinedEntry] = entries(view);
@@ -1226,9 +1220,7 @@ test("a command allowed on the Bot's own approval card is listed once, as the co
   ).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(
-    await pane.findByText("removed 'notes.md'", {}, { timeout: 3000 }),
-  ).toBeTruthy();
+  expect(await pane.findByText("removed 'notes.md'")).toBeTruthy();
   // Once: the card is not a second entry for the command it allowed.
   expect(entries(view)).toHaveLength(1);
   expect(entries(view)[0]).toContain("rm -f notes.md");
@@ -1378,9 +1370,7 @@ test("a conversation replayed run by run on opening lists what was done without 
   expect(
     await view.findByText("Saved hello to notes.md.", {}, { timeout: 5000 }),
   ).toBeTruthy();
-  await waitFor(() => expect(entries(view)).toHaveLength(2), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(entries(view)).toHaveLength(2));
   await new Promise((resolve) => setTimeout(resolve, 300));
   const [saved, ran] = entries(view);
   expect(saved).toContain("notes.md");
@@ -1453,9 +1443,7 @@ test("a step held for the person before a reload, allowed on the opened page, sa
   expect(await view.findByText(reply, {}, { timeout: 5000 })).toBeTruthy();
 
   const pane = activityOf(view);
-  expect(
-    await pane.findByText("Wed Nov 4 06:01:02 UTC 2026", {}, { timeout: 3000 }),
-  ).toBeTruthy();
+  expect(await pane.findByText("Wed Nov 4 06:01:02 UTC 2026")).toBeTruthy();
   expect(entries(view)).toHaveLength(1);
   // Allowed here, so this page knows when it ran.
   expect(

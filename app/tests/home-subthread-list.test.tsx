@@ -340,14 +340,12 @@ const bySubthreads = (query: URLSearchParams) =>
 test("Home lists every Bot's subthreads from the server's list of them, handed-out work too, with each choice's count before the list is read to its end", async () => {
   const { container } = home();
   // "You're driving" first: the person's own, across both Bots, newest first.
-  await waitFor(
-    () =>
-      expect(shownIds(container).slice(0, 3)).toEqual([
-        "sub_1",
-        "sub_2",
-        "sub_3",
-      ]),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(shownIds(container).slice(0, 3)).toEqual([
+      "sub_1",
+      "sub_2",
+      "sub_3",
+    ]),
   );
   // Read from the list of subthreads, not from the conversation list, which holds none of them.
   expect(reads.some(bySubthreads)).toBe(true);
@@ -389,9 +387,7 @@ test("a main chat a server sends on the list of subthreads is never drawn as a s
   queryClient.clear();
   try {
     const { container } = home();
-    await waitFor(() => expect(shownIds(container)).toContain("sub_1"), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(shownIds(container)).toContain("sub_1"));
     const shown = shownIds(container);
     expect(shown).not.toContain("ops_main");
     expect(shown).not.toContain("success_main");
@@ -460,9 +456,7 @@ test("a subthread the server says waits on the person is in For review, an appro
           '[data-group="review"] a[data-topic]',
         ),
       ).map((row) => row.dataset.ref);
-    await waitFor(() => expect(review()).toEqual(["sub_5", "sub_3"]), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(review()).toEqual(["sub_5", "sub_3"]));
     expect(shownIds(container)).not.toContain("sub_3");
     expect(
       container.querySelectorAll('a[data-topic][aria-current="page"]').length,
@@ -479,16 +473,12 @@ test("a subthread the server says waits on the person is in For review, an appro
 
 test("a take over heard on the socket moves the subthread to the person's choice, and the counts with it", async () => {
   const { container } = home();
-  await waitFor(() => expect(filterButton(container)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(filterButton(container)).toBeTruthy());
   if (filterButton(container)?.dataset.driverFilter !== "bot") {
     await openFilter(container);
     await choose("Bots are driving");
   }
-  await waitFor(() => expect(shownIds(container)).toContain("sub_7"), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(shownIds(container)).toContain("sub_7"));
 
   // The person takes sub_7 over in another tab: the server says who drives it now, with the run.
   const taken = subthreads.find((one) => one.id === "sub_7") as Wire;
@@ -573,7 +563,7 @@ test("a shared group chat opened from Home keeps Home chosen and Home's list", a
       container.querySelector<HTMLAnchorElement>(
         'a[data-topic][data-ref="grp_shared"]',
       );
-    await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
+    await waitFor(() => expect(button()).toBeTruthy());
     act(() => button()?.click());
     await waitFor(() => expect(seen.at(-1)?.path).toBe("/group/grp_shared"));
     await act(() => settleReactWork());

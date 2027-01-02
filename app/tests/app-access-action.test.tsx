@@ -695,12 +695,8 @@ test("closing the sign-in tab ends the wait, rather than waiting for it forever"
     const [tab] = tabs;
     if (!tab) throw new Error("no tab was claimed");
     tab.closed = true;
-    await waitFor(
-      () =>
-        expect(
-          view.getByRole("button", { name: "Connect Gmail" }),
-        ).toBeTruthy(),
-      { timeout: 3_000 },
+    await waitFor(() =>
+      expect(view.getByRole("button", { name: "Connect Gmail" })).toBeTruthy(),
     );
     expect(view.queryByText("Waiting for Gmail…")).toBeNull();
     expect(view.queryByText("Finish in the tab that opened.")).toBeNull();

@@ -350,9 +350,7 @@ test("a subthread archived in another tab leaves this tab's list, and a conversa
     one("conv_plain").archivedAt = ago(0);
     heard(ownArrangement("conv_plain"));
 
-    await waitFor(() => expect(shown(root)).toEqual(["sub_b", "sub_c"]), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(shown(root)).toEqual(["sub_b", "sub_c"]));
     // The roster keeps archived ones, as a reload gives them, marked as the server marks them.
     await waitFor(() =>
       expect(Boolean(onRoster("conv_plain")?.archivedAt)).toBe(true),
@@ -365,32 +363,26 @@ test("a subthread brought back in another tab returns to this tab's list", () =>
     // Archived in the first tab while this one was open.
     one("sub_b").archivedAt = ago(0);
     heard(ownArrangement("sub_b"));
-    await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]));
 
     // Undo, or Unarchive, in the first tab.
     one("sub_b").archivedAt = null;
     heard(ownArrangement("sub_b"));
-    await waitFor(
-      () => expect(shown(root)).toEqual(["sub_a", "sub_b", "sub_c"]),
-      { timeout: 3000 },
+    await waitFor(() =>
+      expect(shown(root)).toEqual(["sub_a", "sub_b", "sub_c"]),
     );
 
     // Brought back in a list read again while it was archived, which no longer holds it.
     one("sub_b").archivedAt = ago(0);
     heard(ownArrangement("sub_b"));
-    await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]));
     await act(() =>
       queryClient.refetchQueries({ queryKey: channelKeys.subthreadLists() }),
     );
     one("sub_b").archivedAt = null;
     heard(ownArrangement("sub_b"));
-    await waitFor(
-      () => expect(shown(root)).toEqual(["sub_a", "sub_b", "sub_c"]),
-      { timeout: 3000 },
+    await waitFor(() =>
+      expect(shown(root)).toEqual(["sub_a", "sub_b", "sub_c"]),
     );
   }));
 
@@ -419,8 +411,10 @@ test("a subthread deleted in another tab leaves this tab's list at once, not a r
           deleted: true,
         }),
       );
+      // At once: while the list's own read is held, so only the socket's word can take the row out.
+      const AT_ONCE_MS = 1500;
       await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_b"]), {
-        timeout: 1500,
+        timeout: AT_ONCE_MS,
       });
     } finally {
       answer();
@@ -450,9 +444,7 @@ test("a conversation moved to another Bot in another tab leaves the old Bot's li
       heard(ownArrangement(id));
     }
 
-    await waitFor(() => expect(shown(root)).toEqual(["sub_b", "sub_c"]), {
-      timeout: 3000,
-    });
+    await waitFor(() => expect(shown(root)).toEqual(["sub_b", "sub_c"]));
     await waitFor(() =>
       expect(onRoster("conv_plain")?.agentIds).toEqual([SUCCESS]),
     );
@@ -481,9 +473,8 @@ test("an unread conversation moved to another Bot in another tab moves its unrea
       one("conv_plain").name = "Success";
       heard(ownArrangement("conv_plain"));
 
-      await waitFor(
-        () => expect([unreadOf(OPS), unreadOf(SUCCESS)]).toEqual([0, 1]),
-        { timeout: 3000 },
+      await waitFor(() =>
+        expect([unreadOf(OPS), unreadOf(SUCCESS)]).toEqual([0, 1]),
       );
     } finally {
       stop();
@@ -510,10 +501,8 @@ test("an unread subthread archived in another tab leaves its Bot's unread count 
       try {
         one("sub_b").archivedAt = ago(0);
         heard(ownArrangement("sub_b"));
-        await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]), {
-          timeout: 3000,
-        });
-        await waitFor(() => expect(unreadOf(OPS)).toBe(0), { timeout: 3000 });
+        await waitFor(() => expect(shown(root)).toEqual(["sub_a", "sub_c"]));
+        await waitFor(() => expect(unreadOf(OPS)).toBe(0));
         expect(reads).toBe(0);
       } finally {
         unwatch();

@@ -233,9 +233,7 @@ test("another member adds a Bot while a Bot is still answering: this member's li
       membersChanged: true,
     }),
   );
-  await waitFor(() => expect(botRows()).toEqual(["ada", "grace", "hopper"]), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace", "hopper"]));
   expect(
     view.getByRole("button", { name: "2 people · 3 Bots" }),
   ).not.toBeNull();
@@ -254,9 +252,7 @@ test("another member adds a Bot while a Bot is still answering: this member's li
       membersChanged: true,
     }),
   );
-  await waitFor(() => expect(botRows()).toEqual(["ada", "grace"]), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(botRows()).toEqual(["ada", "grace"]));
   expect(
     view.getByRole("button", { name: "2 people · 2 Bots" }),
   ).not.toBeNull();

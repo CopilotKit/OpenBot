@@ -194,11 +194,7 @@ test("failed screenshots during a start are not a problem until the grace runs o
 
   // Past the grace, with still no frame, it is worth saying.
   expect(
-    await view.findByText(
-      "Can't show the screen right now",
-      {},
-      { timeout: 1000 },
-    ),
+    await view.findByText("Can't show the screen right now"),
   ).toBeDefined();
   expect(view.getByText("The computer did not respond.")).toBeDefined();
 });
@@ -236,11 +232,7 @@ test("Try again on a start that ran past the wait asks for the computer again an
     />,
   );
 
-  const again = await view.findByRole(
-    "button",
-    { name: "Try again" },
-    { timeout: 1000 },
-  );
+  const again = await view.findByRole("button", { name: "Try again" });
   expect(view.getByText("Can't show the screen right now")).toBeDefined();
   fireEvent.click(again);
 
@@ -633,11 +625,7 @@ test("a computer that was off and then fails is not called off for ever", async 
   );
 
   expect(
-    await view.findByText(
-      "Can't show the screen right now",
-      {},
-      { timeout: 1000 },
-    ),
+    await view.findByText("Can't show the screen right now"),
   ).toBeDefined();
   expect(view.queryByText(/is off/)).toBeNull();
 });

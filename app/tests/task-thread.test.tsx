@@ -601,9 +601,7 @@ test("one card follows its task through every state without a reload: working, n
   // How long it has been at it, counted from when this stretch of work began, and still counting.
   const first = elapsedOf(view);
   expect(first).toMatch(/^2:0[5-9]$/);
-  await waitFor(() => expect(elapsedOf(view)).not.toBe(first), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(elapsedOf(view)).not.toBe(first));
   expect(lastActivityOf(view)).toMatch(/^Last activity .*(second|now)/);
 
   // It stops for the person: the card says so on its next read, which is seconds away.
@@ -697,7 +695,7 @@ test("a card that had stopped reading its task reads it again when the conversat
       workAt: "2026-11-14T23:59:00.000000Z",
     }),
   );
-  await view.findByText("Working", {}, { timeout: 2_000 });
+  await view.findByText("Working");
   expect(stateOf(view)).toBe("working");
 
   // It runs out of tries: Couldn't finish, and not Stopped. Why is said on the line it reports.
@@ -760,7 +758,7 @@ test("a card left open reads its task's change while work events come faster tha
     );
   }, 50);
   try {
-    await view.findByText("Needs you", {}, { timeout: 2_000 });
+    await view.findByText("Needs you");
     expect(stateOf(view)).toBe("needs");
     expect(view.getByRole("button", { name: "Stop" })).toBeTruthy();
   } finally {
@@ -1232,7 +1230,8 @@ test("Stop on a working task's card stops it through the API, and the card reads
   fireEvent.click(stop);
 
   // Read from the answer, before any poll: the card says Stopped, and that nothing done is undone.
-  await view.findByText("Stopped", {}, { timeout: 2_000 });
+  const BEFORE_ANY_POLL_MS = 2_000;
+  await view.findByText("Stopped", {}, { timeout: BEFORE_ANY_POLL_MS });
   expect(stateOf(view)).toBe("stopped");
   expect(
     view.getByText(

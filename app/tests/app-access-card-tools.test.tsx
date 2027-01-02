@@ -291,11 +291,9 @@ test("an admin is offered the action the Bot needs, though the Bot already holds
   const view = inConversation(
     <AppAccessCard place={place()} prompt={toolsPrompt()} />,
   );
-  const button = await view.findByRole(
-    "button",
-    { name: "Give Google Calendar to Calendar Bot" },
-    { timeout: 3_000 },
-  );
+  const button = await view.findByRole("button", {
+    name: "Give Google Calendar to Calendar Bot",
+  });
   expect(button.textContent).toBe("Give it to Calendar Bot");
 });
 

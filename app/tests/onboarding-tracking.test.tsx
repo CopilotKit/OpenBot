@@ -187,16 +187,13 @@ test("an owner choosing who the AI is for, after the provider, is reported with 
 test("a suggestion started is named by our own words and its place; the person's typed words never leave", async () => {
   const server = serveOnboarding("cloud-member");
   const view = openOnboarding("/onboarding?step=task");
-  const box = await waitFor(
-    () => {
-      const found = view.container.querySelector<HTMLElement>(
-        '[data-first-task-box] [role="textbox"]',
-      );
-      if (!found) throw new Error("no box");
-      return found;
-    },
-    { timeout: 3_000 },
-  );
+  const box = await waitFor(() => {
+    const found = view.container.querySelector<HTMLElement>(
+      '[data-first-task-box] [role="textbox"]',
+    );
+    if (!found) throw new Error("no box");
+    return found;
+  });
   const user = userEvent.setup({ document: box.ownerDocument });
   await user.click(box);
   await user.keyboard("Find me a dentist near Maya Lopez");

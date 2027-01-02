@@ -137,15 +137,12 @@ function draw(prompt: ConnectPrompt) {
 
 async function drawn(prompt: ConnectPrompt) {
   const view = draw(prompt);
-  const found = await waitFor(
-    () => {
-      const at = view.container.querySelector("[data-app-access]");
-      if (!at?.getAttribute("data-state")) throw new Error("not drawn yet");
-      if (!at.querySelector("button, a")) throw new Error("no step yet");
-      return at as HTMLElement;
-    },
-    { timeout: 3_000 },
-  );
+  const found = await waitFor(() => {
+    const at = view.container.querySelector("[data-app-access]");
+    if (!at?.getAttribute("data-state")) throw new Error("not drawn yet");
+    if (!at.querySelector("button, a")) throw new Error("no step yet");
+    return at as HTMLElement;
+  });
   await settleReactWork();
   return found;
 }

@@ -266,7 +266,8 @@ for (const [how, sentence] of [
     await view.findByText("Confirm in the OpenBot Recorder tab that opened.");
     recorder.wait = how;
     const at = Date.now();
-    await view.findByText(sentence, {}, { timeout: 1500 });
+    const SAID_WITHIN_MS = 1500;
+    await view.findByText(sentence, {}, { timeout: SAID_WITHIN_MS });
     expect(Date.now() - at).toBeLessThan(1500);
     const again = view.getByRole("button", { name: "Connect this browser" });
     expect((again as HTMLButtonElement).disabled).toBe(false);
@@ -302,7 +303,8 @@ test("a trusted OpenBot's connect, answered connected with no Connect page, read
     await view.findByRole("button", { name: "Connect this browser" }),
   );
   // Well inside the 2 s the row asks in while it waits on a Connect page: it was never waiting on one.
-  await view.findByText("Connected", {}, { timeout: 1000 });
+  const WELL_INSIDE_AN_ASK_MS = 1000;
+  await view.findByText("Connected", {}, { timeout: WELL_INSIDE_AN_ASK_MS });
   watch.disconnect();
   expect(
     said.some((text) =>
@@ -601,9 +603,7 @@ test("disconnecting one browser leaves every other row's Disconnect as it was", 
   ).toBe(false);
   release();
   // Disconnected: the dialog closes, and the other browser is still there to disconnect.
-  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull(), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
   expect(
     (
       view.getByRole("button", {

@@ -140,10 +140,7 @@ test("Delete on a routine's page goes back to Routines", async () => {
   });
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-  await waitFor(
-    () => expect(router.state.location.pathname).toBe("/routines"),
-    { timeout: 3_000 },
-  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/routines"));
   expect(view.getByRole("heading", { name: "Routines" })).toBeTruthy();
   expect(view.queryByText("This routine isn't here")).toBeNull();
 });
@@ -161,10 +158,7 @@ test("a deleted routine's runs are never asked for again", async () => {
     name: "Delete “Morning leads”?",
   });
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-  await waitFor(
-    () => expect(router.state.location.pathname).toBe("/routines"),
-    { timeout: 3_000 },
-  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/routines"));
   // Long enough for a read started by the delete to have gone out.
   await new Promise((resolve) => setTimeout(resolve, 200));
 

@@ -222,16 +222,19 @@ test("a recording puts a red dot named for it on Plugins, ticking while it recor
   await user.unhover(plugins);
 
   // Stopping, then stopped: gone at the next ask, which is every second while something records.
+  const BY_THE_NEXT_ASK_MS = 2000;
   state = { ...idleState(), activity: receipt("stopping") };
   expect(
     await within(footer).findByRole(
       "img",
       { name: "Recording: Submit the receipt, stopping" },
-      { timeout: 2000 },
+      { timeout: BY_THE_NEXT_ASK_MS },
     ),
   ).toBeTruthy();
   state = idleState();
-  await waitFor(() => expect(dots(footer)).toEqual([]), { timeout: 2000 });
+  await waitFor(() => expect(dots(footer)).toEqual([]), {
+    timeout: BY_THE_NEXT_ASK_MS,
+  });
   expect(within(footer).getByRole("link", { name: "Plugins" })).toBeTruthy();
 });
 

@@ -151,17 +151,14 @@ test("a polling read refused 429 keeps what it showed, says nothing, and asks ag
   const view = draw(<Polled />);
   expect((await view.findByTestId("value")).textContent).toBe("first");
 
-  await waitFor(() => expect(asked[`GET ${POLLED}`]?.length).toBe(2), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(asked[`GET ${POLLED}`]?.length).toBe(2));
   // While it waits out the Retry-After: the answer it had, and nothing said about the refusal.
   expect(await alertsOver(1_500)).toEqual([]);
   expect(view.getByTestId("value").textContent).toBe("first");
   expect(asked[`GET ${POLLED}`]?.length).toBe(2);
 
-  await waitFor(
-    () => expect(view.getByTestId("value").textContent).toBe("second"),
-    { timeout: 3_000 },
+  await waitFor(() =>
+    expect(view.getByTestId("value").textContent).toBe("second"),
   );
   const [, refused = 0, again = 0] = asked[`GET ${POLLED}`] ?? [];
   expect(again - refused).toBeGreaterThanOrEqual(2_000);
@@ -185,9 +182,7 @@ test("refused 429 again and again, a polling read waits longer each time, then p
   );
   expect(view.queryByRole("alert")).toBeNull();
   // Answered: back to its own interval.
-  await waitFor(() => expect(asked[`GET ${POLLED}`]?.length).toBe(7), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(asked[`GET ${POLLED}`]?.length).toBe(7));
 
   const times = asked[`GET ${POLLED}`] ?? [];
   const gaps = times.slice(1).map((at, i) => at - (times[i] ?? at));

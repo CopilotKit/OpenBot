@@ -223,9 +223,7 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
   expect(busiestSlot(reconnects, 50)).toBeLessThan(0.25);
 
   // Every tab comes back. None reads its conversations the moment it opens.
-  await waitFor(() => expect(ServerSocket.opened).toHaveLength(TABS * 2), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(TABS * 2));
   const second = ServerSocket.opened.slice(TABS);
   const readsBefore = listReads;
   waits = [];
@@ -288,9 +286,7 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
 
   // The socket drops and comes back: nothing at the moment it opens, the hint-fed reads soon after.
   act(() => first.onclose?.(new CloseEvent("close", { code: 1006 })));
-  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2));
   const second = ServerSocket.opened[1] as ServerSocket;
   act(() => second.onopen?.(new Event("open")));
   expect(heard).toHaveLength(0);
@@ -347,9 +343,7 @@ test("a reconnect reads an open shared transcript again, within the spread", asy
   expect(transcript()).toBe(false);
 
   act(() => first.onclose?.(new CloseEvent("close", { code: 1006 })));
-  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2));
   act(() =>
     (ServerSocket.opened[1] as ServerSocket).onopen?.(new Event("open")),
   );

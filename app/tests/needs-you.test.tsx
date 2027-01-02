@@ -1600,9 +1600,8 @@ test("approvals failing leaves what proactivity found on the board, with a notic
   serving();
   const page = await botPage();
   await page.findByText("Reply to Dana");
-  await waitFor(
-    () => expect(notice(page, "questions and approvals")).not.toBeNull(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(notice(page, "questions and approvals")).not.toBeNull(),
   );
   expect(notice(page, "tasks")).toBeNull();
   expect(notice(page, "what your Bots found")).toBeNull();
@@ -1622,9 +1621,8 @@ test("check-ins failing leaves the questions on the board, with a notice", async
   serving();
   const page = await botPage();
   await page.findByText(/Which folder\?/);
-  await waitFor(
-    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(notice(page, "what your Bots found")).not.toBeNull(),
   );
   expect(notice(page, "questions and approvals")).toBeNull();
 });
@@ -1635,9 +1633,7 @@ test("tasks alone failing says so, and says nothing about the rest", async () =>
   serving();
   const page = await botPage();
   await page.findByText("Reply to Dana");
-  await waitFor(() => expect(notice(page, "tasks")).not.toBeNull(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(notice(page, "tasks")).not.toBeNull());
   expect(notice(page, "questions and approvals")).toBeNull();
   expect(notice(page, "what your Bots found")).toBeNull();
 });
@@ -1646,14 +1642,11 @@ test("everything failing shows each notice, and never an empty board", async () 
   failing = new Set([APPROVALS, TASKS, CHECK_INS]);
   serving();
   const page = await botPage();
-  await waitFor(
-    () => {
-      expect(notice(page, "questions and approvals")).not.toBeNull();
-      expect(notice(page, "tasks")).not.toBeNull();
-      expect(notice(page, "what your Bots found")).not.toBeNull();
-    },
-    { timeout: 3000 },
-  );
+  await waitFor(() => {
+    expect(notice(page, "questions and approvals")).not.toBeNull();
+    expect(notice(page, "tasks")).not.toBeNull();
+    expect(notice(page, "what your Bots found")).not.toBeNull();
+  });
   expect(page.getByText("Needs you")).toBeDefined();
 });
 
@@ -1671,9 +1664,8 @@ test("Retry asks again, keeps what loaded, and the notice clears once it answers
   failing = new Set([APPROVALS]);
   serving();
   const page = await botPage();
-  await waitFor(
-    () => expect(notice(page, "questions and approvals")).not.toBeNull(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(notice(page, "questions and approvals")).not.toBeNull(),
   );
   expect(page.queryByText(/Which folder\?/)).toBeNull();
 
@@ -1699,9 +1691,8 @@ test("a refetch that fails after a good read keeps the rows and adds the notice"
   failing = new Set([CHECK_INS]);
   await queryClient.refetchQueries({ queryKey: ["proactive"] }).catch(() => {});
 
-  await waitFor(
-    () => expect(notice(page, "what your Bots found")).not.toBeNull(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(notice(page, "what your Bots found")).not.toBeNull(),
   );
   expect(page.getByText("Reply to Dana")).toBeDefined();
 });

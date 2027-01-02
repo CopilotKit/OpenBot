@@ -1364,7 +1364,7 @@ test("a cached Bot activity before mount retries stale durable history and resto
     },
   );
 
-  await view.findByText(later.content, {}, { timeout: 3000 });
+  await view.findByText(later.content);
 
   expect(reads).toBe(3);
   expect(historyReads).toEqual([

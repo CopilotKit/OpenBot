@@ -317,9 +317,7 @@ test("resting the pointer on an app's logo names the app", async () => {
   fireEvent.mouseEnter(mark);
   fireEvent.pointerMove(mark, { pointerType: "mouse" });
   fireEvent.mouseMove(mark);
-  expect(
-    await view.findByText("Google Calendar", {}, { timeout: 3000 }),
-  ).toBeTruthy();
+  expect(await view.findByText("Google Calendar")).toBeTruthy();
 });
 
 test("a lone call on an app is its app's line from the first call, and a second call joins it without a rename", async () => {
@@ -529,7 +527,7 @@ test("a turn's line on several apps names none after what it did, and each logo 
   fireEvent.mouseEnter(gmail);
   fireEvent.pointerMove(gmail, { pointerType: "mouse" });
   fireEvent.mouseMove(gmail);
-  expect(await view.findByText("Gmail", {}, { timeout: 3000 })).toBeTruthy();
+  expect(await view.findByText("Gmail")).toBeTruthy();
 });
 
 test("a turn that also took a step on no app is still its one app's line, and the step on no app is one more row in its list", async () => {

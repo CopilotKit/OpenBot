@@ -106,9 +106,7 @@ afterEach(() => {
 const handedTo = (view: OnboardingView) =>
   (view.router.state.location.state as { firstTask?: string }).firstTask;
 const home = (view: OnboardingView) =>
-  waitFor(() => expect(view.router.state.location.pathname).toBe("/"), {
-    timeout: 3_000,
-  });
+  waitFor(() => expect(view.router.state.location.pathname).toBe("/"));
 
 /** The element a selector finds, or a failure that names it. */
 const found = (view: OnboardingView, selector: string) => {
@@ -118,22 +116,17 @@ const found = (view: OnboardingView, selector: string) => {
 };
 /** The suggestions' card, once it's on the page. */
 const card = (view: OnboardingView) =>
-  waitFor(() => found(view, "[data-first-task]"), { timeout: 3_000 });
+  waitFor(() => found(view, "[data-first-task]"));
 const startTask = (view: OnboardingView) =>
-  waitFor(
-    () => {
-      const button = view.getByRole("button", { name: "Start task" });
-      if (!button.closest("[data-first-task]"))
-        throw new Error("Start task isn't the card's");
-      return button as HTMLButtonElement;
-    },
-    { timeout: 3_000 },
-  );
+  waitFor(() => {
+    const button = view.getByRole("button", { name: "Start task" });
+    if (!button.closest("[data-first-task]"))
+      throw new Error("Start task isn't the card's");
+    return button as HTMLButtonElement;
+  });
 /** The starter Bot's name, as the conversation's header shows it. */
 const whoSaid = (view: OnboardingView) =>
-  waitFor(() => found(view, "[data-first-task-who]").textContent ?? "", {
-    timeout: 3_000,
-  });
+  waitFor(() => found(view, "[data-first-task-who]").textContent ?? "");
 
 test("the starter Bot's own name and the greeting", async () => {
   serveOnboarding("desktop");

@@ -238,12 +238,10 @@ test("told on the socket she was taken out, the open page stays, says she no lon
     }),
   );
 
-  await waitFor(
-    () =>
-      expect(
-        view.container.querySelector("[data-slot=access-lost]"),
-      ).toBeTruthy(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("[data-slot=access-lost]"),
+    ).toBeTruthy(),
   );
   // Still on the conversation's address: told, not moved.
   expect(router.state.location.pathname).toBe(`/group/${CHANNEL}`);

@@ -86,9 +86,8 @@ test("a parked message whose drain the Bot was still too busy for is sent once t
     />,
   );
 
-  await waitFor(
-    () => expect(sent).toEqual(["Also add a line naming the worst month."]),
-    { timeout: 3_000 },
+  await waitFor(() =>
+    expect(sent).toEqual(["Also add a line naming the worst month."]),
   );
   // The send happens inside the drain, before React draws the emptied queue, so the queued line
   // is still on the page for about a millisecond after it. Checking it straight away failed now and

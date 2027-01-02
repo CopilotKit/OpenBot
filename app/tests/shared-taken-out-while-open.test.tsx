@@ -187,9 +187,7 @@ test("taken out while it is open, the next heartbeat says she no longer has acce
     for (const beat of heartbeats) beat();
   });
 
-  await waitFor(() => expect(accessLost(view)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(accessLost(view)).toBeTruthy());
   expect(accessLost(view)?.getAttribute("role")).toBe("status");
   // What was read before is not kept on screen.
   expect(view.queryByText("Morning, both.")).toBeNull();
@@ -205,9 +203,7 @@ test("taken out while it is open, saying she is typing says she no longer has ac
     sayTyping();
   });
 
-  await waitFor(() => expect(accessLost(view)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(accessLost(view)).toBeTruthy());
   expect(view.queryByText("Morning, both.")).toBeNull();
   cleanup();
 });

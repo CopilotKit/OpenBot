@@ -140,7 +140,7 @@ test("a typing line goes away 6 seconds after the last word", async () => {
   await act(settleReactWork);
   expect(result.current).toEqual(["Grace"]);
   now += 4_000;
-  await waitFor(() => expect(result.current).toEqual([]), { timeout: 2_500 });
+  await waitFor(() => expect(result.current).toEqual([]));
 });
 
 test("the box says the person is typing when its words change", async () => {

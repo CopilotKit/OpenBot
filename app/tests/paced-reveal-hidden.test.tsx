@@ -40,7 +40,7 @@ test("a reply that arrives while the window draws no frames is still drawn whole
   const { result } = renderHook(() =>
     usePacedReveal(text, { live: true, streaming: false }),
   );
-  await waitFor(() => expect(result.current).toBe(text), { timeout: 3000 });
+  await waitFor(() => expect(result.current).toBe(text));
 });
 
 test("a reply still streaming keeps moving with no frames, and ends whole", async () => {
@@ -49,11 +49,7 @@ test("a reply still streaming keeps moving with no frames, and ends whole", asyn
     ({ value, streaming }) => usePacedReveal(value, { live: true, streaming }),
     { initialProps: { value: words.slice(0, 30).join(" "), streaming: true } },
   );
-  await waitFor(() => expect(result.current.length).toBeGreaterThan(0), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(result.current.length).toBeGreaterThan(0));
   rerender({ value: words.join(" "), streaming: false });
-  await waitFor(() => expect(result.current).toBe(words.join(" ")), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(result.current).toBe(words.join(" ")));
 });

@@ -34,8 +34,12 @@ import "./react-teardown";
 /* No test lets React drop a render that suspended inside `act` (./dropped-suspense.ts). */
 import "./dropped-suspense";
 import { afterEach, beforeEach, mock } from "bun:test";
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { onlineManager } from "@tanstack/react-query";
+import { FIND_WITHIN_MS } from "../../tests/support/wait-until";
 import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
 import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
@@ -186,6 +190,31 @@ afterEach(() => putSettingsBack(queryClient, APP_SETTINGS));
  * this file. A DOM test file registers one happy-dom window for all its tests, so a cookie one test
  * set was still there for the next (second-organization.test.tsx's entry-address cookie).
  */
+
+/*
+ * EVERY TESTING LIBRARY WAIT WAITS AS LONG AS A BUSY MACHINE NEEDS. A `findBy…` or `waitFor` with
+ * no limit of its own waits FIND_WITHIN_MS (tests/support/wait-until.ts, which says why), not
+ * Testing Library's one second, which a screen's first drawing outlasted on a busy machine.
+ *
+ * Set on the Testing Library the test files import, once a file has imported it, before each test.
+ * Never imported here: its first import reads whether a DOM is up (its `screen`, and React DOM's
+ * own checks), and this file runs before any test file registers one. It is read from the module
+ * cache instead, as the same module instance every test file's `@testing-library/react` uses.
+ */
+const testingLibrary = realpathSync(
+  createRequire(join(import.meta.dir, "..", "package.json")).resolve(
+    "@testing-library/react",
+  ),
+);
+const testingLibraryDom = createRequire(testingLibrary).resolve(
+  "@testing-library/dom",
+);
+beforeEach(() => {
+  const dom = require.cache[testingLibraryDom]?.exports as
+    | { configure(config: { asyncUtilTimeout: number }): void }
+    | undefined;
+  dom?.configure({ asyncUtilTimeout: FIND_WITHIN_MS });
+});
 
 /** The longest stretch of a node's markup a failed assertion prints. */
 const PRINTED_NODE_CHARS = 300;

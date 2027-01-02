@@ -277,18 +277,16 @@ test("a sentence becomes the list and its mode, read back independently, replaye
   expect(dialog.textContent).toContain("Organization allowlist only");
 
   // Replayed as it stands, for the organization, once, after it rests.
-  await waitFor(
-    () =>
-      expect(replayed).toEqual([
-        {
-          scopeKind: "organization",
-          scopeId: "",
-          mode: "allowlist_only",
-          rules: TRANSLATION.rules,
-          locked: false,
-        },
-      ]),
-    { timeout: 3_000 },
+  await waitFor(() =>
+    expect(replayed).toEqual([
+      {
+        scopeKind: "organization",
+        scopeId: "",
+        mode: "allowlist_only",
+        rules: TRANSLATION.rules,
+        locked: false,
+      },
+    ]),
   );
   await view.findByText(
     "Of the last 5 visits by Bots this policy applies to, this list would block 3 that are allowed today and would allow 1 that is blocked today.",

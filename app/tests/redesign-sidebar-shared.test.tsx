@@ -349,22 +349,19 @@ function said(
 
 test("a shared conversation shows under each of its Bots, newest first, and opens on the group screen", async () => {
   const { container, router } = view(`/bot?agent=${OPS}`);
-  await waitFor(
-    () =>
-      expect(subthreadIds(container)).toEqual([
-        "ops_newest",
-        SHARED,
-        "ops_older",
-      ]),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(subthreadIds(container)).toEqual([
+      "ops_newest",
+      SHARED,
+      "ops_older",
+    ]),
   );
 
   await act(() =>
     router.navigate({ to: "/bot", search: { agent: SUCCESS } } as never),
   );
-  await waitFor(
-    () => expect(subthreadIds(container)).toEqual([SHARED, "success_one"]),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(subthreadIds(container)).toEqual([SHARED, "success_one"]),
   );
 
   act(() => sharedButton(container)?.click());
@@ -377,9 +374,8 @@ test("a shared conversation shows under each of its Bots, newest first, and open
 test("a shared conversation nobody has written in is listed under Subthreads by who else is in it, never as a new subthread of the reader's own", async () => {
   // FOUND IN REAL USE: it read "New subthread", like the reader's own empty one beside it.
   const { container } = view(`/bot?agent=${ASSISTANT}`);
-  await waitFor(
-    () => expect(subthreadIds(container)).toEqual([UNNAMED, "assistant_own"]),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(subthreadIds(container)).toEqual([UNNAMED, "assistant_own"]),
   );
   const titleOf = (id: string) =>
     container
@@ -393,9 +389,7 @@ test("a shared conversation nobody has written in is listed under Subthreads by 
 
 test("a colleague's newer message makes the shared row unread without adding to its Bots' counts, and the reader's own doesn't", async () => {
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(sharedButton(container)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(sharedButton(container)).toBeTruthy());
   await waitFor(() => expect(botUnread(container, OPS)).toBe("0"));
   expect(sharedButton(container)?.classList.contains("is-unread")).toBe(false);
 
@@ -426,9 +420,7 @@ test("a colleague's newer message makes the shared row unread without adding to 
 
 test("a mention draws a count on the shared row, and reading it clears the count in the list held, with no read of the list", async () => {
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(sharedButton(container)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(sharedButton(container)).toBeTruthy());
 
   await waitFor(() => expect(botUnread(container, OPS)).toBeDefined());
   const opsCount = botUnread(container, OPS);

@@ -76,12 +76,10 @@ test("a shared conversation the person lost access to says so plainly, with the 
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  await waitFor(
-    () =>
-      expect(
-        view.container.querySelector("[data-slot=access-lost]"),
-      ).toBeTruthy(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("[data-slot=access-lost]"),
+    ).toBeTruthy(),
   );
   expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(view.queryByRole("alert")).toBeNull();

@@ -764,16 +764,14 @@ test("each way a subtask can end has its own word, and only a real failure says 
     if (result === stoppedByPerson && thread)
       await waitFor(() => expect(threadReads).toBeGreaterThan(0));
     // Its status is the line's last part: how it ended, then its model steps.
-    await waitFor(
-      () =>
-        expect({
-          name,
-          status: summary().lastElementChild?.lastElementChild?.textContent,
-        }).toEqual({
-          name,
-          status,
-        }),
-      { timeout: 3_000 },
+    await waitFor(() =>
+      expect({
+        name,
+        status: summary().lastElementChild?.lastElementChild?.textContent,
+      }).toEqual({
+        name,
+        status,
+      }),
     );
     const label = within(summary()).getByText(word ?? status);
     if (tone)
