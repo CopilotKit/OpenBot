@@ -42,13 +42,28 @@ import { settleReactWork } from "./settle-react-work";
  */
 const NativeResponse = globalThis.Response;
 const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
+const RESEARCH = {
+  id: "research",
+  name: "Research",
+  seed: "research",
+  finish: null,
+};
 const MAIN = "main-ledger";
 
 type Kind = "main" | "subthread" | "job";
-/** The threads the server keeps, with who drives each and its run. */
+/** The threads the server keeps, with who drives each and its run, and the Bot that works there. */
 const threads: Record<
   string,
-  { kind: Kind; name: string; driver: string; tookOver: boolean; run: number }
+  {
+    kind: Kind;
+    name: string;
+    driver: string;
+    tookOver: boolean;
+    run: number;
+    bot?: string;
+    /** The name of the job done there, for a job's thread. */
+    job?: string;
+  }
 > = {};
 let asked: { path: string; body: unknown }[] = [];
 let originalFetch: typeof fetch;
@@ -83,7 +98,7 @@ const conversation = (id: string) => {
   return {
     id,
     name: thread.name,
-    botIds: [LEDGER.id],
+    botIds: [thread.bot ?? LEDGER.id],
     threadId: `thread-${id}`,
     active: true,
     lastMessageAt: null,
@@ -109,6 +124,25 @@ const jobTask = () => ({
   originConversationId: MAIN,
 });
 
+/** The jobs of the threads that name theirs (`job`): each stopped by the person once taken over. */
+const namedJobs = () =>
+  Object.entries(threads).flatMap(([id, thread]) =>
+    thread.job === undefined
+      ? []
+      : [
+          {
+            id: `task-${id}`,
+            title: thread.job,
+            status: thread.tookOver ? "failed" : "working",
+            stoppedAt: thread.tookOver ? "2027-01-01T12:00:00.000Z" : null,
+            botId: thread.bot ?? LEDGER.id,
+            conversationId: id,
+            originConversationId: MAIN,
+            updatedAt: "2027-01-01T12:00:00.000Z",
+          },
+        ],
+  );
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   setCurrentOrganization("org-1");
@@ -126,7 +160,10 @@ beforeAll(() => {
       const method =
         init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.pathname === TASKS_PATH && method === "GET")
-        return NativeResponse.json({ tasks: [jobTask()], nextCursor: null });
+        return NativeResponse.json({
+          tasks: [jobTask(), ...namedJobs()],
+          nextCursor: null,
+        });
       for (const id of Object.keys(threads)) {
         const thread = threads[id];
         if (!thread) continue;
@@ -213,7 +250,10 @@ function Thread({ id }: { id: string }) {
     },
     agent: { subscribe: () => ({ unsubscribe: () => undefined }) },
     messages: [],
-    bots: new Map([[LEDGER.id, LEDGER]]),
+    bots: new Map([
+      [LEDGER.id, LEDGER],
+      [RESEARCH.id, RESEARCH],
+    ]),
   });
   if (!channel) return null;
   const rows = [
@@ -345,6 +385,63 @@ for (const [kind, id] of [
     expect(asked).toEqual([]);
   });
 }
+
+/*
+ * FOUND ON STAGING (1.5, build 358): a job's thread named after its Bot gave the dialog "Hand back General
+ * Assistant to General Assistant?". The work is the job's own name, else the thread's, never the Bot's own name, so
+ * no Bot is said twice, whether the job's Bot is the chat's Bot or another one.
+ */
+for (const [kind, bot, job, title] of [
+  [
+    "a job of the chat's own Bot, its thread named after the Bot",
+    LEDGER,
+    "Today's museum hours",
+    "Hand back Today's museum hours to Ledger?",
+  ],
+  [
+    "a job of another Bot, its thread named after that Bot",
+    RESEARCH,
+    "Today's museum hours",
+    "Hand back Today's museum hours to Research?",
+  ],
+  [
+    "a thread named after its Bot, with no job to name",
+    LEDGER,
+    undefined,
+    "Hand back to Ledger?",
+  ],
+] as const)
+  test(`the Hand back dialog names the work, then the Bot, once: ${kind}`, async () => {
+    fresh();
+    threads["job-named"] = {
+      kind: "job",
+      name: bot.name,
+      driver: "person",
+      tookOver: true,
+      run: 2,
+      bot: bot.id,
+      ...(job ? { job } : {}),
+    };
+    const view = open("job-named");
+    const [, plus] = await pluses(view);
+    if (!plus) throw new Error("no + in the new design's box");
+    await waitFor(() =>
+      expect(plus.getAttribute("title")).toBe(
+        `Attach a file or hand back to ${bot.name}`,
+      ),
+    );
+    const user = userEvent.setup({ document });
+    await user.click(plus);
+    await user.click(
+      await view.findByRole("menuitem", {
+        name: new RegExp(`Hand back to ${bot.name}$`),
+      }),
+    );
+    const dialog = await view.findByRole("dialog");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("heading").textContent).toBe(title),
+    );
+  });
 
 test("a main chat is never taken over, so it never offers Hand back", async () => {
   fresh();

@@ -12,7 +12,11 @@ import * as webScope from "../../app/src/lib/main-chat/send-scope";
 import * as webShown from "../../app/src/lib/main-chat/shown-work";
 import * as webDivider from "../../app/src/lib/main-chat/unread-divider";
 import * as webTags from "../../app/src/lib/main-chat/work-tags";
-import { plusOffersHandBack as webPlusOffersHandBack } from "../../shared/hand-back-words";
+import {
+  handBackTitle as webHandBackTitle,
+  handBackWork as webHandBackWork,
+  plusOffersHandBack as webPlusOffersHandBack,
+} from "../../shared/hand-back-words";
 import type { ConversationMessage } from "../src/api";
 import * as driver from "../src/main-chat/driver";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
@@ -373,6 +377,66 @@ test("Hand back after a take over, in every kind of thread, read from the server
   expect(plusOffersHandBack("Hand back to Research", true)).toBe(
     "Attach a file or hand back to Research",
   );
+});
+
+/*
+ * FOUND ON STAGING (1.5, build 358): a job's thread named after its Bot gave "Hand back General Assistant to General
+ * Assistant?". The sheet names the job's own work, else the thread's, never the Bot's own name, the same as the web
+ * app's dialog, whether the job's Bot is the chat's Bot or another one.
+ */
+test("the Hand back sheet names the work, then the Bot, once, as the web app's dialog does", () => {
+  const cases: [
+    bot: string,
+    job: string | undefined,
+    thread: string,
+    title: string,
+  ][] = [
+    // The chat's own Bot, its job's thread named after it.
+    [
+      "General Assistant",
+      "Today's museum hours",
+      "General Assistant",
+      "Hand back Today's museum hours to General Assistant?",
+    ],
+    // Another Bot's job, its thread named after that Bot, or after the chat's Bot.
+    [
+      "Research",
+      "Today's museum hours",
+      "Research",
+      "Hand back Today's museum hours to Research?",
+    ],
+    [
+      "Research",
+      "Today's museum hours",
+      "General Assistant",
+      "Hand back Today's museum hours to Research?",
+    ],
+    // No job to name: the thread's own name, unless it is the Bot's; then the Bot alone.
+    [
+      "Research",
+      undefined,
+      "Pricing page draft",
+      "Hand back Pricing page draft to Research?",
+    ],
+    [
+      "General Assistant",
+      undefined,
+      "general assistant",
+      "Hand back to General Assistant?",
+    ],
+  ];
+  for (const [bot, job, thread, title] of cases) {
+    // As the + passes it to the sheet, then as the sheet reads it with the thread's name from the server.
+    const passed = driver.handBackWork(bot, job, thread) ?? "";
+    const said = driver.handBackTitle(
+      bot,
+      driver.handBackWork(bot, passed, thread),
+    );
+    expect(said).toBe(title);
+    expect(said).toBe(webHandBackTitle(bot, webHandBackWork(bot, job, thread)));
+  }
+  // Never the Bot's own name as the work, however it was passed.
+  expect(driver.handBackTitle("Ledger", "Ledger")).toBe("Hand back to Ledger?");
 });
 
 test("where a conversation sits, and who drives it, from the server's own fields", () => {

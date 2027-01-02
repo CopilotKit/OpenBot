@@ -19,6 +19,7 @@ import {
   handBackDetail,
   handBackSummary,
   handBackTitle,
+  handBackWork,
   type Waiting,
 } from "../src/main-chat/driver";
 import { drivenChat } from "../src/main-chat/place";
@@ -53,7 +54,7 @@ export default function HandBackSheet() {
     channelId: string;
     /** The Bot's name. */
     bot: string;
-    /** The work going back: the subthread's title. */
+    /** The work going back: the job's own name, else the subthread's (`handBackWork`). */
     work?: string;
     /** What the Bot waits on the person for: question, approval, pause or request. */
     waiting?: string;
@@ -70,8 +71,12 @@ export default function HandBackSheet() {
   const action = useAction();
   const [note, setNote] = useState("");
   const name = bot || "the Bot";
-  // The Bot and the work first; the work as the server names it once read, else as the menu passed it.
-  const title = handBackTitle(name, conversation?.name ?? work);
+  // The Bot and the work first: the work as the menu named it (the job's own name), else the subthread's as the
+  // server names it, never the Bot's own name (`handBackWork`).
+  const title = handBackTitle(
+    name,
+    handBackWork(name, work, conversation?.name),
+  );
   const detail = handBackDetail({
     waiting: { kind: WAITING[waiting] ?? "none" },
     computerStep: computer === "1",
