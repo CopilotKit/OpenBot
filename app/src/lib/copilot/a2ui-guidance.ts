@@ -1,6 +1,7 @@
 import type { RunAgentInput } from "@ag-ui/core";
 import {
   HTML_GUIDE_POINTER,
+  NATIVE_UI_GUIDANCE_DESCRIPTION as SHARED_NATIVE_UI_GUIDANCE_DESCRIPTION,
   NATIVE_UI_WHEN,
 } from "@openbot/shared/native-ui-guidance";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
@@ -44,9 +45,12 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  */
 export const NATIVE_UI_GUIDANCE = NATIVE_UI_WHEN;
 
-/** The guidance's context entry's description. */
+/**
+ * The guidance's context entry's description, from the shared definitions the server writes the same
+ * entry from, whoever starts the run (`generativeUiGuidance`).
+ */
 export const NATIVE_UI_GUIDANCE_DESCRIPTION =
-  "Native generative UI guidance: when to answer with render_ui.";
+  SHARED_NATIVE_UI_GUIDANCE_DESCRIPTION;
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
