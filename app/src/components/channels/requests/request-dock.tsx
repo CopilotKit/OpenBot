@@ -40,6 +40,7 @@ import {
   type AgentChannel,
   channelQueryOptions,
   heldRow,
+  rankingConversationQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
@@ -477,7 +478,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   }, [requests]);
   const readDriven = useQueries({
     queries: unheld.map((id) => ({
-      ...channelQueryOptions(id),
+      ...rankingConversationQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
