@@ -75,6 +75,8 @@ const OWN_TIMER: Record<string, string> = {
     "a live socket's reconnect, doubled, with no HTTP answer to read a Retry-After from",
   "lib/channels/mark-read.ts":
     "waits for a message to be seen before marking it read",
+  "lib/channels/unsent-record.ts":
+    "a stall watch: records a send whose run hasn't started after a while, and asks nothing again",
 };
 
 /** A request made here: an operation of the generated client, the client itself, or a poll's read. */

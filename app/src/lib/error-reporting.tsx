@@ -57,12 +57,26 @@ let sentCount = 0;
 const seenErrors = new WeakSet<object>();
 const seenKinds = new Set<string>();
 
+/*
+ * WHAT IS COUNTED IS SENT EACH TIME IT HAPPENS, under a budget of its own. A send that never left the
+ * browser (`message_not_sent`) is a count of sends, not a crash to hear about once: sent once per
+ * kind and inside the page's ten, the second "wasn't sent" of a reason on a page, and every one after
+ * the page's tenth error, went nowhere. SEEN IN REAL USE: a long-lived tab showed "your
+ * message wasn't sent" and OpenBot held no record of it. Still bounded, so a loop can't flood.
+ */
+const MAX_COUNTED = 50;
+let countedSent = 0;
+const COUNTED: ReadonlySet<AppErrorSource> = new Set<AppErrorSource>([
+  "message_not_sent",
+]);
+
 /**
  * For a test: forget what this page has sent, and stop listening, so the next test's page (a test
  * file's own DOM) is listened on afresh.
  */
 export function resetAppErrorReports(): void {
   sentCount = 0;
+  countedSent = 0;
   seenKinds.clear();
   recordedKinds.clear();
   uninstall?.();
@@ -471,10 +485,16 @@ export function reportAppError(
     seenErrors.add(error);
   }
   const report = described(error);
-  const kind = kindOf(report);
-  if (seenKinds.has(kind) || sentCount >= MAX_REPORTS) return;
-  seenKinds.add(kind);
-  sentCount += 1;
+  if (COUNTED.has(source)) {
+    // Each time, under its own budget (`MAX_COUNTED`).
+    if (countedSent >= MAX_COUNTED) return;
+    countedSent += 1;
+  } else {
+    const kind = kindOf(report);
+    if (seenKinds.has(kind) || sentCount >= MAX_REPORTS) return;
+    seenKinds.add(kind);
+    sentCount += 1;
+  }
   const version = appVersion();
   // The page as it is now, and where the report goes now: both can change while the browser is read.
   let page: ReturnType<typeof pageContext> = {};

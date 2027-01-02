@@ -5,8 +5,7 @@
  * of Uniwind.
  */
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { DESKTOP_DOWNLOAD_URL as WEB_DESKTOP_DOWNLOAD_URL } from "../../app/src/components/app-sidebar/desktop-app-item";
 import {
   parseStoredTheme,
   resolveDarkTheme,
@@ -141,15 +140,5 @@ test("a phone that can't read its store opens following the system", () => {
 });
 
 test("Help's Get the desktop app opens the page the web app's does", () => {
-  // The web app's file draws its menu item with the web app's own components, so its address is read from it.
-  const web = readFileSync(
-    join(
-      import.meta.dir,
-      "../../app/src/components/app-sidebar/desktop-app-item.tsx",
-    ),
-    "utf8",
-  );
-  expect(web).toContain(
-    `export const DESKTOP_DOWNLOAD_URL = "${DESKTOP_DOWNLOAD_URL}";`,
-  );
+  expect(DESKTOP_DOWNLOAD_URL).toBe(WEB_DESKTOP_DOWNLOAD_URL);
 });
