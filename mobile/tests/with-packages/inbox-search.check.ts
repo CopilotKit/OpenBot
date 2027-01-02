@@ -200,6 +200,9 @@ mock.module("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 mock.module("../../src/icons", () => iconFakes(nothing));
+// A row's moving sweep draws with react-native-svg and Reanimated, which need a phone: it draws nothing here, as the
+// header's glyphs do, and the row's own title and mark are what the search is held to.
+mock.module("../../src/inbox/sweep-row", () => ({ SweepRow: children }));
 
 /** Where the router was sent, and the options the screen gave its bar. */
 const pushed: unknown[] = [];
