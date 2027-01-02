@@ -206,22 +206,43 @@ describe("how a Bot that holds delegate is told to work", () => {
 
   test("names the work that goes to a task, so it is handed off without being asked", () => {
     expect(DELEGATING_GUIDANCE).toContain("without waiting to be asked");
-    // On Claude Sonnet 5.5 a chart of four figures and a sheet with a total were done in the
-    // conversation, three runs of three: "one quick read" left the size of an ask to the model.
     expect(DELEGATING_GUIDANCE).toContain(
-      "(a chart, a table, a sheet, a report, a plan, a document)",
+      "something made for them (a report, a sheet, a plan, a document)",
     );
-    expect(DELEGATING_GUIDANCE).toContain(
-      "even from figures they gave you and even when you could make it in one step",
-    );
-    expect(DELEGATING_GUIDANCE).toContain(
-      "is a task's, however small it looks",
-    );
-    expect(DELEGATING_GUIDANCE).not.toContain("one quick read");
     expect(DELEGATING_GUIDANCE).toContain("an order, a purchase");
+    expect(DELEGATING_GUIDANCE).toContain(
+      "and any work they ask you to hand off",
+    );
     // The line the person reads first is written first.
     expect(DELEGATING_GUIDANCE).toContain(
       "First write one short line saying what you will do",
+    );
+  });
+
+  /*
+   * Claude Code keeps work the person waits on in its main conversation and hands off long,
+   * self-contained work (code.claude.com/docs/en/sub-agents). Told that anything needing an app's
+   * tool was a task's "however small", both models sent a two-list calendar read to a task thread,
+   * and a message asking for two reads got two task results and no single answer.
+   */
+  test("quick reads the person waits on are the turn's own; several tasks from one message end in one answer", () => {
+    const direct =
+      DELEGATING_GUIDANCE.split("\n\n").find((paragraph) =>
+        paragraph.startsWith("- Answer directly"),
+      ) ?? "";
+    expect(direct).toContain("while the person waits");
+    expect(direct).toContain(
+      "a few quick reads or lookups with your tools (an app's data, a search, a page)",
+    );
+    expect(direct).not.toContain("without a tool of an app");
+    expect(DELEGATING_GUIDANCE).not.toContain("however small");
+    expect(DELEGATING_GUIDANCE).not.toContain("you do not do it here");
+    // Independent pieces start together, and their results come back as one answer.
+    expect(DELEGATING_GUIDANCE).toContain(
+      "once for each piece that can run on its own",
+    );
+    expect(DELEGATING_GUIDANCE).toContain(
+      "once every task one message started has ended you get a turn to write the person one answer from their results",
     );
   });
 
