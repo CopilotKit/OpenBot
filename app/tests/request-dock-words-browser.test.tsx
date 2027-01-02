@@ -3,13 +3,13 @@ import type { Browser, Page } from "playwright-core";
 import type { BotRequest } from "@/lib/api/generated/model";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
-import { launchBrowserEngines } from "./browser-engines";
 import {
   approvalRequest,
   interruptRequest,
   questionRequest,
   runLimitRequest,
 } from "./bot-requests.data";
+import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   BOT_ID,
@@ -273,6 +273,7 @@ async function open(
   });
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
+  await page.clock.setFixedTime(MIDDAY);
   await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
@@ -280,6 +281,13 @@ async function open(
   await box(page).waitFor();
   return page;
 }
+
+/**
+ * The page's clock, at a stated moment (midday), as app/tests/browser-clock-pinned.test.ts holds every browser test
+ * whose page makes times off the clock: the answer box's question is "asked 5 minutes ago", which late in the
+ * evening could fall on another day.
+ */
+const MIDDAY = new Date("2027-01-06T12:00:00Z");
 
 /** The answer box, open on ASKED and its reason. */
 async function openAnswering(
@@ -297,6 +305,7 @@ async function openAnswering(
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   const words = new URLSearchParams({ theme, question: ASKED, why: WHY });
+  await page.clock.setFixedTime(MIDDAY);
   await page.goto(`${answering.origin}/?${words}`);
   await page.evaluate(() =>
     document.documentElement.setAttribute("data-redesign", ""),
