@@ -313,11 +313,12 @@ none.
   asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
   renames it and takes people out; you can't any more, and you can leave.
   Every menu and the **People** list go by the same owner.
-- **Deleting a shared conversation is only for you.** Nobody can delete a shared conversation for
-  everyone in it, not even its owner. The owner's **Delete** takes it off their own list: everyone
-  else keeps it, with everything said in it, and someone else in it owns it from then on. You can't
-  undo it. Anyone else has **Leave conversation** in its place: they go, and everyone
-  else keeps it. A Bot deleting one for you does the same, and asks you every time.
+- **Leaving a shared conversation, or its owner deleting it.** In the new design, only the owner
+  has **Delete** in a shared conversation's menu. Everyone else has **Leave conversation** instead,
+  and no Delete: they go, and everyone else keeps it. The owner's **Delete** takes it off their own
+  list only: everyone else keeps it, with everything said in it, and someone else in it owns it from
+  then on. You can't undo it. Nobody can delete a shared conversation for everyone in it, not even
+  its owner. A Bot asked to delete one for you takes only you out too, and asks you every time.
 - **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
   hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
   with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.

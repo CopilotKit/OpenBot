@@ -6,6 +6,7 @@ import {
 } from "@openbot/shared/stored-turns";
 import { retryAfterOf, tryClient } from "@/lib/client";
 import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
+import { askedIn } from "@/lib/request-lanes";
 import {
   currentOrganizationId,
   organizationHeaders,
@@ -232,13 +233,13 @@ async function fetchThread(
   query: ReadQuery = { anchor: null },
 ): Promise<StoredThread & { beforeNotFound?: true }> {
   try {
-    const response = await tryClient(
-      threadMessagesUrl(threadId, agentId, query),
-      {
+    // What a conversation is there to show: ahead of every other read it asks (`now`, request-lanes.ts).
+    const response = await askedIn("now", () =>
+      tryClient(threadMessagesUrl(threadId, agentId, query), {
         signal,
         // Read in the organization this tab works in, as its runs are (copilot/provider.tsx).
         headers: organizationHeaders(currentOrganizationId()),
-      },
+      }),
     );
     if (response.status === TOO_MANY_REQUESTS)
       return {

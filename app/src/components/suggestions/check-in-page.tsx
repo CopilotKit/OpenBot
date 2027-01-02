@@ -43,7 +43,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
-import { stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { PAUSED_LABEL, stoppedLabel } from "@/lib/bot-proactivity/looking";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
@@ -53,6 +53,7 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationKey,
   changeProactiveSettingMutationOptions,
+  checkInPause,
   type ProactiveChange,
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
@@ -68,7 +69,9 @@ import {
   lastCheckInLine,
   lastCheckInState,
   lastCheckInTone,
+  PausedWhy,
   type ProactivityOff,
+  TurnBackOnButton,
   useProactivityOff,
 } from "./proactive-panel";
 
@@ -202,6 +205,9 @@ export function CheckInPage({
   const removing =
     change.isPending && change.variables.change.kind === "remove";
   const subject = watchedSubject(setting.subject, botName);
+  const status = checkInStatus(setting, blocked);
+  // Its Bot's Proactivity paused: said with why, and Turn back on, in place of a next time.
+  const paused = status === PAUSED_LABEL;
 
   return (
     <PageShell
@@ -214,9 +220,15 @@ export function CheckInPage({
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
-          <Item size="sm">
+          <Item data-paused={paused ? "" : undefined} size="sm">
             <ItemContent>
-              <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
+              <ItemTitle>{status}</ItemTitle>
+              {paused ? (
+                <PausedWhy
+                  botId={setting.botId}
+                  pause={checkInPause(setting)}
+                />
+              ) : null}
               {onItsWay ? (
                 <ItemDescription>
                   Queued. It looks within a minute.
@@ -233,6 +245,11 @@ export function CheckInPage({
                 </ItemDescription>
               ) : null}
             </ItemContent>
+            {paused ? (
+              <ItemActions>
+                <TurnBackOnButton botId={setting.botId} />
+              </ItemActions>
+            ) : null}
           </Item>
           {ownAgent ? (
             <>
@@ -259,9 +276,11 @@ export function CheckInPage({
                     ? "It looks again once your admin turns proactivity back on."
                     : off === "self"
                       ? "It looks again once you turn proactivity back on in your Chief of Staff's settings."
-                      : readOnly
-                        ? "On, but it doesn't look while OpenBot is read-only."
-                        : "It looks on its own, and tells you when something needs you."}
+                      : paused
+                        ? "Paused. It doesn't look until you turn it back on."
+                        : readOnly
+                          ? "On, but it doesn't look while OpenBot is read-only."
+                          : "It looks on its own, and tells you when something needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

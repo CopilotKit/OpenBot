@@ -20,6 +20,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { queryClient } from "../query-client";
+import { shortDate } from "../when";
 import { ImportHint, ImportRow, ProgressBar } from "./parts";
 import {
   importFinished,
@@ -80,22 +81,12 @@ export function ImportResultScreen({ importId }: { importId: string }) {
   );
 }
 
-/** "Dec 8", or "Dec 8, 2025" for another year. */
-function dayOf(iso: string, now = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
 /** An import, drawn from what the server says of it. */
 export function ImportResult({ one }: { one: AssistantImport }) {
+  const date = shortDate(one.createdAt);
   const said = one.fileName
-    ? `You added ${one.fileName} (${fileSize(one.sizeBytes)}) on ${dayOf(one.createdAt)}.`
-    : `You added this file on ${dayOf(one.createdAt)}.`;
+    ? `You added ${one.fileName} (${fileSize(one.sizeBytes)}) on ${date}.`
+    : `You added this file on ${date}.`;
   return (
     <View>
       <View className="gap-1 px-[21px] pt-2">

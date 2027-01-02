@@ -90,7 +90,11 @@ async function answer(
   ).toUpperCase();
   const path = url.pathname;
   const listed = ORGANIZATIONS.answer(input, init);
-  if (listed) return Response.json(listed);
+  if (listed) {
+    await (window as Window & { organizationsPending?: Promise<void> })
+      .organizationsPending;
+    return Response.json(listed);
+  }
   if (path.endsWith("/deployment"))
     return Response.json({
       generativeUi: true,

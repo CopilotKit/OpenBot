@@ -131,8 +131,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets every read a page makes be answered before it is judged",
   },
   "organization-unavailable-chat.test.tsx": {
-    most: 7,
-    why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land",
+    most: 8,
+    why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land; and proves a too-many-requests notice is NOT taken away past the five seconds after which the organization check used to clear it",
   },
   "conversation-kept-device-browser.test.tsx": {
     most: 3,

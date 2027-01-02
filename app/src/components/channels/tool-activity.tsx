@@ -100,6 +100,7 @@ import {
 } from "@/lib/markdown";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
+  pageReadName,
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
   readResearchSources,
@@ -869,13 +870,15 @@ function readDetails(
     const href = url && /^https?:\/\//.test(url) ? url : undefined;
     const sources =
       !outcome.failed && !refused && body ? readResearchSources(body) : null;
+    // Read, the page's title and its site; under way, or with no title, the site alone.
+    const page = pageReadName(sources);
     return {
       ...outcome,
       kind: "fetch",
       label:
         (refused || outcome.failed ? ownToolAttempt(name) : null) ??
         readToolName(name, outcome.pending).label,
-      ...(url ? { detail: hostOf(url) } : {}),
+      ...(page || url ? { detail: page ?? hostOf(url ?? "") } : {}),
       ...(href ? { href } : {}),
       ...(sources ? { sources } : {}),
       pages: 1,
@@ -934,16 +937,20 @@ function readDetails(
   if (role === "fetch") {
     const [first, ...more] = urls;
     const href = first && /^https?:\/\//.test(first) ? first : undefined;
+    // One page read, named by its title as OpenBot's own read is; several, by the first one's site.
+    const page = more.length ? undefined : pageReadName(sources);
     return {
       ...base,
       kind: "fetch",
-      ...(first
-        ? {
-            detail: more.length
-              ? `${hostOf(first)} and ${more.length} more`
-              : hostOf(first),
-          }
-        : {}),
+      ...(page
+        ? { detail: page }
+        : first
+          ? {
+              detail: more.length
+                ? `${hostOf(first)} and ${more.length} more`
+                : hostOf(first),
+            }
+          : {}),
       ...(href && !more.length ? { href } : {}),
       pages: Math.max(urls.length, 1),
     };
@@ -2362,6 +2369,7 @@ export function ToolActivity({
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}
         announce={thinking !== undefined}
+        cutOff={!running && steps.some((step) => step.interrupted)}
       >
         {list}
       </ToolLine>

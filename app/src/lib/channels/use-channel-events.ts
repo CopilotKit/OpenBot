@@ -7,13 +7,13 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   deliverArtifactActivity,
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { getConversation } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
@@ -26,14 +26,22 @@ import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
+import { inBackground } from "@/lib/in-background";
 import {
-  applyEveryHint,
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import {
+  liveNow,
+  noteReadStarts,
+  readBeforeLive,
+  resync,
+  resyncDelayMs,
+} from "@/lib/live/resync";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
+import { modelKeys } from "@/lib/models/queries";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -68,6 +76,7 @@ import {
   rosterPatched,
 } from "./roster-head";
 import {
+  carriedOn,
   leavesArchivedOut,
   patchRows,
   readAgain,
@@ -268,6 +277,27 @@ export function applyDriverFrame<
       : {}),
     run: activity.run,
   } as C;
+}
+
+/**
+ * Somebody took a conversation over or handed it back, here or in another tab or device: who drives
+ * it, on its read, at once (`applyDriverFrame`). The event names the driver and the run, not whether
+ * the person took it over, which is what offers Hand back (`canHandBack`): so the conversation is read
+ * again, and every tab offers Hand back the moment the person drives what they took over, never only
+ * after a reload.
+ */
+export function driverChanged(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  queryClient.setQueryData(
+    channelKeys.detail(activity.channelId),
+    (channel: AgentChannel | undefined) => applyDriverFrame(channel, activity),
+  );
+  void queryClient.invalidateQueries({
+    queryKey: channelKeys.detail(activity.channelId),
+    exact: true,
+  });
 }
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -901,20 +931,23 @@ export function applyToLists(
 
 /**
  * THE PERSON'S OWN ARRANGEMENT OF A CONVERSATION CHANGED IN ANOTHER TAB: ITS PIN, ITS PLACE AMONG
- * THE PINS, OR ITS ARCHIVE. The server tells the person's tabs with one frame for all three, the pin
- * as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads it again. So
- * on that frame alone, never on a turn's, the conversation is read once by its id, and the archive it
- * has now is laid on its row in every list (`patchRows`): an archived one leaves every list that
- * leaves archived ones out, and one brought back returns, the list that no longer holds it read
- * again for it. Still archived, or still not, with its pin still on, the pins were put in a new
- * order, which only the server knows: the lists that draw pins first are read again, the roster
+ * THE PINS, ITS ARCHIVE, OR THE BOT IT IS WITH. The server tells the tabs with one frame for all of
+ * them, the pin as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads
+ * it again. So on that frame alone, never on a turn's, the conversation is read once by its id. Its
+ * Bots changed, it was carried on with another Bot: it leaves the old Bot's lists and joins the new
+ * one's, and its screen starts over on the new Bot and thread (`carriedOn`). The archive it has now
+ * is laid on its row in every list (`patchRows`): an archived one leaves every list that leaves
+ * archived ones out, and one brought back returns, the list that no longer holds it read again for
+ * it. Still archived, or still not, with its pin still on, and its Bot the same, the pins were put in
+ * a new order, which only the server knows: the lists that draw pins first are read again, the roster
  * from its first page, where every pin is.
  *
  * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
  * `channel_unarchive`) and its clients update their lists from it.
  *
  * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
- * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched.
+ * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched. A
+ * conversation moved to another Bot stayed under the Bot it left until a reload.
  */
 export async function applyArrangement(
   queryClient: QueryClient,
@@ -922,7 +955,7 @@ export async function applyArrangement(
   before: ChannelSummary | undefined,
 ): Promise<void> {
   if (activity.pinned === undefined) return;
-  let read: { archivedAt?: string | null; agentIds: string[] };
+  let read: AgentChannel & { archivedAt?: string | null };
   try {
     read = channelOf(
       (
@@ -935,6 +968,22 @@ export async function applyArrangement(
     // Gone, or not reached: a deletion says so itself, and a reconnect reads every list again.
     return;
   }
+  const moved =
+    before !== undefined &&
+    (before.agentIds.length !== read.agentIds.length ||
+      before.agentIds.some((bot) => !read.agentIds.includes(bot)));
+  if (moved) {
+    carriedOn(queryClient, activity.channelId, read);
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(activity.channelId),
+      }),
+      // The new Bot's default model is the conversation's now.
+      queryClient.invalidateQueries({
+        queryKey: modelKeys.conversation(activity.channelId),
+      }),
+    );
+  }
   // A server without personal order keeps no archive: nothing more than the pin to lay.
   if (read.archivedAt === undefined) return;
   const archivedAt = read.archivedAt ?? null;
@@ -946,7 +995,7 @@ export async function applyArrangement(
   );
   const archiveChanged =
     before === undefined || Boolean(before.archivedAt) !== Boolean(archivedAt);
-  if (archiveChanged || !activity.pinned || !before?.pinned) return;
+  if (moved || archiveChanged || !activity.pinned || !before?.pinned) return;
   void refreshRoster(queryClient);
   for (const query of queryClient
     .getQueryCache()
@@ -988,18 +1037,6 @@ export function reconnectDelayMs(
 ): number {
   const ceiling = Math.min(FIRST_RETRY_MS * 2 ** attempt, MAX_RETRY_MS);
   return Math.round(ceiling * random);
-}
-
-/**
- * The longest a socket that came back waits, at random, before it reads the lists again: a
- * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
- * every open tab hears at once. Spread over two seconds, those reads don't all land together.
- */
-export const RECOVERY_READ_SPREAD_MS = 2_000;
-
-/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
-export function recoveryReadDelayMs(random: number = Math.random()): number {
-  return Math.round(RECOVERY_READ_SPREAD_MS * random);
 }
 
 /**
@@ -1107,38 +1144,32 @@ export function useChannelEvents() {
       }, retryLater);
     };
 
-    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
-    const readLists = () => {
-      // An artifact open on screen reads its comments and viewers again, as the roster does.
-      resyncArtifacts();
-      // The roster's first page, laid over what is held: not every page in a row (`refreshRoster`).
-      void refreshRoster(queryClient, { settleBusy: true });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
-      void queryClient.invalidateQueries({
-        queryKey: channelKeys.subthreadLists(),
-      });
-    };
+    /** Where in the order of reads started the socket was last live (`liveNow`). */
+    let live = 0;
+    /** Whether the read waiting follows a reconnect or the server's resync, not the first opening. */
+    let missed = false;
     /**
-     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
-     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
-     * the lists. Not on the first opening, which follows the page's own first reads.
+     * Nothing said while the socket wasn't live was heard: everything it keeps current that was read
+     * before it was live is read again (`lib/live/resync.ts`). After a reconnect or the server's resync,
+     * an artifact open on screen is read again with it, and the hint listeners are told.
      */
     const readAgain = () => {
       readTimer = undefined;
-      applyEveryHint(queryClient);
-      readLists();
-      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
-      void queryClient.invalidateQueries({ queryKey: ["groups"] });
+      if (missed) resyncArtifacts();
+      void resync(queryClient, live, { missed });
+      missed = false;
     };
     /**
-     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
-     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
-     * them. One wait at a time.
+     * That read, after a random moment (`resyncDelayMs`): what every open tab does at once, after a
+     * deploy or a resync, is spread out rather than sent together. One wait at a time, so a socket that
+     * drops and comes back again before it reads, or does so before its first opening's read, reads
+     * once, as of the latest time it was live.
      */
-    const readAgainSoon = () => {
+    const readAgainSoon = (after: { missed: boolean }) => {
+      live = liveNow();
+      missed ||= after.missed;
       if (readTimer !== undefined) return;
-      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
+      readTimer = window.setTimeout(readAgain, resyncDelayMs());
     };
 
     const connect = () => {
@@ -1171,11 +1202,17 @@ export function useChannelEvents() {
          */
         forgetHeardBusy();
         /*
-         * Recover events missed while the socket was disconnected. On the first opening at once, as
-         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         * Recover events missed while the socket was not live, after a random moment, since a deploy
+         * brings every tab back. On the first opening, only the conversations and their lists, and
+         * only if one was read before it: a page whose reads start once the socket is live reads
+         * nothing again. An artifact open on screen reads again as it always has.
          */
-        if (wasOpen) readAgainSoon();
-        else readLists();
+        if (wasOpen) readAgainSoon({ missed: true });
+        else {
+          resyncArtifacts();
+          if (readBeforeLive(queryClient, liveNow()))
+            readAgainSoon({ missed: false });
+        }
         wasOpen = true;
       };
 
@@ -1219,7 +1256,7 @@ export function useChannelEvents() {
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
           // The server may have missed telling what changed, hints among it.
-          readAgainSoon();
+          readAgainSoon({ missed: true });
           return;
         }
 
@@ -1273,14 +1310,8 @@ export function useChannelEvents() {
           );
         }
 
-        // Somebody took a shared conversation over: who drives it, on its read, at once.
-        if (activity.driver !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyDriverFrame(channel, activity),
-          );
-        }
+        // Somebody took a conversation over or handed it back (`driverChanged`).
+        if (activity.driver !== undefined) driverChanged(queryClient, activity);
 
         /*
          * What a conversation waits on moved with no turn starting or ending: a task it started
@@ -1350,10 +1381,13 @@ export function useChannelEvents() {
       };
     };
 
+    // Noted before the socket is asked for, so a read asked once it is live is known to be (`resync`).
+    const stopNoting = noteReadStarts(queryClient);
     connect();
 
     return () => {
       stopped = true;
+      stopNoting();
       stopWaiting?.();
       stopTellingView?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);

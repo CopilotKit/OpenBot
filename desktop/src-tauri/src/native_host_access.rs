@@ -42,8 +42,8 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::folder_share::{Change, Share};
 use openbot_desktop_lib::host_access::{
-    timed_out_sentence, HostAccessConfig, HostAccessError, HostAccessResult, Isolation, Ran,
-    SandboxBackend, SandboxJob, STOPPED,
+    both_ends, timed_out_sentence, HostAccessConfig, HostAccessError, HostAccessResult, Isolation,
+    Kept, Ran, SandboxBackend, SandboxJob, STOPPED,
 };
 use serde_json::{json, Value};
 
@@ -655,7 +655,8 @@ fn after_cancel(answer: Option<Value>, elapsed: Duration, limit: usize) -> HostA
     }
 }
 
-/// The guest's answer as the broker's `Ran`: stdout then stderr, the last `limit` bytes.
+/// The guest's answer as the broker's `Ran`: stdout then stderr within `limit`, as a container's
+/// run is read (`host_access::both_ends`): a long output's start and end, the middle counted.
 fn ran_from(answer: &Value, elapsed: Duration, limit: usize) -> HostAccessResult<Ran> {
     match answer["type"].as_str() {
         Some("result") => {
@@ -666,14 +667,24 @@ fn ran_from(answer: &Value, elapsed: Duration, limit: usize) -> HostAccessResult
                         HostAccessError::Runtime("The guest's answer was unreadable.".into())
                     })
             };
-            let mut output = bytes("stdout_b64")?;
-            output.extend(bytes("stderr_b64")?);
-            let mut truncated =
-                answer["stdout_truncated"] == true || answer["stderr_truncated"] == true;
-            if output.len() > limit {
-                output.drain(..output.len() - limit);
-                truncated = true;
-            }
+            // An agent from 4 sends each stream's start, its end and the characters between; an
+            // older one only the end of a long output.
+            let kept = |stream: &str| -> HostAccessResult<Kept> {
+                let end = bytes(&format!("{stream}_b64"))?;
+                if answer[format!("{stream}_start_b64")].is_null() {
+                    return Ok(Kept::end_only(
+                        end,
+                        answer[format!("{stream}_truncated")] == true,
+                    ));
+                }
+                Ok(Kept {
+                    start: bytes(&format!("{stream}_start_b64"))?,
+                    left_out: answer[format!("{stream}_omitted")].as_u64().unwrap_or(0) as usize,
+                    end,
+                    start_lost: false,
+                })
+            };
+            let (output, truncated) = both_ends(vec![kept("stdout")?, kept("stderr")?], limit);
             let ran_for = answer["ran_for_ms"]
                 .as_u64()
                 .map(Duration::from_millis)
@@ -956,7 +967,7 @@ fn hello() -> Value {
 mod tests {
     use super::*;
     use openbot_desktop_lib::folder_share::folder_identity;
-    use openbot_desktop_lib::host_access::HostAccessConfig;
+    use openbot_desktop_lib::host_access::{HostAccessConfig, EARLIER_OUTPUT_NOT_KEPT};
 
     fn config() -> HostAccessConfig {
         HostAccessConfig::with_isolation(
@@ -1254,8 +1265,8 @@ mod tests {
         assert_eq!(memory_bytes("4096"), 4096);
     }
 
-    /// A guest's result is what the broker reads from a container: stdout then stderr, cut to
-    /// the last `output_limit` bytes.
+    /// A guest's result is what the broker reads from a container: stdout then stderr, a long
+    /// output's start and end within `output_limit`, with one marker counting the middle.
     #[test]
     fn a_guest_result_reads_as_a_container_run() {
         let answer = json!({"type": "result", "id": "op", "exit_code": 124, "oom_killed": false,
@@ -1264,11 +1275,46 @@ mod tests {
             "stderr_truncated": false});
         let ran = ran_from(&answer, Duration::ZERO, 4).unwrap();
         assert_eq!(ran.exit_code, 124);
-        assert_eq!(ran.output, b"terr");
+        assert_eq!(
+            String::from_utf8(ran.output).unwrap(),
+            "ou\n\n... [2 characters truncated] ...\n\nrr"
+        );
         assert!(ran.truncated);
         assert_eq!(ran.ran_for, Duration::from_millis(30001));
         let error = json!({"type": "error", "id": "op", "code": "mount_failed", "message": "x"});
         assert!(ran_from(&error, Duration::ZERO, 4).is_err());
+    }
+
+    /// An agent from 4 sends a long stream's real start and end and what it left out between
+    /// them: the Bot reads line 1, one counted marker, and the last line.
+    #[test]
+    fn a_guest_long_output_keeps_its_real_start_and_end() {
+        let answer = json!({"type": "result", "id": "op", "exit_code": 1, "oom_killed": false,
+            "ran_for_ms": 40, "stdout_start_b64": STANDARD.encode("FAILLINE 1\n"),
+            "stdout_omitted": 240_000, "stdout_b64": STANDARD.encode("FAILLINE 3000\n"),
+            "stdout_truncated": true, "stderr_start_b64": "", "stderr_omitted": 0,
+            "stderr_b64": "", "stderr_truncated": false});
+        let ran = ran_from(&answer, Duration::ZERO, 64 * 1024).unwrap();
+        assert!(ran.truncated);
+        assert_eq!(
+            String::from_utf8(ran.output).unwrap(),
+            "FAILLINE 1\n\n\n... [240000 characters truncated] ...\n\nFAILLINE 3000\n"
+        );
+    }
+
+    /// An agent older than 4 keeps only the end of a long output. The Bot reads first that the
+    /// earlier output was not kept, never that end as if the output began there.
+    #[test]
+    fn an_older_guests_end_only_output_says_the_start_was_not_kept() {
+        let answer = json!({"type": "result", "id": "op", "exit_code": 1, "oom_killed": false,
+            "ran_for_ms": 40, "stdout_b64": STANDARD.encode("FAILLINE 3000\n"),
+            "stderr_b64": "", "stdout_truncated": true, "stderr_truncated": false});
+        let ran = ran_from(&answer, Duration::ZERO, 64 * 1024).unwrap();
+        assert!(ran.truncated);
+        assert_eq!(
+            String::from_utf8(ran.output).unwrap(),
+            format!("{EARLIER_OUTPUT_NOT_KEPT}FAILLINE 3000\n")
+        );
     }
 
     /// Teardown against a real QEMU (`OPENBOT_TEST_QEMU`, any build with virtio-serial; the

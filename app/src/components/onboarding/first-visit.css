@@ -11,8 +11,8 @@
   position: fixed;
   inset: 0;
   background: #1010184a;
-  backdrop-filter: blur(15px);
   -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
 }
 
 /*
@@ -121,8 +121,8 @@
   font-size: 14px;
   padding: 19px;
   background: color-mix(in srgb, var(--background) 54%, transparent);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-radius: var(--radius);
 }
 .fv-summary > div {

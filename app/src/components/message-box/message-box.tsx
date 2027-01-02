@@ -9,6 +9,10 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  type ComposerMenuRow,
+  messageOptionsTitle,
+} from "@/components/channels/composer/message-options";
+import {
   IconArrowUp,
   IconFile,
   IconPlayerStopFilled,
@@ -27,6 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MESSAGE_PROMPT } from "@/lib/channels/message-box-words";
 import { cn } from "@/lib/utils";
+import { useBoxMotion } from "./use-box-motion";
 import { useUnderlap } from "./use-underlap";
 
 /*
@@ -41,13 +46,11 @@ import { useUnderlap } from "./use-underlap";
  * blurred one samples nothing (Filter Effects 2, "backdrop root").
  */
 
-/** A row of the + menu under "Attach a file". The contract the main chat builds on: keep its shape. */
-export type MessageBoxMenuRow = {
-  id: string;
-  label: string;
-  icon?: ReactNode;
-  onSelect: () => void;
-};
+/**
+ * A row of the + menu under "Attach a file". The contract the main chat builds on: one shape with
+ * today's box (`ComposerMenuRow`), so the row the + names (Hand back) is named by both.
+ */
+export type MessageBoxMenuRow = ComposerMenuRow;
 
 const StackDock = createContext<ReactNode>(null);
 
@@ -88,6 +91,7 @@ export function MessageBoxStack({
 }) {
   const stack = useRef<HTMLDivElement>(null);
   useUnderlap(stack, place === "conversation");
+  useBoxMotion(stack, place);
   const handed = useContext(StackDock);
   // The conversation's dock, first, then the box's own question: one surface over them all.
   const dock = place === "conversation" ? handed : null;
@@ -308,7 +312,7 @@ function PhoneOptions({
         disabled={disabled}
         onClick={() => setOpen(true)}
         size="icon"
-        title="Message options"
+        title={messageOptionsTitle(menuRows, attachments)}
         type="button"
         variant="ghost"
       >
@@ -420,7 +424,7 @@ export function MessageBoxPlus({
             data-slot="composer-attach"
             disabled={disabled}
             size="icon"
-            title="Message options"
+            title={messageOptionsTitle(menuRows, attachments)}
             type="button"
             variant="ghost"
           />

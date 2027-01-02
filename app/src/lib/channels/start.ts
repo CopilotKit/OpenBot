@@ -43,6 +43,7 @@ import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
+import { organizationSignal } from "@/lib/organizations/current";
 import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   createChannelMutationOptions,
@@ -55,7 +56,7 @@ import {
 } from "./pending-start";
 import { channelKeys } from "./queries";
 import { routeMessage } from "./route";
-import { outcomeUnknown, startTry } from "./start-try";
+import { outcomeUnknown, type StartTry, startTry } from "./start-try";
 import { noteStartedOpening } from "./started-openings";
 
 /**
@@ -343,6 +344,11 @@ export async function startWithModel(input: {
   await input.open(channel.id);
 }
 
+/** `going`, telling its try once it has come back, whichever way (`StartTry.settled`). */
+function whenBack<T>(attempt: StartTry, going: Promise<T>): Promise<T> {
+  return going.finally(() => attempt.settled());
+}
+
 /**
  * What the person typed or attached while their first message was making this conversation, handed
  * on to the conversation's box (`handDraftOn`): typed after Send in the box it was sent from, and
@@ -391,10 +397,14 @@ function sayFirstRunWithoutPicks() {
   });
 }
 
-export function failedStart(queryClient: QueryClient, messageId: string) {
-  const discard = deleteChannelMutationOptions(queryClient, true);
+export function failedStart(
+  queryClient: QueryClient,
+  messageId: string,
+  signal = organizationSignal(),
+) {
+  const discard = deleteChannelMutationOptions(queryClient, true, signal);
   return {
-    arrived: (channelId: string) => holdsMessage(channelId, messageId),
+    arrived: (channelId: string) => holdsMessage(channelId, messageId, signal),
     discard: async (channelId: string) => {
       await new MutationObserver(queryClient, discard).mutate(channelId);
     },
@@ -425,13 +435,21 @@ export function useStartChannel(
    */
   skipApprovals: boolean | null = null,
 ) {
+  // A first send may span several requests. A later step must never use the next workspace's
+  // address, even on a trip straight back. Leaving a route within this workspace is different:
+  // Home already opened the pending conversation and its first send should finish.
+  const signal = organizationSignal();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
-  const createChannel = useMutation(createChannelMutationOptions(queryClient));
-  const createGroup = useMutation(createGroupMutationOptions(queryClient));
+  const createChannel = useMutation(
+    createChannelMutationOptions(queryClient, signal),
+  );
+  const createGroup = useMutation(
+    createGroupMutationOptions(queryClient, signal),
+  );
   const discardFailedStart = useMutation(
-    deleteChannelMutationOptions(queryClient, true),
+    deleteChannelMutationOptions(queryClient, true, signal),
   );
   const source = useFirstRunSource();
 
@@ -519,15 +537,16 @@ export function useStartChannel(
      * or more between the conversation opening and its run leaving (`factsFor`).
      */
     if (!withRun) void factsFor(queryClient, agentId);
-    // The same words to the same Bot from the same box, tried again, get the conversation the first
-    // try made (`startTry`).
+    // The same words to the same Bot from the same box, tried again once the first try came back,
+    // get the conversation the first try made (`startTry`).
+    signal.throwIfAborted();
     const attempt = startTry(sentFrom ?? "", [
       "one",
       agentId,
       text,
       files.map((file) => file.id),
     ]);
-    return startWithModel({
+    const going = startWithModel({
       pick: pick ?? null,
       create: async () => {
         const id = attempt.messageId;
@@ -553,6 +572,7 @@ export function useStartChannel(
         // conversation as it opens, and said.
         if (first && !withRun && (pickSays(pick) || skipApprovals !== null))
           ranWithoutPicks = true;
+        signal.throwIfAborted();
         const { firstRun, ...channel } = await createChannel
           .mutateAsync({
             agentIds: [agentId],
@@ -563,6 +583,7 @@ export function useStartChannel(
             attempt.failed(error);
             throw error;
           });
+        signal.throwIfAborted();
         if (first && firstRun) {
           holdFirstRunAnswer(channel.threadId, {
             ...firstRun,
@@ -571,18 +592,24 @@ export function useStartChannel(
           });
           firstId = id;
         }
-        queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         threadId = channel.threadId;
         return channel;
       },
       prepare:
         skipApprovals === null
           ? undefined
-          : () => setConversationSkip(threadId, skipApprovals),
-      save: saveConversationModel,
+          : () => {
+              signal.throwIfAborted();
+              return setConversationSkip(threadId, skipApprovals);
+            },
+      save: (channelId, model) => {
+        signal.throwIfAborted();
+        return saveConversationModel(channelId, model);
+      },
       ...(files.length > 0
         ? {
             upload: async (channelId: string) => {
+              signal.throwIfAborted();
               attachments = await uploadHeldFiles(channelId, files);
             },
           }
@@ -592,6 +619,7 @@ export function useStartChannel(
         attempt.done();
       },
       open: async (channelId) => {
+        signal.throwIfAborted();
         attempt.done();
         if (ranWithoutPicks) sayFirstRunWithoutPicks();
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
@@ -614,6 +642,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   const startGroup = (
@@ -624,6 +653,7 @@ export function useStartChannel(
   ) => {
     let threadId = "";
     // Tried again, the same group and the same first message (`startTry`).
+    signal.throwIfAborted();
     const attempt = startTry(sentFrom ?? "", [
       "group",
       agentIds,
@@ -632,8 +662,8 @@ export function useStartChannel(
     ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
     const messageId = attempt.messageId;
-    const failed = failedStart(queryClient, messageId);
-    return startGroupWith({
+    const failed = failedStart(queryClient, messageId, signal);
+    const going = startGroupWith({
       agentIds,
       text,
       create: async (ids) => {
@@ -643,20 +673,23 @@ export function useStartChannel(
             attempt.failed(error);
             throw error;
           });
-        queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+        signal.throwIfAborted();
         threadId = channel.threadId;
         return channel;
       },
       prepare:
         skipApprovals === null
           ? undefined
-          : () => setConversationSkip(threadId, skipApprovals),
+          : () => {
+              signal.throwIfAborted();
+              return setConversationSkip(threadId, skipApprovals);
+            },
       // The group's id only exists once it is made, so the send's factory is bound here, per
       // group, and run through an observer rather than a hook created ahead of time.
       send: (channelId, message) =>
         new MutationObserver(
           queryClient,
-          sendGroupMessageMutationOptions(queryClient, channelId),
+          sendGroupMessageMutationOptions(queryClient, channelId, signal),
         ).mutate({ id: messageId, text: message, agentId }),
       arrived: failed.arrived,
       discard: async (channelId) => {
@@ -664,6 +697,7 @@ export function useStartChannel(
         attempt.done();
       },
       open: async (channelId) => {
+        signal.throwIfAborted();
         attempt.done();
         // The server has the group's first message: the box it was typed in lets it go.
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -674,6 +708,7 @@ export function useStartChannel(
          * shapes of a transcript still loading. A read that fails leaves the group to load it.
          */
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
+        if (signal.aborted) return;
         return navigate({
           params: { channelId },
           replace: true,
@@ -681,6 +716,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   /** Bots and people: a shared conversation, whose first message names the Bots named in it. */
@@ -692,6 +728,7 @@ export function useStartChannel(
     startedFrom?: string,
   ) => {
     // Tried again, the same conversation and the same first message (`startTry`).
+    signal.throwIfAborted();
     const attempt = startTry(sentFrom ?? "", [
       "shared",
       agentIds,
@@ -702,8 +739,8 @@ export function useStartChannel(
     ]);
     // The first message's own id, so a send whose answer was lost can be looked for by it.
     const messageId = attempt.messageId;
-    const failed = failedStart(queryClient, messageId);
-    return startSharedWith({
+    const failed = failedStart(queryClient, messageId, signal);
+    const going = startSharedWith({
       agentIds,
       people,
       text,
@@ -712,20 +749,21 @@ export function useStartChannel(
       create: async (input) => {
         const channel = await new MutationObserver(
           queryClient,
-          createSharedConversationMutationOptions(queryClient),
+          createSharedConversationMutationOptions(queryClient, signal),
         )
           .mutate({ ...input, key: attempt.key })
           .catch((error: unknown) => {
             attempt.failed(error);
             throw error;
           });
+        signal.throwIfAborted();
         queryClient.setQueryData(channelKeys.detail(channel.id), channel);
         return channel;
       },
       send: (channelId, message) =>
         new MutationObserver(
           queryClient,
-          sendGroupMessageMutationOptions(queryClient, channelId),
+          sendGroupMessageMutationOptions(queryClient, channelId, signal),
         ).mutate({
           id: messageId,
           text: message.text,
@@ -738,9 +776,11 @@ export function useStartChannel(
         attempt.done();
       },
       open: async (channelId) => {
+        signal.throwIfAborted();
         attempt.done();
         if (sentFrom) forgetSavedDraft(sentFrom);
         await queryClient.prefetchQuery(groupQueryOptions(channelId));
+        if (signal.aborted) return;
         return navigate({
           params: { channelId },
           replace: true,
@@ -748,6 +788,7 @@ export function useStartChannel(
         });
       },
     });
+    return whenBack(attempt, going);
   };
 
   return {
@@ -768,7 +809,10 @@ export function useStartChannel(
       startWithChosen({
         agentId,
         text,
-        record: routeMessage,
+        record: (text, agentId) => {
+          signal.throwIfAborted();
+          return routeMessage(text, agentId);
+        },
         start: (id, message) =>
           start(id, message, pick, pendingId, files, firstTaskRun),
       }),
@@ -817,7 +861,7 @@ export function useStartChannel(
         ? await input.pickFor(agentId)
         : { pick: null, notUsed: undefined };
       await start(agentId, input.text, pick, input.pendingId, input.files);
-      notUsed?.();
+      if (!signal.aborted) notUsed?.();
     },
   };
 }

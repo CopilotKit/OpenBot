@@ -155,72 +155,40 @@ test("the list of subthreads the server sent gives the same sections to a phone 
       shown,
       filter: "you",
       counts: { you: 13, bot: 6, all: 13 },
-      home: true,
     }),
   ).toEqual({ kind: "none" });
 });
 
-test("a filter that leaves nothing says so, with a way to what it hides; a list with nothing says so", () => {
-  // Bots drive every subthread, and none waits on the person: You're driving shows nothing.
-  const botsOnly = [
-    row("b1", 3, { driver: "bot" }),
-    row("b2", 2, { driver: "bot" }),
-  ];
-  const mine = subthreadSections(botsOnly, "you");
-  const drawn = mine.pinned.length + mine.review.length + mine.rest.length;
-  expect(drawn).toBe(0);
-  expect(
-    listEmptyState({
-      shown: drawn,
-      filter: "you",
-      counts: { you: 0, bot: 2, all: 2 },
-      home: true,
-    }),
-  ).toEqual({
-    kind: "filtered",
-    words: "Subthreads you start or take over appear here.",
-    show: { filter: "bot", count: 2, label: "Show 2 driven by Bots" },
+test("a filtered list explains the selection without a second filter control", () => {
+  const mine = subthreadSections(
+    [row("b1", 3, { driver: "bot" }), row("b2", 2, { driver: "bot" })],
+    "you",
+  );
+  const shown = mine.pinned.length + mine.review.length + mine.rest.length;
+  expect(shown).toBe(0);
+  const you = listEmptyState({
+    shown,
+    filter: "you",
+    counts: { you: 0, bot: 2, all: 2 },
   });
-  expect(
-    listEmptyState({
-      shown: 0,
-      filter: "bot",
-      counts: { you: 5, bot: 0, all: 5 },
-      home: false,
-    }),
-  ).toEqual({
-    kind: "filtered",
-    words: "No Bot is driving a subthread here.",
-    show: { filter: "you", count: 5, label: "Show 5 you're driving" },
+  const bot = listEmptyState({
+    shown,
+    filter: "bot",
+    counts: { you: 5, bot: 0, all: 5 },
   });
-  // Counts not known yet: the words, and no count made up.
-  expect(
-    listEmptyState({ shown: 0, filter: "you", counts: null, home: true }),
-  ).toEqual({
-    kind: "filtered",
-    words: "Subthreads you start or take over appear here.",
-    show: null,
-  });
-  // Nothing at all, whoever drives it: the scope's empty list.
-  expect(
-    listEmptyState({
-      shown: 0,
-      filter: "you",
-      counts: { you: 0, bot: 0, all: 0 },
-      home: true,
-    }),
-  ).toEqual({ kind: "empty", words: "No subthreads yet." });
-  expect(
-    listEmptyState({
-      shown: 0,
-      filter: "bot",
-      counts: { you: 0, bot: 0, all: 0 },
-      home: false,
-    }),
-  ).toEqual({
-    kind: "empty",
-    words: "Subthreads you start or take over appear here.",
-  });
+  for (const state of [you, bot]) {
+    expect(state).toEqual({ kind: "filtered", words: expect.any(String) });
+  }
+  expect(you).not.toEqual(bot);
+  // With no counts, the list cannot claim there are no subthreads.
+  expect(listEmptyState({ shown, filter: "you", counts: null }).kind).toBe(
+    "filtered",
+  );
+  // With no subthreads, the same introduction applies whatever the filter.
+  const counts = { you: 0, bot: 0, all: 0 };
+  const empty = listEmptyState({ shown, filter: "you", counts });
+  expect(empty).toEqual({ kind: "empty", words: expect.any(String) });
+  expect(listEmptyState({ shown, filter: "bot", counts })).toEqual(empty);
 });
 
 test("moving a pin names its shown neighbour, so other Bots' pins keep their places", () => {

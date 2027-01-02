@@ -43,25 +43,38 @@ const offOf = (on: boolean | "admin" | undefined): string | null =>
  *
  * Until one of those says so, `known` is false and the settings page offers Set up, the person's own
  * choice. `settled` says the reads that decide it are in.
+ *
+ * A server with the new design answers the state read without making anything (`getChiefOfStaff`:
+ * "Reading it makes nothing", null for a person with none), as `useListedBot` reads it. There the
+ * state is read directly: a coordinator OpenBot made on its own, that hasn't looked this week and
+ * sent no brief, is still shown with its schedule, never offered Set up (a paid first look) over it.
  */
 export function useCoordinator() {
+  const redesign = useRedesign();
   const on = useProactivityOn();
   const brief = useQuery(morningBriefSettingsQueryOptions());
   const usage = useQuery(proactivityUsageQueryOptions());
   const held = queryClient.getQueryData<ChiefOfStaffAnswer>(
     chiefOfStaffKeys.state,
   );
-  const known =
+  const inferred =
     Boolean(held?.chiefOfStaff) ||
     on === false ||
     on === "admin" ||
     Boolean(brief.data?.lastAt) ||
     Boolean(usage.data?.week.byBot.some((row) => row.chiefOfStaff));
-  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: known });
+  const state = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: redesign || inferred,
+  });
+  const known = inferred || Boolean(state.data?.chiefOfStaff);
   const settled =
-    known || (on !== undefined && !brief.isPending && !usage.isPending);
+    inferred ||
+    (redesign
+      ? state.isSuccess
+      : on !== undefined && !brief.isPending && !usage.isPending);
   return {
-    known: known || Boolean(state.data?.chiefOfStaff),
+    known,
     settled,
     state,
     coordinator: state.data?.chiefOfStaff ?? null,

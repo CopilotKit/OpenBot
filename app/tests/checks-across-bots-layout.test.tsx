@@ -122,6 +122,29 @@ const SCREENS: Record<string, Screen> = {
       ["link", "Checks across Bots"],
     ],
   },
+  // The Chief of Staff paused by 14 days unanswered: no brief comes, and each place says so.
+  "notifications-paused": {
+    ready: "Checks across Bots",
+    controls: [
+      ["link", "Morning brief"],
+      ["link", "Checks across Bots"],
+    ],
+  },
+  "checks-paused": {
+    ready: "Pause checks across Bots",
+    controls: [
+      ["link", "Frequency"],
+      ["link", "Morning brief"],
+    ],
+  },
+  "brief-paused": {
+    ready: "Last brief",
+    controls: [
+      ["switch", "Morning brief"],
+      ["button", "Turn back on"],
+      ["link", "Checks across Bots"],
+    ],
+  },
 };
 
 /**

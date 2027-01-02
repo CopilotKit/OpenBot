@@ -25,7 +25,10 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentAnswerOnce,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
@@ -56,6 +59,29 @@ const FALLBACK = "Couldn't save that change to the Bot.";
 /** Every Bot read again, for what the server derived that its answer to a write did not say. */
 function invalidateAgents(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: agentKeys.all });
+}
+
+/**
+ * A new Bot or a private copy joins Yours. Asking for Pinned, Shared and Included too
+ * can occupy all four request slots, leaving the new Bot's own setup and route waiting
+ * behind unrelated lists. Refresh searches and ungrouped lists as usual.
+ */
+function refreshAfterCreation(queryClient: QueryClient, bot: AgentProfile) {
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: agentKeys.all,
+      predicate: ({ queryKey }) => {
+        if (queryKey[1] !== "list") return true;
+        const filter = queryKey[2] === "pages" ? queryKey[3] : queryKey[2];
+        if (!filter || typeof filter !== "object") return true;
+        if ("hidden" in filter && filter.hidden !== bot.hidden) return false;
+        if (!("group" in filter) || !filter.group) return true;
+        return (
+          filter.group === "mine" || (filter.group === "pinned" && bot.pinned)
+        );
+      },
+    }),
+  );
 }
 
 /**
@@ -177,7 +203,7 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }
@@ -206,16 +232,12 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
 async function partialBotChanges(
   queryClient: QueryClient,
 ): Promise<boolean | undefined> {
-  const options = deploymentCapabilitiesQueryOptions();
-  const held = queryClient.getQueryData(options.queryKey);
-  if (held) return held.partialBotChanges;
-  if ((queryClient.getQueryState(options.queryKey)?.fetchFailureCount ?? 0) > 0)
-    return undefined;
   // Read now, if no screen has: once, as a save does not wait out a retry either.
   return (
-    await queryClient
-      .ensureQueryData({ ...options, retry: false })
-      .catch(() => undefined)
+    await deploymentAnswerOnce(
+      queryClient,
+      deploymentCapabilitiesQueryOptions(),
+    )
   )?.partialBotChanges;
 }
 
@@ -322,7 +344,7 @@ export function duplicateAgentMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }

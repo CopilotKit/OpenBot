@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { approvalInboxResponse, SkipApprovalsServer } from "./approvals-api";
@@ -230,13 +231,17 @@ function frame(page: Page) {
 }
 
 /** The transcript scrolled by the wheel, as a person scrolls: to its top, or back from its end. */
-async function scroll(page: Page, by: number) {
+async function scroll(page: Page, by: number | "top") {
   const viewport = page.locator("[data-slot=message-scroller-viewport]");
   // Where it is once it holds still: a point read while it is still being placed misses it.
   const area = await steadyBox(viewport);
   if (!area) throw new Error("no transcript");
   await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
-  await page.mouse.wheel(0, by);
+  await page.mouse.wheel(0, by === "top" ? -20_000 : by);
+  // A wheel can keep scrolling after every layout box is still. On Linux
+  // WebKit the first message was measured hundreds of pixels before the top.
+  if (by === "top")
+    await expectSettled(() => viewport.evaluate((el) => el.scrollTop)).toBe(0);
   await still(page);
 }
 
@@ -256,11 +261,12 @@ describe.skipIf(!asked)("the top of a conversation in the new design", () => {
         expect(reading?.mask).toContain("32px");
         await shoot(page, shots, `frame-desktop-${theme}-${engine}`);
         // At its top, nothing above to fade.
-        await scroll(page, -20_000);
+        await scroll(page, "top");
         const top = await frame(page);
         expect(top?.scrollTop).toBe(0);
         expect(top?.readingAbove).toBe(false);
         expect(top?.mask ?? "").not.toContain("32px");
+        await shoot(page, shots, `frame-desktop-top-${theme}-${engine}`);
         await page.close();
       }
     });
@@ -268,9 +274,10 @@ describe.skipIf(!asked)("the top of a conversation in the new design", () => {
     test(`on a phone the transcript runs on under a blurred header, its first message below it, in ${engine}`, async () => {
       for (const theme of ["light", "dark"] as const) {
         const page = await conversation(engine, PHONE, theme);
-        await scroll(page, -20_000);
+        await scroll(page, "top");
         const top = await frame(page);
         expect(top).not.toBeNull();
+        expect(top?.scrollTop).toBe(0);
         expect(top?.headerBlur).toContain("blur");
         expect(top?.transcriptTop ?? 0).toBeLessThan(top?.headerBottom ?? 0);
         expect(top?.firstTop ?? 0).toBeGreaterThanOrEqual(

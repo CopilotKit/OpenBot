@@ -21,6 +21,7 @@ import {
   FinishPersonalAiSignInBody,
   FinishPersonalAiSignInResponse,
   GetAiConnectionResponse,
+  GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
   ListPersonalAiConnectionsResponse,
@@ -29,6 +30,7 @@ import {
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
+import { connectionImagesWords } from "@/lib/models/images";
 import {
   CHATGPT_DEVICE_CODE_OFF,
   OUTSIDE_STEPS,
@@ -38,6 +40,7 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
+import { MODEL_CATALOGUE_PATH, providerCatalogue } from "./models-api";
 import { OrganizationsServed } from "./organizations-served";
 import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
@@ -486,6 +489,17 @@ class FakeServer {
       this.signOuts += 1;
       return { status: 200, json: { success: true } };
     }
+    if (path === MODEL_CATALOGUE_PATH && method === "GET")
+      return {
+        status: 200,
+        json: GetModelCatalogueResponse.parse(
+          providerCatalogue("anthropic", {
+            id: "claude-opus-5-5",
+            label: "Claude Opus 5.5",
+            vendor: "anthropic",
+          }),
+        ),
+      };
     if (path === CONNECTIONS && this.list && method === "GET")
       return {
         status: 200,
@@ -4012,6 +4026,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.waitForURL(
           (url) => url.pathname === "/settings/providers/xai",
         );
+        await page
+          .getByText(connectionImagesWords({ kind: "none" }), { exact: true })
+          .waitFor();
+        await expectSettled(() => page.getByRole("alert").count()).toBe(0);
+        await shoot(page, "settings-xai-reconnected", engine, "light", WIDE);
         // The model it named before, not xAI's usual one: an upgrade changes nothing it runs on.
         expect(server.connects).toEqual([
           { provider: "xai", login: "oauth", model: "grok-4.3" },

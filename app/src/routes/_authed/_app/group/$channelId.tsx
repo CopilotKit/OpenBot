@@ -20,7 +20,9 @@ import {
 } from "@/components/channels/conversation-files";
 import {
   ConversationGone,
+  ConversationHeld,
   type ConversationNotHere,
+  heldLooking,
   useConversationElsewhere,
 } from "@/components/channels/conversation-gone";
 import { GroupChat } from "@/components/channels/group-chat";
@@ -40,6 +42,7 @@ import {
 } from "@/components/main-chat/main-chat-heading";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
+import { GroupOptions } from "@/components/shared-conversation/group-options";
 import { PeopleLineOpener } from "@/components/shared-conversation/people-line-opener";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { ConversationAudience } from "@/lib/api/generated/model";
@@ -287,6 +290,10 @@ function GroupBody({
                 <HereNow channelId={channelId} enabled={shared} />
                 {filesButton}
                 <HeadSearchButton />
+                {/* Subthread options, last in the head as the design puts them (its `#chatMore`). */}
+                {redesign && inNewFrame && channel ? (
+                  <GroupOptions channel={channel} shared={shared} />
+                ) : null}
               </div>
             </>
           )}
@@ -296,8 +303,9 @@ function GroupBody({
           : agentIds.map((agentId) => (
               <BotPausedBanner agentId={agentId} key={agentId} />
             ))}
-        {notHere === "looking" ? null : notHere === "gone" ||
-          (offered && notHere === "unknown") ? (
+        {notHere === "looking" ? null : heldLooking(notHere) ? (
+          <ConversationHeld notHere={notHere} />
+        ) : notHere === "gone" || (offered && notHere === "unknown") ? (
           /*
            * TAKEN OUT, OPENED AGAIN. The server answers not found alike for a conversation the person
            * was taken out of and one that was deleted, and a reload no longer knows it was shared. To

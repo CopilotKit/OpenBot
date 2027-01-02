@@ -35,14 +35,14 @@ import {
   approvalAsk,
   approvalCaption,
   approvalCard,
-  approvalShareText,
-  isShare,
   approvalChange,
   approvalChoices,
   approvalDetails,
+  approvalShareText,
   approvalTitle,
   decisionDescription,
   decisionLabel,
+  isShare,
   offersStandingRule,
   ruleTitle,
   sharedApprovalChoices,
@@ -905,5 +905,63 @@ test("every kind of approval reads on the phone exactly as the web names it", ()
   for (const action of actions) {
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
     expect(approvalAsk(action)).not.toMatch(/handoff:|host-grant-|composio-/);
+  }
+});
+
+/**
+ * The line under an approval's title never says the title again, on the phone as on the web (the
+ * shared rule, shared/title-once.ts). FOUND IN THE END-TO-END TEST (1 Jan 2027): the stop-all card
+ * read "Stop 2 jobs in this conversation" over "Stop 2 jobs in this conversation. What each finished
+ * stays done". Two kinds, each with the summary the server writes for it, read by the card in a chat
+ * (`approvalCard`) and the card on Tasks and in Inbox (`approvalChange` with the action it heads).
+ */
+test("an approval's summary never says its title again, for every kind", () => {
+  const stopAll: ApprovalActionWords = {
+    botId: "bot-lead",
+    toolRef: "openbot-settings/stop_jobs",
+    scope: "openbot-settings",
+    args: { tasks: ["task-signup", "task-billing"] },
+    target: {
+      change: {
+        summary:
+          "Stop 2 jobs in this conversation. Work they already finished stays done",
+        changes: [
+          {
+            label: "Review the signup flow",
+            before: "Working",
+            after: "Stopped",
+          },
+        ],
+      },
+    },
+  };
+  const checksSetUp: ApprovalActionWords = {
+    botId: "bot-lead",
+    toolRef: "openbot-settings/manage_chief_of_staff",
+    scope: "openbot-settings",
+    args: { action: "set_up" },
+    target: {
+      change: {
+        summary:
+          "Set up your checks across Bots: a new Bot of yours that hears from 2 of your Bots and can ask each of them what they found.",
+        changes: [{ label: "How often", before: null, after: "Every hour" }],
+      },
+    },
+  };
+  const adds = new Map([
+    [stopAll, "Work they already finished stays done"],
+    [
+      checksSetUp,
+      "A new Bot of yours that hears from 2 of your Bots and can ask each of them what they found.",
+    ],
+  ]);
+  for (const [action, added] of adds) {
+    const title = approvalTitle(action, "Launch Lead");
+    expect(title).toContain(approvalAsk(action));
+    expect(approvalChange(action.target, action.toolRef, action)?.summary).toBe(
+      added,
+    );
+    // With nothing saying why, the chat card's caption is the summary: never the title again.
+    expect(approvalCard(action).caption).toBe(added);
   }
 });

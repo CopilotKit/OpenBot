@@ -129,6 +129,8 @@ const server = { tasks: new Map<string, WireTask>() };
 
 /** Every GET tasks/:id, by task. */
 let taskReads = new Map<string, number>();
+/** Every GET tasks, the task list. */
+let listReads = 0;
 const readsOf = (id: string) => taskReads.get(id) ?? 0;
 const allReads = () => [...taskReads.values()].reduce((sum, n) => sum + n, 0);
 
@@ -169,6 +171,7 @@ const serve = ((input: RequestInfo | URL) => {
   const path = new URL(String(input), "http://127.0.0.1:3010").pathname;
   const one = path.match(/\/tasks\/([^/]+)$/);
   if (one?.[1]) taskReads.set(one[1], readsOf(one[1]) + 1);
+  if (path === `${BASE}/tasks`) listReads += 1;
   return new Promise<Response>((resolve) =>
     setTimeout(() => resolve(answer(path)), ANSWER_MS),
   );
@@ -179,9 +182,24 @@ const globals = globalThis as unknown as Globals;
 let originalWebSocket: typeof WebSocket;
 let originalOrganization: string | undefined;
 let wasServer = true;
+let originalSetTimeout: typeof window.setTimeout;
+/** The socket's read after it opens (`readAgain`), held and run by the test, never in real time. */
+const readAgain: (() => void)[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://127.0.0.1:3010" });
+  originalSetTimeout = window.setTimeout;
+  window.setTimeout = ((
+    handler: TimerHandler,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (typeof handler === "function" && handler.name === "readAgain") {
+      readAgain.push(handler as () => void);
+      return 0;
+    }
+    return originalSetTimeout(handler, ms, ...rest);
+  }) as typeof window.setTimeout;
   originalWebSocket = globals.WebSocket;
   globals.WebSocket = ServerSocket;
   globalThis.fetch = serve;
@@ -218,6 +236,7 @@ afterAll(async () => {
     clearInterval: (id) => clearInterval(id as number),
   });
   environmentManager.setIsServer(() => wasServer);
+  window.setTimeout = originalSetTimeout;
   globalThis.fetch = originalFetch;
   globals.WebSocket = originalWebSocket;
   setCurrentOrganization(originalOrganization);
@@ -368,6 +387,15 @@ test("three short turns with the General Assistant read each task once, and the 
   await landed();
   // The conversation opens: each task it handed out is read once, however many parts draw it.
   expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
+  /*
+   * The socket's first opening reads again only the conversations and their lists asked before it was
+   * live (lib/live/resync.ts): never the task list, nor a card.
+   */
+  const listReadsBefore = listReads;
+  for (const run of readAgain.splice(0)) act(() => run());
+  await landed();
+  expect(listReads).toBe(listReadsBefore);
+  expect([readsOf("t1"), readsOf("t2"), readsOf("t3")]).toEqual([1, 1, 1]);
 
   await shortTurn("What's 17 times 23?", "391.");
   await shortTurn("Which day is 4 July?", "A Sunday.");
@@ -427,4 +455,5 @@ test("three short turns with the General Assistant read each task once, and the 
   // The new one: its first read, and once at each edge of its own turn.
   expect(readsOf("t4")).toBeLessThanOrEqual(3);
   expect(allReads()).toBeLessThanOrEqual(6);
+  expect(readAgain).toEqual([]);
 }, 30_000);

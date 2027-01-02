@@ -1,6 +1,7 @@
 import type { Message } from "@ag-ui/core";
 import type { AbstractAgent } from "@copilotkit/react-core/v2";
 import { CHECKS_SAID } from "@openbot/shared/coordinator";
+import { handBackWork } from "@openbot/shared/hand-back-words";
 import {
   type TranscriptHead,
   transcriptHead,
@@ -50,6 +51,9 @@ import {
 } from "@/lib/main-chat/unread-divider";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
+  jobAtWork,
+  jobEnded,
+  jobEndedLabel,
   jobKeepsItsBotDriving,
   jobUnderWay,
   stoppedByYou,
@@ -57,6 +61,7 @@ import {
 } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
 import { HandBackDialog } from "./hand-back-dialog";
+import type { JobEndedView } from "./job-ended";
 import { MainChatStack } from "./main-chat-stack";
 import { type ScopeBot, SendScopeLine } from "./send-scope-line";
 import { useHandBackBlockers } from "./use-hand-back-blockers";
@@ -123,6 +128,16 @@ export type MainChatView = {
    * own word, in place of "interrupted" (`JobStoppedByYou`).
    */
   jobStoppedByYou?: boolean;
+  /**
+   * This subthread's job is at work (`jobAtWork`): a step cut off at its very end is being carried
+   * on, after Hand back, an answer or an approval, and reads as under way, never "interrupted".
+   */
+  jobCarriesOn?: boolean;
+  /**
+   * How this subthread's job ended, once it has (`jobEnded`): its last line and where it stands,
+   * drawn at the end of the subthread (`JobEnded`). Absent while it is under way, and with no job.
+   */
+  jobEnded?: JobEndedView;
 };
 
 const OFF: MainChatView = {};
@@ -215,6 +230,9 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   }).data;
   const job = jobs?.live ?? null;
   const latestJob = jobs?.latest ?? null;
+  // How the subthread's job ended, by the one rule (`jobEnded`); nothing while it is under way.
+  const ended = jobEnded(latestJob);
+  const endedLabel = jobEndedLabel(latestJob);
   const queryClient = useQueryClient();
   const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
@@ -378,7 +396,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         {canHandBack(chat) ? (
           <HandBackDialog
             botName={lead.name}
-            work={title}
+            // The job's own name, else the subthread's, never the Bot's (`handBackWork`).
+            work={handBackWork(lead.name, latestJob?.title, title) ?? ""}
             computerStep={input.computerStep === true}
             blocked={handBack.blocked}
             conversationId={input.channel.id}
@@ -410,6 +429,20 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
      * id); closing the reply brings the bar back. Nothing else gets round the lock.
      */
     ...(stoppedByYou(latestJob ?? undefined) ? { jobStoppedByYou: true } : {}),
+    // While the person drives, a held step waits on them: carried on only once its Bot drives again.
+    ...(chat.driver === "bot" && jobAtWork(latestJob ?? undefined)
+      ? { jobCarriesOn: true }
+      : {}),
+    ...(ended && endedLabel && latestJob
+      ? {
+          jobEnded: {
+            end: ended,
+            label: endedLabel,
+            ending: latestJob.ending ?? null,
+            botId: latestJob.agentId,
+          },
+        }
+      : {}),
     ...(composerLocked(chat) &&
     jobKeepsItsBotDriving(latestJob) &&
     input.replying !== true
@@ -453,6 +486,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: handBackLabel,
+              // The + says so: "Attach a file or hand back to {Bot}", as the design's does.
+              named: true,
               icon: (
                 <BotOrb
                   finish={lead.finish}

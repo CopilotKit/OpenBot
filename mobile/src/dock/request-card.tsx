@@ -10,7 +10,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Popover, type PopoverTriggerRef } from "heroui-native/popover";
 import { useRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { BotRequest } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
 import {
@@ -297,48 +297,70 @@ export function RequestCard({
     request.kind === "approval" ? "mt-[7px] gap-[7px]" : "mt-3 gap-[5px]",
   );
 
+  const partsHere = answerHere && severalParts && parts;
+  const questionParts = partsHere ? (
+    <QuestionParts
+      parts={parts}
+      paint={paint}
+      disabled={busy}
+      onAnswered={(text) => send({ response: text })}
+      onTyping={onTyping}
+    />
+  ) : null;
+
+  /*
+   * A card taller than the dock's room keeps its answers in view: what it says (and a form of several
+   * questions, which is its own answer) scrolls in the room the dock gives it, and the answers below stay
+   * put, as the web app's dock pins them. A card that fits is drawn as before.
+   */
   return (
-    <View accessibilityLabel={request.subject} className="py-1">
-      <View className="mb-[9px] flex-row items-center gap-1.5">
-        <AccentIcon icon={requestMark(request)} color={paint.accent} />
-        <Text
-          numberOfLines={2}
-          tone="muted"
-          className="flex-1 font-medium text-[12.5px] leading-4"
-        >
-          {source}
-        </Text>
-      </View>
-      <Text
-        accessibilityRole="header"
-        className="font-semibold text-[15px] leading-[21px]"
+    <View accessibilityLabel={request.subject} className="shrink py-1">
+      <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        keyboardShouldPersistTaps="handled"
       >
-        {request.subject}
-      </Text>
-      {request.message ? (
-        <Text className="mt-1 text-[13.5px] leading-[19px]">
-          {request.message}
-        </Text>
-      ) : null}
-      {pausedLine ? (
-        <Text tone="muted" className="mt-1 text-[12px] leading-4">
-          {pausedLine}
-        </Text>
-      ) : null}
-      {card ? (
-        <View className="mt-2">
-          <ApprovalLines card={card} />
+        <View className="mb-[9px] flex-row items-center gap-1.5">
+          <AccentIcon icon={requestMark(request)} color={paint.accent} />
+          <Text
+            numberOfLines={2}
+            tone="muted"
+            className="flex-1 font-medium text-[12.5px] leading-4"
+          >
+            {source}
+          </Text>
         </View>
-      ) : null}
-      {/* Why it asks, as the design's `.decisionReason`: 13px on a 1.5 line, muted, 7px over and 4px under. */}
-      {reason ? (
         <Text
-          tone="muted"
-          className="mt-[7px] mb-1 text-[13px] leading-[19.5px]"
+          accessibilityRole="header"
+          className="font-semibold text-[15px] leading-[21px]"
         >
-          {reason}
+          {request.subject}
         </Text>
-      ) : null}
+        {request.message ? (
+          <Text className="mt-1 text-[13.5px] leading-[19px]">
+            {request.message}
+          </Text>
+        ) : null}
+        {pausedLine ? (
+          <Text tone="muted" className="mt-1 text-[12px] leading-4">
+            {pausedLine}
+          </Text>
+        ) : null}
+        {card ? (
+          <View className="mt-2">
+            <ApprovalLines card={card} />
+          </View>
+        ) : null}
+        {/* Why it asks, as the design's `.decisionReason`: 13px on a 1.5 line, muted, 7px over and 4px under. */}
+        {reason ? (
+          <Text
+            tone="muted"
+            className="mt-[7px] mb-1 text-[13px] leading-[19.5px]"
+          >
+            {reason}
+          </Text>
+        ) : null}
+        {questionParts}
+      </ScrollView>
 
       {request.answeredIn === "conversation" ? (
         <View className={choicesClass}>
@@ -348,15 +370,7 @@ export function RequestCard({
             onPress={() => onOpenConversation(request)}
           />
         </View>
-      ) : answerHere && severalParts && parts ? (
-        <QuestionParts
-          parts={parts}
-          paint={paint}
-          disabled={busy}
-          onAnswered={(text) => send({ response: text })}
-          onTyping={onTyping}
-        />
-      ) : answerHere && request.kind === "approval" ? (
+      ) : partsHere ? null : answerHere && request.kind === "approval" ? (
         <View className={choicesClass} accessibilityRole="radiogroup">
           {decisions.primary ? (
             <Pressable

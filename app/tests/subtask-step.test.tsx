@@ -233,7 +233,7 @@ test("a subtask that answered without calling a tool says it answered directly, 
     const line = within(
       (await view.findByText("Subtask")).closest("summary") as HTMLElement,
     );
-    expect(line.getByText("Answered directly")).toBeTruthy();
+    expect(await line.findByText("Answered directly")).toBeTruthy();
     expect(view.queryByText(/\b0 steps\b/)).toBeNull();
     cleanup();
   }

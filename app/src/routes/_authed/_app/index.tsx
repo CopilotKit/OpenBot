@@ -1,4 +1,5 @@
 import {
+  isCancelledError,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -577,6 +578,11 @@ function RouteComponent() {
         );
         if (starter) spendDraftPicks(draftKey);
       } catch (caught) {
+        // A different visit owns the screen. Leave the submitted draft with its own box.
+        if (isCancelledError(caught)) {
+          if (!starter && !firstTaskRun) throw caught;
+          return;
+        }
         const failure = failureOf(
           caught,
           starter
@@ -699,7 +705,7 @@ function RouteComponent() {
        */}
       <div
         className={cn(
-          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pt-24",
+          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 phone:px-[16px] pt-24",
           // In the new design only the lockup stands above the box, so the box sits just below the
           // middle, as the design's Home has it.
           main.on ? "pb-24" : "pb-51",

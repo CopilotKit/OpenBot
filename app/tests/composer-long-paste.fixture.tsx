@@ -23,6 +23,7 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { EscalationTool } from "@/lib/copilot/escalation-tool";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -155,6 +156,8 @@ if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
+        {/* Draw ask_person with the same file request card as the app's provider. */}
+        <EscalationTool />
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>

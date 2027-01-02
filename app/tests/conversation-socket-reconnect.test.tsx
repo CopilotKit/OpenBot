@@ -12,14 +12,15 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
-  RECOVERY_READ_SPREAD_MS,
   reconnectDelayMs,
   useChannelEvents,
 } from "@/lib/channels/use-channel-events";
 import { groupKeys } from "@/lib/groups";
 import { type Hint, onHint } from "@/lib/live/hinted";
+import { RESYNC_SPREAD_MS } from "@/lib/live/resync";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -118,6 +119,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  reading = true;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -128,9 +130,29 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/**
+ * Whether the tabs read their conversations yet. Held back until their sockets are live, the first
+ * opening reads nothing again (`lib/live/resync.ts`), so what is measured is the reconnect alone.
+ */
+let reading = true;
+const readingListeners = new Set<() => void>();
+const onReading = (listener: () => void) => {
+  readingListeners.add(listener);
+  return () => {
+    readingListeners.delete(listener);
+  };
+};
+function startReading() {
+  reading = true;
+  act(() => {
+    for (const listener of readingListeners) listener();
+  });
+}
+
 function Tab() {
   useChannelEvents();
-  useInfiniteQuery(channelListQueryOptions());
+  const on = useSyncExternalStore(onReading, () => reading);
+  useInfiniteQuery({ ...channelListQueryOptions(), enabled: on });
   return null;
 }
 
@@ -147,6 +169,7 @@ function busiestSlot(values: number[], width: number): number {
 test("after a deploy, the tabs it dropped reconnect and read their conversations spread over time, not all at once", async () => {
   ServerSocket.opened = [];
   listReads = 0;
+  reading = false;
   const clients = Array.from(
     { length: TABS },
     () =>
@@ -175,9 +198,12 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
   act(() => {
     for (const socket of first) socket.onopen?.(new Event("open"));
   });
-  // Each tab reads as it loads, and again as its socket first opens, at once.
-  await waitFor(() => expect(listReads).toBe(TABS * 2));
+  // Each tab reads as it loads, once its socket is live, and not again for its first opening.
+  startReading();
+  await waitFor(() => expect(listReads).toBe(TABS));
   await act(settleReactWork);
+  expect(listReads).toBe(TABS);
+  expect(waits.filter((wait) => wait.name === "readAgain")).toEqual([]);
 
   // The deploy: every socket closes in the same moment.
   waits = [];
@@ -212,12 +238,12 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
     .filter((wait) => wait.name === "readAgain")
     .map((wait) => wait.ms);
   expect(reads).toHaveLength(TABS);
-  expect(Math.max(...reads)).toBeLessThanOrEqual(RECOVERY_READ_SPREAD_MS);
+  expect(Math.max(...reads)).toBeLessThanOrEqual(RESYNC_SPREAD_MS);
   expect(busiestSlot(reads, 200)).toBeLessThan(0.25);
 
   // And each one does read again, within the spread: nothing missed while it was down stays missed.
   await waitFor(() => expect(listReads).toBe(readsBefore + TABS), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
 }, 10_000);
 
@@ -269,7 +295,7 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
   act(() => second.onopen?.(new Event("open")));
   expect(heard).toHaveLength(0);
   await waitFor(() => expect(heard).toHaveLength(1), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
   missed(heard[0]);
 
@@ -281,7 +307,7 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
   );
   expect(heard).toHaveLength(1);
   await waitFor(() => expect(heard).toHaveLength(2), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
   missed(heard[1]);
   stop();
@@ -328,7 +354,7 @@ test("a reconnect reads an open shared transcript again, within the spread", asy
     (ServerSocket.opened[1] as ServerSocket).onopen?.(new Event("open")),
   );
   await waitFor(() => expect(transcript()).toBe(true), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
 }, 10_000);
 

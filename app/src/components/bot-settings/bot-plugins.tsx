@@ -8,15 +8,15 @@ import {
   yourConnectorRows,
   yoursSaid,
 } from "@/components/bot-profile/access";
-import { IconApps, IconChevronRight } from "@/components/icons";
+import { IconApps } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { RowArrow, RowArrowLink } from "@/components/layout/row-arrow";
 import { AppAccessAction } from "@/components/plugins/app-access-action";
 import { ConnectorTile } from "@/components/plugins/connector-tile";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -433,14 +433,11 @@ function SwitchRow({
           onPress={onPress}
           onRefused={onRefused}
         />
-        <Button
-          aria-label={`Open ${name}`}
-          render={<Link {...connectorLink(row.key)} onClick={onFollow} />}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
-        </Button>
+        <RowArrowLink
+          label={`Open ${name}`}
+          link={connectorLink(row.key)}
+          onClick={onFollow}
+        />
       </ItemActions>
     </Item>
   );
@@ -478,7 +475,7 @@ function ConnectorRow({
         <ItemDescription>{detail}</ItemDescription>
       </ItemContent>
       <ItemActions>
-        <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
+        <RowArrow />
       </ItemActions>
     </Item>
   );

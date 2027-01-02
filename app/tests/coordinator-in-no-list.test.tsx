@@ -576,6 +576,43 @@ test("a finding the coordinator raised never says Chief of Staff, even while its
   }
 });
 
+/*
+ * The list leaves the coordinator's Bot out, never the person's work: a routine that Bot runs is
+ * listed in Routines for all Bots, in a group from "Checks across Bots" that opens no Bot, beside the
+ * person's own Bots' groups, each opening its Bot's Routines (post-ready check on staging 342: a
+ * hidden owner's routines were listed nowhere).
+ */
+test("Routines for all Bots lists the coordinator's routine, from Checks across Bots", async () => {
+  drawAt("/", () => (
+    <Shell>
+      <AllRoutinesView chat={null} />
+    </Shell>
+  ));
+  const group = (name: string) =>
+    [...document.body.querySelectorAll("section.plan-group")].find(
+      (one) =>
+        one.querySelector(".plan-group-name")?.textContent?.trim() === name,
+    );
+  await waitFor(
+    () => {
+      expect(group("Sales")).toBeDefined();
+      expect(group("Checks across Bots")).toBeDefined();
+    },
+    { timeout: 4000 },
+  );
+  await settleReactWork();
+  const checks = group("Checks across Bots") as HTMLElement;
+  expect(checks.textContent).toContain("Morning review across Bots");
+  // Its head is no control: the coordinator has no Bot to open. Each row opens its own view.
+  expect(checks.querySelector(".plan-group-head")?.tagName).toBe("DIV");
+  expect(group("Sales")?.querySelector(".plan-group-head")?.tagName).toBe(
+    "BUTTON",
+  );
+  expect(document.body.textContent ?? "").not.toContain("Chief of Staff");
+  // The box's examples are only for a person with nothing to list.
+  expect(document.body.querySelector(".plan-empty")).toBeNull();
+});
+
 /**
  * The files of the new design that draw the person's Bots or conversations, each reading the one
  * rule (lib/chief-of-staff/coordinator.ts, on shared/coordinator.ts) directly or through the hook

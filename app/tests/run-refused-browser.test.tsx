@@ -61,7 +61,7 @@ const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 const ASKED = "Summarise last week's customer meetings for Nicky.";
 
 const UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+  "Couldn't reach OpenBot, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
 const MODEL_NOT_ALLOWED =
   "This Bot uses openai/gpt-6.1-terra, which isn't an allowed model. Ask an admin to allow it.";
 
@@ -439,7 +439,7 @@ describe.skipIf(!asked)("a first message the backend refuses", () => {
               if (kind !== "no-answer") {
                 expect(runs).toBe(1);
                 await expectSettled(() =>
-                  page.getByText(/couldn't reach|quit and reopen/).count(),
+                  page.getByText(/couldn't reach|quit and reopen/i).count(),
                 ).toBe(0);
               }
               // Nothing of the raw body reaches the person.

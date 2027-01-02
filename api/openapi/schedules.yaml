@@ -3293,6 +3293,17 @@ components:
             schedule, not every `intervalMinutes`, and `nextRunAt` is the
             Chief of Staff's next run. False, or absent from a server that
             predates it, when it keeps its own schedule.
+        pause:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInPause"
+            - type: "null"
+          description: >-
+            Its Bot's check-ins are paused for the caller because nothing it
+            raised got an answer for 14 days, or null while they aren't.
+            While paused it doesn't run and `nextRunAt` is not a time it will
+            run; turning it back on (deleteCheckInPause) runs it once at its
+            next pass, then on its interval. Absent from a server that
+            predates it.
         nextRunAt:
           type: string
           format: date-time
