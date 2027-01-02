@@ -403,6 +403,20 @@ export const ProblemCategory = {
 export type ProblemProblemsItem = { [key: string]: unknown };
 
 /**
+ * What the request asks. question: the Bot asks something the person answers in words, or by picking one of its options, or by filling in what its responseSchema describes. approval: the Bot asks before it does something, and the person allows it or denies it. run_limit: a run nobody was watching reached its step or spending limit and asks whether to keep going. A client reads a kind it doesn't know as other, shows its subject, and offers to open its conversation.
+ */
+export type BotRequestKind = string;
+
+/**
+ * The message only agreed ("yes", "ok", "go ahead", alone or with "please" or "thanks") while a request waits on the caller in this conversation, so it was held: not posted, no run started, and no request answered or closed. Only the request's own controls answer it: the app brings its card forward and keeps the words in the box. queued is false and there is no id. Sent only to a request whose OpenBot-Capabilities header names request-held; any other is sent as before.
+ */
+export interface SendHeldFor {
+  /** The request the message was held for, as listRequests and getRequest name it: the caller's newest in this conversation they didn't save for later, else their newest. */
+  requestId: string;
+  kind: BotRequestKind;
+}
+
+/**
  * RFC 9457 problem details, in the shape CopilotKit Intelligence's v2 API uses. status equals the HTTP status; code and type name the same stable error. detail is the sentence a person reads.
  */
 export interface Problem {
@@ -451,6 +465,8 @@ export interface Problem {
    * @nullable
    */
   addSeatUrl?: string | null;
+  /** On REQUEST_WAITING, the request a message that only agrees was held for, as sendConversationMessage's heldFor names it. Not requestId, which is this request's own. */
+  heldFor?: SendHeldFor;
 }
 
 /**

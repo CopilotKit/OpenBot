@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -17,7 +18,7 @@ const invokeCalls: { command: string; args: unknown }[] = [];
  */
 let listensAsked = 0;
 let channelsMade = 0;
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return invokeHandler(command, args);
@@ -28,7 +29,7 @@ mock.module("@tauri-apps/api/core", () => ({
     }
   },
 }));
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async () => {
     listensAsked += 1;
     return () => {};

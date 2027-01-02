@@ -7,15 +7,20 @@ import {
   test,
 } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { renewalDeps, takePendingWrite } from "@/lib/auth/renewal";
+import {
+  onRenewalNeedsClick,
+  renewalDeps,
+  settleRenewal,
+  takePendingWrite,
+} from "@/lib/auth/renewal";
 import { replayPendingWrite } from "@/lib/auth/renewal-replay";
 import { ClientError, client, clientRequest } from "@/lib/client";
 
 /**
  * EVERY WRITE A RENEWAL INTERRUPTS IS SENT AGAIN, WHATEVER ITS BODY. A hosted OpenBot refuses an
  * admin's write with 401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED` when the proof from OpenBot by CopilotKit
- * ran out, before doing any of it. The page goes through the hosted sign-in and back, and sends the
- * write again, once, exactly as it was: the same address, method and body, and the same
+ * ran out, before doing any of it. Where the page itself goes through the hosted sign-in and back
+ * (its window blocked, lib/auth/renewal.ts), it sends the write again, once, exactly as it was: the same address, method and body, and the same
  * Idempotency-Key, so the server answers a second sending as a repeat. A write that had no key is
  * given one before it is kept.
  *
@@ -94,10 +99,15 @@ beforeAll(() => {
       location: { href: `http://127.0.0.1:${openbot.port}/settings` },
     };
 });
+let stopHearing: () => void = () => undefined;
 beforeEach(() => {
   proofValid = false;
   received = [];
   kept = new Map();
+  // The offer in place, left for the round trip: the write waiting on it fails, and is kept.
+  stopHearing = onRenewalNeedsClick(() => {
+    setTimeout(() => settleRenewal(false), 0);
+  });
   renewalDeps.navigate = () => undefined;
   renewalDeps.now = () => 1_800_000_000_000;
   renewalDeps.storage = () =>
@@ -108,6 +118,7 @@ beforeEach(() => {
     }) as unknown as Storage;
 });
 afterEach(() => {
+  stopHearing();
   Object.assign(renewalDeps, originalDeps);
 });
 afterAll(() => {

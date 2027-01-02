@@ -3,7 +3,9 @@ import { formatDate, formatTime } from "@openbot/shared/time-text";
 import type {
   BotAuditEntry,
   BotRunTrace,
+  BotRunTraceConversationRun,
   BotRunTraceStep,
+  BotRunTraceTokens,
 } from "@/lib/api/generated/model";
 import { subjectWords } from "@/lib/bot-admin/viewer-words";
 import { count, usd } from "@/lib/bot-usage/words";
@@ -157,6 +159,75 @@ export function stepWords(step: BotRunTraceStep): string {
   if (step.kind === "reply")
     return step.status === "failed" ? "The run failed." : "Answered.";
   return "";
+}
+
+/**
+ * Why a model call's prompt cache held or started over, from where its prompt first changed against
+ * the conversation's previous call. Empty for the first call, and where it couldn't be told.
+ */
+export function prefixChangeWords(change: string | null | undefined): string {
+  switch (change) {
+    case null:
+    case undefined:
+      return "";
+    case "none":
+      return "Prompt kept, only added to";
+    case "model":
+      return "Model changed";
+    case "tools":
+      return "Tools changed";
+    case "system":
+      return "System prompt changed";
+    case "params":
+      return "Call settings changed";
+    case "messages":
+      return "Earlier messages changed, as when compacted";
+    default:
+      return "Prompt changed";
+  }
+}
+
+/** A model call's whole input: what was read from the cache, written to it, and neither. */
+function wholeInput(tokens: BotRunTraceTokens): number {
+  return (
+    (tokens.input ?? 0) + (tokens.cacheRead ?? 0) + (tokens.cacheWrite ?? 0)
+  );
+}
+
+/**
+ * The share of a model call's input read from the prompt cache, 0 to 1, or null where the call
+ * reported no input.
+ */
+export function cacheReadShare(tokens: BotRunTraceTokens): number | null {
+  const whole = wholeInput(tokens);
+  return whole > 0 ? (tokens.cacheRead ?? 0) / whole : null;
+}
+
+/** "72% read from cache", or empty where it can't be told. */
+export function cacheShareWords(tokens: BotRunTraceTokens): string {
+  const share = cacheReadShare(tokens);
+  return share === null ? "" : `${Math.round(share * 100)}% read from cache`;
+}
+
+/** A model call's four counts, as its cache card lists them. A count not reported is a dash. */
+export function cacheFigures(
+  tokens: BotRunTraceTokens,
+): { label: string; value: string }[] {
+  const figure = (value: number | null) =>
+    value === null ? "—" : count(value);
+  return [
+    { label: "Cache read", value: figure(tokens.cacheRead) },
+    { label: "Cache write", value: figure(tokens.cacheWrite) },
+    { label: "Input", value: figure(tokens.input) },
+    { label: "Output", value: figure(tokens.output) },
+  ];
+}
+
+/** "Run 2 of 5" over a trace that is one of its conversation's runs. */
+export function conversationRunWords(
+  run: Pick<BotRunTraceConversationRun, "number" | "of">,
+): string {
+  return `Run ${count(run.number)} of ${count(run.of)}`;
 }
 
 /** A step's input or output as the panel shows it: its JSON, or a dash when there is none. */

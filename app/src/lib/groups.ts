@@ -47,6 +47,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid } from "@/lib/load-failure";
+import { HeldForRequestError, heldForSent } from "@/lib/requests/held-for";
 import {
   type MembershipEvent,
   membershipEventOf,
@@ -705,7 +706,7 @@ export function sendGroupMessageMutationOptions(
     }) => {
       const attachmentIds = input.files?.map((file) => file.attachmentId);
       const carried = attachmentIds?.length ? { attachmentIds } : {};
-      await sendConversationMessage(
+      const sent = await sendConversationMessage(
         organizationId(),
         channelId,
         input.agentIds && input.agentIds.length > 0
@@ -730,6 +731,12 @@ export function sendGroupMessageMutationOptions(
           headers: drawnCardsHeaders(queryClient),
         },
       );
+      /*
+       * Held for a request waiting on the person (lib/requests/held-for.ts): not posted, so it is
+       * taken off again below and its words go back in the box, while the request comes forward.
+       */
+      const held = heldForSent(sent);
+      if (held) throw new HeldForRequestError(held);
     },
     /*
      * THE MESSAGE IS IN THE TRANSCRIPT FROM THE MOMENT IT IS SENT, as Claude and ChatGPT draw a sent

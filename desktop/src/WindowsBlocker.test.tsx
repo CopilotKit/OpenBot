@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   act,
@@ -15,11 +7,12 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
+import { mockModuleForThisFile } from "./moduleMock";
 
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 let answer: (command: string) => Promise<unknown> = async () => null;
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return answer(command);

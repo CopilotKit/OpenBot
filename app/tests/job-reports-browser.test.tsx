@@ -247,17 +247,13 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
             );
           }
 
-          // A Stop's receipt and its outcome, each a reply with the Stop mark.
+          // A Stop is one reply with the Stop mark: its outcome, in place of its receipt.
           const received = report(page, STOPPED.id, "stop-received");
           const outcome = report(page, STOPPED.id, "stop");
-          await received.scrollIntoViewIfNeeded();
+          await outcome.scrollIntoViewIfNeeded();
           await page.mouse.move(0, 0);
           // at once: the history is fixed and every job was read before `open` returned.
-          expect(
-            await received
-              .locator("[data-slot=stop-receipt]")
-              .getAttribute("data-state"),
-          ).toBe("received");
+          expect(await received.count()).toBe(0);
           // at once: as above.
           expect(
             await outcome

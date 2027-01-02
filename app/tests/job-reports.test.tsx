@@ -24,6 +24,10 @@ import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import {
+  shapedReportOnce,
+  taskReportMessageId,
+} from "@openbot/shared/orchestration";
 import { REPLY_TOOLS_SHOWN } from "@/components/channels/message-tools";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OrchestrationTools } from "@/lib/copilot/orchestration-tools";
@@ -42,11 +46,14 @@ import {
   CORRECTED_WORDS,
   DONE,
   FAILED,
+  handedOut,
   history,
+  type Job,
   JOBS,
   OUTCOME_ID,
   OUTCOME_WORDS,
   PARTIAL,
+  RECEIVED_WORDS,
   STOPPED,
 } from "./job-reports.data";
 import { settleReactWork } from "./settle-react-work";
@@ -58,8 +65,8 @@ import { settleReactWork } from "./settle-react-work";
  * with the finished job's Inspect work among the reply's tools (the design's quiet Subthread action),
  * shown as the other tools are: under the pointer, for the keyboard, after a tap. Once the job
  * succeeded its link under the Bot's acknowledgement goes ("After success remove the persistent work
- * link"); it stays while the job failed or was stopped. A Stop is two replies, its receipt and then
- * what stopped, each drawn as the Stop receipt; a result with work held back is marked partial.
+ * link"); it stays while the job failed or was stopped. A Stop is one reply drawn as the Stop receipt:
+ * its receipt until what stopped is said, then only that; a result with work held back is marked partial.
  * Everything is read from the message and the job's record, so a fresh draw from history (a reload)
  * draws the same, and a Stop's outcome corrected in place redraws.
  *
@@ -197,16 +204,7 @@ const EXPECTED = {
       href: `/channel/${FAILED.thread}`,
       first: true,
     },
-    {
-      task: STOPPED.id,
-      kind: "failed",
-      shape: "stop-received",
-      inBubble: true,
-      receipt: "received",
-      inspect: `Subthread: Inspect work: ${STOPPED.title}`,
-      href: `/channel/${STOPPED.thread}`,
-      first: true,
-    },
+    // A Stop is one reply: its outcome, in place of its receipt.
     {
       task: STOPPED.id,
       kind: "failed",
@@ -308,19 +306,78 @@ describe("a job's report in the new design", () => {
     TEST_MS,
   );
 
+  /*
+   * A STOP IS ONE MESSAGE (the design's R12 and R88). Its receipt is drawn at once, and once the
+   * outcome is said it takes the receipt's place: one reply for the job's Stop, live and on a reload.
+   * Until 1 Jan 2027 the two were drawn one under the other.
+   */
   test(
-    "the Stop receipt is named by its job, in both its states",
+    "a Stop is one reply named by its job: its receipt until the outcome lands, then only the outcome",
     async () => {
-      const { view } = draw(history());
-      await settled();
+      const { view, update } = draw(history(null));
+      const received = await view.findAllByRole("group", {
+        name: STOPPED.title,
+      });
+      expect(
+        received.map((receipt) => receipt.getAttribute("data-state")),
+      ).toEqual(["received"]);
+      expect(view.getByText(RECEIVED_WORDS)).not.toBeNull();
+
+      update(history());
+      await view.findByText(OUTCOME_WORDS);
       const receipts = await view.findAllByRole("group", {
         name: STOPPED.title,
       });
       expect(
         receipts.map((receipt) => receipt.getAttribute("data-state")),
-      ).toEqual(["received", "outcome"]);
+      ).toEqual(["outcome"]);
+      expect(view.queryByText(RECEIVED_WORDS)).toBeNull();
       for (const receipt of receipts)
         expect(receipt.querySelector("[data-slot=stop-mark]")).not.toBeNull();
+    },
+    TEST_MS,
+  );
+
+  test(
+    "two jobs stopped together stay two replies: each receipt gives way only to its own job's outcome, with one Inspect work each",
+    async () => {
+      const stopped = (job: Job, shape: "stop-received" | "stop") =>
+        taskReportMessageId(
+          "failed",
+          job.id,
+          shapedReportOnce(shape, `${job.id}-s1`),
+        );
+      const { view } = draw([
+        ...handedOut(STOPPED, "Send the weekly digest."),
+        ...handedOut(FAILED, "Review the billing pull requests."),
+        {
+          id: stopped(STOPPED, "stop-received"),
+          role: "assistant",
+          content: RECEIVED_WORDS,
+        },
+        {
+          id: stopped(FAILED, "stop-received"),
+          role: "assistant",
+          content: RECEIVED_WORDS,
+        },
+        {
+          id: stopped(STOPPED, "stop"),
+          role: "assistant",
+          content: OUTCOME_WORDS,
+        },
+      ]);
+      const states = async (job: Job) =>
+        (await view.findAllByRole("group", { name: job.title })).map(
+          (receipt) => receipt.getAttribute("data-state"),
+        );
+      expect(await states(STOPPED)).toEqual(["outcome"]);
+      expect(await states(FAILED)).toEqual(["received"]);
+      for (const job of [STOPPED, FAILED])
+        expect(
+          await view.findAllByRole("link", {
+            name: `Subthread: Inspect work: ${job.title}`,
+          }),
+        ).toHaveLength(1);
     },
     TEST_MS,
   );

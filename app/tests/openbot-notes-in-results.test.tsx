@@ -73,6 +73,7 @@ import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
 import { ADDED_RESULT } from "./settings-tool-cards-shared-conversations.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
+import { STOP_JOBS_CALLS } from "./settings-tool-cards-stop-jobs.calls";
 import { SUPPORT_CALLS } from "./settings-tool-cards-support.calls";
 import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -715,6 +716,7 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...GOAL_TRIGGER_CALLS,
     ...BOT_ADMIN_INSTRUCTIONS_CALLS,
     ...SUPPORT_CALLS,
+    ...STOP_JOBS_CALLS,
     ...LICENCE_CALLS.filter(
       (call) => call.result && !call.result.startsWith("Refused"),
     ).map((call) => ({ ...call, state: "done" })),

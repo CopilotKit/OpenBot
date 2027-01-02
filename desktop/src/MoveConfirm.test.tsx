@@ -3,12 +3,13 @@
  * in both moves. The shell's commands are the stand-in, answered as `desktop_move` and
  * `desktop_scv1_move` answer them; the screens are the real ones.
  */
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -16,7 +17,7 @@ afterAll(() => GlobalRegistrator.unregister());
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 let invokeHandler: Invoke = async () => null;
 const invokeCalls: { command: string; args?: unknown }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     // The move's status, unless a test says otherwise: counted, with nothing that never arrived.
@@ -28,10 +29,10 @@ mock.module("@tauri-apps/api/core", () => ({
     return invokeHandler(command, args);
   },
 }));
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async () => () => {},
 }));
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   ButtonMark: () => null,
   MarkImage: ({ name }: { name: string }) => <span>{name}</span>,

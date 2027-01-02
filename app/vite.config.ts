@@ -320,6 +320,9 @@ function isViteHelper(id: string): boolean {
  */
 const TRUSTED_TYPES_CHUNK = "trusted-types";
 
+/** Home's route, under src/routes: the first screen of a signed-in person. */
+const HOME_ROUTE = "_authed/_app/index.tsx";
+
 export function selectOpenBotManualChunk(
   id: string,
   meta?: {
@@ -350,6 +353,14 @@ export function selectOpenBotManualChunk(
   }
   if (routePath.startsWith("_authed/settings/")) {
     return "route-settings";
+  }
+  /*
+   * Home, the page a signed-in person lands on, goes with the first screen (`signedInFrameChunk`). In
+   * the secondary pages' chunk it loaded every one of them with it (Artifacts, Inbox, Bot admin, the
+   * Chief of Staff's settings...), 394 scripts and 3.4 MB before its first screen, where it draws none.
+   */
+  if (routePath === HOME_ROUTE) {
+    return undefined;
   }
   if (
     routePath.startsWith("_authed/_app/") ||
@@ -450,6 +461,75 @@ export function startChunk(id: string, graph: ModuleGraph): string | null {
  * draw). app/tests/trusted-types-build.test.ts and app/tests/older-safari-build.test.ts hold the built
  * app to all of this.
  */
+/**
+ * The routes of a signed-in person's first screen: the signed-in check and the app's frame, which
+ * every signed-in page draws inside, and the pages a person lands on, Home and a conversation.
+ */
+const SIGNED_IN_FRAME = [
+  "_authed.tsx",
+  "_authed/_app.tsx",
+  HOME_ROUTE,
+  "_authed/_app/channel/$channelId.tsx",
+  "_authed/_app/channel/new.tsx",
+].map(
+  (route) =>
+    `${normalizePath(path.resolve(import.meta.dirname, "src/routes", route))}?tsr-split=component`,
+);
+
+/** The first screen's modules, worked out once for each split. */
+const frameOf = new WeakMap<
+  object,
+  { own: Set<string>; otherEver: Set<string> }
+>();
+
+/*
+ * A SIGNED-IN PERSON'S FIRST SCREEN ARRIVES IN A FEW SCRIPTS, NOT HUNDREDS. Left to itself Rolldown
+ * gives every set of routes that share a module a chunk of its own, however small, and a page loads
+ * each as a request before it draws: on the 1.5 branch Home loaded 412 scripts before its first screen
+ * (321 of what its route added under 10 KB) and a conversation 279, where production loads about ten
+ * (staging: 1 to 1.4 s to first paint, production 0.2 to 0.3 s). Rolldown's documented way to say
+ * which modules share a chunk is a group whose `name` function names it
+ * (https://rolldown.rs/reference/OutputOptions.codeSplitting, read 1 Jan 2027), the way `startChunk`
+ * does for the app's start. So what the first screen's routes import (SIGNED_IN_FRAME) is one chunk,
+ * `signed-in-frame`, and what of it the print page may also load later is one more,
+ * `signed-in-frame-shared`. Every signed-in page draws inside the frame, so every one of them loads
+ * the first chunk anyway; a page other than Home and a conversation adds only its own part.
+ *
+ * Neither can make a cycle. What the first screen imports is in the first chunk or the app's start;
+ * what the print page may load later imports only what the print page may load, so the second chunk
+ * never imports the first, and no chunk the first imports imports it back. Rolldown's `inlineChunks`
+ * (https://rolldown.rs/in-depth/inline-chunks) saves requests too, but it turns on
+ * `strictExecutionOrder`, which made the Trusted Types chunk import Rolldown's runtime and run after
+ * the app's: the one chunk that must run first and import nothing (app/src/lib/trusted-types.ts).
+ * app/tests/first-screen-requests.test.ts holds the count.
+ */
+export function signedInFrameChunk(
+  id: string,
+  graph: ModuleGraph,
+): string | null {
+  const appPage = graph.getModuleInfo(normalizePath(buildPages.main));
+  if (!appPage) return null;
+  let frame = frameOf.get(appPage);
+  if (!frame) {
+    const others = Object.entries(buildPages)
+      .filter(([name]) => name !== "main")
+      .map(([, page]) => page);
+    // What the app's start holds is its start's chunks' (`startChunk` comes first); a module the start
+    // reaches only through a library's index that re-exports it, and never uses, is not, and comes here.
+    frame = {
+      own: new Set(
+        SIGNED_IN_FRAME.flatMap((route) => [...modulesOf(graph, route)]),
+      ),
+      otherEver: new Set(
+        others.flatMap((page) => [...modulesOf(graph, page, true)]),
+      ),
+    };
+    frameOf.set(appPage, frame);
+  }
+  if (!frame.own.has(id)) return null;
+  return frame.otherEver.has(id) ? "signed-in-frame-shared" : "signed-in-frame";
+}
+
 export const routeBuildOutputOptions = {
   codeSplitting: {
     includeDependenciesRecursively: false,
@@ -464,6 +544,11 @@ export const routeBuildOutputOptions = {
         name: startChunk,
         tags: ["$initial" as const],
         priority: 1,
+      },
+      {
+        debugName: "the signed-in frame",
+        name: signedInFrameChunk,
+        priority: 0,
       },
     ],
   },

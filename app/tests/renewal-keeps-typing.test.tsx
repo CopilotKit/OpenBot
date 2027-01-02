@@ -19,14 +19,15 @@ import { RenewalNotices } from "@/components/auth/renewal-notices";
 import { Input } from "@/components/ui/input";
 import { Toaster } from "@/components/ui/toast";
 import { KEPT_TYPING } from "@/lib/auth/kept-typing";
-import { RENEWED_MARKER, renewalDeps } from "@/lib/auth/renewal";
+import { RENEWED_MARKER, renewalDeps, settleRenewal } from "@/lib/auth/renewal";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { inviteToOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A HOSTED SIGN-IN RENEWAL KEEPS WHAT THE PERSON TYPED. The round trip leaves the page and opens it
- * again from nothing, so text typed into its fields and not saved was gone. Now it is kept for the
+ * A HOSTED SIGN-IN RENEWAL KEEPS WHAT THE PERSON TYPED. The page stays and renews in a window of
+ * its own; where that window is blocked, the round trip leaves the page and opens it again from
+ * nothing, so text typed into its fields and not saved was gone. Now it is kept for the
  * trip and put back into the same fields, as WCAG 2.2.5 (Re-authenticating) asks. Not kept: a
  * password, a field nobody typed into, and what the refused write itself carries, which is sent again
  * on its own and would otherwise come back typed after it was saved.
@@ -77,6 +78,9 @@ beforeEach(() => {
   proofValid = false;
   invitations = [];
   renewalDeps.navigate = (address) => sentTo.push(address);
+  // A browser tab whose pop-ups are blocked: the renewal's own window doesn't open.
+  renewalDeps.openWindow = () => null;
+  renewalDeps.inWindow = () => false;
   renewalDeps.now = () => 1_800_000_000_000;
   renewalDeps.storage = () =>
     ({
@@ -119,6 +123,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  // The invitation left waiting when the page "left" for the round trip is not the next test's.
+  settleRenewal(false);
   await settleReactWork();
   globalThis.fetch = originalFetch;
   Object.assign(renewalDeps, originalDeps);
@@ -174,6 +180,20 @@ const screen = () =>
 
 const textIn = (element: HTMLElement) => (element as HTMLInputElement).value;
 
+/**
+ * The page stays and asks in place; with its window blocked, Continue takes the page itself through
+ * the sign-in and back (lib/auth/renewal.ts), which is the trip typing is kept for.
+ */
+async function leaveForTheRoundTrip(view: ReturnType<typeof screen>) {
+  expect(sentTo).toEqual([]);
+  const button = await view.findByRole("button", {
+    name: "Continue",
+    hidden: true,
+  });
+  await userEvent.setup({ document, delay: null }).click(button);
+  await waitFor(() => expect(sentTo).toHaveLength(1));
+}
+
 test("what was typed and not saved is back in its fields after the round trip, and nothing else is", async () => {
   const before = screen();
   const user = userEvent.setup({ document, delay: null });
@@ -184,7 +204,7 @@ test("what was typed and not saved is back in its fields after the round trip, a
   await act(async () => {
     await user.click(before.getByRole("button", { name: "Invite" }));
   });
-  await waitFor(() => expect(sentTo).toHaveLength(1));
+  await leaveForTheRoundTrip(before);
   // A password is never written anywhere, not even for the trip.
   expect([...kept.values()].join("")).not.toContain(PASSWORD);
 
@@ -222,7 +242,7 @@ test("typing kept for one page is never put into another", async () => {
   await act(async () => {
     await user.click(before.getByRole("button", { name: "Invite" }));
   });
-  await waitFor(() => expect(sentTo).toHaveLength(1));
+  await leaveForTheRoundTrip(before);
   expect(kept.has(KEPT_TYPING)).toBe(true);
   cleanup();
   await settleReactWork();
