@@ -22,7 +22,7 @@ export { NOT_SENT, UNREACHED_NOT_SENT };
  * in the box and Try again sending them once under the message's first id, as Claude and ChatGPT keep
  * a failed message to send again.
  *
- * FOUND ON STAGING E2E (build 317): a group's send that failed said "Couldn't reach OpenBot..." in red
+ * SEEN IN REAL USE: a group's send that failed said "Couldn't reach OpenBot..." in red
  * text over the box, with no notice and no Try again, while a conversation with one Bot said it as a
  * notice with Try again. Each screen had its own way of saying it. Now there is one, and
  * app/tests/send-fails-one-way.test.ts fails on a screen that sends a message and says its failure

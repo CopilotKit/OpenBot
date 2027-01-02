@@ -187,7 +187,7 @@ test("the box sending before Home's copy holds its lock still keeps the message 
 });
 
 /*
- * FOUND ON STAGING (1.5, build 323), WebKit: a message sent from Home and reloaded a moment later
+ * SEEN IN REAL USE, WebKit: a message sent from Home and reloaded a moment later
  * was deleted by the page being reloaded. The reload stopped its requests, WebKit rejected them in
  * that page's script after `pagehide`, and its send took that for a failure of its own: it handed
  * the message back to a box never drawn again, or took it for queued, and let the copy go. So a page

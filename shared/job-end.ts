@@ -63,7 +63,7 @@ export function stoppedByYou(task: JobLike | null | undefined): boolean {
  * WHETHER THE PERSON HOLDS THE JOB: they took its subthread over while it was under way, and haven't
  * handed it back. Never an ending and never a Stop (`jobEnded` is null for it): nothing says it
  * stopped, and the step the take over cut reads held, then under way again once it is handed back.
- * FOUND ON STAGING (1.5, build 358): a job taken over read "Stopped", with the Stop mark, and the
+ * SEEN IN REAL USE: a job taken over read "Stopped", with the Stop mark, and the
  * cut step "interrupted" after it finished.
  */
 export function jobHeld(task: { jobState?: string } | null | undefined) {

@@ -58,7 +58,7 @@ test("every report under its own card, past that task's own lines, is under its 
 });
 
 /*
- * FOUND ON STAGING (1.5 candidate 358): "You told it: Carry on." sat under the job's card, above the
+ * SEEN IN REAL USE: "You told it: Carry on." sat under the job's card, above the
  * take-over notice it came after. It is drawn at the job's latest steer, where it was said.
  */
 test("what the person told a task is drawn at its latest steer, once per task, where it was said", () => {

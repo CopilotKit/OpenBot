@@ -33,7 +33,7 @@ import { settleReactWork } from "./settle-react-work";
  * THREE SHORT TURNS WITH THE GENERAL ASSISTANT READ EACH OF ITS TASKS ONCE, AND THE ONE THAT WORKS AT
  * ITS OWN TURN'S START AND END, HOWEVER MANY WORDS THE SOCKET SAYS MEANWHILE.
  *
- * FOUND ON STAGING (build 344, 1 Jan 2027): three short turns in the General Assistant's conversation
+ * SEEN IN REAL USE (1 Jan 2027): three short turns in the General Assistant's conversation
  * read its tasks (GET tasks/:id) 42 times from one tab. Each turn's start and end read every task the
  * conversation had handed out, finished ones too; a task's report read them all twice; each hint
  * that what waits on the person changed read them again; and a working task was read every three

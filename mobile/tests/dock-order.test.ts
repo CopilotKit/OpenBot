@@ -289,7 +289,7 @@ describe("the dock's order", () => {
     expect([sent?.view, sent?.selectedId]).toEqual(["focus", "req_invoice"]);
   });
 
-  // Staging build 282: the dock opened on the request remembered from last time, 3 of 9, and the
+  // Seen in real use: the dock opened on the request remembered from last time, 3 of 9, and the
   // reply typed for the chat's own question answered that one.
   test("opening a chat shows what it asks first, 1 of all, over a remembered request", () => {
     const [opened] = run(
@@ -305,7 +305,7 @@ describe("the dock's order", () => {
     });
   });
 
-  // Staging build 294: the dock opened, after a reload, on something other than what it showed.
+  // Seen in real use: the dock opened, after a reload, on something other than what it showed.
   test("opening a chat again shows what it showed, when what the chat asked was counted then", () => {
     const [opened] = run(
       dockReducer,

@@ -94,7 +94,7 @@ test("the driver filter applies to all three sections, and asks the server for t
 });
 
 /*
- * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person which day; Inbox counted it, and You're
+ * SEEN IN REAL USE: a task a Bot handed out asked the person which day; Inbox counted it, and You're
  * driving, the list's default, showed it nowhere, For review included. A filter never hides what a Bot asks.
  */
 test("work a Bot drives that waits on the person is in For review under every filter, until it is dismissed or put off", () => {
@@ -178,7 +178,7 @@ test("a conversation from the server reads as a row: its title, its place, archi
     updatedAt: Date.parse("2026-12-31T10:00:00.000Z"),
   });
   // Until it is named: the person's first words, else "New subthread". Never its last message, which
-  // on a row the Bot waits in is its question (found on staging, 1.5 build 269).
+  // on a row the Bot waits in is its question (seen in real use).
   expect(listRow(summary("c2", { opening: " Renewals " })).title).toBe(
     "Renewals",
   );
@@ -232,7 +232,7 @@ test("open requests put their conversation in For review by the most pressing, u
 });
 
 /*
- * FOUND ON STAGING (1.5, 244): a subthread a Bot asked in listed as an ordinary row. The row's own state
+ * SEEN IN REAL USE: a subthread a Bot asked in listed as an ordinary row. The row's own state
  * (listConversations `state`) puts it in For review where no request of the person's was read for it; a request read
  * for it still says more (paused, put off); and a state that waits on nobody leaves it in Subthreads. A Bot's main
  * chat is never one of the rows.

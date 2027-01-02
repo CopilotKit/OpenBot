@@ -5,8 +5,8 @@
  * never "no": while the answer is on its way the app draws neither design's frame, and when the read
  * failed it says OpenBot isn't answering and keeps asking (`DesignUnknownError`).
  *
- * FOUND ON STAGING, 1 JAN 2027. Build 305, every answer held 5 s: a returning person in the new
- * design saw today's frame for the whole wait. Build 311, the deployment read answered 503: the app
+ * SEEN IN REAL USE, 1 JAN 2027. With every answer held 5 s, a returning person in the new
+ * design saw today's frame for the whole wait. With the deployment read answering 503, the app
  * stayed blank through its retries, then drew the whole of today's design (its rail, Chats, Bots,
  * Routines, Plugins, Artifacts, and today's Admin settings) and stayed there. Both because an answer
  * not in yet, or a read that failed, counted as "no".

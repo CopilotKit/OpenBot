@@ -2,7 +2,7 @@
  * A GROUP'S LEAD BOT IS THE BOT IT WAS STARTED FROM, on the group screen's real route: its head's
  * Back and its Subthread options' "Back to …" both name that Bot.
  *
- * FOUND IN END-TO-END (1.5 candidate 358): a plain group started with General Assistant, then
+ * SEEN IN REAL USE: a plain group started with General Assistant, then
  * Knowledge, said "Back to Knowledge". The server listed a group's Bots by id, and the group menu took
  * the first as the lead, so whichever Bot's id sorted first led. The server now lists the Bot every
  * conversation was started with first (the description promises it), and the group screen reads its

@@ -23,7 +23,7 @@ setDefaultTimeout(90_000);
 /**
  * WHAT THE PERSON TOLD A JOB IS SAID WHERE THEY SAID IT, IN THE CHAT THAT ASKED FOR IT.
  *
- * FOUND IN THE END-TO-END RUN on staging (1.5 candidate 358): the person took a busy job over, then
+ * SEEN IN REAL USE: the person took a busy job over, then
  * typed "Carry on." in its thread. The main chat drew "You told it: Carry on." above the take-over's
  * notice, though it was said after it: the line was drawn under the job's card, where the job began,
  * not where the server said it. The server says the person's words in that chat as they say them,

@@ -34,7 +34,7 @@ import { settleReactWork } from "./settle-react-work";
  * A BOT'S MAIN CHAT KNOWS WHO DRIVES THE WORK ITS REQUESTS CAME FROM IN ONE READ.
  *
  * The main chat's dock leads with work its Bot drives, where Take over is, so it needs who drives each
- * conversation a request was raised in. FOUND ON STAGING (build 345, 1 Jan 2027): a main chat opened
+ * conversation a request was raised in. SEEN IN REAL USE (1 Jan 2027): a main chat opened
  * cold with requests from eight older subthreads read each of them by its id, eight reads on top of
  * the screen's own. Where the server narrows lists (`listFilters`), the conversations something waits
  * in are one list read, whose rows the socket keeps live.

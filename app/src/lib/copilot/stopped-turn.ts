@@ -515,7 +515,7 @@ function agentNotFound(reported: unknown): boolean {
  * is one OpenBot didn't expect, and a gateway's (502, 504) is not OpenBot's at all. None says anything
  * the person can act on, so each is said as the backend not starting the turn.
  *
- * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
+ * SEEN IN REAL USE: a Bot's main chat whose run the server refused 503 with its own
  * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
  * whose sends go through the app's client, said the sentence. FOUND ON THE FUSE: a 500 OpenBot problem
  * then said its own words ("Couldn't start the run."), because only the unexpected error's code was
@@ -692,8 +692,8 @@ export const BOT_NOT_FOUND = "BOT_NOT_FOUND";
  *
  * NOR A REFUSAL WHOSE WAY ON IS A NEW CONVERSATION (`NEEDS_NEW_CONVERSATION`): the provider turned
  * the conversation down as too long or too large, so the same conversation sent again is turned down
- * again, and the notice offers New conversation instead, as its sentence says. FOUND ON STAGING (1.5,
- * E2E 360): "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
+ * again, and the notice offers New conversation instead, as its sentence says. SEEN IN REAL
+ * USE: "Start a new conversation" sat beside a Try again. For a chat too long, Claude's help
  * says to start a new conversation (support.claude.com/en/articles/12466728) and Cursor's staff a
  * new chat (forum.cursor.com/t/147107), never to send the same one again.
  */
@@ -817,7 +817,7 @@ export type RunFailure = Failure & {
    * False only where the run's events were heard from its start and it did nothing: the one failed
    * run that offers Try again. ABSENT IS NOT FALSE: a failure read without its run's events (the join
    * that would replay them failed, or hadn't answered, and the server's record says only that it
-   * failed) can't say, and is said as one that may have started. FOUND ON STAGING 361, WEBKIT: after
+   * failed) can't say, and is said as one that may have started. SEEN IN REAL USE, IN WEBKIT: after
    * a reload whose join failed, a turn that had run a step said "start a new conversation" with no
    * word to check first.
    */

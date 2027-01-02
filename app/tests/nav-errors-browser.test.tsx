@@ -136,7 +136,7 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
     }, 180_000);
 
     /*
-     * FOUND BY THE END-TO-END RUN ON BUILD 269, in WebKit: "useSidePanel is used inside the new
+     * SEEN IN REAL USE, in WebKit: "useSidePanel is used inside the new
      * design's frame only." on the way from a Bot's chat to its artifact. A part drawn in both designs
      * asked for the frame's side panel where the page was drawn without the frame. The frame's
      * handles (`useSidePanel`, `useShell`) now answer outside it, opening nothing.
@@ -261,7 +261,7 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
     }, 180_000);
 
     /*
-     * FOUND BY THE END-TO-END RUN ON STAGING BUILD 305, 1 JAN 2027, in Chromium and WebKit: with
+     * SEEN IN REAL USE, 1 JAN 2027, in Chromium and WebKit: with
      * every answer held 5 s, a returning person in the new design saw today's frame (its
      * Conversations panel, strip tiles and avatar rows) for the whole wait. The frame's placeholder
      * drew today's frame whenever the server hadn't yet said "new design". The no-errors tests before
@@ -308,7 +308,7 @@ describe.skipIf(!asked)("the new design on a slow server", () => {
     }, 180_000);
 
     /*
-     * FOUND BY THE END-TO-END RUN ON STAGING BUILD 311, 1 JAN 2027: the deployment read answered
+     * SEEN IN REAL USE, 1 JAN 2027: the deployment read answered
      * 503, the app stayed blank through its retries, then drew the whole of today's design (its
      * rail with Chats, Bots, Routines, Plugins and Artifacts, and today's Admin settings) and stayed
      * there, because a read that failed counted as "no". Not knowing is never "no": the page says

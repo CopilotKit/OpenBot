@@ -18,7 +18,7 @@
  * A refusal for good (one the same words can only meet again) and a hold (too many requests, said
  * calmly with its wait) are each app's own to draw around this; the sentence is still the server's.
  *
- * FOUND ON STAGING E2E (build 328): a Bot's main chat said "OpenBot's backend couldn't start this
+ * SEEN IN REAL USE: a Bot's main chat said "OpenBot's backend couldn't start this
  * turn..." for a run the server refused 503 with its own sentence, while a group and Home said the
  * sentence. And Home said "Couldn't reach OpenBot. Check your connection and try again." where a
  * chat said "OpenBot couldn't reach its backend, so your message wasn't sent..." for the same

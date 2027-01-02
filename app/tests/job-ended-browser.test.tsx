@@ -22,7 +22,7 @@ setDefaultTimeout(30_000);
 /**
  * A SUBTHREAD WHOSE JOB HAS ENDED SAYS HOW IT ENDED, IN A REAL BROWSER, FROM THE REAL THREAD READ.
  *
- * FOUND ON STAGING (1.5, build 347). "List the home folder": the person stopped it while its computer
+ * SEEN IN REAL USE. "List the home folder": the person stopped it while its computer
  * step was held, and its subthread ended on "Run a command, stopped ls ~" with nothing after it. The
  * server's line ("Stopped, as you asked. It hadn't finished a step yet.") is a notice its thread
  * never holds, and nothing in the subthread said where the job stood. A second job, stopped while
@@ -460,7 +460,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
           });
 
     /*
-     * FOUND ON STAGING (1.5, build 348), a real Hand back: the step that had waited on the person
+     * SEEN IN REAL USE, a real Hand back: the step that had waited on the person
      * read "Run a command, interrupted pwd" for about five seconds after Hand back, until the carried
      * turn answered it ("Ran a command"). The server runs that step first in the carried turn, so
      * nothing was interrupted: with the job at work again and its Bot driving, and nothing after the
@@ -581,7 +581,7 @@ describe.skipIf(!asked)("a subthread whose job has ended", () => {
     });
 
     /*
-     * FOUND ON STAGING (1.5, build 358): taking a job over was drawn as its Stop. While the person
+     * SEEN IN REAL USE: taking a job over was drawn as its Stop. While the person
      * held it, its cut command read "Stopped"; handed back and finished, it read "interrupted", though
      * nobody stopped it and nothing was lost. Held is neither: no end, no Stop, nothing interrupted,
      * live and after a reload, whether it ran a command or waited on the person.

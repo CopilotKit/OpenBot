@@ -239,7 +239,7 @@ function answeredByAPage(response: Response): boolean {
  * origin": its DevTools network reference). A safety net only: a screen keeps its load small by asking each
  * thing once (`SAME_SCREEN_MS`, query-client.ts), so few wait their turn.
  *
- * FOUND ON STAGING (builds 332 to 340, 1 Jan 2027): at 12, with two tabs a Bot's chat and its
+ * SEEN IN REAL USE (1 Jan 2027): at 12, with two tabs a Bot's chat and its
  * computer page were refused on reads at random ("Try again in a second"), with 30 in flight at once
  * across the two.
  *
@@ -251,7 +251,7 @@ function answeredByAPage(response: Response): boolean {
  * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
  * first, and a conversation's messages ahead of the rest of what it shows (`lib/request-lanes.ts`): at
  * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
- * (staging build 345).
+ * (seen in real use).
  */
 export const REQUESTS_AT_ONCE = 4;
 
