@@ -1,4 +1,3 @@
-import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
@@ -7,13 +6,13 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   deliverArtifactActivity,
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { getConversation } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
@@ -22,7 +21,6 @@ import {
   SUSPENDED_NOW,
 } from "@/lib/auth/held-out";
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
-import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
@@ -42,7 +40,6 @@ import {
   noticeChannelEvent,
 } from "@/lib/notifications/reply-notice";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { watchTaskEnds } from "@/lib/tasks/finished";
 import {
   keepCardsWithList,
@@ -51,6 +48,11 @@ import {
   tasksMayHaveMoved,
   taskTurnEdge,
 } from "@/lib/tasks/live";
+import {
+  conversationEventsUrl,
+  holdingEventsSocket,
+  takeEarlySocket,
+} from "./early-socket";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
 import {
@@ -1025,20 +1027,6 @@ export function recoveryReadDelayMs(random: number = Math.random()): number {
 }
 
 /**
- * The socket names the newer messages this app understands in its query, as every request does in
- * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
- * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
- * is logged with the app that asked.
- */
-function socketUrl() {
-  const query = new URLSearchParams({
-    [CAPABILITIES_QUERY]: CAPABILITIES,
-    client: CLIENT_NAME,
-  });
-  return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
-}
-
-/**
  * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
  * OpenBot said somebody is: as seldom as the slowest reconnect.
  */
@@ -1086,6 +1074,8 @@ export function useChannelEvents() {
     let stopWaiting: (() => void) | undefined;
     /** Telling the open socket what this page shows (`on-screen.ts`), until it closes. */
     let stopTellingView: (() => void) | undefined;
+    /** Whether the next `connect` is this screen's first, which takes the socket opened early. */
+    let firstConnect = true;
 
     const retryLater = () => {
       if (stopped) return;
@@ -1166,7 +1156,19 @@ export function useChannelEvents() {
     const connect = () => {
       if (stopped) return;
       let opened = false;
-      socket = new WebSocket(socketUrl());
+      /*
+       * The first time, the socket the sign-in gate opened before the page's first reads
+       * (`early-socket.ts`), with what it heard until now; after that, and where there is none, one
+       * of this screen's own, as always.
+       */
+      const early = firstConnect ? takeEarlySocket() : undefined;
+      firstConnect = false;
+      socket = early?.socket ?? new WebSocket(conversationEventsUrl());
+      /*
+       * Its first opening reads nothing again when the page's reads all went out after it was live:
+       * nothing they answered can predate it (`readsAfterLive`).
+       */
+      const readsAfterLive = early?.readsAfterLive ?? false;
 
       const opening = socket;
       socket.onopen = () => {
@@ -1194,10 +1196,11 @@ export function useChannelEvents() {
         forgetHeardBusy();
         /*
          * Recover events missed while the socket was disconnected. On the first opening at once, as
-         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         * the page loads, unless the page's reads all started after it was live; on a reconnect after
+         * a random moment, since a deploy brings every tab back.
          */
         if (wasOpen) readAgainSoon();
-        else readLists();
+        else if (!readsAfterLive) readLists();
         wasOpen = true;
       };
 
@@ -1370,11 +1373,33 @@ export function useChannelEvents() {
         }
         retryLater();
       };
+
+      /*
+       * What the socket opened early heard before this screen took it, handled now, in order, as if
+       * heard here: its opening, every frame, and a close (a refusal among them).
+       */
+      for (const one of early?.heard ?? []) {
+        if (stopped) return;
+        if (one.kind === "open") opening.onopen?.(new Event("open"));
+        else if (one.kind === "message")
+          opening.onmessage?.({ data: one.data } as MessageEvent);
+        else {
+          opening.onclose?.({
+            code: one.code,
+            reason: one.reason,
+            wasClean: one.wasClean,
+          } as CloseEvent);
+          return;
+        }
+      }
     };
 
+    // While this screen holds a socket, the sign-in gate opens none: one socket a tab.
+    const release = holdingEventsSocket();
     connect();
 
     return () => {
+      release();
       stopped = true;
       stopWaiting?.();
       stopTellingView?.();
