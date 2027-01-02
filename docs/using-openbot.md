@@ -361,8 +361,9 @@ the list to continue from the first new row.
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
   **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
-  which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
-  instead, which asks first, as Leave conversation does. It works the same on a phone.
+  which takes it off your list only, as Delete does, and **Leave group** beside it, as its row in the
+  list has. If someone else owns it you get **Leave group** instead of Delete, which asks first, as
+  Leave conversation does.
 
 ### Start a group
 
@@ -382,6 +383,16 @@ try again when the wait ends.
   again, or the button at the top left of the page, to bring the list back.
 - ⇧⌘B or Ctrl+Shift+B is **focus mode**: it hides both columns. Press it again, or **Exit focus
   mode**, to bring them back. Focus mode is for a computer's screen; a phone has no room for it.
+- Drag the subthread list's right edge to make it wider or narrower, or focus the edge and press ←
+  or →. Click the edge to switch between the widest list and the usual width. OpenBot remembers the
+  width on this computer. Settings' list follows it.
+
+### Open a conversation or a Bot in a new tab
+
+Every subthread in the list, every Bot in the rail and **Chat with** a Bot are links. ⌘-click on a
+Mac, Ctrl-click on Windows, or middle-click one to open it in a new tab, or right-click it for
+**Open link in new tab** and **Copy link**. A Bot's link opens your chat with it; before you've
+opened that chat in this tab, the new tab opens it with the Bot's settings beside it.
 - On a phone or a small window, the button at the top left opens your Bots and subthreads over the
   page. Press outside them, or Escape, to close them.
 
@@ -482,11 +493,15 @@ At the top are the Bot's orb, its name and what it does. Under them:
   putting it back says "Back on your Bots list."
 - **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
   you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
-  **Show more** under a section lists more of it. The search at the top finds a Bot by name across
-  every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
-  under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
-  panel, makes a Bot. On a phone it is the same list as the Bots tab. Under the list, **Memory** and
-  **Skills** open what every one of your Bots learns and knows.
+  **Show more** under a section lists more of it. The search at the top (**Search Bots**) finds a
+  Bot by name across every section, the ones you hid too, and then, under **Conversations**, every
+  conversation whose own words match: your chat with a Bot (**Chat with** and its name) as well as
+  your subthreads, each with where the words were. A chat with a Bot listed above opens from that
+  Bot, so it isn't listed twice. Press a Bot to open your chat with it, or a conversation to open
+  it. Bots you hid wait under the list, in **Hidden**, each with **Show** to put it back. **New
+  Bot**, at the top of the panel, makes a Bot. On a phone it is the same list as the Bots tab, with
+  the same search at the top. Under the list, **Memory** and **Skills** open what every one of your
+  Bots learns and knows.
 
 ### Workspace, and Explore Bots from anywhere
 
@@ -1300,7 +1315,10 @@ on the same way.
 
 The model button in the message box, beside **Approvals**, says which model your next message runs
 on. Its menu starts with **Auto**: on, OpenBot picks the model, the Bot's default. Turn Auto off to
-choose one yourself, from the whole list (**All models**) or by size (**Simplified**). Until you
+choose one yourself, from the whole list (**All models**) or by size (**Simplified**). In
+**Simplified** the button says the size, where a size runs the model in use; any other model (one
+picked from the whole list, one a Bot gave a job, or the model of a server of your own) is called by
+its own name, so the button always names the model that runs. Until you
 choose, the new design starts on Auto and today's design on Simplified. Once you choose, OpenBot
 keeps your choice on your account, so it's the same on every device. In the new design the button
 is in every message box, on Home, in a conversation and in a new subthread, even where there is
@@ -2334,7 +2352,10 @@ Your own organization is called **Personal** everywhere, in Settings and in your
 On a computer, your account menu is your picture at the bottom of the Bot rail. It starts with your
 name and email (choose it to edit your profile), then your organization with **Switch
 organization** under its name, which opens the same page. Then **Account access**, **OpenBot for
-Business** where OpenBot offers it, **Settings** and **Sign out**.
+Business** where OpenBot offers it, **Settings** and **Sign out**. In OpenBot Desktop with OpenBot
+on this computer, nobody signs in, so **Connect to an OpenBot** is there in Sign out's place: it
+opens Settings, **This computer**, at **Connection**, where you connect the app to OpenBot Cloud or
+your company's OpenBot.
 **Admin settings** has a search at the top that finds a page by its name or by what it's about:
 "sso" finds Identity providers, "mcp" finds Connectors. **Bots** there shows how many Bots there
 are, **Connectors** how many requests are waiting, and **Setup**, under Controls, how many things
@@ -2438,8 +2459,9 @@ the plan's one action (**Set up billing** on the free trial, **Add a card** whil
 **Invoices**. **Billing details** opens the payment company's page, where you change your billing
 address and the email your invoices go to. While the address is missing it says so, with **Add
 address**; nothing stops in the meantime. Adding or changing the card happens on the payment
-company's own page too. A member sees who manages the plan, and **Ask an admin** while their runs wait
-for a card.
+company's own page too. A member sees who manages the plan, **Ask an admin** while their runs wait
+for a card, their own usage, and what the plan costs: **Estimate your bill**, or **Pricing**, which
+opens the pricing page, where there's no price to show.
 
 **Estimate your bill** shows what your plan costs each month, in US dollars before tax. Every member
 and every open invitation is a seat. Type a number into **Seats** to see what that many would cost:
@@ -3551,6 +3573,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
   and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
   **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+- **Search Bots**, at the top, finds a Bot by its name, and, under **Conversations**, the chats whose own words match:
+  your chat with a Bot as well as your subthreads, each with where the words were. Tap one to open it.
 - Bots you hid wait at the foot of the list under **Hidden · 2** (with how many). Tap it to unfold them; tap a hidden
   Bot to open your chat with it, or **Show** to put it back on your list. Hiding a Bot, on its page, changes only your
   own list.
@@ -3632,7 +3656,9 @@ under a Bot and on your phone, is called by the subthread's name: the one you ga
 for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
 never a message a Bot sent. Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
+search finds archived ones under **Archived**. On your phone, the search at the top of **Subthreads** (**Search Bots
+and subthreads**) finds the same things as Search on the web: the Bots whose name matches, then, under
+**Conversations**, your chat with a Bot as well as your subthreads. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
 "i" when its work couldn't finish, a pause when a run paused at its limit. Hover the row, or hold it on a phone, to
 read what it asks. **For review** lists those subthreads, approvals first, then questions, then what couldn't finish,

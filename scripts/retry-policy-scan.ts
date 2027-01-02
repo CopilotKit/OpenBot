@@ -219,11 +219,12 @@ export function scanTypeScript(file: string, text: string): Finding[] {
       // A function inside the loop is its own code, not the loop's.
       if (ts.isFunctionLike(at)) return;
       if (ts.isTryStatement(at) && at.catchClause) caught = true;
-      // A promise's own catch: `.catch(` in the loop.
+      // A promise's own catch: `.catch(` in the loop, or a rejection handler, `.then(read, failed)`.
       if (
         ts.isCallExpression(at) &&
         ts.isPropertyAccessExpression(at.expression) &&
-        at.expression.name.text === "catch"
+        (at.expression.name.text === "catch" ||
+          (at.expression.name.text === "then" && at.arguments.length >= 2))
       )
         caught = true;
       at.forEachChild(look);

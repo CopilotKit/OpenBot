@@ -46,17 +46,6 @@
   border-color: var(--page-danger);
 }
 
-/* A folder's Delete, in its menu: the alert colour, as every destructive menu row. */
-:root[data-redesign]
-  .bot-tree-menu
-  [data-slot="dropdown-menu-item"][data-variant="destructive"],
-:root[data-redesign]
-  .bot-tree-menu
-  [data-slot="dropdown-menu-item"][data-variant="destructive"]
-  > svg {
-  color: var(--alert);
-}
-
 /*
  * THE SECOND COLUMN for whoever looks after Bots without being an organization admin: "Bot admin",
  * then the tree, on the rail's colour, the list's width (Settings' navigation's measures).

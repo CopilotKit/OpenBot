@@ -41,7 +41,12 @@
   --list-face: var(--background);
 }
 
-:is(#chatListRail, #phoneSubthreads) button {
+/*
+ * A row that opens a page is a link (a subthread, the Bot's main chat), drawn as the buttons are.
+ * `:where` keeps this rule as specific as it was for buttons alone.
+ */
+:is(#chatListRail, #phoneSubthreads)
+  :is(button, :where(a[data-topic], a.botChat)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -53,10 +58,12 @@
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 
-:is(#chatListRail, #phoneSubthreads) button:focus-visible {
+:is(#chatListRail, #phoneSubthreads)
+  :is(button, :where(a[data-topic], a.botChat)):focus-visible {
   outline: 2px solid var(--list-focus);
   outline-offset: -2px;
 }
@@ -464,6 +471,8 @@
   line-height: 1.5;
   letter-spacing: -0.012em;
   text-align: start;
+  /* A link: holding it on a phone shows the row's own preview, never the browser's link menu. */
+  -webkit-touch-callout: none;
 }
 
 :is(#topicList, #phoneTopics)

@@ -35,6 +35,7 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { setConversationAudienceMutationOptions } from "@/lib/bot-sharing/mutations";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { subthreadTitle } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel } from "@/lib/channels/queries";
@@ -65,7 +66,9 @@ type Row = {
  * - Whoever owns it (`creator` on its people: who started it, until somebody else is made its owner)
  *   has Rename and **Delete subthread**, which takes only them out while others are in it
  *   (deleteConversation). Anybody else has **Leave group** and no Rename or Delete, as the design
- *   gives a member (P:9565, H:12875).
+ *   gives a member (P:9565, H:12875). The owner of a shared conversation has Leave beside Delete, as
+ *   its row in the list does. Delete and Leave ask the one rule every menu asks
+ *   (`conversationEndingsOf`).
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
  * - Back to its lead Bot and Bot settings: the Bot whose list it opens in (`leadBotOf`), the first of
@@ -115,6 +118,11 @@ export function GroupOptions({
   // Unknown until its people are read: neither Leave nor Delete is offered on a guess.
   const self = people?.find((person) => person.userId === me?.id);
   const owner = self === undefined ? undefined : self.creator === true;
+  // Delete and Leave by the one rule every menu asks; none while who owns it is still unknown.
+  const ends =
+    owner === undefined
+      ? { delete: false, leave: false }
+      : conversationEndingsOf({ main: channel.main, shared, owner });
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -221,14 +229,14 @@ export function GroupOptions({
         ),
       ruleBefore: true,
     },
-    owner === false && {
+    ends.leave && {
       key: "leave",
       label: "Leave group",
       icon: <ChatIcon.leave />,
       run: () => setLeaving(true),
       danger: true,
     },
-    owner === true && {
+    ends.delete && {
       key: "delete",
       // Named as the question it opens names it ("Delete group?"), from the one wording both apps read.
       label: DELETE_BY_KIND.group.menu,

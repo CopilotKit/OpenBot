@@ -385,7 +385,7 @@ test("a Home row and New Subthread from Home keep Home chosen and its list; a li
   // A row of Home's list: its page is its Bot's, the list and the rail stay Home's.
   const row = await waitFor(() => {
     const found = document.querySelector<HTMLElement>(
-      `button[data-topic][data-ref="${NEWS.id}"]`,
+      `a[data-topic][data-ref="${NEWS.id}"]`,
     );
     if (!found) throw new Error("no row yet");
     return found;
@@ -400,7 +400,7 @@ test("a Home row and New Subthread from Home keep Home chosen and its list; a li
   expect(inBotList()).toBe(false);
   expect(
     document
-      .querySelector(`button[data-topic][data-ref="${NEWS.id}"]`)
+      .querySelector(`a[data-topic][data-ref="${NEWS.id}"]`)
       ?.getAttribute("aria-current"),
   ).toBe("page");
 

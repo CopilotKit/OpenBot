@@ -87,6 +87,12 @@ function DropdownMenuLabel({
   );
 }
 
+/**
+ * A row of a menu. `destructive` (Delete, Leave, Remove) draws its words, its icon and its fill under
+ * the pointer in `alert`: the new design's orange-red, and the scheme's `destructive` outside it, so a
+ * stock shadcn theme still restyles it (docs/design-system.md, "Tokens"). Every menu's destructive
+ * row gets it here; no menu sets it for itself. The context menu's row is the same.
+ */
 function DropdownMenuItem({
   className,
   inset,
@@ -102,7 +108,7 @@ function DropdownMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
+        "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-alert data-[variant=destructive]:focus:bg-alert/10 dark:data-[variant=destructive]:focus:bg-alert/20 data-[variant=destructive]:focus:text-alert data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-alert",
         className,
       )}
       {...props}

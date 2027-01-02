@@ -173,6 +173,25 @@ describe.skipIf(!asked)("a conversation's head", () => {
               } else {
                 expect(rows).toContain("Delete subthread");
                 expect(rows).toContain("Move to…");
+                // Delete's words and icon are the menu row's own `alert`, which this menu's
+                // stylesheet leaves alone (menu-alert-browser.test.ts pins the token itself).
+                const remove = open.getByRole("menuitem", {
+                  name: "Delete subthread",
+                });
+                const colors = await Promise.all(
+                  [remove, remove.locator("svg").first()].map((each) =>
+                    each.evaluate((element) => getComputedStyle(element).color),
+                  ),
+                );
+                const alert = await page.evaluate(() => {
+                  const probe = document.createElement("span");
+                  probe.style.color = "var(--alert)";
+                  document.body.append(probe);
+                  const color = getComputedStyle(probe).color;
+                  probe.remove();
+                  return color;
+                });
+                expect(colors).toEqual([alert, alert]);
               }
             } else {
               const call = page.getByRole("region", {
