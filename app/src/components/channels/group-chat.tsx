@@ -92,6 +92,12 @@ import { RestoringTranscript, TurnEndedNotice } from "./chat-transcript";
 import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
+import {
+  DayDivider,
+  MessageTime,
+  parseMessageTime,
+  shouldShowDayDivider,
+} from "./message-time";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -629,85 +635,109 @@ export function GroupChat({
                       : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
                 </p>
               ) : null}
-              {messages.map((message) =>
-                message.event ? (
-                  shared && membership.heads.has(message.id) ? (
+              {(() => {
+                const visible = messages.filter(
+                  (message) =>
+                    !message.event ||
+                    (shared && membership.heads.has(message.id)),
+                );
+                let lastDatedCreatedAt: string | undefined;
+                return visible.map((message) => {
+                  const divider = shouldShowDayDivider(
+                    lastDatedCreatedAt,
+                    message.createdAt,
+                  ) ? (
+                    <DayDivider createdAt={message.createdAt} />
+                  ) : null;
+                  if (parseMessageTime(message.createdAt) !== null) {
+                    lastDatedCreatedAt = message.createdAt;
+                  }
+                  if (message.event) {
+                    return (
+                      <MessageScrollerItem
+                        key={message.id}
+                        messageId={message.id}
+                      >
+                        {divider}
+                        <MembershipLine
+                          line={membershipSaid(
+                            membership.heads.get(message.id) ?? [],
+                            { me: me?.id, people, bots: names },
+                          )}
+                          run={membership.heads.get(message.id) ?? []}
+                        />
+                      </MessageScrollerItem>
+                    );
+                  }
+                  return (
                     <MessageScrollerItem
                       key={message.id}
                       messageId={message.id}
                     >
-                      <MembershipLine
-                        line={membershipSaid(
-                          membership.heads.get(message.id) ?? [],
-                          { me: me?.id, people, bots: names },
-                        )}
-                        run={membership.heads.get(message.id) ?? []}
-                      />
-                    </MessageScrollerItem>
-                  ) : null
-                ) : (
-                  <MessageScrollerItem key={message.id} messageId={message.id}>
-                    {shared && message.agentId ? (
-                      <SharedBotLine
-                        message={message}
-                        name={
-                          names.get(message.agentId) ?? "A Bot no longer here"
-                        }
-                        askedBy={
-                          askerOf(message) === me?.id
-                            ? "you"
-                            : people.get(askerOf(message)) || "someone who left"
-                        }
-                        stoppedBy={
-                          message.stoppedBy === undefined
-                            ? undefined
-                            : message.stoppedBy === me?.id
+                      {divider}
+                      {shared && message.agentId ? (
+                        <SharedBotLine
+                          message={message}
+                          name={
+                            names.get(message.agentId) ?? "A Bot no longer here"
+                          }
+                          askedBy={
+                            askerOf(message) === me?.id
                               ? "you"
-                              : people.get(message.stoppedBy) ||
+                              : people.get(askerOf(message)) ||
                                 "someone who left"
-                        }
-                        mine={askerOf(message) === me?.id}
-                        live={live.replies.get(message.id)}
-                        onStop={() => stop.mutate(message.id)}
-                        stopping={
-                          stop.isPending && stop.variables === message.id
-                        }
-                        onDecide={(decision) =>
-                          decide.mutate({ messageId: message.id, decision })
-                        }
-                        deciding={
-                          decide.isPending &&
-                          decide.variables?.messageId === message.id
-                        }
-                      />
-                    ) : (
-                      <GroupLine
-                        message={message}
-                        name={
-                          message.agentId
-                            ? (names.get(message.agentId) ??
-                              "A Bot no longer here")
-                            : message.ownerUserId === me?.id
-                              ? "You"
-                              : // A message whose sender deleted their account stays, with no sender: a deleted user's.
-                                !message.ownerUserId ||
-                                  isDeletedUser(message.ownerUserId)
-                                ? DELETED_USER
-                                : // Only the people still in it are named: someone taken out is no longer the reader's to see.
-                                  people.get(message.ownerUserId) ||
-                                  "Someone who left"
-                        }
-                        answeredBy={
-                          message.answeredBy
-                            ? (names.get(message.answeredBy) ?? "another Bot")
-                            : undefined
-                        }
-                        mine={message.ownerUserId === me?.id}
-                      />
-                    )}
-                  </MessageScrollerItem>
-                ),
-              )}
+                          }
+                          stoppedBy={
+                            message.stoppedBy === undefined
+                              ? undefined
+                              : message.stoppedBy === me?.id
+                                ? "you"
+                                : people.get(message.stoppedBy) ||
+                                  "someone who left"
+                          }
+                          mine={askerOf(message) === me?.id}
+                          live={live.replies.get(message.id)}
+                          onStop={() => stop.mutate(message.id)}
+                          stopping={
+                            stop.isPending && stop.variables === message.id
+                          }
+                          onDecide={(decision) =>
+                            decide.mutate({ messageId: message.id, decision })
+                          }
+                          deciding={
+                            decide.isPending &&
+                            decide.variables?.messageId === message.id
+                          }
+                        />
+                      ) : (
+                        <GroupLine
+                          message={message}
+                          name={
+                            message.agentId
+                              ? (names.get(message.agentId) ??
+                                "A Bot no longer here")
+                              : message.ownerUserId === me?.id
+                                ? "You"
+                                : // A message whose sender deleted their account stays, with no sender: a deleted user's.
+                                  !message.ownerUserId ||
+                                    isDeletedUser(message.ownerUserId)
+                                  ? DELETED_USER
+                                  : // Only the people still in it are named: someone taken out is no longer the reader's to see.
+                                    people.get(message.ownerUserId) ||
+                                    "Someone who left"
+                          }
+                          answeredBy={
+                            message.answeredBy
+                              ? (names.get(message.answeredBy) ?? "another Bot")
+                              : undefined
+                          }
+                          mine={message.ownerUserId === me?.id}
+                        />
+                      )}
+                    </MessageScrollerItem>
+                  );
+                });
+              })()}
               {/*
                * A person's message the server has taken and no Bot has started on yet. Each Bot's
                * line says "Thinking" once its run starts, but the page only learns that on its next
@@ -1216,6 +1246,9 @@ function SharedBotLine({
             ) : null}
           </>
         )}
+        {(message.status === "queued" || running) && !text ? null : (
+          <MessageTime createdAt={message.createdAt} />
+        )}
       </MessageContent>
     </MessageRow>
   );
@@ -1339,6 +1372,7 @@ function PrivateBotLine({
             ) : null}
           </>
         )}
+        {working ? null : <MessageTime createdAt={message.createdAt} />}
       </MessageContent>
     </MessageRow>
   );
@@ -1450,6 +1484,7 @@ function GroupLine({
               <span className="whitespace-pre-wrap">{message.text}</span>
             </BubbleContent>
           </Bubble>
+          <MessageTime createdAt={message.createdAt} />
         </MessageContent>
       </MessageRow>
     );
@@ -1576,6 +1611,10 @@ function GroupLine({
               ),
             )}
           </>
+        )}
+        {(message.status === "running" || message.status === "queued") &&
+        !message.text ? null : (
+          <MessageTime createdAt={message.createdAt} />
         )}
       </MessageContent>
     </MessageRow>
