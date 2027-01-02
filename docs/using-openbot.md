@@ -1153,14 +1153,16 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, it says "Your
-  message wasn't sent. Try again." When nothing answered, every screen says "Couldn't reach OpenBot,
-  so your message wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your
-  connection and try again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot
-  is busy, it says so calmly and when to try again.
+  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, every screen
+  says "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps
+  happening." When nothing answered, every screen says "Couldn't reach OpenBot, so your message
+  wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your connection and try
+  again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot is busy, it says so
+  calmly and when to try again.
 - An answer to a Bot's request or question (approve or deny, a choice, a file, a reply) that didn't
-  send says so under it: OpenBot's reason when it gave one, otherwise "Your answer wasn't sent. Try
-  again."
+  send says so under it, the same way: OpenBot's reason when it gave one; "Something went wrong, so
+  your answer wasn't sent." when OpenBot itself failed; and "Couldn't reach OpenBot, so your answer
+  wasn't sent." when nothing answered, with the same next step as a message.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
