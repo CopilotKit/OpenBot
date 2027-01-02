@@ -531,6 +531,21 @@ export function keepUnsent(
   return saved;
 }
 
+/**
+ * The box a message was typed in has let go of its words. A copy the browser had no room for beside
+ * them is kept now, in the room they left: Home's and New Subthread's box hold the words until their
+ * conversation has them, and a message it has not sent yet was otherwise in neither place.
+ */
+export function keepInRoomLeft(channelId: string): void {
+  if (going()) return;
+  const { read } = keptWhere();
+  for (const kept of keptHere.get(channelId)?.values() ?? []) {
+    const onItsWay = unsentKey(channelId, kept.slot);
+    if (onItsWay && !kept.back && !read(onItsWay))
+      writeKeptHere(channelId, kept);
+  }
+}
+
 /** Let go of `kept`, this page's: its copy too, unless a newer copy of the same message took its place. */
 function letGoOf(channelId: string, kept: KeptHere, copyToo: boolean): void {
   if (copyToo) {
