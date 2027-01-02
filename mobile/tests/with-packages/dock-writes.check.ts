@@ -53,6 +53,10 @@ const writes: { path: string; key: string | null; body: unknown }[] = [];
 let dropNext = false;
 /** Hold answers until released, to press again while one is underway. */
 let gate: Promise<void> | null = null;
+/** How many open requests a page of the list holds. */
+let pageSize = 100;
+/** While true, every page of the list after the first fails (a 503). */
+let laterPagesFail = false;
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -77,10 +81,16 @@ const server = Bun.serve({
       const open = [...held.values()].filter(
         (one) => one.state === searchParams.get("state"),
       );
+      const at = Number(searchParams.get("cursor") ?? "0");
+      if (at > 0 && laterPagesFail)
+        return Response.json(
+          { detail: "OpenBot is busy. Try again." },
+          { status: 503 },
+        );
       return Response.json({
-        requests: open,
+        requests: open.slice(at, at + pageSize),
         counts: { open: open.length, later: 0 },
-        nextCursor: null,
+        nextCursor: at + pageSize < open.length ? String(at + pageSize) : null,
       });
     }
     const [, id, verb] =
@@ -155,7 +165,7 @@ mock.module("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 mock.module("expo-constants", () => ({ default: { expoConfig: appConfig } }));
 
 const { setSignedInPerson } = await import("../../src/api");
-const { queries } = await import("../../src/queries");
+const { openReadFailed, queries } = await import("../../src/queries");
 const { queryClient } = await import("../../src/query-client");
 const writesModule = await import("../../src/dock/request-writes");
 const { answer, bringBack, checkAgain, later } = writesModule;
@@ -176,11 +186,14 @@ async function dock() {
   await until(() => !observer.getCurrentResult().isPending);
   return {
     shown: () =>
-      (observer.getCurrentResult().data ?? []) as {
+      (observer.getCurrentResult().data?.requests ?? []) as {
         id: string;
         version: number;
         later: unknown;
       }[],
+    /** Whether the dock says it couldn't load them all (its load line, with Retry). */
+    saysMissing: () => openReadFailed(observer.getCurrentResult()),
+    refetch: () => observer.refetch(),
     close,
   };
 }
@@ -196,6 +209,8 @@ beforeEach(() => {
   writes.length = 0;
   dropNext = false;
   gate = null;
+  pageSize = 100;
+  laterPagesFail = false;
 });
 afterAll(() => {
   server.stop(true);
@@ -360,6 +375,30 @@ test("every way a request ends takes it out of the dock, and the dock closes aft
   sync();
   expect(state.order).toEqual([]);
   expect(state.selectedId).toBeNull();
+  close();
+});
+
+test("a later page that fails keeps the first page's requests with those known, and the dock says some may be missing until Retry reads it whole (R49)", async () => {
+  pageSize = 1;
+  const { shown, saysMissing, refetch, close } = await dock();
+  expect(shown().map((one) => one.id)).toEqual(["req_renewals", "req_post"]);
+  expect(saysMissing()).toBe(false);
+  // A new request on the first page, and the second page fails.
+  held = new Map([["req_new", request("req_new")], ...held]);
+  laterPagesFail = true;
+  await refetch();
+  expect(shown().map((one) => one.id)).toEqual([
+    "req_new",
+    "req_renewals",
+    "req_post",
+  ]);
+  expect(saysMissing()).toBe(true);
+  // Retry reads every page again, and the list is the server's.
+  laterPagesFail = false;
+  held.delete("req_post");
+  await refetch();
+  expect(shown().map((one) => one.id)).toEqual(["req_new", "req_renewals"]);
+  expect(saysMissing()).toBe(false);
   close();
 });
 

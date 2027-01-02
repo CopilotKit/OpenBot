@@ -40,6 +40,7 @@ import {
   type AgentChannel,
   channelQueryOptions,
   heldRow,
+  rankingConversationQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
@@ -300,12 +301,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     enabled: on,
   });
   /*
-   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read whole, so the
-   * dock keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
+   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read, so the dock
+   * keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
    * nothing known, it still stands, saying it couldn't load them, rather than vanishing as if nothing
-   * waited.
+   * waited. A read that stopped after its first page (`complete: false`) is said the same way: what it
+   * read is shown, with what was known, and Retry reads every page again.
    */
-  const loadFailed = on && open.isError;
+  const loadFailed = on && (open.isError || open.data?.complete === false);
   /*
    * A HELPER'S QUESTION IS NOT THE SUBTHREAD'S (R72). Raised through the subthread's Bot by a Bot it
    * handed work to, it is answered in the main chat's dock and the Inbox, and left out here: of the
@@ -313,7 +315,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    */
   const ownAsksOnly = options.ownAsksOnly === true;
   const requests = useMemo(() => {
-    const listed = open.data ?? [];
+    const listed = open.data?.requests ?? [];
     return ownAsksOnly
       ? listed.filter((request) => !handedOn(request))
       : listed;
@@ -436,7 +438,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   }, [requests]);
   const readDriven = useQueries({
     queries: unheld.map((id) => ({
-      ...channelQueryOptions(id),
+      ...rankingConversationQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
