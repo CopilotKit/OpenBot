@@ -242,8 +242,7 @@ const SAID_STATE: Task[] = [
   }),
 ];
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("a server that says the job's state decides whether the person stopped it, as in the web app", () => {
+test("a server that says the job's state decides whether the person stopped it, as in the web app", () => {
   for (const one of SAID_STATE)
     expect(stoppedByYou(one)).toBe(sharedStoppedByYou(one));
   expect(

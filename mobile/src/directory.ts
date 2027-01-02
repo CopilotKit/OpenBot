@@ -8,6 +8,7 @@ import { createApp, listAppDirectory } from "./api/generated/apps/apps";
 import type { DirectoryAppEntry } from "./api/generated/model";
 import { connectAccount, type ReturnTo, slugOf } from "./connect-app";
 import { PHONE_CONNECT } from "./phone-connect";
+import { waitingAppAsk } from "./shared-copy/app-asks";
 
 /**
  * The wider directory of apps (Composio's or Arcade's), as the web app's Connections search and Browse apps read it,
@@ -57,21 +58,17 @@ export async function directoryPage(search: string, cursor?: string) {
   };
 }
 
-/** The directory apps the person already asked an admin for, by slug, so their rows say Requested. */
+/**
+ * The directory apps the person already asked an admin for, by slug, so their rows say Requested: the requests that
+ * still wait, by the web app's rule (shared/app-asks.ts).
+ */
 export async function requestedApps(): Promise<Set<string>> {
   const requests = await everyPage(
     (page) => listAppAccessRequests(ORGANIZATION_ID, page),
     (page) => page.appAccessRequests,
   );
   return new Set(
-    requests
-      .filter(
-        (request) =>
-          request.status === "pending" &&
-          request.kind === "enable" &&
-          request.botId === null,
-      )
-      .map((request) => request.appId),
+    requests.filter(waitingAppAsk).map((request) => request.appId),
   );
 }
 

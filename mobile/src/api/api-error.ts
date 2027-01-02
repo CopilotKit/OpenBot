@@ -21,6 +21,11 @@ export class ApiError extends Error {
      * answered, with a page or a bare status (shared/unsent-words.ts `openBotAnswered`).
      */
     readonly fromOpenBot = true,
+    /**
+     * Whether OpenBot marked the refusal `retryable`: the same request sent again unchanged may pass, as the same
+     * request's first try still running does (409 `IDEMPOTENCY_IN_PROGRESS`).
+     */
+    readonly retryable = false,
   ) {
     super(message);
     this.name = "ApiError";

@@ -526,12 +526,13 @@ describe("a Bot's Proactivity at a phone's size", () => {
     ).eventWakeUps.map(wakeUpLine);
     expect(wakeUps).toEqual([
       {
-        title: "A new email arrives in Gmail",
-        description: "Only if it's a customer complaint.",
+        title:
+          "A new email arrives in Gmail · only if it's a customer complaint",
+        description: "Wakes it when this happens",
       },
       {
         title: "A pull request is opened on GitHub",
-        description: "Every time",
+        description: "Wakes it when this happens",
       },
     ]);
 
@@ -588,7 +589,7 @@ describe("a Bot's Proactivity at a phone's size", () => {
       }),
     ).toEqual({
       title: "A connector event",
-      description: "Every time · Off · Waiting for its signing secret",
+      description: "Off · Waiting for its signing secret",
     });
   });
 

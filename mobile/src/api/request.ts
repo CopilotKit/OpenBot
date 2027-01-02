@@ -314,6 +314,7 @@ function refusal(body: unknown): {
   code?: string;
   minimumVersion?: string;
   security?: boolean;
+  retryable?: boolean;
 } {
   if (!body || typeof body !== "object") return {};
   const field = (name: string) => {
@@ -325,6 +326,7 @@ function refusal(body: unknown): {
     code: field("code"),
     minimumVersion: field("minimumVersion"),
     security: (body as Record<string, unknown>).security === true,
+    retryable: (body as Record<string, unknown>).retryable === true,
   };
 }
 
@@ -394,7 +396,7 @@ export async function apiRequest<T>(
     }) as T;
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const { said, code, minimumVersion, security } = refusal(body);
+    const { said, code, minimumVersion, security, retryable } = refusal(body);
     const retryAfterMs = readRetryAfter(response.headers.get("retry-after"));
     if (response.status === 429) hold.refused(retryAfterMs, said);
     /*
@@ -471,6 +473,7 @@ export async function apiRequest<T>(
       retryAfterMs,
       said,
       openBotAnswered(response.status, body),
+      retryable === true,
     );
   }
   return body as T;

@@ -1,5 +1,11 @@
 import { isDeclaredTool } from "@openbot/shared/app-tool-aliases";
 import { RESEARCH_ROLES } from "@openbot/shared/research";
+import {
+  SKILL_FORM_WORDS,
+  SKILL_SLUG,
+  SKILL_SUMMARY_MAX,
+  SKILL_TITLE_MAX,
+} from "@openbot/shared/skill-form";
 import { z } from "zod";
 import type { SkillChange } from "@/lib/api/generated/model";
 import { changedFields } from "@/lib/changed-fields";
@@ -16,28 +22,23 @@ import { changedFields } from "@/lib/changed-fields";
  * the refusal later, to a place where it reads as the save being broken.
  */
 export const skillFormSchema = z.object({
+  // The pattern, limits and words are one source with OpenBot Mobile (shared/skill-form.ts).
   slug: z
     .string()
     .trim()
-    .min(1, "A command is required.")
-    .regex(
-      /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/,
-      "Lower-case letters, numbers and hyphens, 2 to 40 characters.",
-    ),
+    .min(1, SKILL_FORM_WORDS.commandRequired)
+    .regex(SKILL_SLUG, SKILL_FORM_WORDS.commandShape),
   title: z
     .string()
     .trim()
-    .min(1, "A title is required.")
-    .max(120, "Title must be 120 characters or fewer."),
+    .min(1, SKILL_FORM_WORDS.titleRequired)
+    .max(SKILL_TITLE_MAX, SKILL_FORM_WORDS.titleTooLong),
   /** Optional on the server too, which is why there is no minimum here. */
   summary: z
     .string()
     .trim()
-    .max(200, "The one-liner must be 200 characters or fewer."),
-  instructions: z
-    .string()
-    .trim()
-    .min(1, "Instructions are required. They are what the Bot follows."),
+    .max(SKILL_SUMMARY_MAX, SKILL_FORM_WORDS.summaryTooLong),
+  instructions: z.string().trim().min(1, SKILL_FORM_WORDS.instructionsRequired),
   /**
    * The tools this skill says it needs, as `<serverId>/<toolName>` refs.
    *

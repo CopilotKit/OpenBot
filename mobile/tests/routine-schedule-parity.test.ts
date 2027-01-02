@@ -79,7 +79,6 @@ test("a schedule a Bot wrote reads back the same, or not at all on both", () => 
     ]);
 });
 
-// Known difference: the web is the reference; see the phonecopies report.
-test.failing("a new routine starts on the web app's schedule", () => {
+test("a new routine starts on the web app's schedule", () => {
   expect(phone.DEFAULT_SCHEDULE.repeat).toBe(web.ROUTINE_FORM_DEFAULTS.repeat);
 });

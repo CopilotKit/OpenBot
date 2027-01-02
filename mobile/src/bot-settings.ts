@@ -338,20 +338,33 @@ export function visibilityChoices(organizationName?: string) {
 }
 
 type Publication = Pick<TeamBot, "audience" | "visibleToTeam"> &
-  Partial<Pick<TeamBot, "assignedGroups">>;
+  Partial<Pick<TeamBot, "people" | "teams" | "groups" | "assignedGroups">>;
 
 /**
- * Who a publication lets use a Bot, as the web app's (`publicationReach`): nobody until it has a real
- * name and a description, and everyone when it is published or assigned to everyone.
+ * Who a publication lets use a Bot, as the web app's (`publicationReach` and `reachesSome`): nobody until it has a
+ * real name and a description, everyone when it is published or assigned to everyone, and named people only when it
+ * names somebody: a person, a team or a group it is published or assigned to, or people this reader isn't told
+ * (the server leaves all three lists out for a reader who isn't its owner or an admin). Published to named people
+ * with none named yet, it reaches nobody.
  */
 function reachOf(
   published: Publication | undefined,
 ): "nobody" | "people" | "everyone" {
   if (!published?.visibleToTeam) return "nobody";
-  return published.audience === "team" ||
-    published.assignedGroups?.includes(EVERYONE)
-    ? "everyone"
-    : "people";
+  const assigned = published.assignedGroups ?? [];
+  if (published.audience === "team" || assigned.includes(EVERYONE))
+    return "everyone";
+  const untold =
+    published.audience === "people" &&
+    published.people === undefined &&
+    published.teams === undefined &&
+    published.groups === undefined;
+  const named =
+    (published.people?.length ?? 0) +
+    (published.teams?.length ?? 0) +
+    (published.groups?.length ?? 0) +
+    assigned.length;
+  return untold || named > 0 ? "people" : "nobody";
 }
 
 /** What the chosen answer means, with what it does to a Bot that has a computer of its own. */

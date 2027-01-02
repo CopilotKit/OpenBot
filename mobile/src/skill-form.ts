@@ -1,15 +1,21 @@
 /**
  * Writing a skill from the phone: who may change which skill, and the form as the request `replaceSkill` takes.
  *
- * The limits are the web app's (app/src/lib/skills/form.ts), which match the server's own: a form that is sent is a
- * form that is taken, and a mistake is said beside the form rather than as a refused request.
+ * The limits and the words a refusal says are the web app's, from shared/skill-form.ts, which match the server's own: a
+ * form that is sent is a form that is taken, and a mistake is said beside the form rather than as a refused request.
  *
  * Imports nothing that needs a phone, so it can be tested.
  */
 import type { Skill, SkillChange, SkillInput } from "./api/generated/model";
+import {
+  SKILL_FORM_WORDS,
+  SKILL_SLUG,
+  SKILL_SUMMARY_MAX,
+  SKILL_TITLE_MAX,
+} from "./shared-copy/skill-form";
 
 /** A skill's command, what a person types after /: lower-case letters, digits and hyphens, 2 to 40 long. */
-export const SKILL_SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
+export { SKILL_SLUG };
 
 /** What the person types into the form. */
 export type SkillForm = {
@@ -86,25 +92,21 @@ export function skillRequest(
   const title = form.title.trim();
   const summary = form.summary.trim();
   const instructions = form.instructions.trim();
-  if (!title) return { error: "Give the skill a name." };
-  if (title.length > 120)
-    return { error: "The name must be 120 characters or fewer." };
+  // The web app's form's first refusal, field by field in its order, in its words.
   if (creating) {
-    if (!slug) return { error: "Give the skill a command." };
-    if (!SKILL_SLUG.test(slug))
-      return {
-        error:
-          "The command can use lower-case letters, numbers and hyphens, 2 to 40 characters.",
-      };
+    if (!slug) return { error: SKILL_FORM_WORDS.commandRequired };
+    if (!SKILL_SLUG.test(slug)) return { error: SKILL_FORM_WORDS.commandShape };
     if (taken.includes(slug))
       return {
         error: `A skill already uses /${slug}. Pick another command.`,
       };
   }
-  if (summary.length > 200)
-    return { error: "The one-line summary must be 200 characters or fewer." };
-  if (!instructions)
-    return { error: "Write the instructions. They are what the Bot follows." };
+  if (!title) return { error: SKILL_FORM_WORDS.titleRequired };
+  if (title.length > SKILL_TITLE_MAX)
+    return { error: SKILL_FORM_WORDS.titleTooLong };
+  if (summary.length > SKILL_SUMMARY_MAX)
+    return { error: SKILL_FORM_WORDS.summaryTooLong };
+  if (!instructions) return { error: SKILL_FORM_WORDS.instructionsRequired };
   if (!creating && partial && opened) {
     const change = {} as SkillChange;
     if (title !== opened.title.trim()) change.title = title;

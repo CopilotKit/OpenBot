@@ -31,17 +31,19 @@ const FIRST_CEILING_MS = 1000;
 const LONGEST_RETRY_AFTER_MS = 60_000;
 
 /**
- * Whether a failed request may succeed sent again unchanged, as the web app's `mayPass`: no answer, a timeout, too
- * many requests, a server that is busy or broken, or the same request's first try still running.
+ * Whether a failed request may succeed sent again unchanged, as the web app's `mayPass` (app/src/lib/api/may-pass.ts,
+ * held to it by tests/with-packages/new-bot-retry-parity.check.ts): no answer, a timeout, too many requests, any
+ * server error, or a refusal OpenBot itself marks `retryable` (the same request's first try still running). Never any
+ * other refusal.
  */
-function mayPass(error: unknown): boolean {
+export function mayPass(error: unknown): boolean {
   if (error instanceof TypeError) return true;
   if (!(error instanceof ApiError)) return false;
   return (
     error.status === 408 ||
     error.status === 429 ||
     (error.status >= 500 && error.status <= 599) ||
-    error.code === "IDEMPOTENCY_IN_PROGRESS"
+    error.retryable
   );
 }
 

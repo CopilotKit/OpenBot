@@ -1,3 +1,4 @@
+import { waitingAppAsk } from "@openbot/shared/app-asks";
 import { queryOptions } from "@tanstack/react-query";
 import { olderOpenBot } from "@/lib/account-deletion/queries";
 import { everyPage } from "@/lib/api/every-page";
@@ -382,14 +383,8 @@ export function myAppRequestsQueryOptions(enabled: boolean) {
           );
           return { items: page.appAccessRequests, nextCursor: page.nextCursor };
         });
-        return requests
-          .map(accessRequestOf)
-          .filter(
-            (request) =>
-              request.status === "pending" &&
-              request.kind === "enable" &&
-              request.agentId === null,
-          );
+        // One rule with OpenBot Mobile (shared/app-asks.ts).
+        return requests.filter(waitingAppAsk).map(accessRequestOf);
       },
       enabled,
     }),
