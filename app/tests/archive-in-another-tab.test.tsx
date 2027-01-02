@@ -15,6 +15,7 @@ import {
   type ChannelPage,
   channelKeys,
   channelListQueryOptions,
+  subthreadListInfiniteQueryOptions,
 } from "@/lib/channels/queries";
 import {
   applyToLists,
@@ -35,8 +36,8 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A CONVERSATION ARCHIVED, BROUGHT BACK OR DELETED IN ONE TAB LEAVES OR RETURNS TO EVERY LIST THE
- * PERSON'S OTHER TAB HOLDS. This test's page is the second tab: its list of subthreads, drawn by the
+ * A CONVERSATION ARCHIVED, BROUGHT BACK, DELETED OR MOVED TO ANOTHER BOT IN ONE TAB LEAVES OR
+ * JOINS EVERY LIST THE PERSON'S OTHER TAB HOLDS. This test's page is the second tab: its list of subthreads, drawn by the
  * list's own components, and its roster, in one query cache. The first tab's writes reach it only as
  * the server tells every one of the person's tabs, on the conversation-events socket, in the frames
  * the server sends (parsed as the socket's handler parses them), on a stand-in server that answers
@@ -115,7 +116,11 @@ const held: Wire[] = [
 const one = (id: string) => held.find((each) => each.id === id) as Wire;
 const isSubthread = (each: Wire) => each.originConversationId !== null;
 
-const bots = [{ id: OPS, name: "Operations", avatarSeed: "operations" }];
+const SUCCESS = "bot_success";
+const bots = [
+  { id: OPS, name: "Operations", avatarSeed: "operations" },
+  { id: SUCCESS, name: "Success", avatarSeed: "success" },
+];
 
 /** Reads of a list wait on this: a slow server, so what shows before a read lands can be seen. */
 let listsHeld: Promise<void> = Promise.resolve();
@@ -135,6 +140,8 @@ function listed(url: URL): Response {
   );
   if (query.get("archived") === "false")
     rows = rows.filter((each) => each.archivedAt === null);
+  const botId = query.get("botId");
+  if (botId) rows = rows.filter((each) => each.botIds.includes(botId));
   rows = rows.toSorted((a, b) =>
     (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? ""),
   );
@@ -198,7 +205,7 @@ beforeAll(() => {
       const botList = answerBotsList(input, init, { visible: bots });
       if (botList) return botList;
       const counts = answerBotAttention(input, init, {
-        bots: [attentionOf(OPS, "Operations")],
+        bots: [attentionOf(OPS, "Operations"), attentionOf(SUCCESS, "Success")],
       });
       if (counts) return counts;
       if (path === `${ORGANIZATION_PATH}/tasks`)
@@ -229,10 +236,10 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/** The second tab: Home's list of subthreads, and the roster held beside it. */
-async function secondTab() {
+/** The second tab: Home's list of subthreads (or a Bot's, at `/bot?agent=`), and the roster. */
+async function secondTab(at = "/") {
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     routeTree: createRootRoute({
       component: () => (
         <ShellProvider>
@@ -291,9 +298,13 @@ function heard(frame: string) {
   act(() => applyToLists(queryClient, activity));
 }
 
-/** Every test starts from nothing archived, on a page of its own. */
+/** Every test starts from nothing archived, every conversation Operations', on a page of its own. */
 async function fresh(run: () => Promise<void>) {
-  for (const each of held) each.archivedAt = null;
+  for (const each of held) {
+    each.archivedAt = null;
+    each.botIds = [OPS];
+    each.name = "Operations";
+  }
   try {
     await run();
   } finally {
@@ -392,3 +403,43 @@ test("a subthread deleted in another tab leaves this tab's list at once, not a r
       held.push(deleted);
     }
   }));
+
+/*
+ * FOUND ON STAGING (1.5): a conversation moved to another Bot in one tab stayed under the Bot it left
+ * in the other tab until a reload. The server now tells every member's tabs of a move with the same
+ * frame as an archive, their own pin as it stands.
+ */
+test("a conversation moved to another Bot in another tab leaves the old Bot's list here, joins the new Bot's, and reads as the new Bot's on the roster", () =>
+  fresh(async () => {
+    const root = await secondTab(`/bot?agent=${OPS}`);
+    expect(shown(root)).toEqual(["sub_a", "sub_b", "sub_c"]);
+    // The new Bot's list, read earlier in this tab and held in the cache, not on screen.
+    const successList = subthreadListInfiniteQueryOptions(SUCCESS, undefined);
+    await queryClient.fetchInfiniteQuery(successList);
+    expect(listedIn(SUCCESS)).toEqual([]);
+
+    // The first tab carries sub_a and conv_plain on with Success: the server tells the tabs.
+    for (const id of ["sub_a", "conv_plain"]) {
+      one(id).botIds = [SUCCESS];
+      one(id).name = "Success";
+      heard(ownArrangement(id));
+    }
+
+    await waitFor(() => expect(shown(root)).toEqual(["sub_b", "sub_c"]), {
+      timeout: 3000,
+    });
+    await waitFor(() =>
+      expect(onRoster("conv_plain")?.agentIds).toEqual([SUCCESS]),
+    );
+    // The new Bot's list, drawn next, holds it: read again, not the stale answer from before.
+    await act(() => queryClient.fetchInfiniteQuery(successList));
+    expect(listedIn(SUCCESS)).toEqual(["sub_a"]);
+  }));
+
+/** The ids a Bot's list of subthreads in this tab's cache holds. */
+const listedIn = (botId: string) =>
+  (
+    queryClient.getQueryData<InfiniteData<ChannelPage>>(
+      channelKeys.subthreadList(botId, null),
+    )?.pages ?? []
+  ).flatMap((page) => page.channels.map((each) => each.id));

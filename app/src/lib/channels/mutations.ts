@@ -33,7 +33,7 @@ import {
   channelOf,
 } from "./queries";
 import { refreshConversations, refreshRoster } from "./roster-head";
-import { patchRows } from "./row-lists";
+import { carriedOn, patchRows } from "./row-lists";
 import { noteUnreadChange, rowUnread } from "./unread";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
@@ -318,23 +318,12 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
       ),
     onSuccess: (changed, { channelId }) => {
       const { botIds, name, threadId } = changed;
-      if (botIds && threadId) {
-        queryClient.setQueryData<AgentChannel>(
-          channelKeys.detail(channelId),
-          (channel) =>
-            channel && {
-              ...channel,
-              agentIds: botIds,
-              threadId,
-              ...(name === undefined ? {} : { name }),
-            },
-        );
-        patchRows(queryClient, channelId, {
+      if (botIds && threadId)
+        carriedOn(queryClient, channelId, {
           agentIds: botIds,
           threadId,
           ...(name === undefined ? {} : { name }),
         });
-      }
       inBackground(
         queryClient.invalidateQueries({
           queryKey: channelKeys.detail(channelId),
