@@ -79,7 +79,12 @@ export const openRequestsQueryOptions = (enabled: boolean) =>
         client.getQueryData<OpenRequestList>(queryKey),
         signal,
       ),
-    ...hinted(["approvals", "needsYou"]),
+    /*
+     * "requests" too, as every read of the person's requests: an answer, Later and Bring back are
+     * announced with it alone (the server's requests/requests.ts), and a row read open before then
+     * would keep its closed request from its receipt.
+     */
+    ...hinted(["requests", "approvals", "needsYou"]),
   });
 
 /**
