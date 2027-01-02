@@ -7,7 +7,7 @@
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   COPIED,
   copiedFile,
@@ -27,6 +27,26 @@ for (const file of COPIED)
     expect(read("mobile", "src", "shared-copy", file)).toBe(
       copiedFile(file, read("shared", file)),
     );
+  });
+
+/*
+ * A COPY'S OWN IMPORTS ARE COPIES TOO. FOUND ON THE 1.5 TIP (1 Jan 2027): shared/approval-outcomes.ts began to
+ * import shared/bot-prompt/unsent.ts, which was never on the list, so writing the copies again broke the phone's
+ * typecheck, and the word-for-word test above only said the text differed. This one reads each file in shared/
+ * that is copied and fails on any file of shared/ it imports that isn't copied, before anything is written.
+ */
+for (const file of COPIED)
+  test(`every file shared/${file} imports from shared/ is copied too`, () => {
+    const source = read("shared", file);
+    const imported = [
+      ...source.matchAll(/\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g),
+      ...source.matchAll(/\bimport\s*\(\s*["'](\.{1,2}\/[^"']+)["']\s*\)/g),
+    ].map((found) => {
+      const path = join(dirname(file), found[1] ?? "").replaceAll("\\", "/");
+      return path.endsWith(".ts") ? path : `${path}.ts`;
+    });
+    const copied = new Set<string>(COPIED);
+    expect(imported.filter((path) => !copied.has(path))).toEqual([]);
   });
 
 test("the phone's copy of the marks is every mark shared/ai-provider-brands.ts names, unchanged", async () => {
