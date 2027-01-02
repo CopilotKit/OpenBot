@@ -12,6 +12,9 @@ const BESIDE = 28;
  * change (developer.chrome.com/docs/modern-web-guidance/guides/ui-components/tabs).
  *
  * The strip is the list itself. Returns its ref, merged with the caller's own.
+ *
+ * It sits beside the primitives, importing React alone, because Tabs uses it: a primitive that
+ * imports from the app's lib/ is left out of the artifacts kit (app/scripts/build-artifacts-kit.ts).
  */
 export function useTabStrip<T extends HTMLElement>(
   own?: Ref<T>,
