@@ -79,6 +79,26 @@ const EVERY_ORGANIZATION: ReadonlySet<unknown> = new Set([
  */
 export const SAME_SCREEN_MS = 5_000;
 
+/**
+ * A FAILED READ STANDS AS LONG AS AN ANSWER DOES: a part of a screen that mounts asks a read that
+ * failed again only once the failure is {@link SAME_SCREEN_MS} old, as an answer is read again only
+ * once it is that old. TanStack Query asks a failed read with nothing to show again on every mount
+ * (`retryOnMount`, true by default, with no regard for `staleTime`), so each part that mounted after
+ * a failure asked it once more, and a screen whose parts mount as a read settles asked it again as
+ * fast as the server could refuse it. SEEN ON THE 1.5 TIP: the Routines list, its coordinator read
+ * failing, asked the server again about every 10 ms. Asked again sooner only when something says to:
+ * Try again, a change that marks it stale, a reconnect, a Retry-After (`askAgainWhenTold`), its own
+ * `retry`. Gates read a query through lib/settled-read.ts.
+ */
+export function askFailedReadOnMount(query: {
+  state: { status: string; errorUpdatedAt: number };
+}): boolean {
+  return (
+    query.state.status !== "error" ||
+    Date.now() - query.state.errorUpdatedAt >= SAME_SCREEN_MS
+  );
+}
+
 /** Whether a query's answer belongs to the organization it was asked in. */
 export function belongsToOrganization(queryKey: QueryKey): boolean {
   return !EVERY_ORGANIZATION.has(queryKey[0]);
@@ -593,6 +613,7 @@ export const queryClient = new OpenBotQueryClient({
     queries: {
       staleTime: SAME_SCREEN_MS,
       retry: 1,
+      retryOnMount: askFailedReadOnMount,
       refetchOnWindowFocus: false,
       queryKeyHashFn: organizationScopedHash,
     },

@@ -372,7 +372,7 @@ function RuleEditor({
         });
       else takeWritten({ ...translation, text: rule.english });
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(failureOf(thrown, "Couldn't do that. Try again."));
     } finally {
       setRewriting(false);
     }

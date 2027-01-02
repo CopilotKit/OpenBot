@@ -115,12 +115,27 @@ export function providerCatalogue(
   };
 }
 
-/** A refusal as the API answers it: a problem, carrying the sentence a person reads. */
+/**
+ * A refusal as the API answers it: a problem, carrying the sentence a person reads. Its category and
+ * whether asking again can pass follow its status as the API's own responses do
+ * (api/openapi/common.yaml): a server error is `internal` and retryable, too many requests is
+ * `rate_limit` and retryable, a missing thing is `not_found`, anything else a `validation` refusal
+ * that asking again the same way can't pass. A 500 marked not retryable was a refusal no server
+ * sends, and the app rightly took it as one to stop on.
+ */
 export function problemResponse(
   status: number,
   code: string,
   detail: string,
 ): Response {
+  const category =
+    status >= 500
+      ? "internal"
+      : status === 429
+        ? "rate_limit"
+        : status === 404
+          ? "not_found"
+          : "validation";
   return new NativeResponse(
     JSON.stringify({
       type: `https://open.bot/errors/${code.toLowerCase().replaceAll("_", "-")}`,
@@ -128,8 +143,8 @@ export function problemResponse(
       status,
       detail,
       code,
-      category: status === 404 ? "not_found" : "validation",
-      retryable: false,
+      category,
+      retryable: category === "internal" || category === "rate_limit",
       requestId: "req_test",
       traceId: "trace_test",
     }),

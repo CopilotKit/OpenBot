@@ -638,8 +638,9 @@ test("a refused delete is said in its confirmation, and Delete can be pressed ag
     }),
   );
   fireEvent.click(confirm.getByRole("button", { name: "Delete" }));
+  // A server error's own text is never shown: the confirmation says its own sentence.
   expect((await confirm.findByRole("alert")).textContent).toBe(
-    "Couldn't delete it.",
+    "Couldn't delete the routine. Try again.",
   );
 
   refuse = false;

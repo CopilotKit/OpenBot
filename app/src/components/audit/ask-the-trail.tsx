@@ -1,10 +1,10 @@
+import { useState } from "react";
 import {
   IconAlertTriangle,
   IconFilter,
   IconInfoCircle,
   IconSparkles,
 } from "@/components/icons";
-import { useState } from "react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -42,7 +42,9 @@ export function AskTheTrail({
     try {
       onAnswer({ ...(await askAuditTrail(question)), question });
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(
+        failureOf(thrown, "Couldn't ask about the audit trail. Try again."),
+      );
     } finally {
       setAsking(false);
     }
