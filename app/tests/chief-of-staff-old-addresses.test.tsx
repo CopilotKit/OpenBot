@@ -17,6 +17,7 @@ import { Route as ChiefRoute } from "@/routes/_authed/_app/chief-of-staff.index"
 import { Route as MadeRoute } from "@/routes/_authed/_app/chief-of-staff.made";
 import { Route as TasksRoute } from "@/routes/_authed/_app/chief-of-staff.tasks";
 import { Route as ItemRoute } from "@/routes/_authed/_app/items.$itemId";
+import { real, routeTreeWith } from "./real-route-ids";
 import { ORGANIZATION_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -97,27 +98,14 @@ const stub = (name: string) => () => <p>{name}</p>;
 /** The four old addresses, as their route files build them, and stand-ins for Inbox's two pages. */
 function drawn(at: string) {
   const root = createRootRoute({ component: Outlet });
-  const from = (path: string, options: object) => {
-    // A route file's options gain an id, a path and a parent once the generated route tree has been
-    // loaded in the same run (another test file may have), so only its own options are reused here.
-    const {
-      id: _id,
-      path: _path,
-      getParentRoute: _parent,
-      ...own
-    } = options as Record<string, unknown>;
-    return createRoute({
-      ...own,
-      getParentRoute: () => root,
-      path,
-    } as never);
-  };
+  const from = (path: string, options: object) =>
+    createRoute({ ...options, getParentRoute: () => root, path } as never);
   const router = createRouter({
-    routeTree: root.addChildren([
-      from("/chief-of-staff", ChiefRoute.options),
-      from("/chief-of-staff/tasks", TasksRoute.options),
-      from("/chief-of-staff/made", MadeRoute.options),
-      from("/items/$itemId", ItemRoute.options),
+    routeTree: routeTreeWith(root, [
+      real(ChiefRoute, { take: "all" }),
+      real(TasksRoute, { take: "all" }),
+      real(MadeRoute, { take: "all" }),
+      real(ItemRoute, { take: "all" }),
       from("/", { component: stub("Home") }),
       from("/inbox", { component: stub("Inbox") }),
       from("/inbox/findings/$itemId", { component: stub("A finding") }),

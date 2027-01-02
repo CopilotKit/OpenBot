@@ -10,7 +10,6 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -51,6 +50,7 @@ import {
   listedBot,
 } from "./bots-list-server";
 import { COMPONENTS_PATH } from "./components-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 import { SKILLS_PATH, skillsResponse, type TodaySkill } from "./skills-api";
 
@@ -211,7 +211,10 @@ function draw(
   const root = createRootRoute({ component: Outlet });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
-    routeTree: root.addChildren(routes(root as never) as AnyRoute[]),
+    routeTree: routeTreeWith(
+      root,
+      routes(root as never) as Parameters<typeof routeTreeWith>[1],
+    ),
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -324,16 +327,10 @@ describe("UI components, Available to", () => {
 });
 
 describe("a component's page, Available to's summary", () => {
-  /** The app's own route for a component's page, placed as the generated tree places it. */
+  /** The app's own route for a component's page, under its real id. */
   function componentPage() {
     return draw(`/admin/components/${COMPONENT}`, (root) => [
-      (ComponentRoute as unknown as { update: (o: unknown) => unknown }).update(
-        {
-          id: "/admin/components/$name",
-          path: "/admin/components/$name",
-          getParentRoute: () => root,
-        },
-      ),
+      real(ComponentRoute, { take: "all" }),
       at(root, "/admin/components"),
       at(root, "/admin/components/$name/bots"),
     ]);

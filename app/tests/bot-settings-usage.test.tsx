@@ -49,6 +49,7 @@ import {
 } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { panelViewsLoaded } from "./panel-views";
+import { real } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -516,7 +517,8 @@ async function activityOpens(
   botId: string,
   search: { days?: number },
 ): Promise<{ to: string; search: unknown } | null> {
-  const beforeLoad = ActivityRoute.options.beforeLoad as unknown as (match: {
+  const beforeLoad = real(ActivityRoute, { take: ["beforeLoad"] }).options
+    .beforeLoad as unknown as (match: {
     context: { queryClient: typeof queryClient };
     params: { botId: string };
     search: { days?: number };

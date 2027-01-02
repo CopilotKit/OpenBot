@@ -3,7 +3,6 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -25,6 +24,7 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * A conversation with a Bot as its route draws it, for conversation-files-browser.test.tsx to bundle
@@ -94,35 +94,10 @@ const rootRoute = createRootRoute({
     ),
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type leaves those fields out, hence the cast.
- */
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([appRoute.addChildren([conversationRoute])]),
-  ]),
+  // The conversation's own route under its real id, everything its route file gives it.
+  routeTree: routeTreeWith(rootRoute, [real(ChannelRoute, { take: "all" })]),
 });
 
 const root = document.getElementById("root");

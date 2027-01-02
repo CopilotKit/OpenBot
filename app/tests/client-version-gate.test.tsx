@@ -36,10 +36,7 @@ import {
 import { DOESNT_UPDATE_ITSELF } from "@openbot/shared/desktop-updates";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
-  createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -50,13 +47,13 @@ import { ClientVersionGate } from "@/components/layout/client-version-gate";
 import { forgetClientRefusal } from "@/lib/client-version/refusal";
 import type { CompatibleApp } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
-import type { RouterContext } from "@/router-context";
 import { Route as RootRoute } from "@/routes/__root";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { version as TREE_VERSION } from "../../package.json";
 import cases from "../../shared/fixtures/client-version/cases.json";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, realRoot, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 type DeploymentName = keyof typeof cases.deployments;
@@ -163,43 +160,31 @@ afterAll(async () => {
 
 /**
  * The app at `/`: the root route's own component around the real sign-in gate and sign-in screen,
- * on routes of this test's own (re-parenting the app's route objects would take them out of the
- * app's tree for every test after this one). `app` replaces the root with the gate for another app.
+ * copied under their real ids (real-route-ids.ts; re-parenting the app's route objects would take
+ * them out of the app's tree for every test after this one). `app` replaces the root with the gate for another app.
  */
 function openApp(app?: CompatibleApp) {
-  const root = createRootRouteWithContext<RouterContext>()({
-    component: app
-      ? () => (
-          <ClientVersionGate app={app}>
-            <Outlet />
-          </ClientVersionGate>
-        )
-      : (RootRoute.options.component as () => React.JSX.Element),
-  });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{ beforeLoad: gate.beforeLoad, errorComponent: gate.errorComponent },
-  } as never) as unknown as AnyRoute;
-  const home = createRoute({
-    getParentRoute: () => authed,
-    path: "/",
-    component: () => <p>The app</p>,
-  } as never) as unknown as AnyRoute;
-  const sign = SignRoute.options as unknown as Record<string, unknown>;
-  const signIn = createRoute({
-    getParentRoute: () => root,
-    path: "/sign",
-    ...{
-      validateSearch: sign.validateSearch,
-      beforeLoad: sign.beforeLoad,
-      component: sign.component,
-    },
-  } as never) as unknown as AnyRoute;
+  const root = realRoot(
+    RootRoute,
+    app
+      ? {
+          component: () => (
+            <ClientVersionGate app={app}>
+              <Outlet />
+            </ClientVersionGate>
+          ),
+        }
+      : {},
+  );
   const router = createRouter({
-    routeTree: root.addChildren([authed.addChildren([home]), signIn]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, {
+        take: ["beforeLoad", "errorComponent"],
+        component: Outlet,
+      }),
+      under(AuthedRoute, { path: "/", component: () => <p>The app</p> }),
+      real(SignRoute, { take: ["validateSearch", "beforeLoad", "component"] }),
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
     context: { queryClient },
   });

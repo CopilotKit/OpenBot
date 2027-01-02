@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   AuditPage,
   withoutOpenBotWorking,
@@ -24,6 +24,7 @@ import {
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
 import { type AppsFixture, seedAppReads, type TodayServer } from "./apps-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -112,7 +113,11 @@ afterAll(() => {
   global.fetch = originalFetch;
 });
 
-function draw(edition: "team" | "personal", screen: () => ReactNode) {
+/** `screen` drawn at the root, or a route file's page under its real id at its own address. */
+function draw(
+  edition: "team" | "personal",
+  screen: (() => ReactNode) | typeof ActivityRoute,
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -134,9 +139,16 @@ function draw(edition: "team" | "personal", screen: () => ReactNode) {
     edition === "personal" ? withoutOpenBotWorking("") : "",
     { events: [startedByOpenBot] },
   );
+  const drawn = typeof screen === "function";
+  // Built first: it gives the route file its real address.
+  const routeTree = drawn
+    ? createRootRoute({ component: screen })
+    : routeTreeWith(createRootRoute(), [real(screen)]);
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({ component: screen }),
+    history: createMemoryHistory({
+      initialEntries: [drawn ? "/" : screen.fullPath],
+    }),
+    routeTree,
   });
   return render(
     <QueryClientProvider client={client}>
@@ -146,8 +158,7 @@ function draw(edition: "team" | "personal", screen: () => ReactNode) {
 }
 
 test("Activity says OpenBot started what OpenBot started", async () => {
-  const Activity = ActivityRoute.options.component as ComponentType;
-  const view = draw("personal", () => <Activity />);
+  const view = draw("personal", ActivityRoute);
   expect(await view.findByText("Started by OpenBot")).toBeTruthy();
   expect(view.container.textContent).not.toContain("deployment");
 });

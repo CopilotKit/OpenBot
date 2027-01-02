@@ -6,8 +6,9 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
+  useSearch,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
@@ -31,6 +32,8 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, onboarding and Settings → AI providers, for connect-your-ai.test.tsx to bundle and
@@ -49,30 +52,8 @@ window.addEventListener("refresh-ai-connections", async () => {
   window.dispatchEvent(new Event("ai-connections-refreshed"));
 });
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
-});
-
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  // The app's own gate, as it runs in front of every signed-in page.
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  // The app's own boundary: built again for each organization, and the gates decide again in it.
-  component: () => (
-    <OrganizationBoundary>
-      <Outlet />
-    </OrganizationBoundary>
-  ),
 });
 
 /**
@@ -99,107 +80,88 @@ function Home() {
  * An app's page, as the move's Reconnect opens it (`/connections/<app>`): a stand-in that says which
  * app it is. What matters here is that the gate gets the person to it.
  */
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/connections/$key",
-  component: function AppPage() {
-    const { key } = appRoute.useParams();
-    return <h1 data-app-connect={key}>{key}</h1>;
-  },
-});
+function AppPage() {
+  const { key } = useParams({ strict: false }) as { key: string };
+  return <h1 data-app-connect={key}>{key}</h1>;
+}
 
-const onboardingRoute = (
-  OnboardingRoute as unknown as {
-    update: (options: unknown) => typeof OnboardingRoute;
-  }
-).update({
-  id: "/onboarding",
-  path: "/onboarding",
-  getParentRoute: () => authedRoute,
-});
-
-const settingsRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "settings-frame",
-  component: () => (
+function SettingsFrame() {
+  return (
     <SidebarShell className="h-svh overflow-hidden">
       <SettingsSidebar />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         <Outlet />
       </SidebarInset>
     </SidebarShell>
-  ),
-});
+  );
+}
 
 /**
  * Settings → AI providers' own screens (provider-pages.tsx): Connect another AI, a provider's page and
- * its Change, at the addresses the app gives them, reading `owner=personal` as the app does.
+ * its Change, at the addresses the app gives them, reading `owner=personal` as the app does. This
+ * router isn't the app's registered one: each reads its search as the app's does.
  */
-const connectRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/settings/providers/new",
-  validateSearch: providerSearch,
-  component: function Connect() {
-    return <ConnectProviderPage scope={scopeOf(connectRoute.useSearch())} />;
-  },
-});
-const providerRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/settings/providers/$provider",
-  validateSearch: providerSearch,
-  component: function Provider() {
-    const { provider } = providerRoute.useParams();
-    // This router isn't the app's registered one: read the search as the app's does.
-    const search = providerSearch(
-      providerRoute.useSearch() as Record<string, unknown>,
-    );
-    return (
-      <ProviderPage
-        connected={search.connected}
-        id={provider}
-        scope={scopeOf(search)}
-      />
-    );
-  },
-});
-const changeRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/settings/providers/$provider/change",
-  validateSearch: providerSearch,
-  component: function Change() {
-    const { provider } = changeRoute.useParams();
-    return (
-      <ChangeProviderPage
-        id={provider}
-        scope={scopeOf(changeRoute.useSearch())}
-      />
-    );
-  },
-});
+function Connect() {
+  const search = providerSearch(
+    useSearch({ strict: false }) as Record<string, unknown>,
+  );
+  return <ConnectProviderPage scope={scopeOf(search)} />;
+}
+function Provider() {
+  const { provider } = useParams({ strict: false }) as { provider: string };
+  const search = providerSearch(
+    useSearch({ strict: false }) as Record<string, unknown>,
+  );
+  return (
+    <ProviderPage
+      connected={search.connected}
+      id={provider}
+      scope={scopeOf(search)}
+    />
+  );
+}
+function Change() {
+  const { provider } = useParams({ strict: false }) as { provider: string };
+  const search = providerSearch(
+    useSearch({ strict: false }) as Record<string, unknown>,
+  );
+  return <ChangeProviderPage id={provider} scope={scopeOf(search)} />;
+}
 
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      onboardingRoute as never,
-      appRoute,
-      settingsRoute.addChildren([
-        createRoute({
-          getParentRoute: () => settingsRoute,
-          path: "/settings/providers",
-          component: component(SettingsProvidersRoute),
-        }),
-        connectRoute,
-        providerRoute,
-        changeRoute,
-      ]),
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: Home,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's own gate, as it runs in front of every signed-in page, and the app's own boundary:
+    // built again for each organization, and the gates decide again in it.
+    real(AuthedRoute, {
+      take: ["beforeLoad"],
+      component: () => (
+        <OrganizationBoundary>
+          <Outlet />
+        </OrganizationBoundary>
+      ),
+    }),
+    real(OnboardingRoute, { take: "all" }),
+    under(AuthedRoute, { path: "/connections/$key", component: AppPage }),
+    under(AuthedRoute, { path: "/", component: Home }),
+    real(SettingsRoute, { component: SettingsFrame }),
+    real(SettingsProvidersRoute),
+    under(SettingsRoute, {
+      path: "/providers/new",
+      validateSearch: providerSearch,
+      component: Connect,
+    }),
+    under(SettingsRoute, {
+      path: "/providers/$provider",
+      validateSearch: providerSearch,
+      component: Provider,
+    }),
+    under(SettingsRoute, {
+      path: "/providers/$provider/change",
+      validateSearch: providerSearch,
+      component: Change,
+    }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/sign",

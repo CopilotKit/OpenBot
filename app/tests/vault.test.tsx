@@ -29,6 +29,7 @@ import {
   credentialPage,
   revokeCredentialPath,
 } from "./models-api";
+import { real } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -193,7 +194,8 @@ async function newKeyGoesTo(edition: "team" | "personal" | null) {
     });
   try {
     await (
-      NewCredentialRoute.options.beforeLoad as unknown as (input: {
+      real(NewCredentialRoute, { take: ["beforeLoad"] }).options
+        .beforeLoad as (input: {
         context: { queryClient: QueryClient };
       }) => Promise<void>
     )({ context: { queryClient: client } });

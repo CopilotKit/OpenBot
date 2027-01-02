@@ -640,7 +640,7 @@ export function heldForCheck(result: unknown): boolean {
  * restarted, or the run crashed, with the step under way. The rest of that answer tells the Bot how
  * to carry on safely, and is for the Bot.
  */
-const CUT_OFF_ANSWER =
+export const CUT_OFF_ANSWER =
   "Outcome unknown: this call was started, and the run was cut off before its result was recorded";
 
 /** What a cut-off step says, opened. Its Bot was told, and carried on. */

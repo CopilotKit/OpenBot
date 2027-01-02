@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
 import { HINTED_STALE_MS, hinted, hintedInterval } from "@/lib/live/hinted";
+import { plainMarkdown } from "@/lib/plain-markdown";
 import { AFTER_FIRST_CONTENT, afterFirstContent } from "@/lib/request-lanes";
 import { taskNotFound } from "@/lib/tasks/queries";
 
@@ -52,6 +53,18 @@ export type TasksList = {
   day: TaskListDay | null;
 };
 
+/**
+ * A question's entry titled in one line, in the plain words of what the Bot asked (`plainMarkdown`).
+ * Its title is the Bot's question as it wrote it, list and bold and all, and every row, heading and
+ * screen reader's name that shows a title shows one line: read here once, it is plain in all of
+ * them. The question in full is drawn where it is answered (Inbox's `QuestionBody`, the dock).
+ */
+function oneLineTitle(entry: TaskListEntry): TaskListEntry {
+  return entry.kind === "question"
+    ? { ...entry, title: plainMarkdown(entry.title) }
+    : entry;
+}
+
 export const tasksListQueryOptions = () =>
   queryOptions({
     queryKey: tasksListKeys.list,
@@ -75,7 +88,7 @@ export const tasksListQueryOptions = () =>
           { limit: 100, ...(cursor ? { cursor } : {}) },
           { signal, fallback: "Couldn't load your tasks" },
         );
-        entries.push(...page.entries);
+        entries.push(...page.entries.map(oneLineTitle));
         counts = page.counts;
         if (!cursor) {
           unavailable = page.unavailable ?? [];
@@ -117,7 +130,7 @@ export const dismissedTaskListQueryOptions = (served: boolean) =>
             { view: "dismissed", limit: DISMISSED_PAGE },
             { signal, fallback: "Couldn't load what you dismissed" },
           )
-        ).entries,
+        ).entries.map(oneLineTitle),
       ...hinted("needsYou"),
     }),
   );

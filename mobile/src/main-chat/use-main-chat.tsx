@@ -31,6 +31,7 @@ import type {
 } from "../components/composer";
 import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
+import { shownTitle } from "../shared-copy/conversation-title";
 import { takeMention } from "../shared-conversation/mention-request";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
@@ -378,7 +379,9 @@ export function useMainChat(input: MainChatInput): MainChat {
   const taggable = (input.pickable ?? [])
     .filter((bot) => canTag(place, bot.id))
     .map((bot) => named(bot.id));
-  const title = conversation.name;
+  // The one title every list gives it (shared/conversation-title.ts `shownTitle`), its row's among them: never `name`,
+  // its Bots' names, which headed a shared conversation "General Assistant, Courier".
+  const title = shownTitle({ ...conversation, main: false }, "");
 
   const takeOverNow = () => {
     setPending(true);

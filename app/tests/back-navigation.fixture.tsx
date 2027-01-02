@@ -20,6 +20,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { LastConversationProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app's ways back, for back-navigation.test.tsx to bundle and load in a browser: the app-wide
@@ -100,15 +101,9 @@ queryClient.setQueryData(channelQueryOptions("c-1").queryKey, {
   name: "Research",
 } as never);
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  component: SettingsRoute.options.component,
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
@@ -168,33 +163,30 @@ const router = createRouter({
         </PageShell>
       ),
     }),
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/",
-        component: () => (
-          <PageShell title="General">
-            <p data-page="General">The page</p>
-            {/* The real list, from the shortcuts registry, as General draws it. */}
-            <PageSection
-              id={KEYBOARD_SHORTCUTS_SECTION}
-              title="Keyboard shortcuts"
-            >
-              <KeyboardShortcutRows />
-            </PageSection>
-          </PageShell>
-        ),
-      }),
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/notifications",
-        component: () => (
-          <PageShell title="Notifications">
-            <p data-page="Notifications">The page</p>
-          </PageShell>
-        ),
-      }),
-    ]),
+    real(SettingsRoute),
+    under(SettingsRoute, {
+      path: "/",
+      component: () => (
+        <PageShell title="General">
+          <p data-page="General">The page</p>
+          {/* The real list, from the shortcuts registry, as General draws it. */}
+          <PageSection
+            id={KEYBOARD_SHORTCUTS_SECTION}
+            title="Keyboard shortcuts"
+          >
+            <KeyboardShortcutRows />
+          </PageSection>
+        </PageShell>
+      ),
+    }),
+    under(SettingsRoute, {
+      path: "/notifications",
+      component: () => (
+        <PageShell title="Notifications">
+          <p data-page="Notifications">The page</p>
+        </PageShell>
+      ),
+    }),
   ]),
 });
 

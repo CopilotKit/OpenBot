@@ -17,6 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { ChecksAcrossBotsSlot } from "@/components/checks-across-bots/notifications-rows";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { PageShell } from "@/components/layout/page-shell";
@@ -26,6 +27,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { intervalLabel } from "@/lib/routines/merged";
 import { queryClient } from "@/query-client";
+import { Route as OldMade } from "@/routes/_authed/_app/chief-of-staff.made";
 import { Route as OldActivity } from "@/routes/_authed/_app/chief-of-staff.settings.activity";
 import { Route as OldApps } from "@/routes/_authed/_app/chief-of-staff.settings.apps";
 import { Route as OldSettings } from "@/routes/_authed/_app/chief-of-staff.settings.index";
@@ -41,9 +43,9 @@ import { Route as Connections } from "@/routes/_authed/settings/notifications_.c
 import { Route as Frequency } from "@/routes/_authed/settings/notifications_.checks_.frequency";
 import { Route as Instructions } from "@/routes/_authed/settings/notifications_.checks_.instructions";
 import { Route as Made } from "@/routes/_authed/settings/notifications_.checks_.made";
-import { Route as OldMade } from "@/routes/_authed/_app/chief-of-staff.made";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList, sentRequest } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_INS_PATH, ORGANIZATION_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -398,82 +400,54 @@ const stub = (name: string) => () => <p data-stub={name}>{name}</p>;
  */
 function drawn(at: string, { today = false } = {}) {
   const root = createRootRoute({ component: Outlet });
-  // A route file's beforeLoad and component at its address here. The app's own route tree, when
-  // another test file in the same run has loaded it, gives its options an id: that one is left out.
-  const from = (path: string, options: object) => {
-    const {
-      id: _id,
-      path: _path,
-      ...own
-    } = options as {
-      id?: string;
-      path?: string;
-    };
-    return createRoute({
-      ...own,
-      getParentRoute: () => root,
-      path,
-    } as never);
-  };
+  // Each route file's beforeLoad and component, under its real id; a stand-in at an address that
+  // isn't under test here.
+  const standIn = (path: string, component: () => ReactNode) =>
+    createRoute({ getParentRoute: () => root, path, component });
+  // Today's pages: a stand-in under the old route's own id, so the new design's way there is seen.
+  const todays = (route: unknown, name: string) =>
+    real(route, { take: [], component: stub(name) });
   const router = createRouter({
-    routeTree: root.addChildren([
+    routeTree: routeTreeWith(root, [
       ...(today
         ? [
-            from("/chief-of-staff/settings", {
-              component: stub("Today's settings"),
-            }),
-            from("/chief-of-staff/settings/schedule", {
-              component: stub("Today's schedule"),
-            }),
-            from("/chief-of-staff/settings/activity", {
-              component: stub("Today's activity"),
-            }),
-            from("/chief-of-staff/settings/apps", {
-              component: stub("Today's apps"),
-            }),
-            from("/chief-of-staff/settings/instructions", {
-              component: stub("Today's instructions"),
-            }),
+            todays(OldSettings, "Today's settings"),
+            todays(OldSchedule, "Today's schedule"),
+            todays(OldActivity, "Today's activity"),
+            todays(OldApps, "Today's apps"),
+            todays(OldInstructions, "Today's instructions"),
+            todays(OldMade, "Today's made"),
           ]
         : [
-            from("/chief-of-staff/settings", OldSettings.options),
-            from("/chief-of-staff/settings/schedule", OldSchedule.options),
-            from("/chief-of-staff/settings/activity", OldActivity.options),
-            from("/chief-of-staff/settings/apps", OldApps.options),
-            from(
-              "/chief-of-staff/settings/instructions",
-              OldInstructions.options,
-            ),
+            real(OldSettings, { take: "all" }),
+            real(OldSchedule, { take: "all" }),
+            real(OldActivity, { take: "all" }),
+            real(OldApps, { take: "all" }),
+            real(OldInstructions, { take: "all" }),
+            real(OldMade, { take: "all" }),
           ]),
-      from("/settings/chief-of-staff", OlderSettings.options),
-      from("/settings/chief-of-staff/instructions", OlderInstructions.options),
-      from("/settings/notifications", {
-        // Notifications' first group, as notifications.tsx draws it, in a page of its own.
-        component: () => (
-          <PageShell title="Notifications">
-            <ChecksAcrossBotsSlot today={<ChiefOfStaffSection />} />
-          </PageShell>
-        ),
-      }),
-      from("/settings/notifications/checks", Checks.options),
-      from("/settings/notifications/checks/frequency", Frequency.options),
-      from("/settings/notifications/checks/bots", Bots.options),
-      from("/settings/notifications/checks/connections", Connections.options),
-      from("/settings/notifications/checks/instructions", Instructions.options),
-      from("/settings/notifications/checks/activity", Activity.options),
-      from("/settings/notifications/checks/made", Made.options),
-      from("/settings/notifications/brief", Brief.options),
-      from("/chief-of-staff", { component: stub("Chief of Staff") }),
-      ...(today
-        ? [from("/chief-of-staff/made", { component: stub("Today's made") })]
-        : [from("/chief-of-staff/made", OldMade.options)]),
-      from("/inbox", { component: stub("Inbox") }),
-      from("/artifacts/$artifactId", { component: stub("An artifact") }),
-      from("/channel/$channelId", { component: stub("A conversation") }),
-      from("/bots/$agentId/proactivity", {
-        component: stub("A Bot's Proactivity"),
-      }),
-      from("/connections", { component: stub("Connectors") }),
+      real(OlderSettings, { take: "all" }),
+      real(OlderInstructions, { take: "all" }),
+      // Notifications' first group, as notifications.tsx draws it, in a page of its own.
+      standIn("/settings/notifications", () => (
+        <PageShell title="Notifications">
+          <ChecksAcrossBotsSlot today={<ChiefOfStaffSection />} />
+        </PageShell>
+      )),
+      real(Checks, { take: "all" }),
+      real(Frequency, { take: "all" }),
+      real(Bots, { take: "all" }),
+      real(Connections, { take: "all" }),
+      real(Instructions, { take: "all" }),
+      real(Activity, { take: "all" }),
+      real(Made, { take: "all" }),
+      real(Brief, { take: "all" }),
+      standIn("/chief-of-staff", stub("Chief of Staff")),
+      standIn("/inbox", stub("Inbox")),
+      standIn("/artifacts/$artifactId", stub("An artifact")),
+      standIn("/channel/$channelId", stub("A conversation")),
+      standIn("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),
+      standIn("/connections", stub("Connectors")),
     ]),
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [at] }),

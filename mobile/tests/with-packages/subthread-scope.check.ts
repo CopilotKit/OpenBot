@@ -58,6 +58,23 @@ const SUBTHREADS = [
   subthread("s_sales", "bot_sales", "Renewal pricing for Acme"),
   subthread("s_growth", "bot_growth", "Signups after the pricing launch"),
 ];
+/**
+ * A shared conversation a colleague started with their own Bot first and Sales second, the person in it, nobody having
+ * written in it yet: no name, no first words. The server names who else is in it, as this person may see them.
+ */
+const SHARED_ROW = {
+  ...subthread("s_shared", "bot_theirs", ""),
+  name: "Their Bot, Sales",
+  botIds: ["bot_theirs", "bot_sales"],
+  summary: null,
+  lastMessageAt: null,
+  shared: true,
+  others: { names: ["Jordan Rivera", "Sales"], more: 0 },
+};
+/** Whether the server has the shared conversation to list. */
+let withShared = false;
+/** Whether each read of the list asked for shared conversations only. */
+const sharedAsked: boolean[] = [];
 /** Whether Sales's main chat holds something new, as the server says it. */
 let mainUnread = true;
 /** Sales's main chat, listed among its conversations as the server lists it: marked `main`, with `unread`. */
@@ -114,6 +131,7 @@ const server = Bun.serve({
         personalOrder: true,
         requests: false,
         inbox: false,
+        listFilters: true,
       });
     if (pathname.endsWith("/bot-order"))
       return Response.json({
@@ -149,9 +167,19 @@ const server = Bun.serve({
     if (pathname.endsWith("/conversations") && request.method === "GET") {
       const botId = url.searchParams.get("botId");
       listedFor.push(botId ?? "every");
+      // `shared=true`, as the real server reads it: only the conversations somebody else is in.
+      const onlyShared = url.searchParams.get("shared") === "true";
+      sharedAsked.push(onlyShared);
+      const every = [
+        mainChat(),
+        ...SUBTHREADS,
+        ...(withShared ? [SHARED_ROW] : []),
+      ];
       return Response.json({
-        conversations: [mainChat(), ...SUBTHREADS].filter(
-          (one) => !botId || one.botIds.includes(botId),
+        conversations: every.filter(
+          (one) =>
+            (!botId || one.botIds.includes(botId)) &&
+            (!onlyShared || ("shared" in one && one.shared === true)),
         ),
         nextCursor: null,
       });
@@ -178,6 +206,9 @@ const replaced: unknown[] = [];
 let params: Record<string, string> = {};
 /** The titles of the subthread rows drawn. */
 const drawn = new Set<string>();
+/** The header's search field, as the tab set it up. */
+type SearchBar = { onFocus?: () => void };
+let searchBar: SearchBar | undefined;
 
 const nothing = () => null;
 const children = (props: { children?: ReactNode }) =>
@@ -289,7 +320,14 @@ mock.module("expo-router", () => ({
     return null;
   },
   useLocalSearchParams: () => params,
-  Stack: { Screen: nothing },
+  // The screen's header, as the tab asked for it: its search field's handlers, to open the search.
+  Stack: {
+    Screen: (props: { options?: { headerSearchBarOptions?: SearchBar } }) => {
+      if (props.options?.headerSearchBarOptions)
+        searchBar = props.options.headerSearchBarOptions;
+      return null;
+    },
+  },
   useIsFocused: () => true,
 }));
 mock.module("heroui-native/button", () => ({ Button: nothing }));
@@ -421,6 +459,9 @@ beforeEach(() => {
   replaced.length = 0;
   params = {};
   mainUnread = true;
+  withShared = false;
+  sharedAsked.length = 0;
+  searchBar = undefined;
   bar = { actions: [] };
   // The choice outlives the tab while the app is open; each test starts from All Bots.
   showSubthreadsFrom(null);
@@ -541,6 +582,43 @@ test("a Bot's subthreads, opened at the old address, are the Subthreads tab show
   // The main chat isn't a row; its news is a dot on Chat with Sales, said as "Unread".
   expect([...drawn]).toEqual(["Renewal pricing for Acme"]);
   expect(buttons.get("Chat with Sales")?.hint).toBe("Unread");
+});
+
+test("a shared conversation nobody has written in is called by who else is in it, and Search's Shared shows only the shared ones", async () => {
+  // FOUND IN REAL USE: it read "New subthread", and the phone's search had no way to see the shared ones alone.
+  withShared = true;
+  const sharedTitle = "Jordan Rivera, Sales, and you";
+  await open();
+  await waitUntil(
+    async () => drawn.size === 3,
+    () => `every subthread: ${[...drawn]}`,
+  );
+  expect([...drawn].sort()).toEqual(
+    [
+      sharedTitle,
+      "Renewal pricing for Acme",
+      "Signups after the pricing launch",
+    ].sort(),
+  );
+
+  // The search, opened, offers the design's Show only: Shared, then Archived.
+  searchBar?.onFocus?.();
+  await waitUntil(
+    async () => buttons.has("Shared") && buttons.has("Archived"),
+    () => `the search's choices: ${[...buttons.keys()]}`,
+  );
+  expect(
+    [...buttons.keys()].filter(
+      (name) => name === "Shared" || name === "Archived",
+    ),
+  ).toEqual(["Shared", "Archived"]);
+
+  press("Shared");
+  await waitUntil(
+    async () => sharedAsked.includes(true) && drawn.size === 1,
+    () => `only the shared ones: ${[...drawn]}`,
+  );
+  expect([...drawn]).toEqual([sharedTitle]);
 });
 
 test("a Bot chosen before the tab knew who is signed in stays; another person or organization starts from All Bots", () => {
