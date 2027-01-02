@@ -41,6 +41,7 @@ import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A turn the server carries on by itself, followed by the page.
@@ -1367,7 +1368,8 @@ async function stopInTheGap() {
   );
   stops = [];
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(stop);
+  // Stop drew in the send spot right after Send: it waits out the rest of that double click first.
+  await user.click(await whenReady(stop));
   // The server is asked to stop the turn in this thread.
   await waitFor(() => expect(stops.length).toBeGreaterThan(0), {
     timeout: 5_000,
