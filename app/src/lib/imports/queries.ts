@@ -1,3 +1,4 @@
+import { isRunning, RUNNING_POLL_MS } from "@openbot/shared/assistant-import";
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
 import {
@@ -28,16 +29,11 @@ export const importKeys = {
   reminder: () => ["imports", "reminder"] as const,
 };
 
-/** The statuses an import ends in. Every other one, known or not, is still on its way. */
-const SETTLED = new Set(["imported", "failed"]);
-
-/** Whether an import is still going: uploading, waiting to start, or being brought in. */
-export function isRunning(one: Pick<AssistantImport, "status">): boolean {
-  return !SETTLED.has(one.status);
-}
-
-/** How often a screen with an import still going asks again, while the server brings it in. */
-export const RUNNING_POLL_MS = 2000;
+/**
+ * Whether an import is still going, and how often a screen watching one asks again: the one rule both apps follow
+ * (shared/assistant-import.ts).
+ */
+export { isRunning, RUNNING_POLL_MS };
 
 /** The person's imports, newest first, every page of them. Asked again while one is running. */
 export function importListQueryOptions() {

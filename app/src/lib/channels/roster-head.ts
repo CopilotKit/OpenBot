@@ -1,4 +1,8 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import {
+  onlineManager,
+  type Query,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { heldBusy } from "./held-busy";
 import {
   type ChannelPage,
@@ -275,6 +279,8 @@ export async function readRosterTop(
   queryClient: QueryClient,
 ): Promise<boolean | null> {
   if (jumping.has(queryClient)) return null;
+  // Offline, or OpenBot away: nothing is asked; the walk back waits with the roster's own reads.
+  if (!onlineManager.isOnline()) return false;
   jumping.add(queryClient);
   try {
     const head = await readRosterPage();
@@ -333,6 +339,21 @@ export async function refreshRoster(
   if (settleBusy) state.settleBusy = true;
   if (lookFor !== undefined) state.lookingFor.add(lookFor);
   const data = queryClient.getQueryData<RosterCache>(channelKeys.list());
+  /*
+   * WAITS WHILE OFFLINE, AS EVERY READ DOES. This first page is read here, past the query client,
+   * which pauses its own reads while the browser is offline or OpenBot is away (networkMode
+   * `online`, lib/desktop/connection-lost.ts). So the roster is only marked stale, and read when the
+   * client is back online (`refetchOnReconnect`). SEEN ON STAGING (Safari's engine): the
+   * conversations list was asked again and again while the browser was offline.
+   */
+  if (!onlineManager.isOnline()) {
+    await queryClient.invalidateQueries({
+      queryKey: channelKeys.list(),
+      exact: true,
+      refetchType: "none",
+    });
+    return;
+  }
   if (!data) {
     await queryClient.invalidateQueries({
       queryKey: channelKeys.list(),
