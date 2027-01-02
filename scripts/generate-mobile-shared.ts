@@ -57,6 +57,9 @@
  *   ai-providers-copy.test.ts fails a copy that imports a file that isn't copied).
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
+ * - assistant-import.ts: shared/assistant-import.ts, word for word, so an import from another assistant is still
+ *   going, asked about again on the same pace, and carried on from the same parts on the phone as in the web app. Each
+ *   app kept its own copy of these rules, which nothing held to the other's.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
  *   Show button read on the phone as on the web app's phone Bots list.
  * - bot-templates.ts and bot-templates/*.ts: shared/bot-templates.ts and its folder, word for word, so New Bot's
@@ -172,6 +175,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "assistant-import.ts",
   "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",
