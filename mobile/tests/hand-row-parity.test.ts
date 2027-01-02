@@ -53,8 +53,8 @@ const SAME: [string, Said][] = [
 
 /**
  * OpenBot stopped the job's turn short (a run nobody watched at its step limit, a Bot that kept repeating): the web
- * reads it `stopped_short`, paused and carried on by a reply, drawn live in the tone of what needs the person. The
- * phone reads it Stopped, a quiet citation of work that ended.
+ * reads it `stopped_short`, paused and carried on by a reply, and says it Stopped. The phone's row reads it the same,
+ * from the same rule.
  */
 const CUT_SHORT: [string, Said][] = [
   ["stopped short by OpenBot", { status: "stopped", jobState: "stopped" }],
@@ -63,7 +63,7 @@ const CUT_SHORT: [string, Said][] = [
 
 /**
  * The person took the job over: the web reads it held, "You took over" (shared/job-end.ts `jobStanding`, which the
- * phone has as a generated copy). The phone's row reads it Working, the words the web's card said before 1.5 fixed it.
+ * phone has as a generated copy), and so does the phone's row.
  */
 const HELD: [string, Said][] = [
   ["taken over by the person", { status: "working", jobState: "held" }],
@@ -98,12 +98,11 @@ test("a job's row stands where the web app's does", () => {
   expect(handRowState(undefined)).toBe(cardState(undefined));
 });
 
-for (const [name, said] of [...CUT_SHORT, ...HELD]) {
-  // Known difference: the web is the reference; see the phonecopies report.
-  test.failing(`a job ${name} stands where the web app's does`, () => {
+// Both read the one rule now (shared/job-end.ts `jobStanding`, the phone's from its generated copy).
+for (const [name, said] of [...CUT_SHORT, ...HELD])
+  test(`a job ${name} stands where the web app's does`, () => {
     expect(handRowState(said as Task)).toBe(cardState(said));
   });
-}
 
 test("the row says where it stands in the web app's words", () => {
   for (const [, said] of SAME) {
@@ -112,10 +111,12 @@ test("the row says where it stands in the web app's words", () => {
   }
 });
 
-for (const [name, said] of HELD) {
-  // Known difference: the web is the reference; see the phonecopies report.
-  test.failing(`a job ${name} says where it stands in the web app's words`, () => {
+/*
+ * FOUND ON STAGING (2 Jan 2027): a job the person took over read "Working" on the phone's row, where the
+ * web's read "You took over".
+ */
+for (const [name, said] of HELD)
+  test(`a job ${name} says where it stands in the web app's words`, () => {
     const row = handRowOf(task(said), botOf);
     expect(row.said).toBe(`Growth Analyst · ${WEB_WORDS[cardState(said)]}`);
   });
-}

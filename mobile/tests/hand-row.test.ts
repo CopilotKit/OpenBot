@@ -185,8 +185,16 @@ test("where the work stands: the job's state first, its status otherwise, as the
   expect(handRowState({ status: "ready_for_review" })).toBe("done");
   expect(handRowState({ status: "failed", stoppedAt: AT })).toBe("stopped");
   expect(handRowState({ status: "failed" })).toBe("failed");
-  expect(handRowState({ status: "stopped" })).toBe("stopped");
+  // OpenBot stopped it short: a reply carries it on, as the web app reads it, and it says Stopped.
+  expect(handRowState({ status: "stopped" })).toBe("stopped_short");
+  expect(handRowOf({ ...TASK, status: "stopped" }, botOf).said).toBe(
+    "General Assistant · Stopped",
+  );
   expect(handRowOf({ ...TASK, status: "needs_input" }, botOf).said).toBe(
     "General Assistant · Needs your input",
   );
+  // Taken over by the person (staging, 2 Jan 2027: the phone's row read "Working").
+  expect(
+    handRowOf({ ...TASK, status: "working", jobState: "held" }, botOf).said,
+  ).toBe("General Assistant · You took over");
 });

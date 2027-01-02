@@ -1,5 +1,12 @@
 import type { ConversationMessage, Task } from "../api";
 import { listWords } from "../shared-copy/inbox-words";
+import { type JobStanding, jobStanding } from "../shared-copy/job-end";
+import {
+  JOB_COULD_NOT_FINISH_WORD,
+  JOB_DONE_WORD,
+  JOB_HELD_LABEL,
+  JOB_STOPPED_WORD,
+} from "../shared-copy/job-end-words";
 import type { ShownWork } from "./shown-work";
 import type { WorkTag } from "./work-tags";
 
@@ -18,50 +25,31 @@ import type { WorkTag } from "./work-tags";
  * the web app's row (app/src/components/tasks/hand-row.tsx).
  */
 
-/** Where the work stands, as the row says it. */
-export type HandRowState = "working" | "needs" | "done" | "failed" | "stopped";
+/** Where the work stands, as the row says it: the one rule every surface reads (`jobStanding`). */
+export type HandRowState = JobStanding;
 
+/** In the web app's words for each (app/src/components/tasks/task-thread.tsx `STATE`). */
 const STATE_WORDS: Record<HandRowState, string> = {
   working: "Working",
   needs: listWords(true).input,
-  done: "Done",
-  failed: "Couldn't finish",
-  stopped: "Stopped",
+  // The person took the job over: theirs, never a stop and never still the Bot's work.
+  held: JOB_HELD_LABEL,
+  done: JOB_DONE_WORD,
+  failed: JOB_COULD_NOT_FINISH_WORD,
+  stopped: JOB_STOPPED_WORD,
+  stopped_short: JOB_STOPPED_WORD,
 };
 
 /**
- * The job's state first, where the server says one this app knows, and its status otherwise, as the
- * web app reads it (`cardState`). A task the person stopped and one OpenBot stopped both read Stopped.
+ * Where the job stands, by the rule the web app's row reads (`cardState` is shared/job-end.ts
+ * `jobStanding`), from its generated copy here, never a second hand copy. FOUND IN 1.5 (staging, 2
+ * Jan 2027): a job the person took over read "Working" on the phone's row, where the web's said
+ * "You took over": the phone kept its own copy of the rule, from before the web learned `held`.
  */
 export function handRowState(
   task: Pick<Task, "status" | "jobState" | "stoppedAt"> | undefined,
 ): HandRowState {
-  switch (task?.jobState) {
-    case "accepted":
-    case "at_work":
-      return "working";
-    case "waiting_for_you":
-      return "needs";
-    case "succeeded":
-      return "done";
-    case "failed":
-      return "failed";
-    case "stopped":
-      return "stopped";
-  }
-  switch (task?.status) {
-    case "needs_input":
-      return "needs";
-    case "failed":
-      return task.stoppedAt ? "stopped" : "failed";
-    case "ready_for_review":
-    case "resolved":
-      return "done";
-    case "stopped":
-      return "stopped";
-    default:
-      return "working";
-  }
+  return jobStanding(task);
 }
 
 /** A Bot as the row draws it: its orb from its seed and finish; neutral where there is no record. */
