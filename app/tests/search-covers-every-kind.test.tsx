@@ -276,7 +276,8 @@ for (const [width, size] of [
 
     // Bots first: the Bot whose name holds the words.
     const bots = await within(explore).findByRole("region", { name: "Bots" });
-    expect(within(bots).getByRole("button", { name: /^Sales/ })).toBeTruthy();
+    // A Bot's row is a link to its chat, so it opens in a new tab too.
+    expect(within(bots).getByRole("link", { name: /^Sales/ })).toBeTruthy();
 
     // Then Conversations: another Bot's main chat, found by its words, and a subthread.
     const conversations = await within(explore).findByRole("region", {
