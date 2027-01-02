@@ -16,8 +16,11 @@
  * more is an ordinary message and goes as one: "yes, but use EMEA" says something the card can't.
  *
  * Kept once, here. The server reads it (through its copy of this repository) to decide a send; the
- * phone has a generated copy (scripts/generate-mobile-shared.ts). No app decides from it: the server
- * answers, and the app follows the answer.
+ * phone has a generated copy (scripts/generate-mobile-shared.ts). The server decides every send. The
+ * web app also reads it before a message leaves the page or joins its queue (`heldOnThePage`,
+ * app/src/lib/requests/held-for.ts), against the requests it lists: a run still going while an
+ * approval waits queues what is sent, where the server never saw it, and a queued "yes" posted once
+ * the approval was decided (staging, 1 Jan 2027). The phone has no queue: every send reaches the server.
  */
 
 /** The words that only agree, as the prototype lists them. */

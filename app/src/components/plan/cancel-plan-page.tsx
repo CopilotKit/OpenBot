@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { IconCreditCard } from "@/components/icons";
 import { PageCard, PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useRedesignAnswer } from "@/lib/deployment/queries";
 import { billingDay } from "@/lib/licence/billing-words";
 import { useBilling } from "@/lib/licence/use-billing";
 import { failureSaid } from "@/lib/load-failure";
@@ -10,30 +11,39 @@ import { cancelPlanMutationOptions } from "@/lib/plan/mutations";
 import { paysByCard, planEnding, planQueryOptions } from "@/lib/plan/queries";
 import { cancelWords, onDate } from "@/lib/plan/words";
 import { queryClient } from "@/query-client";
-import { TO_ORGANIZATION } from "./to-organization";
+import { leavesWithNoCard, planHome } from "./to-organization";
 
 /**
  * Canceling the organization's plan, on a screen of its own that says what it does before it is
  * done: the day it ends, that nothing is deleted, and that the month isn't refunded. Done, the
- * person is back on the Organization page, whose Plan row says when it ends and offers to keep it. Where no
- * saved card pays for the plan there is no such screen, and its address leads there too.
+ * person is back where the plan's screens sit (`planHome`: Billing in the new design, the
+ * Organization page in today's), whose Plan row says when it ends and offers to keep it. Where no
+ * saved card pays for the plan, today's design has no such screen and its address leads to the
+ * Organization page; the new design keeps it under Billing, saying there is nothing to cancel.
  */
 export function CancelPlanPage() {
+  const redesign = useRedesignAnswer();
   const plan = useQuery(planQueryOptions());
   const { billing } = useBilling();
   const navigate = useNavigate();
   const cancel = useMutation(cancelPlanMutationOptions(queryClient));
   // Canceled here, the plan is one to keep until the screen has changed: it goes on as it was.
   const cancelable = planEnding(plan.data) === "cancel" || cancel.isSuccess;
-  if (plan.isPending) return null;
-  if (plan.data && !paysByCard(plan.data))
-    return <Navigate replace {...TO_ORGANIZATION.linkProps} />;
+  // Decided on the server's answer, never before it is in (`useRedesignAnswer`).
+  if (plan.isPending || redesign === undefined) return null;
+  const home = planHome(redesign);
+  if (leavesWithNoCard(plan.data, redesign))
+    return <Navigate replace {...home.linkProps} />;
   return (
-    <PageShell backButton={TO_ORGANIZATION} title="Cancel plan">
+    <PageShell backButton={home} title="Cancel plan">
       {plan.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(plan.error)}
         </p>
+      ) : !paysByCard(plan.data) ? (
+        <PageEmpty icon={IconCreditCard} title="There's no plan to cancel here">
+          No saved card pays for this organization's plan.
+        </PageEmpty>
       ) : !cancelable ? (
         <PageEmpty icon={IconCreditCard} title="There's no plan to cancel here">
           {plan.data.endsAt
@@ -46,7 +56,7 @@ export function CancelPlanPage() {
             <>
               <Link
                 className={buttonVariants({ variant: "outline" })}
-                {...TO_ORGANIZATION.linkProps}
+                {...home.linkProps}
               >
                 Keep plan
               </Link>
@@ -54,7 +64,7 @@ export function CancelPlanPage() {
                 disabled={cancel.isPending || cancel.isSuccess}
                 onClick={() =>
                   cancel.mutate(undefined, {
-                    onSuccess: () => navigate(TO_ORGANIZATION.linkProps),
+                    onSuccess: () => navigate(home.linkProps),
                   })
                 }
                 variant="destructive"

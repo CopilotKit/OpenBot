@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, Fragment } from "react";
 import {
@@ -36,7 +35,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { tryingAgainWords } from "@/lib/inbox/model";
 import { ASK_WORDS } from "@/lib/inbox/words";
 import {
@@ -384,7 +383,8 @@ function lineOf(task: TaskNow): string | null {
 }
 
 function TaskStanding({ task }: { task: TaskNow }) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const bot = roster.data?.find((one) => one.id === task.botId)?.name;
   const { Icon, dot } = lookOf(task);
   const line = lineOf(task);

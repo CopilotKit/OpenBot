@@ -24,6 +24,7 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
+import { askedIn } from "@/lib/request-lanes";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
@@ -391,13 +392,16 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
      */
     mutationFn: async (read: MarkRead) => {
       const { channelId, messageId } = markOf(read);
-      await markConversationRead(
-        organizationId(),
-        channelId,
-        once(),
-        // No body at all when no message is named, as every mark was before.
-        messageId === undefined ? undefined : { messageId },
-        { fallback: "Couldn't mark this conversation as read." },
+      // After what the screen shows: the conversation is on screen already (lib/request-lanes.ts).
+      await askedIn("later", () =>
+        markConversationRead(
+          organizationId(),
+          channelId,
+          once(),
+          // No body at all when no message is named, as every mark was before.
+          messageId === undefined ? undefined : { messageId },
+          { fallback: "Couldn't mark this conversation as read." },
+        ),
       );
     },
     onSuccess: () =>

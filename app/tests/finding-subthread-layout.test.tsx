@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
@@ -462,10 +463,8 @@ describe.skipIf(!asked)(
               expect(drawn.said).toContain("Try again");
               expect(drawn.overBox).toBe(true);
               expect(drawn.inside).toBe(true);
-              expect(
-                await page
-                  .getByRole("link", { name: "New conversation" })
-                  .count(),
+              await expectSettled(() =>
+                page.getByRole("link", { name: "New conversation" }).count(),
               ).toBe(0);
             } finally {
               await page.close();

@@ -207,6 +207,7 @@ import {
   withHeldTurn,
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
   heardRuns,
@@ -338,9 +339,11 @@ import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
+  HELD_QUIETLY,
   type HeldFor,
   HeldForRequestError,
   heldForRun,
+  heldOnThePage,
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
@@ -466,7 +469,7 @@ const CARRIED_REPLAY_MS = 5_000;
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
-const STOP_FAILED = "Couldn't stop the Bot. Try again.";
+const STOP_FAILED = FAILURE_WORDS.stopFailed.words;
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -490,7 +493,7 @@ const SEND_WAITS_FOR_JOIN_MS = 20_000;
 /** No turn's refusal drawn: the notice over the box says it for all of them. */
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
-const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
+const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -4841,9 +4844,7 @@ export function ChannelChat({
       }
       if (lockRefused.current) {
         lockRefused.current = false;
-        throw new Error(
-          "The Bot is still finishing its last turn. Try again in a moment.",
-        );
+        throw new Error(FAILURE_WORDS.answerWhileBusy.words);
       }
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
@@ -4987,7 +4988,13 @@ export function ChannelChat({
         const held = heldForRun(error);
         if (held && (awaitingReply.current || heldRun.current !== null)) {
           heldRun.current = held;
-          return;
+          /*
+           * An expected outcome, never an error in the console: stopped here, AG-UI's client doesn't
+           * log it as "Agent execution failed" (`AgentStateMutation.stopPropagation`, which its
+           * `onError` reads though the type leaves it out). `copilotkit.runAgent` settles the same
+           * either way, and `deliver` throws `HeldForRequestError` once the run is over.
+           */
+          return HELD_QUIETLY;
         }
         // The turn's first run refused because a run was still going: said nowhere (`lockRefused`).
         if (
@@ -5174,7 +5181,8 @@ export function ChannelChat({
     !agent.messages
       .slice(answeredAt + 1)
       .some((message) => message.role === "assistant");
-  const botName = botProfile?.name ?? channel.name;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const botName = listed.from(runtimeAgentId, botProfile?.name ?? channel.name);
   // No record of the Bot yet: the neutral orb, never a colour from its id.
   const botSeed = botProfile?.avatarSeed ?? null;
   const botFinishName = botProfile?.finish;
@@ -5285,6 +5293,11 @@ export function ChannelChat({
     });
   };
 
+  /** `holdsForRequest` and the dock's `messageSent`, as of the last draw, for a card's button. */
+  const holdsForRequestRef = useRef<(draft: ComposerDraft) => HeldFor | null>(
+    () => null,
+  );
+  const messageSentRef = useRef<(heldFor?: string) => void>(() => undefined);
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
    *
@@ -5302,7 +5315,25 @@ export function ChannelChat({
     (text: string) => {
       // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
       if (stopIfNeedsCard()) return;
+      /*
+       * A button's "Yes" while a request waits here is held as typed words are (`holdsForRequest`):
+       * the request comes forward, and nothing is sent or queued. Its words were never the person's
+       * to keep, so nothing goes in the box.
+       */
+      const draft = {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text,
+      };
+      if (holdsForRequestRef.current(draft)) return;
       void sayRef.current(text).catch((error: unknown) => {
+        // Held by the server, for a request this page hadn't read yet: the same, said nowhere.
+        if (error instanceof HeldForRequestError) {
+          messageSentRef.current(error.held.requestId);
+          return;
+        }
         const turnHere =
           turnsRef.current > 0 ||
           (agentRef.current.isRunning && !replayingRef.current) ||
@@ -5847,6 +5878,26 @@ export function ChannelChat({
     inCall: call.active,
   });
   const sendFromMainChat = useMainChatSend();
+  /*
+   * "YES" WHILE A REQUEST WAITS HERE IS HELD ON THE PAGE, BEFORE IT IS SENT OR QUEUED (R50;
+   * lib/requests/held-for.ts): the server's own rule, asked of the requests the dock lists. Found on
+   * staging: with an approval waiting, the Bot's run was still going, so "yes" was queued on the page
+   * where the server never saw it, and posted once the approval was decided. Held, nothing leaves: the
+   * request comes forward, heard again, and the words stay in the box. Not a reply to a request, nor
+   * a redirect to one work, nor a message whose tags send it to another conversation: those go where
+   * they are aimed, as the server reads them.
+   */
+  const holdsForRequest = (draft: ComposerDraft): HeldFor | null => {
+    if (!requestDock.on || dockReply || redirectTo) return null;
+    const scope = mainChat.scope;
+    if (scope && scope.action !== "message" && scope.action !== "hand-off")
+      return null;
+    const held = heldOnThePage(draft, requestDock.requests, channel.id);
+    if (held) requestDock.messageSent(held.requestId);
+    return held;
+  };
+  holdsForRequestRef.current = holdsForRequest;
+  messageSentRef.current = requestDock.messageSent;
   // The new design's words in the message box, and its @ where a tag brings in another Bot.
   const redesign = useRedesign();
   // Drawn, as the channel route asks it, so the paused line and its old banner never both show.
@@ -5928,7 +5979,7 @@ export function ChannelChat({
   const callBot = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
-  const callName = callBot?.name ?? channel.name;
+  const callName = listed.from(runtimeAgentId, callBot?.name ?? channel.name);
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
@@ -6040,7 +6091,7 @@ export function ChannelChat({
                       <SubthreadFirstView
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6081,7 +6132,7 @@ export function ChannelChat({
                       <FirstGreeting
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6452,6 +6503,8 @@ export function ChannelChat({
                * above.
                */
               queueWhileBusy
+              // Except "yes" while a request waits here: held, never sent or queued (`holdsForRequest`).
+              holdsForRequest={holdsForRequest}
               // And kept by the conversation, so it outlives a switch to another one and a reload.
               queueKey={conversationQueueKey(channel.id)}
               // Where the server takes one, a queued message also reaches the Bot at its next step.
