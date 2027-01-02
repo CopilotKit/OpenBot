@@ -229,10 +229,20 @@ async function serve(
       if (call?.operation === "confirm")
         return answer(confirmationResponse(false));
       if (call?.operation === "list") return answer(connectionPage([]));
+      if (url.pathname === DEPLOYMENT_PATH)
+        return route.fulfill({
+          json: {
+            generativeUi: true,
+            selfHostBanner: false,
+            localEvaluation: false,
+            edition: desktop ? "personal" : "team",
+            authProviders: [],
+            ssoConfigured: false,
+            ssoRequired: false,
+            hostedSignIn: false,
+          },
+        });
       if (desktop) {
-        // OpenBot Desktop runs the personal edition.
-        if (url.pathname === DEPLOYMENT_PATH)
-          return route.fulfill({ json: { edition: "personal" } });
         // Browse apps adds an app from the directory, and the server answers the app it made.
         if (url.pathname === APPS_PATH && init.method === "POST") {
           const added = gmail("composio-gmail", "Gmail");
