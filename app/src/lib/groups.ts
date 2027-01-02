@@ -378,7 +378,8 @@ async function readLines(
   const page = await listConversationMessages(
     organizationId(),
     channelId,
-    query,
+    // A line gone since it was held answers the newest page, said as not found, never a 400.
+    query.after !== undefined ? { ...query, reportAfter: true } : query,
     {
       fallback: "This group conversation could not be loaded.",
       ...(signal ? { signal } : {}),
@@ -391,6 +392,8 @@ async function readLines(
       .reverse(),
     nextCursor: page.nextCursor ?? null,
     former: formerOf(page.formerMembers),
+    /** The server didn't hold the line read after: this is the newest page, read without it. */
+    afterMissing: page.after?.found === false,
   };
 }
 
@@ -554,7 +557,13 @@ export function groupQueryOptions(
           people: now?.people ?? [],
           membersReadAt: now?.membersReadAt ?? 0,
         };
-    if (now && anchor && newer && newer.nextCursor === null) {
+    if (
+      now &&
+      anchor &&
+      newer &&
+      !newer.afterMissing &&
+      newer.nextCursor === null
+    ) {
       const messages = withNewLines(now.messages, anchor.id, newer.messages);
       if (messages) {
         const named = new Set(people.people.map((person) => person.userId));
@@ -583,7 +592,10 @@ export function groupQueryOptions(
       }
     }
     // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
-    const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    // A server that no longer held the anchor answered that page already.
+    const newest = newer?.afterMissing
+      ? newer
+      : await readLines(channelId, { limit: GROUP_PAGE }, signal);
     const former = withFormer(newest.former);
     return {
       ...people,

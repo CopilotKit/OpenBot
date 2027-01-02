@@ -1205,6 +1205,7 @@ export * from "./conversationMessage";
 export * from "./conversationMessageConsent";
 export * from "./conversationMessagePage";
 export * from "./conversationMessageRole";
+export * from "./conversationMessagesAfter";
 export * from "./conversationNotFoundResponse";
 export * from "./conversationNotJoinableResponse";
 export * from "./conversationNotWorkingResponse";

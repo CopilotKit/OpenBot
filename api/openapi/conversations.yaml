@@ -1862,6 +1862,9 @@ paths:
         what was said after that message, so a client that already holds the
         conversation asks for what is new rather than reading it again. A
         server from before after answers the newest page as if it were absent.
+        With reportAfter, a message that after names and the conversation
+        doesn't hold answers the newest page with after found false, rather
+        than a 400.
       security:
         - webSession: []
         - appOAuth:
@@ -1889,6 +1892,20 @@ paths:
             type: string
             minLength: 1
             maxLength: 500
+        - name: reportAfter
+          in: query
+          description: >-
+            With after, say in the answer whether the message after was found
+            (after in the page) instead of refusing one the conversation
+            doesn't hold. An id that is not in the conversation then answers
+            200 with the newest page, as the read without after or cursor
+            answers it, and its nextCursor pages on without after. Without it,
+            or false, an unknown
+            after is refused with 400, as before. A server from before
+            reportAfter leaves it unread and answers no after in the page.
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -7282,6 +7299,26 @@ components:
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written
             in URL-safe base64, the only form the cursor parameter accepts.
+        after:
+          $ref: '#/components/schemas/ConversationMessagesAfter'
+    ConversationMessagesAfter:
+      type: object
+      description: >-
+        Present only when the read gave after with reportAfter. found true: the
+        page holds only what was said after that message. found false: the
+        conversation doesn't hold it, and the page is the newest page, which
+        replaces what the client holds.
+      required:
+        - messageId
+        - found
+      properties:
+        messageId:
+          type: string
+          maxLength: 500
+          description: The after the read gave.
+        found:
+          type: boolean
+          description: Whether the conversation holds that message.
     RefusedTurn:
       type: object
       description: >-
