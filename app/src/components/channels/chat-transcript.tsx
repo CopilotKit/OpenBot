@@ -729,17 +729,6 @@ const READ_ONLY_ROW = {
 } as const;
 const LIVE_ROW = {} as const;
 
-/**
- * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
- * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
- * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
- * a card whose renderer drew an empty fragment. SEEN IN REAL USE: a finished job's
- * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
- * nothing once did (`render_ui`, fixed for that one tool only).
- */
-const DREW_NOTHING =
-  "[&:has(>[data-slot=message-arriving]:only-child:empty)]:hidden";
-
 /** The person's message a row is part of: a message's attachments row is `<id>:attachments`. */
 function personMessageOf(rowId: string): string {
   return rowId.endsWith(":attachments")
@@ -914,8 +903,14 @@ function Stopped({
   onDismiss,
   notice,
   history = false,
+  bringIntoView = false,
 }: {
   reason: Failure;
+  /**
+   * Scrolled into view as it appears: an ending that arrived while the person watched, never one a
+   * conversation opened on, nor one under a message the screen was asked to show.
+   */
+  bringIntoView?: boolean;
   /** A message that never reached the server can be sent again from here. See the transcript's. */
   onSendUnsent?: () => void;
   /** The way on for a message refused for good. See `stoppedWay` on the transcript. */
@@ -1054,8 +1049,23 @@ function Stopped({
    * phone, under it). Drawn as plain red text it read as a fault in the screen, not as something the
    * person could act on.
    */
+  /*
+   * SEEN, WHEREVER THE TRANSCRIPT WAS LEFT. A send that failed says so here, under the person's
+   * message, and the person is looking at the box. Seen in real use, in WebKit: the transcript had
+   * scrolled the new turn up out of the window as it aligned it, and "your message wasn't sent" sat
+   * above the dock, out of view, over an empty box. So an ending that arrives is scrolled into view
+   * (the least it takes: nothing moves when it shows already), as Claude says "Your previous message
+   * wasn't sent" with Resend where the person is looking.
+   */
+  const rowRef = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new ending under the same row is brought into view again.
+  useEffect(() => {
+    if (!bringIntoView || taken) return;
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [bringIntoView, taken, reason.message]);
   const row = (
     <Item
+      ref={rowRef}
       aria-label="How the turn ended"
       className="w-full bg-card"
       data-ending={ending}
@@ -4757,6 +4767,8 @@ export function ChatTranscript({
       ? (retryingWords ?? "Thinking")
       : undefined;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // The ending this transcript opened on, which is not scrolled to (`Stopped`'s `bringIntoView`).
+  const openedOnEnding = useRef(stopped?.message);
   // The new design, on a touch screen: a tap on a message shows its tools (message-tools.tsx).
   useTapShowsTools(viewportRef, redesign);
   // A screen whose header steps aside while reading on a phone is told the scroller (`useConversationReading`).
@@ -5657,7 +5669,6 @@ export function ChatTranscript({
           openingProps(item.id).className,
           // The row is the hover that brings out an earlier drawn answer's action.
           (offersArtifact || cardCopy !== undefined) && "group/message",
-          DREW_NOTHING,
         )}
         {...rowGuard}
       >
@@ -5899,6 +5910,11 @@ export function ChatTranscript({
                               onStopResume={onStopResume}
                               onDismiss={onDismissStopped}
                               reason={stopped}
+                              bringIntoView={
+                                stopped.message !== openedOnEnding.current &&
+                                jumpTo === null &&
+                                !showing
+                              }
                             />
                           )
                         ) : (waitingOnTheModel || reconnectingNow) &&
