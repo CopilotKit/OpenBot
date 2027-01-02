@@ -181,6 +181,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   {
     id: "artifacts",
     label: "Artifacts",
+    searchAliases: ["saved answers"],
     to: "/artifacts",
     icon: IconLayoutCollage,
     section: "primary",

@@ -3,12 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
@@ -18,9 +16,11 @@ import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as SkillsRoute } from "@/routes/_authed/_app/skills";
 import { Route as AdminOverviewRoute } from "@/routes/_authed/admin/index";
 import { Route as AdminLayoutRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Admin's overview in Admin's frame, and Skills in the app's, for learning-offered-layout.test.tsx to
@@ -30,66 +30,40 @@ import { Route as AdminLayoutRoute } from "@/routes/_authed/admin/route";
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({ queries: { retry: false } });
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-/** A route's own loader, so each screen opens with what its route warms first, as in the app. */
-const loaderOf =
-  (route: { options: { loader?: unknown } }) =>
-  async (match: { context: unknown }): Promise<void> => {
-    await (route.options.loader as ((match: unknown) => unknown) | undefined)?.(
-      match,
-    );
-  };
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  loader: loaderOf(AdminLayoutRoute),
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "app-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AppSidebar />
-      <SidebarInset className="min-h-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
+// Each screen with its route's own loader, so it opens with what its route warms first, as in the
+// app, in its frame: Admin's layout, and the app's.
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/admin",
-        loader: loaderOf(AdminOverviewRoute),
-        component: component(AdminOverviewRoute),
-      }),
-    ]),
-    appRoute.addChildren([
-      createRoute({
-        getParentRoute: () => appRoute,
-        path: "/skills",
-        loader: loaderOf(SkillsRoute),
-        component: () => <SkillsSettingsPage creating={false} />,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminLayoutRoute, {
+      take: ["loader"],
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(AdminOverviewRoute, { take: ["loader", "component"] }),
+    real(AppRoute, {
+      take: [],
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AppSidebar />
+          <SidebarInset className="min-h-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(SkillsRoute, {
+      take: ["loader"],
+      component: () => <SkillsSettingsPage creating={false} />,
+    }),
   ]),
   context: { queryClient },
 });

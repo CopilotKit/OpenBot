@@ -17,16 +17,43 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
 import {
   ChatIcon,
+  IconAnalytics,
+  IconBell,
   IconBug,
+  IconChartPie,
+  IconCreditCard,
+  IconDeviceDesktop,
+  IconDevices,
+  IconDownload,
   IconFile,
+  IconFiles,
+  IconHelpCircle,
+  IconHome,
   IconInbox,
+  IconKeyboard,
+  IconLayoutSidebar,
+  IconLifebuoy,
+  IconMail,
+  IconPlug,
+  IconPlus,
   IconSearch,
+  IconSettings,
+  IconShieldTick,
+  IconSparkles,
+  IconStack2,
+  IconWorkspace,
   ListIcon,
 } from "@/components/icons";
 import {
   useMedia,
   useScopeFromUrl,
 } from "@/components/redesign-shell/shell-state";
+import { useSectionFacts } from "@/components/settings-frame/access";
+import {
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+  sectionShown,
+} from "@/components/settings-frame/places";
 import {
   DialogContent,
   DialogDescription,
@@ -36,6 +63,9 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { openBotMaker } from "@/lib/bot-maker";
 import { reportedFrom } from "@/lib/bug-reports/from";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -45,13 +75,22 @@ import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
   useMainChats,
+  useNoBotComputers,
   useOffersBugReports,
+  useOffersConversationFiles,
   usePersonalOrder,
 } from "@/lib/deployment/queries";
+import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { useInboxCount } from "@/lib/inbox/queries";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  type NavigationLink,
+  useNavigationItems,
+} from "@/lib/navigation";
+import { organizationNeedsCard, planQueryOptions } from "@/lib/plan/queries";
+import { cardAction } from "@/lib/plan/words";
 import {
   actionMatches,
   conversationTitle,
@@ -71,9 +110,13 @@ import {
   serverSearch,
   TRAIT_LABEL,
 } from "@/lib/search/queries";
+import { SESSIONS_TITLE } from "@/lib/sessions/paths";
+import { chatOfPath } from "@/lib/sidebar-layout/panel-address";
+import { SUPPORT_ACCESS_TITLE } from "@/lib/support-access/words";
 import { SearchBotFilter } from "./search-bot-filter";
+import { SEARCH_KEYWORDS } from "./search-keywords";
 import { searchMenuEscape } from "./search-menu-escape";
-import { usePlanOpeners } from "./search-menu-openers";
+import { useFrameOpeners } from "./search-menu-openers";
 import { type SearchResult as Result, SearchOptions } from "./search-options";
 import { type SavedSearch, useSaveSearchForBack } from "./search-return";
 
@@ -84,13 +127,15 @@ import { type SavedSearch, useSaveSearchForBack } from "./search-return";
  *
  * With nothing typed it lists the four most recent conversations and the first actions (Chat with the
  * Bot the page is about, New Subthread, Inbox with its count, All routines, Explore Bots, Global
- * settings, that Bot's tasks). Words from two characters on search the server: the conversations by
+ * settings, that Bot's tasks). Words also find the design's other places (Settings' and Admin
+ * settings' pages, a Bot's settings, Workspace, focus mode, New Bot), each only for whom it opens.
+ * Words from two characters on search the server: the conversations by
  * their name, first and last message (their own name first), the Bots by name, the files by name.
  *
  * The filter button opens the filters, where the server reads them (`listFilters`): one Bot, who leads
  * (All, You, Bot), and Unread, For review, Pinned, Shared and Archived, each with the others and with
- * the words. A filter shows only conversations; closed, the filters stay as chips, each one press
- * from gone.
+ * the words. A filter lists conversations, no Bots or files, but every action the words name still
+ * shows. Closed, the filters stay as chips, each one press from gone.
  *
  * Navigation only, as the palette always is: every row opens something that already exists.
  */
@@ -280,9 +325,65 @@ export function SearchMenuBody({
     mainChats
       ? void openMainChat.open(botId)
       : void navigate({ to: "/channel/new", search: { agent: botId } });
-  const plan = usePlanOpeners();
+  const frame = useFrameOpeners();
+  const plan = frame?.plan ?? null;
   const inboxCount = useInboxCount();
   const navigation = useNavigationItems().filter(isNavigationLink);
+  // Who may open which of Settings' pages, as Settings' own navigation decides it (places.ts).
+  const facts = useSectionFacts();
+  const botAdmin = useBotAdmin();
+  const planStatus = useQuery(planQueryOptions()).data;
+  const noComputers = useNoBotComputers() === true;
+  const filesOffered = useOffersConversationFiles();
+  // The conversation open under the search, for its Files and links: never New chat's draft.
+  const openChat = chatOfPath(pathname);
+  const fromHere = { chat: chatId ?? null };
+  const sectionOpen = (id: SettingsSection["id"]) => {
+    const section = SETTINGS_SECTIONS.find((one) => one.id === id);
+    return section !== undefined && sectionShown(section, facts);
+  };
+  // The payment company's page the plan's Add a card opens, for an admin whose Bots wait for a card.
+  const addCardUrl =
+    facts.admin && sectionOpen("billing") && organizationNeedsCard(planStatus)
+      ? (planStatus?.addCardUrl ?? null)
+      : null;
+  const adminTitle =
+    SETTINGS_SECTIONS.find((section) => section.id === "admin")?.title ??
+    "Admin settings";
+  /** One of the design's places, by its words in `SEARCH_KEYWORDS`. */
+  const place = (
+    id: keyof typeof SEARCH_KEYWORDS,
+    label: string,
+    icon: Action["icon"],
+    run: () => void,
+  ): Action => ({
+    id,
+    label,
+    aliases: SEARCH_KEYWORDS[id],
+    icon,
+    run: go(run),
+  });
+  // A page the navigation lists, where the design puts it; none where this person can't open it.
+  const placed = new Set<NavigationLink["id"]>();
+  const page = (id: NavigationLink["id"]): Action[] => {
+    const item = navigation.find((one) => one.id === id);
+    if (!item) return [];
+    placed.add(id);
+    return [
+      {
+        id: `page-${item.id}`,
+        // Headed "Admin settings" in the new design, as Settings' navigation names it.
+        label: item.id === "admin" ? adminTitle : item.label,
+        // The design's name for Connectors, "Global connectors", besides the navigation's words.
+        aliases:
+          item.id === "connections"
+            ? [...(item.searchAliases ?? []), ...SEARCH_KEYWORDS.connections]
+            : item.searchAliases,
+        icon: item.icon,
+        run: go(() => void navigate({ to: item.to })),
+      },
+    ];
+  };
 
   // The design's actions, in its order; then the app's other pages, as today's palette lists them.
   const actions: Action[] = [
@@ -291,7 +392,7 @@ export function SearchMenuBody({
           {
             id: "chat",
             label: `Chat with ${pageBot.name}`,
-            aliases: ["conversation", "main"],
+            aliases: SEARCH_KEYWORDS.chat,
             icon: ListIcon.chat,
             first: true,
             run: go(() => chatWith(pageBot.id)),
@@ -301,7 +402,7 @@ export function SearchMenuBody({
     {
       id: "new",
       label: "New Subthread",
-      aliases: ["new chat", "new thread", "subthread", "new conversation"],
+      aliases: SEARCH_KEYWORDS.new,
       icon: ChatIcon.newSubthread,
       first: true,
       run: go(
@@ -315,7 +416,7 @@ export function SearchMenuBody({
     {
       id: "inbox",
       label: "Inbox",
-      aliases: ["for review", "approvals", "all tasks", "todo", "to-dos"],
+      aliases: SEARCH_KEYWORDS.inbox,
       icon: IconInbox,
       count: inboxCount || undefined,
       first: true,
@@ -324,7 +425,7 @@ export function SearchMenuBody({
     {
       id: "routines",
       label: "All routines",
-      aliases: ["schedule", "scheduled jobs"],
+      aliases: SEARCH_KEYWORDS.routines,
       icon: ChatIcon.routines,
       first: true,
       run: go(() => void navigate({ to: "/routines" })),
@@ -332,7 +433,7 @@ export function SearchMenuBody({
     {
       id: "bots",
       label: "Explore Bots",
-      aliases: ["bot list", "bots"],
+      aliases: SEARCH_KEYWORDS.bots,
       icon: ListIcon.everyBot,
       first: true,
       run: go(() => void navigate({ to: "/bots" })),
@@ -340,7 +441,7 @@ export function SearchMenuBody({
     {
       id: "settings",
       label: "Global settings",
-      aliases: ["account", "preferences", "settings"],
+      aliases: SEARCH_KEYWORDS.settings,
       icon: ChatIcon.globalSettings,
       first: true,
       run: go(() => void navigate({ to: "/settings" })),
@@ -350,7 +451,7 @@ export function SearchMenuBody({
           {
             id: "tasks",
             label: `${pageBot.name} tasks`,
-            aliases: ["to-dos", "todo", "tasks"],
+            aliases: SEARCH_KEYWORDS.tasks,
             icon: ChatIcon.tasks,
             first: true,
             run: go(() =>
@@ -363,7 +464,7 @@ export function SearchMenuBody({
           {
             id: "bot-routines",
             label: `${pageBot.name} routines`,
-            aliases: ["schedule"],
+            aliases: SEARCH_KEYWORDS["bot-routines"],
             icon: ChatIcon.routines,
             run: go(() =>
               plan.openRoutines(
@@ -375,7 +476,7 @@ export function SearchMenuBody({
           {
             id: "goals",
             label: "Goals",
-            aliases: ["outcome"],
+            aliases: SEARCH_KEYWORDS.goals,
             icon: ChatIcon.goals,
             run: go(() =>
               plan.openGoals(
@@ -384,21 +485,62 @@ export function SearchMenuBody({
               ),
             ),
           },
+          place("proactivity", "Proactivity", IconBell, () =>
+            plan.openProactivity(
+              { id: pageBot.id, name: pageBot.name },
+              fromHere,
+            ),
+          ),
         ]
       : []),
-    // Every other page the person may open, from the one registry the navigation draws.
-    ...navigation
-      .filter(
-        (item) =>
-          !["/bots", "/routines", "/settings", "/inbox"].includes(item.to),
-      )
-      .map((item) => ({
-        id: `page-${item.id}`,
-        label: item.label,
-        aliases: item.searchAliases,
-        icon: item.icon,
-        run: go(() => void navigate({ to: item.to })),
-      })),
+    /*
+     * The design's other places, in its order (`commandLinks`), each where this app has it and only
+     * for whom it opens: the page's own check, or the one its row in Settings makes. Its Projects are
+     * left out (not in OpenBot), and so are First sign-in, Bot orbs and Preview controls (the
+     * prototype's own) and Teach a Bot (recordings are out of scope).
+     */
+    place("home", "Home", IconHome, () => void navigate({ to: "/" })),
+    ...(frame
+      ? [place("workspace", "Workspace", IconWorkspace, frame.openWorkspace)]
+      : []),
+    ...page("artifacts"),
+    ...(sectionOpen("billing")
+      ? [
+          place(
+            "billing",
+            "Billing",
+            IconCreditCard,
+            () => void navigate({ to: "/settings/billing" }),
+          ),
+        ]
+      : []),
+    place(
+      "usage",
+      "Usage",
+      IconAnalytics,
+      () => void navigate({ to: "/settings/usage" }),
+    ),
+    ...page("connections"),
+    // The plan's own card button (Billing's), for an admin whose Bots wait for a card.
+    ...(planStatus && addCardUrl
+      ? [
+          place("add-card", cardAction(planStatus), IconCreditCard, () =>
+            window.location.assign(addCardUrl),
+          ),
+        ]
+      : []),
+    place(
+      "import",
+      "Import",
+      IconDownload,
+      () => void navigate({ to: "/settings/import" }),
+    ),
+    place(
+      "help",
+      "Help",
+      IconHelpCircle,
+      () => void navigate({ to: "/settings/help" }),
+    ),
     /*
      * Report a bug, as today's palette and account menu offer it: from the page under the search, so
      * the report says where it happened. Not where whoever runs this OpenBot switched reports off.
@@ -408,7 +550,7 @@ export function SearchMenuBody({
           {
             id: "report-a-bug",
             label: "Report a bug",
-            aliases: ["bug", "problem", "feedback", "something went wrong"],
+            aliases: SEARCH_KEYWORDS["report-a-bug"],
             icon: IconBug,
             run: go(
               () =>
@@ -420,6 +562,138 @@ export function SearchMenuBody({
           },
         ]
       : []),
+    // An admin's, as Admin settings lists them: Monthly spend and Support access where Bot admin is.
+    ...(facts.admin && botAdmin
+      ? [
+          place(
+            "spend",
+            "Monthly spend",
+            IconChartPie,
+            () => void navigate({ to: "/admin/spend" }),
+          ),
+          place(
+            "support-access",
+            SUPPORT_ACCESS_TITLE,
+            IconLifebuoy,
+            () => void navigate({ to: "/admin/support-access" }),
+          ),
+        ]
+      : []),
+    ...page("admin"),
+    place(
+      "notifications",
+      "Notifications",
+      IconBell,
+      () => void navigate({ to: "/settings/notifications" }),
+    ),
+    place(
+      "approvals",
+      "Approvals",
+      IconShieldTick,
+      () => void navigate({ to: "/settings/approvals" }),
+    ),
+    place(
+      "providers",
+      AI_PROVIDERS_TITLE,
+      IconSparkles,
+      () => void navigate({ to: "/settings/providers" }),
+    ),
+    place(
+      "sessions",
+      SESSIONS_TITLE,
+      IconDevices,
+      () => void navigate({ to: "/settings/sessions" }),
+    ),
+    // Organization's Your invitations: where there is an organization to be invited to.
+    ...(sectionOpen("organization")
+      ? [
+          place(
+            "invitations",
+            "Invitations",
+            IconMail,
+            () => void navigate({ to: "/invitations" }),
+          ),
+        ]
+      : []),
+    place(
+      "every-bot",
+      "Every Bot",
+      IconStack2,
+      () => void navigate({ to: "/settings/every-bot" }),
+    ),
+    ...(pageBot && frame
+      ? [
+          place("bot-settings", `${pageBot.name} settings`, IconSettings, () =>
+            frame.openBotSettings(
+              { id: pageBot.id, name: pageBot.name },
+              chatId ?? null,
+            ),
+          ),
+        ]
+      : []),
+    ...page("skills"),
+    ...(pageBot && frame
+      ? [
+          place("bot-plugins", "Plugins", IconPlug, () =>
+            frame.openBotPlugins(
+              { id: pageBot.id, name: pageBot.name },
+              chatId ?? null,
+            ),
+          ),
+        ]
+      : []),
+    ...page("memory"),
+    // The open conversation's, as its head's button: not at Home, where none is open.
+    ...(frame && openChat && filesOffered
+      ? [
+          place("files", "Files and links", IconFiles, () =>
+            frame.openFiles(
+              openChat,
+              scope.kind === "bot" ? scope.botId : null,
+            ),
+          ),
+        ]
+      : []),
+    ...(frame && pageBot && !noComputers
+      ? [
+          place("computer", "Computer", IconDeviceDesktop, () =>
+            frame.openComputer(
+              { id: pageBot.id, name: pageBot.name },
+              chatId ?? null,
+            ),
+          ),
+        ]
+      : []),
+    ...(frame?.focusMode.offered
+      ? [
+          place(
+            "focus-mode",
+            frame.focusMode.on ? "Exit focus mode" : "Enter focus mode",
+            IconLayoutSidebar,
+            frame.focusMode.toggle,
+          ),
+        ]
+      : []),
+    // Listed in Help in the new design, where Mod+/ opens them (app-hotkeys.tsx).
+    place(
+      "shortcuts",
+      "Keyboard shortcuts",
+      IconKeyboard,
+      () =>
+        void navigate({
+          to: "/settings/help",
+          hash: KEYBOARD_SHORTCUTS_SECTION,
+        }),
+    ),
+    place("new-bot", "New Bot", IconPlus, () => openBotMaker()),
+    // Any other page the navigation lists and the design doesn't place: at the end.
+    ...navigation
+      .filter(
+        (item) =>
+          !["/bots", "/routines", "/settings", "/inbox"].includes(item.to) &&
+          !placed.has(item.id),
+      )
+      .flatMap((item) => page(item.id)),
   ];
 
   const botName = (botId: string) =>
@@ -440,11 +714,14 @@ export function SearchMenuBody({
   // Who leads what the words find: not set while the design's default gives way to words.
   const leader = drivenBy(filters, enough);
 
-  const shownActions = filtered
-    ? []
-    : actions.filter((action) =>
-        trimmed ? actionMatches(action, trimmed) : action.first,
-      );
+  /*
+   * A filter narrows the conversations, never what the words name: an action they match shows with
+   * any filter on (over a Bot's chat the search opens narrowed to it, and "bug" must still offer
+   * Report a bug). With nothing typed, a filter lists its conversations only, as the design does.
+   */
+  const shownActions = actions.filter((action) =>
+    trimmed ? actionMatches(action, trimmed) : !filtered && action.first,
+  );
   const actionResults: Result[] = shownActions.map((action) => {
     const Icon = action.icon;
     return {

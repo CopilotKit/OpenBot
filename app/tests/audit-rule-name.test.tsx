@@ -11,6 +11,7 @@ import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { agentKeys } from "@/lib/agents/queries";
 import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 
 /**
@@ -131,8 +132,8 @@ async function renderAuditRow(row: Record<string, unknown>) {
   seedAuditPage(queryClient, "", { events: [row] });
   queryClient.setQueryData(agentKeys.list(false), []);
   const router = createRouter({
-    routeTree: createRootRoute({ component: AuditRoute.options.component }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(AuditRoute)]),
+    history: createMemoryHistory({ initialEntries: ["/admin/audit"] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

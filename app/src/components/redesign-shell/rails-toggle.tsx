@@ -26,8 +26,11 @@ import { useSidePanel } from "./side-panel/side-panel";
  * inert until they close. Either key closes the side panel first, as the design does.
  */
 
-/** Show or hide the rails, and keep focus somewhere a keyboard can find. */
-function useNavigation() {
+/**
+ * Show or hide the rails, and keep focus somewhere a keyboard can find. `focusMode` hides both rails
+ * on a desktop (Shift+Mod+B, and Search's Enter focus mode).
+ */
+export function useRailsNavigation() {
   const shell = useShell();
   const panel = useSidePanel();
   const { small, setRailsOpen, setFocusMode } = shell;
@@ -72,7 +75,7 @@ function toggleLabel(
  */
 export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
   const shell = useShell();
-  const navigate = useNavigation();
+  const navigate = useRailsNavigation();
   const { claimToggle } = shell;
   /*
    * A skin that draws its own bar over the page (`SkinVariant.Top`) keeps the toggle there, as the
@@ -128,7 +131,7 @@ export function RailsToggle({ inHead = false }: { inHead?: boolean }) {
 export function useShellHotkeys(): void {
   const shell = useShell();
   const panel = useSidePanel();
-  const navigate = useNavigation();
+  const navigate = useRailsNavigation();
   const { small, railsOpen, focusMode } = shell;
   useEffect(() => {
     const toggle = getHotkey("toggle-sidebar").combo;

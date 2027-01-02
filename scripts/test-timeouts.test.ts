@@ -266,6 +266,106 @@ test("lists", () => { expect(skills(".")).toBeDefined(); });`),
     ).toBeUndefined();
   });
 
+  // A test seeded a whole organization person by person in its beforeAll, and a busy runner took
+  // it past bun's 5 seconds: bun ended the hook while its writes ran on, and the test failed on an
+  // organization its own cleanup had removed. Its shape, as it was written.
+  const SEEDS_PEOPLE = `import { createDatabase } from "./db";
+import { afterAll, beforeAll, expect, test } from "./helper";
+const database = createDatabase();
+const PEOPLE = 150;
+const roster = new Map<string, { id: string }>();
+beforeAll(async () => {
+  const people = Array.from({ length: PEOPLE }, (_, n) => ({ id: \`p\${n}\` }));
+  await database.insert("users").values(people);
+  for (const one of people) roster.set(one.id, one);
+  for (const id of roster.keys()) await database.forPerson(id);
+});
+afterAll(async () => { await database.end(); });
+test("lists every owner", () => { expect(roster.size).toBe(PEOPLE); });`;
+  // The module it takes its test and hooks from: bun's own, re-exported outside a scope.
+  const WRAPPER = `import * as wrapped from "bun:test";
+export const { afterAll, beforeAll, describe, expect, it, test } = wrapped;`;
+
+  test("a setup that seeds rows by the many, one after another, on the 5-second default fails", () => {
+    const why = check(SEEDS_PEOPLE, WRAPPER);
+    expect(why).toContain(":6: its beforeAll");
+    expect(why).toContain("150 rows");
+    expect(why).toContain("setDefaultTimeout(60_000);");
+    // Given its time, either way, it passes.
+    expect(
+      check(
+        SEEDS_PEOPLE.replace(
+          "const database",
+          'import { setDefaultTimeout } from "bun:test";\nsetDefaultTimeout(60_000);\nconst database',
+        ),
+        WRAPPER,
+      ),
+    ).toBeUndefined();
+    expect(
+      check(
+        SEEDS_PEOPLE.replace(
+          "afterAll(async",
+          "}, 60_000);\nafterAll(async",
+        ).replace("database.forPerson(id);\n});", "database.forPerson(id);"),
+        WRAPPER,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("a setup that makes a database or migrates one, itself or in a seed helper, fails", () => {
+    expect(
+      check(`import { beforeAll, test } from "bun:test";
+import { owner } from "./helper";
+beforeAll(async () => { await owner.unsafe("create database scratch_1"); });
+test("reads", () => {});`),
+    ).toContain("makes or drops a whole database");
+    // In the test's own seed helper, a beforeEach, and a hook handed by name.
+    expect(
+      check(
+        `import { beforeEach, test } from "bun:test";
+import { fresh } from "./helper";
+async function setUp() { await fresh(); }
+beforeEach(setUp);
+test("reads", () => {});`,
+        `import { migrateDatabase } from "./migrate";
+export async function fresh() { await migrateDatabase(process.env.DATABASE_URL); }`,
+      ),
+    ).toContain("its beforeEach runs the migrations");
+    expect(
+      check(`import { beforeAll, test } from "bun:test";
+import { owner } from "./helper";
+beforeAll(async () => { await owner.unsafe("create database scratch_2"); }, 60_000);
+test("reads", () => {});`),
+    ).toBeUndefined();
+  });
+
+  test("a setup that writes many rows in one statement, or waits on a few, is light", () => {
+    expect(
+      check(`import { beforeAll, test } from "bun:test";
+import { database } from "./helper";
+beforeAll(async () => {
+  await database.insert("events").values(Array.from({ length: 400 }, (_, n) => ({ n })));
+  for (const person of ["ada", "bo"]) await database.insert("users").values({ person });
+  for (let n = 0; n < 10; n += 1) await database.insert("runs").values({ n });
+});
+test("reads", () => {});`),
+    ).toBeUndefined();
+    // Product code under src that migrates is what is under test, not the setup's work.
+    const product = join(dir, "src");
+    mkdirSync(product, { recursive: true });
+    writeFileSync(
+      join(product, "boot.ts"),
+      `export async function boot() { await migrate(); }
+async function migrate() {}`,
+    );
+    expect(
+      check(`import { beforeAll, test } from "bun:test";
+import { boot } from "./src/boot";
+beforeAll(async () => { await boot(); });
+test("reads", () => {});`),
+    ).toBeUndefined();
+  });
+
   test("skipped tests and another runner's tests are left alone", () => {
     expect(
       check(`import { test } from "bun:test";

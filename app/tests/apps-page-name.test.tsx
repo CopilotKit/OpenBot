@@ -25,6 +25,7 @@ import { pluginKeys } from "@/lib/plugins/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { Route as AppsRoute } from "@/routes/_authed/_app/connections.index";
 import { seedAppReads } from "./apps-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -172,15 +173,12 @@ function draw(edition: "team" | "personal") {
     getParentRoute: () => root,
     component: () => <SkillsSettingsPage creating={false} />,
   });
-  const apps = (
-    AppsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/connections/",
-    path: "/connections/",
-    getParentRoute: () => root,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([home, skills, apps as never]),
+    routeTree: routeTreeWith(root, [
+      home,
+      skills,
+      real(AppsRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const view = render(

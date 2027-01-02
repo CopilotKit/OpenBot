@@ -56,6 +56,7 @@ import {
   TASKS_PATH,
   taskOf,
 } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import {
   answerScheduleLists,
   ORGANIZATION_PATH,
@@ -668,39 +669,25 @@ const OwnPage = {
  */
 function drawn(at: string, { ownPage = false } = {}) {
   const root = createRootRoute({ component: Outlet });
-  const route = (path: string, component: unknown, beforeLoad?: unknown) =>
+  const route = (path: string, component: unknown) =>
     createRoute({
       getParentRoute: () => root,
       path,
       component: component as never,
-      ...(beforeLoad ? { beforeLoad: beforeLoad as never } : {}),
     });
   const router = createRouter({
-    routeTree: root.addChildren([
+    routeTree: routeTreeWith(root, [
       route("/chief-of-staff", ownPage ? OwnPage.home : stub("Chat tab")),
-      route("/chief-of-staff/tasks", TasksRoute.options.component),
-      route("/chief-of-staff/made", MadeRoute.options.component),
-      route("/chief-of-staff/settings", SettingsRoute.options.component),
-      route(
-        "/chief-of-staff/settings/schedule",
-        ScheduleRoute.options.component,
-      ),
-      route(
-        "/chief-of-staff/settings/activity",
-        ActivityRoute.options.component,
-      ),
-      route(
-        "/chief-of-staff/settings/instructions",
-        InstructionsRoute.options.component,
-      ),
-      route("/chief-of-staff/settings/apps", AppsRoute.options.component),
+      real(TasksRoute),
+      real(MadeRoute),
+      real(SettingsRoute),
+      real(ScheduleRoute),
+      real(ActivityRoute),
+      real(InstructionsRoute),
+      real(AppsRoute),
       route("/connections", stub("Apps")),
-      route("/settings/chief-of-staff", undefined, OldRoute.options.beforeLoad),
-      route(
-        "/settings/chief-of-staff/instructions",
-        undefined,
-        OldInstructionsRoute.options.beforeLoad,
-      ),
+      real(OldRoute, { take: ["beforeLoad"] }),
+      real(OldInstructionsRoute, { take: ["beforeLoad"] }),
       route("/settings/notifications", () => <ChiefOfStaffSection />),
       route("/bots", stub("Bots page")),
       route("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),

@@ -25,6 +25,7 @@ import {
   componentBody,
   componentPath,
 } from "./components-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -128,11 +129,12 @@ afterEach(() => {
 });
 
 async function draw() {
+  const routeTree = routeTreeWith(createRootRoute(), [real(PlaygroundRoute)]);
   const router = createRouter({
-    routeTree: createRootRoute({
-      component: PlaygroundRoute.options.component,
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: [PlaygroundRoute.fullPath],
     }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   await router.load();
   return render(

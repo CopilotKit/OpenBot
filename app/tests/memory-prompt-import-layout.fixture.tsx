@@ -12,8 +12,10 @@ import { createRoot } from "react-dom/client";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as ImportRoute } from "@/routes/_authed/_app/memory_.import";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Memory and Bring memory from another assistant, as pages of their own for
@@ -108,30 +110,19 @@ const Panel = ({ children }: { children: ReactNode }) => (
     {children}
   </div>
 );
-const MemoryPage = MemoryRoute.options.component as () => ReactNode;
-const ImportPage = ImportRoute.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: Outlet });
 const router = createRouter({
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/memory",
+  routeTree: routeTreeWith(rootRoute, [
+    // Both pages sit in the app's frame (`_app`), drawn here as the panel alone.
+    real(AppRoute, {
       component: () => (
         <Panel>
-          <MemoryPage />
+          <Outlet />
         </Panel>
       ),
     }),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/memory/import",
-      component: () => (
-        <Panel>
-          <ImportPage />
-        </Panel>
-      ),
-    }),
+    real(MemoryRoute),
+    real(ImportRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/settings",

@@ -3,10 +3,10 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  useSearch,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,14 +17,15 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { listRoutines } from "@/lib/api/generated/routines/routines";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
-import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { organizationId } from "@/lib/organizations/current";
+import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConversationRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app as notification-organization-browser.test.tsx loads it: the signed-in gate itself
@@ -49,25 +50,6 @@ const rootRoute = createRootRoute({
   },
 });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  beforeLoad: (args) => AuthedRoute.options.beforeLoad?.(args as never),
-  errorComponent: AuthedRoute.options.errorComponent,
-  // As `AuthedApp` wraps the page in it.
-  component: () => (
-    <OtherOrganizationGate>
-      <Outlet />
-    </OtherOrganizationGate>
-  ),
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-  component: AppRoute.options.component as () => ReactNode,
-});
-
 /** A page of the organization the app works in, told by its one routine. */
 function StandIn({ title, children }: { title: string; children?: ReactNode }) {
   const routine = useQuery({
@@ -84,60 +66,47 @@ function StandIn({ title, children }: { title: string; children?: ReactNode }) {
   );
 }
 
-const homeRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/",
-  component: () => <StandIn title="Home" />,
-});
-
-const botsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/bots",
-  component: () => <StandIn title="Bots" />,
-});
-
-const appsRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/admin/plugins",
-  validateSearch: (search: Record<string, unknown>) => ({
-    request: typeof search.request === "string" ? search.request : undefined,
-  }),
-  component: function Apps() {
-    const { request } = appsRoute.useSearch();
-    return (
-      <StandIn title="Apps">
-        <p data-request={request ?? ""} data-slot="apps-request" />
-      </StandIn>
-    );
-  },
-});
-
-// The app's own routes, at their own paths, under the frame.
-const conversationRoute = ConversationRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as never) as never;
-const groupRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as never) as never;
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      appRoute.addChildren([
-        homeRoute,
-        botsRoute,
-        conversationRoute,
-        groupRoute,
-      ]),
-      appsRoute,
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AuthedRoute, {
+      take: ["beforeLoad", "errorComponent"],
+      // As `AuthedApp` wraps the page in it.
+      component: () => (
+        <OtherOrganizationGate>
+          <Outlet />
+        </OtherOrganizationGate>
+      ),
+    }),
+    // The app's real frame.
+    real(AppRoute),
+    under(AppRoute, { path: "/", component: () => <StandIn title="Home" /> }),
+    under(AppRoute, {
+      path: "/bots",
+      component: () => <StandIn title="Bots" />,
+    }),
+    // The app's own routes, at their own paths, under the frame.
+    real(ConversationRoute, { take: "all" }),
+    real(GroupRoute, { take: "all" }),
+    under(AuthedRoute, {
+      path: "/admin/plugins",
+      validateSearch: (search: Record<string, unknown>) => ({
+        request:
+          typeof search.request === "string" ? search.request : undefined,
+      }),
+      component: function Apps() {
+        const { request } = useSearch({ strict: false }) as {
+          request?: string;
+        };
+        return (
+          <StandIn title="Apps">
+            <p data-request={request ?? ""} data-slot="apps-request" />
+          </StandIn>
+        );
+      },
+    }),
   ]),
 });
 
