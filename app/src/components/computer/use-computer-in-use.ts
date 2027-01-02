@@ -7,7 +7,7 @@ import {
   onComputerActivityWithdrawn,
   QUIET_GAP_MS,
 } from "@/lib/copilot/computer-activity";
-import { hintsSent } from "@/lib/live/hinted";
+import { hintsSent, onHint } from "@/lib/live/hinted";
 
 /** A call this browser made to the Bot's computer: when, and which announcement, so a withdrawal ends only it. */
 type Reached = { at: number; announcement: number };
@@ -31,14 +31,22 @@ type Reached = { at: number; announcement: number };
  *
  * A SERVER THAT DOESN'T SAY (no `activity` in its status, as before it did) leaves the mark to this browser's own
  * calls, as it always was: on with each, and off a quiet gap after the last.
+ *
+ * OPENING A CHAT READS NOTHING MORE. Until the server hints that the computer changed, or this browser reaches it,
+ * the mark reads the status only from what is already loaded (the panel's read, the same query), never a read of
+ * its own (cold-load-requests.test.tsx). The server hints at a run's first step on the computer and at its end, so
+ * a run that starts while the chat is open lights the mark then. A run already under way when the chat opened
+ * lights it when the panel reads the status, or at the run's next hint.
  */
 export function useComputerInUse(botId: string | undefined): boolean {
   const [reached, setReached] = useState<Reached | null>(null);
   /** Lit by this browser's calls alone, for a server that doesn't say: off a quiet gap after the last. */
   const [quietLit, setQuietLit] = useState(false);
+  /** Whether the server hinted at this computer, or this browser reached it: only then is the status read here. */
+  const [wanted, setWanted] = useState(false);
   const status = useQuery({
     ...computerStatusQueryOptions(botId ?? ""),
-    enabled: Boolean(botId),
+    enabled: Boolean(botId) && wanted,
     refetchInterval:
       reached !== null && !hintsSent("computers") ? QUIET_GAP_MS : false,
   });
@@ -46,12 +54,19 @@ export function useComputerInUse(botId: string | undefined): boolean {
   useEffect(() => {
     setReached(null);
     setQuietLit(false);
+    setWanted(false);
     if (!botId) return;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let latest: number | null = null;
+    const stopHints = onHint((hint) => {
+      if (!hint.changed.includes("computers")) return;
+      if (hint.botId !== undefined && hint.botId !== botId) return;
+      setWanted(true);
+    });
     const stopActivity = onComputerActivity((activity) => {
       if (activity.botId !== botId) return;
       latest = activity.announcement;
+      setWanted(true);
       setReached({ at: Date.now(), announcement: activity.announcement });
       setQuietLit(true);
       clearTimeout(quiet);
@@ -70,6 +85,7 @@ export function useComputerInUse(botId: string | undefined): boolean {
     });
     return () => {
       clearTimeout(quiet);
+      stopHints();
       stopActivity();
       stopWithdrawals();
     };

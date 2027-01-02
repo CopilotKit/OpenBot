@@ -35,9 +35,12 @@ import { settleReactWork } from "./settle-react-work";
  *
  * - a run this browser drives: its call lights the dot at once, and Stop clears it on the server's word, with no
  *   timer to run out (it used to stay on ten seconds after Stop, its own timer's);
- * - a run this browser isn't making (a job, a routine, another tab): the dot shows while the server says the
- *   computer is in use (it never lit);
+ * - a run this browser isn't making (a job, a routine, another tab): the server's hint at the run's first step
+ *   lights the dot with the panel closed (it never lit), and its hint at the end clears it;
  * - a Bot between steps: a hint that finds the computer still in use keeps the dot.
+ *
+ * Opening the chat reads nothing for the dot: the status is read only after a hint or the Bot's own call, so a cold
+ * load sends no more requests than without it (cold-load-requests.test.tsx holds the count).
  *
  * The stand-in answers `getComputer` with a `ComputerStatus` as the server does, its activity as the run stands.
  */
@@ -181,7 +184,9 @@ const IN_USE = { name: "In use" } as const;
 
 test("a run this browser drives: its call lights the dot, and Stop clears it on the server's hint, with no timer", async () => {
   const view = await drawButton();
-  await waitFor(() => expect(statusReads).toBeGreaterThan(0));
+  await settleReactWork();
+  // Opening the chat reads nothing for the dot: no status read until the server hints or the Bot reaches it.
+  expect(statusReads).toBe(0);
   expect(view.queryByRole("img", IN_USE)).toBeNull();
 
   // The Bot reaches its computer from this browser: the dot shows at once.
@@ -199,9 +204,15 @@ test("a run this browser drives: its call lights the dot, and Stop clears it on 
   await waitFor(() => expect(view.queryByRole("img", IN_USE)).toBeNull());
 });
 
-test("a run this browser isn't making: the dot shows while the server says the computer is in use, and clears at its end", async () => {
-  activity = "working";
+test("a run this browser isn't making: the dot shows at the run's first step, with the panel closed, and clears at its end", async () => {
   const view = await drawButton();
+  await settleReactWork();
+  expect(statusReads).toBe(0);
+  expect(view.queryByRole("img", IN_USE)).toBeNull();
+
+  // A job's run takes its first step on the computer: the server says the computer changed.
+  activity = "working";
+  computersHint();
   await view.findByRole("img", IN_USE);
 
   activity = "idle";
@@ -212,6 +223,7 @@ test("a run this browser isn't making: the dot shows while the server says the c
 test("a Bot between steps: a hint that finds the computer still in use keeps the dot", async () => {
   activity = "working";
   const view = await drawButton();
+  computersHint();
   await view.findByRole("img", IN_USE);
 
   const before = statusReads;

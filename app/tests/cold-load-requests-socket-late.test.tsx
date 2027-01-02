@@ -18,11 +18,11 @@ import { conversationPath } from "./conversations-api";
  */
 
 /**
- * What the load sends with the socket late: the load's own 75 (cold-load-requests.test.tsx), and the
+ * What the load sends with the socket late: the load's own 74 (cold-load-requests.test.tsx), and the
  * first opening's re-read of the one thing asked before it was live, the conversation. The lists are
  * asked after, so they are not read again.
  */
-const COLD_LOAD_REQUESTS_SOCKET_LATE = 76;
+const COLD_LOAD_REQUESTS_SOCKET_LATE = 75;
 
 const scene = coldLoadScene({
   eventsSocket: true,

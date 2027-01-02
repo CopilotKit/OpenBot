@@ -29,11 +29,9 @@ import { conversationPath } from "./conversations-api";
  * What this load sent from the app whose two tabs sent 154 above: 79. Then 78, the conversation's
  * newest page read once rather than twice (channel-chat.tsx, the opening's read). It sends 74 now: the
  * events socket is live before the page's first reads (lib/channels/early-socket.ts), so its first
- * opening reads none of them again. One more since: the computer's status, read once (`getComputer`), which
- * the Computer button's In use dot shows, so a chat opened while a run already uses the computer says so
- * (components/computer/use-computer-in-use.ts). Read again only on the server's `computers` hint.
+ * opening reads none of them again.
  */
-const COLD_LOAD_REQUESTS = 75;
+const COLD_LOAD_REQUESTS = 74;
 
 const scene = coldLoadScene({
   eventsSocket: true,
