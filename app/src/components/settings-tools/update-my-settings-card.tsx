@@ -4,7 +4,6 @@ import {
   HOST_COMMANDS_TITLE,
   MODE_TITLE,
 } from "@openbot/shared/approval-settings-words";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import {
   type Icon,
@@ -13,11 +12,11 @@ import {
   IconListCheck,
   IconSettings,
 } from "@/components/icons";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   keyInWords,
   UPDATE_KIND_TITLES,
 } from "@/lib/bot-lifecycle/update-words";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { importReminderQueryOptions } from "@/lib/imports/queries";
 import { queryClient } from "@/query-client";
 import type { SettingsToolCardProps } from "./registry";
@@ -170,7 +169,8 @@ export function UpdateMySettingsCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const change = settingsChangeOf(output);
   const screen = settingsScreenOf(change?.after ?? args);
   /*
