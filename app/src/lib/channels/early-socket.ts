@@ -113,12 +113,16 @@ let screensHolding = 0;
  * request does in its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on
  * a WebSocket. It names this app too (`client`), as the OpenBot-Client header does, so a socket
  * OpenBot refuses is logged with the app that asked. The session goes as on every request: the
- * browser's own cookie.
+ * browser's own cookie. Opened again after a drop, it names where the last one left off (`resume`,
+ * lib/live/resume-cursor.ts).
  */
-export function conversationEventsUrl(): string {
+export function conversationEventsUrl(
+  resume: Record<string, string> = {},
+): string {
   const query = new URLSearchParams({
     [CAPABILITIES_QUERY]: CAPABILITIES,
     client: CLIENT_NAME,
+    ...resume,
   });
   return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
 }

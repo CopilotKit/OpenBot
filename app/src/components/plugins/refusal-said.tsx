@@ -12,13 +12,20 @@ import { useOrganizationAdmins } from "@/lib/organizations/queries";
  * Read only for such a refusal, and only in the team edition (`useOrganizationAdmins`). An admin is
  * never refused for a step that is an admin's, so they are never told about themselves.
  */
-export function RefusalSaid({ error }: { error: Failure | null | undefined }) {
+export function RefusalSaid({
+  error,
+  own,
+}: {
+  error: Failure | null | undefined;
+  /** The press's own sentence for OpenBot failing it, said in place of a 500's text. */
+  own?: string;
+}) {
   const admins = useOrganizationAdmins(restrictedByOf(error) !== undefined);
   const who = yourAdmins(admins);
   if (!error) return null;
   return (
     <>
-      {failureSaid(error)}
+      {failureSaid(error, own)}
       {who ? ` ${who}` : null}
     </>
   );

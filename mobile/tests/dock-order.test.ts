@@ -1,26 +1,20 @@
 /**
  * The decision dock's rules on the phone (src/dock): what it shows and in what order, as requests arrive, leave,
- * change and are put off, while the person pages, folds, types and replies. The phone keeps a copy of the web app's
- * rules (app/src/lib/requests/dock-order.ts); where that file is in the tree, every scenario here runs through both
- * and the two must agree step by step.
+ * change and are put off, while the person pages, folds, types and replies. The phone reads the copy
+ * scripts/generate-mobile-shared.ts writes of the web app's rules (shared/dock-order.ts), which
+ * tests/ai-providers-copy.test.ts holds to the file word for word; every scenario here also runs through both and the
+ * two must agree step by step. The phone kept a hand copy, which fell behind the web's rule each time it changed.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import * as web from "../../shared/dock-order";
 import type { BotRequest } from "../src/api/generated/model";
 import {
   createDockMemory,
   isReplyDraftKey,
   replyDraftKey,
 } from "../src/dock/dock-memory";
-import {
-  type DockAction,
-  type DockItem,
-  type DockState,
-  dockPaging,
-  dockReducer,
-  EMPTY_DOCK,
-} from "../src/dock/dock-order";
 import {
   approvalDecisions,
   countNews,
@@ -29,6 +23,14 @@ import {
   runChoices,
 } from "../src/dock/dock-words";
 import { clearOf, NO_EDGES, scrollEdges } from "../src/dock/scroll-edges";
+import {
+  type DockAction,
+  type DockItem,
+  type DockState,
+  dockPaging,
+  dockReducer,
+  EMPTY_DOCK,
+} from "../src/shared-copy/dock-order";
 
 /** Requests as listRequests answers them for a Bot's main chat, trimmed to what the dock orders by. */
 const item = (
@@ -48,7 +50,7 @@ const budget = item("req_budget_limit", "2026-12-31T09:02:11Z");
 const invoice = item("req_invoice", "2026-12-31T09:20:00Z");
 const offsiteCity = item("req_offsite_city", "2027-01-02T04:57:59.879Z");
 const offsiteDay = item("req_offsite_day", "2027-01-02T04:57:59.881Z");
-// One step's three questions, raised at one moment, listed in the order asked, with ids that sort the other way.
+// One step's three questions, as the server lists them: raised at one moment, in the order asked, whatever the ids.
 const stepCity = item("rq_zz_city", "2027-01-02T09:05:00.000Z");
 const stepDay = item("rq_mm_day", "2027-01-02T09:05:00.000Z");
 const stepTime = item("rq_aa_time", "2027-01-02T09:05:00.000Z");
@@ -214,8 +216,9 @@ const SCENARIOS: Record<string, DockAction[]> = {
       { type: "sync", items: [] },
     ],
   /*
-   * A step's requests, raised at one moment: the dock keeps the list's order and opens on the first, whatever the ids.
-   * A card it chose that waits its turn gives way to the live one; one the person paged to stays.
+   * The server raises a step's requests at one moment and lists them in the order the model asked them: the dock keeps
+   * that order and opens on the first. A card it chose that waits its turn gives way to the live one; one the person
+   * paged to stays.
    */
   "a step's requests, raised together, keep the server's order": [
     { type: "sync", items: [stepCity, stepDay, stepTime] },
@@ -490,20 +493,18 @@ describe("the dock's order", () => {
   });
 });
 
-/** The web app's copy, where this tree has it (the A4 slice). */
-const WEB = join(import.meta.dir, "../../app/src/lib/requests/dock-order.ts");
+/*
+ * The web app's rules, which every app reads. Never skipped: this block skipped itself wherever the web's file was
+ * missing, so a move of that file would have hidden a phone copy that fell behind.
+ */
 const WEB_MEMORY = join(
   import.meta.dir,
   "../../app/src/lib/requests/dock-memory.ts",
 );
 
-describe.skipIf(!existsSync(WEB))("the phone's rules are the web app's", () => {
+describe("the phone's rules are the web app's", () => {
   for (const [name, steps] of Object.entries(SCENARIOS))
-    test(name, async () => {
-      const web = (await import(WEB)) as {
-        dockReducer: typeof dockReducer;
-        dockPaging: typeof dockPaging;
-      };
+    test(name, () => {
       const phone = run(dockReducer, steps);
       const theirs = run(web.dockReducer, steps);
       expect(phone).toEqual(theirs);

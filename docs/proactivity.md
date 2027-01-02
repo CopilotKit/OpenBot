@@ -289,7 +289,8 @@ limit has **Continue** to its conversation, where your reply carries it on. A ta
 again has only **Mark done**. Each is what the task's own buttons do in its conversation.
 
 **What else a row says.** In progress, a row says what its Bot is waiting on (**Waiting on a
-connector**, **Waiting on another Bot**) in place of the time. One that hit a passing problem, such as
+connector**, **Waiting on another Bot**) in place of the time, or **You took over** for work you've
+taken over from its Bot and not yet handed back. One that hit a passing problem, such as
 a service limiting requests, says **Trying again at** the time it will try again by itself. Opened, a row says what it asks of you
 where its button doesn't (a **Decision**, an **Action**, **For information**), the service it came
 from, the Bots it came from when another Bot raised it, and **Open** the page it was read from, in a
