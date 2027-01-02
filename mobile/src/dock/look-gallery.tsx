@@ -1,12 +1,15 @@
 /**
  * The dock's hard cases, one gallery part each, for a headless screenshot of the real card: a question written as a
  * list with bold (beside the chat's reply of the same words, and the question card's "why"), a long Keep going? whose
- * words scroll under pinned answers, an approval with a line break, and two questions at once.
+ * words scroll under pinned answers, an approval with a line break, two questions at once, one question in parts
+ * (asked a part at a time), and the dock in place on the message box.
  */
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import type { BotRequest } from "../api/generated/model";
 import { Message } from "../components";
+import { Composer } from "../components/composer";
+import { useChatPaint } from "../main-chat/paint";
 import { QuestionCard, type Question, useAnswering } from "../task-cards";
 import { GalleryDock } from "./gallery-dock";
 import { SAMPLE_APPROVAL, SAMPLE_PAUSED, SAMPLE_QUESTIONS } from "./samples";
@@ -94,6 +97,36 @@ const WHY_QUESTION = {
   why: LIST_WORDS,
 } as unknown as Question;
 
+/**
+ * The dock where the conversation screen puts it (app/conversation.tsx): straight on top of the message box, whose
+ * top edge closes the card's open bottom.
+ */
+function DockInPlace({
+  sample,
+  request,
+}: {
+  sample: string;
+  request: BotRequest;
+}) {
+  const paint = useChatPaint({
+    id: "research",
+    avatarSeed: "research",
+    finish: null,
+  });
+  return (
+    <View className="-mx-4">
+      <GalleryDock sample={sample} requests={[request]} />
+      <Composer
+        look={{ paint: paint?.composer }}
+        value=""
+        onChangeText={() => {}}
+        onSend={() => {}}
+        placeholder="Message Research…"
+      />
+    </View>
+  );
+}
+
 function WhyCard() {
   const answering = useAnswering({
     refreshApprovals: async () => undefined,
@@ -156,6 +189,9 @@ export function DockLookGallery({
         <View className="-mx-4">
           <GalleryDock sample="look-parts" requests={[PARTS_QUESTION]} />
         </View>
+      </Part>
+      <Part only={only} title="Dock look: in place" redesign>
+        <DockInPlace sample="look-place" request={PARTS_QUESTION} />
       </Part>
     </>
   );

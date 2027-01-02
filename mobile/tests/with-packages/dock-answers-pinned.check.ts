@@ -24,14 +24,28 @@ import {
 } from "react";
 import { iconFakes } from "./icon-fakes";
 
-/** A button the card drew: its role, its name, the words inside it, and whether it is in the scrolling body. */
+/**
+ * A button the card drew: its role, its name, the words inside it, whether it is in the scrolling body, whether it is
+ * turned off, and what pressing it does.
+ */
 type Control = {
   role?: string;
   label: string;
   words: string[];
   inScroll: boolean;
+  disabled: boolean;
+  onPress?: () => void;
 };
 let controls: Control[] = [];
+/** Every line of words the card shows, in or out of a button. */
+let shown: string[] = [];
+/** Each answer the card sent. */
+let sent: unknown[] = [];
+
+const without = <T>(list: T[], one: T) => {
+  const at = list.indexOf(one);
+  if (at >= 0) list.splice(at, 1);
+};
 
 const InScroll = createContext(false);
 const InPress = createContext<Control | null>(null);
@@ -49,17 +63,27 @@ mock.module("react-native", () => ({
   Pressable: (props: {
     accessibilityRole?: string;
     accessibilityLabel?: string;
+    disabled?: boolean;
+    onPress?: () => void;
     children?: ReactNode;
   }) => {
     const inScroll = useContext(InScroll);
     const control = useRef<Control>({
-      role: props.accessibilityRole,
-      label: props.accessibilityLabel ?? "",
+      label: "",
       words: [],
       inScroll,
+      disabled: false,
     }).current;
+    Object.assign(control, {
+      role: props.accessibilityRole,
+      label: props.accessibilityLabel ?? "",
+      inScroll,
+      disabled: Boolean(props.disabled),
+      onPress: props.onPress,
+    });
     useEffect(() => {
       controls.push(control);
+      return () => without(controls, control);
     }, [control]);
     return createElement(InPress.Provider, { value: control }, props.children);
   },
@@ -67,10 +91,16 @@ mock.module("react-native", () => ({
 const Text = (props: { children?: ReactNode }) => {
   const control = useContext(InPress);
   const words = Children.toArray(props.children)
-    .filter((child) => typeof child === "string")
+    .filter((child) => typeof child === "string" || typeof child === "number")
     .join("");
   useEffect(() => {
-    if (control && words) control.words.push(words);
+    if (!words) return;
+    shown.push(words);
+    control?.words.push(words);
+    return () => {
+      without(shown, words);
+      if (control) without(control.words, words);
+    };
   }, [control, words]);
   return createElement(Fragment, null, ...elementsOf(props.children));
 };
@@ -136,6 +166,8 @@ afterEach(() => {
   close?.();
   close = undefined;
   controls = [];
+  shown = [];
+  sent = [];
 });
 
 async function draw(request: Request) {
@@ -159,6 +191,10 @@ async function draw(request: Request) {
           replyBegun: false,
           onReply: () => {},
           onOpenConversation: () => {},
+          write: async (_client, _request, given) => {
+            sent.push(given);
+            return { kind: "done" };
+          },
         }),
       ),
     );
@@ -169,6 +205,18 @@ async function draw(request: Request) {
 
 const named = (control: Control) =>
   [control.label, ...control.words].filter(Boolean).join(" ");
+const button = (name: string) =>
+  controls.find(
+    (control) => control.role === "button" && named(control).includes(name),
+  );
+const radios = () =>
+  controls.filter((control) => control.role === "radio").map(named);
+async function press(name: string) {
+  const control = controls.find((one) => named(one).includes(name));
+  if (!control?.onPress) throw new Error(`no button named ${name}`);
+  expect(control.disabled).toBe(false);
+  await act(async () => control.onPress?.());
+}
 
 const PARTS = {
   ...SAMPLE_QUESTIONS[0],
@@ -197,7 +245,7 @@ const CARDS: [string, Request, string[]][] = [
     SAMPLE_QUESTIONS[0] as Request,
     ["Yes, include them", "No, new business only", "Write a reply"],
   ],
-  ["a question asked in parts", PARTS, ["Send answers"]],
+  ["a question asked in parts", PARTS, ["Next"]],
   ["an approval", SAMPLE_APPROVAL, ["Allow once", "Deny"]],
   ["a run paused at its limit", SAMPLE_PAUSED, ["Keep going"]],
   [
@@ -219,6 +267,38 @@ for (const [kind, request, answers] of CARDS)
 test("a question asked in parts keeps its fields in the scrolling body", async () => {
   await draw(PARTS);
   const picks = controls.filter((control) => control.role === "radio");
-  expect(picks.map(named)).toEqual(["Yes", "No", "All regions", "EMEA only"]);
+  expect(picks.length).toBeGreaterThan(0);
   expect(picks.every((pick) => pick.inScroll)).toBe(true);
+});
+
+/*
+ * One part at a time, as the web app's dock asks (its questionnaire: "Question 1 of 2", Back, Next, the send on the
+ * last). Every part stacked in the dock's room left a small phone showing one part and a sliver of a field, with
+ * nothing to say a second question waited below.
+ */
+test("a question asked in parts asks one part at a time, and says where it stands", async () => {
+  await draw(PARTS);
+  expect(radios()).toEqual(["Yes", "No"]);
+  expect(shown).toContain("Question 1 of 2");
+  expect(button("Back")).toBeUndefined();
+  expect(button("Send answers")).toBeUndefined();
+  expect(button("Next")?.disabled).toBe(true);
+
+  await press("Yes");
+  await press("Next");
+  expect(radios()).toEqual(["All regions", "EMEA only"]);
+  expect(shown).toContain("Question 2 of 2");
+  expect(button("Next")).toBeUndefined();
+  expect(button("Send answers")?.disabled).toBe(true);
+  expect(button("Send answers")?.inScroll).toBe(false);
+  expect(button("Back")?.inScroll).toBe(false);
+
+  await press("Back");
+  expect(radios()).toEqual(["Yes", "No"]);
+  await press("Next");
+  await press("EMEA only");
+  await press("Send answers");
+  expect(sent).toHaveLength(1);
+  expect(JSON.stringify(sent[0])).toContain("Yes");
+  expect(JSON.stringify(sent[0])).toContain("EMEA only");
 });

@@ -100,13 +100,18 @@ export function ChoiceButton({
 
 type Parts = NonNullable<NonNullable<BotRequest["question"]>["parts"]>;
 
-/** A question asked in parts, as it is being answered: each part's picked option and own words. */
+/**
+ * A question asked in parts, as it is being answered: the part shown, and each part's picked option and own words.
+ * One part at a time, as the web app's dock asks them (its questionnaire): Next once the part shown is answered,
+ * Back to the one before, and the send on the last.
+ */
 function usePartsForm(parts: Parts) {
+  const [step, setStep] = useState(0);
   const [picked, setPicked] = useState<string[]>(() => parts.map(() => ""));
   const [own, setOwn] = useState<string[]>(() => parts.map(() => ""));
-  const complete = parts.every(
-    (_, index) => (picked[index] || own[index] || "").trim() !== "",
-  );
+  const answered = (index: number) =>
+    (picked[index] || own[index] || "").trim() !== "";
+  const complete = parts.every((_, index) => answered(index));
   const answer = () =>
     partsAnswer(
       parts,
@@ -114,13 +119,25 @@ function usePartsForm(parts: Parts) {
         [picked[index] ?? "", own[index] ?? ""].filter(Boolean),
       ),
     );
-  return { parts, picked, setPicked, own, setOwn, complete, answer };
+  return {
+    parts,
+    step,
+    setStep,
+    picked,
+    setPicked,
+    own,
+    setOwn,
+    answered,
+    complete,
+    answer,
+  };
 }
 type PartsForm = ReturnType<typeof usePartsForm>;
 
 /**
- * A question asked in parts: each part's options to pick, and its own words. They scroll with what the card says;
- * the send that answers them all is `PartsSend`, pinned below with the card's other answers.
+ * The part of a question asked in parts shown now: its options to pick, and its own words. It scrolls with what the
+ * card says; Back, where it stands ("Question 1 of 2"), Next and the send are `PartsNav`, pinned below with the card's
+ * other answers, so a second question is always said even when the first fills the dock.
  */
 function QuestionParts({
   form,
@@ -133,85 +150,92 @@ function QuestionParts({
   disabled: boolean;
   onTyping?: (typing: boolean) => void;
 }) {
-  const { parts, picked, setPicked, own, setOwn } = form;
+  const { parts, step, picked, setPicked, own, setOwn } = form;
   const several = parts.length > 1;
   return (
     <View className="mt-3 gap-3">
-      {parts.map((part, index) => (
-        <View key={`${part.header}:${part.question}`} className="gap-1.5">
-          <Text className="font-medium text-[13.5px] leading-[19px]">
-            {several ? (
-              // The line's own height, or the text's default (24) would set the question's line.
-              <Text tone="muted" className="text-[13.5px] leading-[19px]">
-                {part.header}:{" "}
-              </Text>
-            ) : null}
-            {part.question}
-          </Text>
-          {part.options?.length ? (
-            <View className="flex-row flex-wrap gap-[5px]">
-              {part.options.map((option) => {
-                const on = picked[index] === option;
-                return (
-                  <Pressable
-                    key={option}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on, disabled }}
-                    disabled={disabled}
-                    onPress={() =>
-                      setPicked((all) =>
-                        all.map((one, at) =>
-                          at === index ? (on ? "" : option) : one,
-                        ),
-                      )
-                    }
-                    className={cn(
-                      HIT,
-                      "flex-row gap-1.5 rounded-[3px] border px-[9px] py-1.5",
-                    )}
-                    style={{
-                      backgroundColor: paint.composer.choiceFill,
-                      borderColor: on
-                        ? paint.composer.choiceInk
-                        : paint.composer.choiceEdge,
-                    }}
-                  >
-                    {on ? <Icon icon={IconCheck} size={14} /> : null}
-                    <Text
-                      className="font-semibold text-[13px] leading-4"
-                      style={{ color: paint.composer.choiceInk }}
+      {parts.map((part, index) =>
+        index !== step ? null : (
+          <View key={`${part.header}:${part.question}`} className="gap-1.5">
+            <Text className="font-medium text-[13.5px] leading-[19px]">
+              {several ? (
+                // The line's own height, or the text's default (24) would set the question's line.
+                <Text tone="muted" className="text-[13.5px] leading-[19px]">
+                  {part.header}:{" "}
+                </Text>
+              ) : null}
+              {part.question}
+            </Text>
+            {part.options?.length ? (
+              <View className="flex-row flex-wrap gap-[5px]">
+                {part.options.map((option) => {
+                  const on = picked[index] === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on, disabled }}
+                      disabled={disabled}
+                      onPress={() =>
+                        setPicked((all) =>
+                          all.map((one, at) =>
+                            at === index ? (on ? "" : option) : one,
+                          ),
+                        )
+                      }
+                      className={cn(
+                        HIT,
+                        "flex-row gap-1.5 rounded-[3px] border px-[9px] py-1.5",
+                      )}
+                      style={{
+                        backgroundColor: paint.composer.choiceFill,
+                        borderColor: on
+                          ? paint.composer.choiceInk
+                          : paint.composer.choiceEdge,
+                      }}
                     >
-                      {option}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-          <TextInput
-            accessibilityLabel={`${part.header}, in your own words`}
-            editable={!disabled}
-            onFocus={() => onTyping?.(true)}
-            onBlur={() => onTyping?.(false)}
-            value={own[index]}
-            onChangeText={(text) =>
-              setOwn((all) => all.map((one, at) => (at === index ? text : one)))
-            }
-            placeholder={
-              part.options?.length
-                ? "Or answer in your own words"
-                : "Your answer"
-            }
-            className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
-          />
-        </View>
-      ))}
+                      {on ? <Icon icon={IconCheck} size={14} /> : null}
+                      <Text
+                        className="font-semibold text-[13px] leading-4"
+                        style={{ color: paint.composer.choiceInk }}
+                      >
+                        {option}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <TextInput
+              accessibilityLabel={`${part.header}, in your own words`}
+              editable={!disabled}
+              onFocus={() => onTyping?.(true)}
+              onBlur={() => onTyping?.(false)}
+              value={own[index]}
+              onChangeText={(text) =>
+                setOwn((all) =>
+                  all.map((one, at) => (at === index ? text : one)),
+                )
+              }
+              placeholder={
+                part.options?.length
+                  ? "Or answer in your own words"
+                  : "Your answer"
+              }
+              className="min-h-11 rounded-[3px] border border-field-border bg-field px-2.5 font-normal text-[14px] text-field-foreground placeholder:text-field-placeholder"
+            />
+          </View>
+        ),
+      )}
     </View>
   );
 }
 
-/** The send of a question asked in parts: its one answer, kept in view under the parts as they scroll. */
-function PartsSend({
+/**
+ * The pinned row of a question asked in parts, as the web app's questionnaire row: Back from the second part on,
+ * where it stands, then Next (once the part shown is answered) or, on the last part, the send that answers them all.
+ */
+function PartsNav({
   form,
   paint,
   disabled,
@@ -222,19 +246,44 @@ function PartsSend({
   disabled: boolean;
   onAnswered: (text: string) => void;
 }) {
-  const { complete } = form;
-  const several = form.parts.length > 1;
+  const { parts, step, setStep, answered, complete } = form;
+  const several = parts.length > 1;
+  const last = step >= parts.length - 1;
+  const ready = last ? complete : answered(step);
   return (
-    <View className="mt-2 flex-row justify-end border-border border-t pt-2">
+    <View className="mt-2 flex-row items-center gap-2 border-border border-t pt-2">
+      {step > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={() => setStep(step - 1)}
+          className={cn(HIT, "rounded-[3px] px-2 active:bg-fill")}
+        >
+          <Text className="font-semibold text-[13.5px]">Back</Text>
+        </Pressable>
+      ) : null}
+      {several ? (
+        <Text
+          tone="muted"
+          accessibilityLiveRegion="polite"
+          className="flex-1 font-medium text-[12px] leading-4"
+          style={{ fontVariant: ["tabular-nums"] }}
+        >
+          Question {step + 1} of {parts.length}
+        </Text>
+      ) : (
+        <View className="flex-1" />
+      )}
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: disabled || !complete }}
-        disabled={disabled || !complete}
-        onPress={() => onAnswered(form.answer())}
+        accessibilityState={{ disabled: disabled || !ready }}
+        disabled={disabled || !ready}
+        onPress={() => (last ? onAnswered(form.answer()) : setStep(step + 1))}
         className={cn(
           HIT,
           "rounded-[3px] px-3 active:opacity-70",
-          (disabled || !complete) && "opacity-50",
+          (disabled || !ready) && "opacity-50",
         )}
         style={{ backgroundColor: paint.textFill }}
       >
@@ -242,7 +291,13 @@ function PartsSend({
           className="font-semibold text-[13.5px]"
           style={{ color: paint.arrow }}
         >
-          {disabled ? "Sending…" : several ? "Send answers" : "Send answer"}
+          {!last
+            ? "Next"
+            : disabled
+              ? "Sending…"
+              : several
+                ? "Send answers"
+                : "Send answer"}
         </Text>
       </Pressable>
     </View>
@@ -477,7 +532,7 @@ export function RequestCard({
           />
         </View>
       ) : partsHere ? (
-        <PartsSend
+        <PartsNav
           form={partsForm}
           paint={paint}
           disabled={busy}
