@@ -87,7 +87,7 @@ test("a shared conversation the person lost access to says so plainly, with the 
   expect(view.queryByRole("alert")).toBeNull();
   expect(
     view
-      .getByRole("button", { name: "Go to your conversations" })
+      .getByRole("link", { name: "Go to your conversations" })
       .getAttribute("href"),
   ).toBe("/");
 });

@@ -208,7 +208,7 @@ test("a .diff the Bot sent is drawn as the change in its card, with Copy and Dow
   );
   expect(within(card).getByRole("button", { name: "Copy diff" })).toBeTruthy();
   expect(
-    within(card).getByRole("button", {
+    within(card).getByRole("link", {
       name: "Download pr22-codex-website.diff",
     }),
   ).toBeTruthy();

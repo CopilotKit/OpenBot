@@ -125,7 +125,7 @@ test("a file a Bot sent with its contents is a card that downloads the stored fi
       }),
     );
     expect(card.getByText("Markdown · 54 bytes")).toBeTruthy();
-    const download = card.getByRole("button", {
+    const download = card.getByRole("link", {
       name: "Download offsite-notes.md",
     });
     expect(download.getAttribute("href")).toBe(
@@ -151,5 +151,6 @@ test("a file that was refused is one line with the server's reason, and no card"
   // The sentence names the file, so the line does not say the name twice.
   expect(view.getByText(reason)).toBeTruthy();
   expect(view.queryByRole("figure")).toBeNull();
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  // A sent file's Download is a link to the file.
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });

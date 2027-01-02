@@ -403,7 +403,7 @@ test("New routine opens the create screen for this Bot", async () => {
   serving();
   const view = draw();
   await view.findByText("Reconcile receipts");
-  const buttons = view.getAllByRole("button", { name: "New routine" });
+  const buttons = view.getAllByRole("link", { name: "New routine" });
   expect(buttons.length).toBeGreaterThan(0);
   for (const button of buttons) {
     expect(button.getAttribute("href")).toBe("/routines/new?agentId=expenses");
@@ -433,7 +433,7 @@ test("the empty state gives one example and one way in", async () => {
     "Make one with New routine",
   );
   expect(
-    view.getAllByRole("button", { name: "New routine" }).length,
+    view.getAllByRole("link", { name: "New routine" }).length,
   ).toBeGreaterThan(0);
 });
 

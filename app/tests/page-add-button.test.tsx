@@ -56,7 +56,7 @@ describe("PageAddButton", () => {
     const view = draw(
       <PageAddButton link={{ to: "/teams/new" }}>New team</PageAddButton>,
     );
-    const link = await view.findByRole("button", { name: "New team" });
+    const link = await view.findByRole("link", { name: "New team" });
     expect(link.getAttribute("href")).toBe("/teams/new");
     expect(classes(link)).toContain("bg-primary");
     expect(classes(link)).toContain("h-10");

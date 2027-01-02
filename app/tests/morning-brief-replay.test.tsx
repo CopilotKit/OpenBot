@@ -353,9 +353,7 @@ test("a brief this OpenBot no longer holds is still its card, drawn from what wa
   const needsYou = within(card).getByText("Needs you").closest("div");
   expect(needsYou?.textContent).toContain("1");
   expect(
-    within(card)
-      .getByRole("button", { name: "Open Tasks" })
-      .getAttribute("href"),
+    within(card).getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
   noJson(view);
 });

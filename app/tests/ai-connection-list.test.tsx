@@ -607,7 +607,7 @@ test("a refused Make default reads the list again, so the page shows the connect
   await user.click(await view.findByRole("button", { name: "Make default" }));
   expect(await view.findByText("OpenAI refused the key.")).toBeDefined();
   // Stopped now: its Default row offers the fix in its place, never a dead end.
-  const fix = await view.findByRole("button", { name: "Replace key" });
+  const fix = await view.findByRole("link", { name: "Replace key" });
   expect(fix.getAttribute("href")).toBe("/settings/providers/openai/change");
   expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
 });
@@ -672,7 +672,7 @@ test("a stopped connection shows its sentence, and its Default row offers the fi
   // Asking the provider again doesn't clear a sign-in that ended.
   expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
-  await user.click(view.getByRole("button", { name: "Sign in again" }));
+  await user.click(view.getByRole("link", { name: "Sign in again" }));
   expect(
     await view.findByRole("heading", { name: /^Reconnect/ }),
   ).toBeDefined();
@@ -1006,7 +1006,9 @@ test("a stopped sign-in leads with Sign in again, a page that opens its provider
   ];
   const user = userEvent.setup({ document });
   const { view, router } = renderAt("/settings/providers/xai");
-  await user.click(await view.findByRole("link", { name: /Sign in again/ }));
+  // Its Change row, and the fix beside Make default: both open the same page.
+  const [again] = await view.findAllByRole("link", { name: /Sign in again/ });
+  await user.click(again);
   expect(
     await view.findByRole("heading", { name: "Reconnect Grok sign-in" }),
   ).toBeDefined();
@@ -1066,7 +1068,7 @@ for (const isDefault of [false, true]) {
     ).toBeDefined();
     expect(view.queryByRole("link", { name: /Sign in again/ })).toBeNull();
     await user.click(
-      within(notice).getByRole("button", { name: "Add a Gemini API key" }),
+      within(notice).getByRole("link", { name: "Add a Gemini API key" }),
     );
 
     // One press: Google Gemini's API key, prefilled to Google, with no sign-in offered.
@@ -1170,7 +1172,7 @@ for (const isDefault of [false, true]) {
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
     // The organization's default changes in place to another AI; any other connects one beside it.
-    const another = within(notice).getByRole("button", {
+    const another = within(notice).getByRole("link", {
       name: "Connect another AI",
     });
     expect(another.getAttribute("href")).toBe(
@@ -1203,7 +1205,7 @@ test("the organization's retired default is changed in place to another AI, whic
   const { view, router } = renderAt("/settings/providers/retired-ai");
   const notice = await view.findByRole("alert");
   await user.click(
-    within(notice).getByRole("button", { name: "Connect another AI" }),
+    within(notice).getByRole("link", { name: "Connect another AI" }),
   );
   await view.findByRole("heading", { name: "Change AI connection" });
   expect(at(router)).toBe("/settings/providers/retired-ai/change");
@@ -1228,9 +1230,7 @@ test("a retired provider's Change page offers no way back to it, only Connect an
   const { view } = renderAt("/settings/providers/retired-ai/change");
   expect(await view.findByText(PROVIDER_RETIRED.detail)).toBeDefined();
   expect(
-    view
-      .getByRole("button", { name: "Connect another AI" })
-      .getAttribute("href"),
+    view.getByRole("link", { name: "Connect another AI" }).getAttribute("href"),
   ).toBe("/settings/providers/new");
   expect(view.queryByRole("button", { name: "Connect" })).toBeNull();
   expect(writes()).toEqual([]);
@@ -1274,7 +1274,7 @@ test("a plan that runs only for the person who signed in: a notice leads to an A
   ).toBeNull();
   expect(view.queryByRole("button", { name: "Make default" })).toBeNull();
   await user.click(
-    within(notice).getByRole("button", { name: "Connect an API key" }),
+    within(notice).getByRole("link", { name: "Connect an API key" }),
   );
   await view.findByRole("heading", { name: "Connect an API key" });
   expect(at(router)).toBe("/settings/providers/anthropic/change");
@@ -1411,7 +1411,9 @@ test("a stopped key leads with Replace key, a page that opens its provider's key
   ];
   const user = userEvent.setup({ document });
   const { view } = renderAt("/settings/providers/openai");
-  await user.click(await view.findByRole("link", { name: /Replace key/ }));
+  // Its Change row, and the fix beside Make default: both open the same page.
+  const [replace] = await view.findAllByRole("link", { name: /Replace key/ });
+  await user.click(replace);
   expect(
     await view.findByRole("heading", { name: "Reconnect OpenAI API key" }),
   ).toBeDefined();
@@ -1443,7 +1445,8 @@ test("Replace key opens on the key even where the server also signs in to that p
   ];
   const user = userEvent.setup({ document });
   const { view } = renderAt("/settings/providers/openai");
-  await user.click(await view.findByRole("link", { name: /Replace key/ }));
+  const [replace] = await view.findAllByRole("link", { name: /Replace key/ });
+  await user.click(replace);
   await view.findByRole("heading", { name: "Reconnect OpenAI API key" });
   // Its way in, not the first one offered: a key connection asks for the key.
   expect(

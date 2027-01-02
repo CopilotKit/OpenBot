@@ -290,7 +290,7 @@ test("the organization allows Notion and Avery has an account: its row opens Not
   });
   await waitFor(() => expect(used.getAttribute("aria-checked")).toBe("true"));
   expect(
-    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
+    view.getByRole("link", { name: "Open Notion" }).getAttribute("href"),
   ).toBe("/connections/notion");
   await waitFor(() => expect(notionRow()).toBeNull());
 });
@@ -345,7 +345,7 @@ test("Avery's own Notion on Drafts has her switch: off takes it back and stays p
   expect(notion.getAttribute("aria-checked")).toBe("true");
   // Its page is still a press away.
   expect(
-    view.getByRole("button", { name: "Open Notion" }).getAttribute("href"),
+    view.getByRole("link", { name: "Open Notion" }).getAttribute("href"),
   ).toBe("/connections/notion");
 
   const person = userEvent.setup({ document });

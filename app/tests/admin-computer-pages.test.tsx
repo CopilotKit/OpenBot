@@ -236,8 +236,8 @@ describe("Admin's Computers in the new design", () => {
       "/admin/computers/person:sam/stop?bot=bot-ada",
     );
     await view.findByRole("button", { name: "Stop browser" });
-    // A link drawn as a button: Base UI gives it the button role.
-    await user.click(view.getByRole("button", { name: "Cancel" }));
+    // A link drawn as a button is a link: it goes to another address.
+    await user.click(view.getByRole("link", { name: "Cancel" }));
     await waitFor(() =>
       expect(pathOf(router)).toBe("/admin/computers/person:sam"),
     );

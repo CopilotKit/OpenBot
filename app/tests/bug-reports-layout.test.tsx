@@ -200,7 +200,7 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
             await notice
               .getByRole("button", { name: "Continue", exact: true })
               .waitFor();
-            await notice.getByRole("button", { name: "Report a bug" }).click();
+            await notice.getByRole("link", { name: "Report a bug" }).click();
           } else {
             await page
               .getByRole("button", { name: "Response options" })
@@ -238,7 +238,7 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
           .getByRole("button", { name: "Continue", exact: true })
           .waitFor();
         await expectSettled(() =>
-          notice.getByRole("button", { name: "Report a bug" }).count(),
+          notice.getByRole("link", { name: "Report a bug" }).count(),
         ).toBe(0);
         // The response's options menu held only Report a problem, so it goes too.
         await expectSettled(() =>
@@ -260,7 +260,7 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         await page.getByLabel("Error details").waitFor();
         await page.getByRole("button", { name: "Reload" }).waitFor();
         await expectSettled(() =>
-          page.getByRole("button", { name: "Report a bug" }).count(),
+          page.getByRole("link", { name: "Report a bug" }).count(),
         ).toBe(0);
         await shoot(page, "off-failed-page", `${engine}-390-light`);
       } finally {
@@ -276,7 +276,7 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
       );
       try {
         const details = await page.getByLabel("Error details").textContent();
-        await page.getByRole("button", { name: "Report a bug" }).click();
+        await page.getByRole("link", { name: "Report a bug" }).click();
         await page.getByText("View error details").click();
         await expectSettled(() =>
           page.locator("details pre").textContent(),
@@ -351,15 +351,15 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
             await openReport();
             await shoot(page, "from-reply", name);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Cancel" }).count(),
+              page.getByRole("link", { name: "Cancel" }).count(),
             ).toBe(1);
-            await page.getByRole("button", { name: "Cancel" }).click();
+            await page.getByRole("link", { name: "Cancel" }).click();
             await backAtTheReply();
             await shoot(page, "cancel-back-at-reply", name);
 
             await openReport();
             await page
-              .getByRole("button", { name: "Conversation", exact: true })
+              .getByRole("link", { name: "Conversation", exact: true })
               .click();
             await backAtTheReply();
 

@@ -284,7 +284,7 @@ describe.skipIf(!asked)("a code change in a conversation", () => {
             ).toBe(1);
             await expectSettled(() =>
               card
-                .getByRole("button", {
+                .getByRole("link", {
                   name: "Download pr22-codex-website.diff",
                 })
                 .getAttribute("href"),

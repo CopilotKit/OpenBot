@@ -144,7 +144,7 @@ const selected = () =>
 
 test("the add button on UI components opens a new one from the keyboard, with UI components still selected and a way back", async () => {
   const { main, router, user } = await open("/admin/components");
-  const add = await main.findByRole("button", { name: "New UI component" });
+  const add = await main.findByRole("link", { name: "New UI component" });
   add.focus();
   await user.keyboard("{Enter}");
   await waitFor(() =>
@@ -155,7 +155,7 @@ test("the add button on UI components opens a new one from the keyboard, with UI
   ).toBeTruthy();
   expect(selected()).toEqual(["/admin/components"]);
 
-  await user.click(main.getByRole("button", { name: "UI components" }));
+  await user.click(main.getByRole("link", { name: "UI components" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/components"),
   );

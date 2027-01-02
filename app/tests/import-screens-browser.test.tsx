@@ -1192,7 +1192,7 @@ describe.concurrent.skipIf(!asked)("importing a ChatGPT export", () => {
           .first()
           .waitFor();
         await shoot(page, "conversation", engine);
-        await bar.getByRole("button", { name: "Import again" }).click();
+        await bar.getByRole("link", { name: "Import again" }).click();
         await heading(page, "Import from ChatGPT");
         // The bar isn't on the screens it leads to.
         await expectSettled(() => bar.count()).toBe(0);

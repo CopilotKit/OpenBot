@@ -255,7 +255,7 @@ test("a task's card reads where the task stands, and Needs you leads into its th
   await view.findByText("Needs you");
   // What it waits for is said once, on the needs-you line, not on the card as well.
   expect(view.queryByText(WAITING)).toBeNull();
-  const open = view.getByRole("button", { name: /Go to thread/ });
+  const open = view.getByRole("link", { name: /Go to thread/ });
   expect(open.getAttribute("href")).toBe("/channel/channel_task");
   expect(
     view.container
@@ -293,7 +293,7 @@ test("a needs-you line asks while the task waits, and changes in place once it i
   );
   await waiting.findByText("Needs you");
   expect(waiting.getByText(WAITING)).toBeTruthy();
-  expect(waiting.getByRole("button", { name: /Go to thread/ })).toBeTruthy();
+  expect(waiting.getByRole("link", { name: /Go to thread/ })).toBeTruthy();
   cleanup();
 
   // Answered: the task carries on, and the line no longer says it is waiting.
@@ -308,8 +308,8 @@ test("a needs-you line asks while the task waits, and changes in place once it i
     answered.getByText("You answered this. It's carrying on."),
   ).toBeTruthy();
   expect(answered.queryByText(WAITING)).toBeNull();
-  expect(answered.getByRole("button", { name: /Open thread/ })).toBeTruthy();
-  expect(answered.queryByRole("button", { name: /Go to thread/ })).toBeNull();
+  expect(answered.getByRole("link", { name: /Open thread/ })).toBeTruthy();
+  expect(answered.queryByRole("link", { name: /Go to thread/ })).toBeNull();
   cleanup();
 
   // Waiting on something else now: this request was answered too.
@@ -1064,7 +1064,7 @@ test("a task OpenBot stopped says why once, under its card, as no failure, with 
   // A stop, not a failure: no failure tint on the line.
   expect(line.className).not.toContain("destructive");
   // One way into its thread: the card's.
-  const ways = view.getAllByRole("button", { name: /thread/i });
+  const ways = view.getAllByRole("link", { name: /thread/i });
   expect(ways).toHaveLength(1);
   expect(card.contains(ways[0] as Node)).toBe(true);
   // Never the stop square, which reads as an empty checkbox: OpenBot paused it until a reply.
@@ -1092,7 +1092,7 @@ test("away from its card, a task OpenBot stopped still leads into its thread fro
   );
   await view.findByRole("region", { name: "A task was stopped" });
   await waitFor(() =>
-    expect(view.getAllByRole("button", { name: /thread/i })).toHaveLength(1),
+    expect(view.getAllByRole("link", { name: /thread/i })).toHaveLength(1),
   );
 });
 
@@ -1227,7 +1227,7 @@ test("Stop on a working task's card stops it through the API, and the card reads
   await view.findByText("Working");
   const stop = view.getByRole("button", { name: "Stop" });
   // Beside the way into the thread, which stays.
-  expect(view.getByRole("button", { name: /Open thread/ })).toBeTruthy();
+  expect(view.getByRole("link", { name: /Open thread/ })).toBeTruthy();
 
   fireEvent.click(stop);
 

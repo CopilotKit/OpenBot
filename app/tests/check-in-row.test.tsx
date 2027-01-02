@@ -461,7 +461,7 @@ const routineRow = (overrides: Record<string, unknown> = {}) =>
 test("a check-in whose Bot reports to the Chief of Staff looks on its schedule: no Select of its own, and a way to change it", async () => {
   settings = [setting({ followsChiefOfStaff: true })];
   const details = page();
-  const change = await details.findByRole("button", { name: "Change" });
+  const change = await details.findByRole("link", { name: "Change" });
   expect(change.getAttribute("href")).toBe("/chief-of-staff/settings/schedule");
   expect(details.queryByRole("combobox", { name: "How often" })).toBeNull();
   // The words the app's how-to guide names for this row.

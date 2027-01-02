@@ -301,7 +301,7 @@ test("every item a morning brief names opens its own place, and one with none is
   const opens = Object.fromEntries(
     ENTRIES.map((one) => {
       const row = card.querySelector(`[data-entry='${one.id}']`) as HTMLElement;
-      const open = within(row).queryByRole("button", { name: "Open" });
+      const open = within(row).queryByRole("link", { name: "Open" });
       return [one.title, open ? placeOf(open) : null];
     }),
   );
@@ -549,7 +549,7 @@ test("in the Needs you sheet, every row waiting on the person has an answer, wha
   expectEveryRowAnswerable(sheet);
 
   // The hand-off that ran out of tries: Open goes to its Bot's Activity, where it is picked up.
-  const open = where.getByRole("button", {
+  const open = where.getByRole("link", {
     name: `Open: ${STALLED_HANDOFF.title}`,
   });
   expect(placeOf(open)).toBe("/bots/cos/activity");

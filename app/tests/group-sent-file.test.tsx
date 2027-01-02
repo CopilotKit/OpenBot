@@ -183,7 +183,7 @@ test("another person in the group sees the file the Bot sent as its card under t
     );
     const card = view.container.querySelector(CARD) as HTMLElement;
     expect(card.textContent).toContain("CSV · 84 bytes");
-    const download = within(card).getByRole("button", {
+    const download = within(card).getByRole("link", {
       name: "Download team-budget.csv",
     });
     expect(download.getAttribute("href")).toBe(
@@ -230,7 +230,7 @@ test("a picture a Bot made in a group is the picture card, not a file's", async 
       name: "Open retro-teal-offsite-poster.webp",
     }),
   ).toBeTruthy();
-  const download = within(card).getByRole("button", {
+  const download = within(card).getByRole("link", {
     name: "Download retro-teal-offsite-poster.webp",
   });
   expect(download.getAttribute("href")).toBe(address);

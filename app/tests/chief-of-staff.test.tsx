@@ -827,7 +827,7 @@ test("All tasks: back to the Chief of Staff, Look now and Settings, and no tabs"
   ).toBeNull();
   expect(
     view
-      .getByRole("button", { name: "Chief of Staff settings" })
+      .getByRole("link", { name: "Chief of Staff settings" })
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
 
@@ -897,7 +897,7 @@ test("Tasks, empty: nothing needs you, with when it last looked and Look now", a
 test("Tasks, empty with no Bots: it looks across your Bots, and New Bot", async () => {
   server.coverage = [];
   const { view } = drawn("/chief-of-staff/tasks");
-  const make = await view.findByRole("button", { name: "New Bot" });
+  const make = await view.findByRole("link", { name: "New Bot" });
   expect(make.getAttribute("href")).toBe("/bots?new=true");
 });
 
@@ -1031,14 +1031,14 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   // Approvals and questions open where they are answered.
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Review: Send the follow-up to dana@acme.com",
       })
       .getAttribute("href"),
   ).toBe("/channel/c-appr");
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Answer: Which quarter should the forecast cover?",
       })
       .getAttribute("href"),
@@ -1047,14 +1047,14 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   // for any other.
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Review: Post the launch note to #general",
       })
       .getAttribute("href"),
   ).toBe("/channel/c-launch");
   expect(
     view
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Answer: Keep going with the competitor scan?",
       })
       .getAttribute("href"),

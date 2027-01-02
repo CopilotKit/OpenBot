@@ -92,7 +92,7 @@ describe("Admin, Apps", () => {
     test(`offers an ${role} Add custom MCP, which opens its add page`, async () => {
       const view = draw(role, "team");
       await view.findByRole("heading", { name: "Connected" });
-      const add = view.getByRole("button", {
+      const add = view.getByRole("link", {
         name: "Add custom MCP connector",
       });
       expect(add.getAttribute("href")).toBe("/admin/plugins/new");
@@ -103,7 +103,7 @@ describe("Admin, Apps", () => {
     const view = draw("member", "personal");
     await view.findByRole("heading", { name: "Connected" });
     expect(
-      view.getByRole("button", { name: "Add custom MCP connector" }),
+      view.getByRole("link", { name: "Add custom MCP connector" }),
     ).toBeTruthy();
   });
 
@@ -111,7 +111,7 @@ describe("Admin, Apps", () => {
     const view = draw("member", "team");
     await view.findByRole("heading", { name: "Connected" });
     expect(
-      view.queryByRole("button", { name: "Add custom MCP connector" }),
+      view.queryByRole("link", { name: "Add custom MCP connector" }),
     ).toBeNull();
   });
 });

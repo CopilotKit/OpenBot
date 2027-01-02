@@ -288,7 +288,7 @@ test("the morning brief's card says the day, what needs you with the step drafte
     within(acme).getByText(BRIEF.needsYou[0]?.firstStep ?? ""),
   ).toBeTruthy();
   expect(
-    within(acme).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(acme).getByRole("link", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_sales");
   // Done since: it is under Done, not Needs you, says so, offers nothing, and its draft is put away.
   const done = parts.getByRole("region", { name: "Done" });
@@ -305,7 +305,7 @@ test("the morning brief's card says the day, what needs you with the step drafte
   const handled = within(parts.getByRole("region", { name: "Being handled" }));
   expect(handled.getByText("Refund the three duplicate charges")).toBeTruthy();
   expect(
-    parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
+    parts.getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
 });
 
@@ -474,7 +474,7 @@ test("the strip, the brief's card, the Tasks tab, the menu's count and the Tasks
     within(forecast).getByText("Which quarter should the forecast cover?"),
   ).toBeTruthy();
   expect(
-    within(forecast).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(forecast).getByRole("link", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_forecast");
 
   // The Chief of Staff's count in the main menu: the same number.
@@ -553,7 +553,7 @@ test("a quiet brief says it once: its read, with no empty Needs you part under i
     lines.filter((line) => /needs you/i.test(line) && !/more need/i.test(line)),
   ).toHaveLength(1);
   // Open Tasks is still there to go to.
-  expect(within(card).getByRole("button", { name: /Open Tasks/ })).toBeTruthy();
+  expect(within(card).getByRole("link", { name: /Open Tasks/ })).toBeTruthy();
 });
 
 test("a brief with no read of its own still says nothing needs you, once", async () => {

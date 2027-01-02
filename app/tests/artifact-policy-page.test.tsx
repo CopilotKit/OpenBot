@@ -157,7 +157,7 @@ test("in the new design, turning public links off is confirmed on a page; Keep s
   await view.findByRole("heading", { name: "Turn off public links?" });
   expect(writes).toEqual([]);
 
-  await person.click(view.getByRole("button", { name: "Keep public links" }));
+  await person.click(view.getByRole("link", { name: "Keep public links" }));
   await waitFor(() => expect(at(router)).toBe("/admin/artifacts"));
   expect(writes).toEqual([]);
 });

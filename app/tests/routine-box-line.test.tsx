@@ -82,7 +82,7 @@ test("a routine that was made links to its page", async () => {
       startedConversationId: null,
     }),
   );
-  const open = await view.findByRole("button", { name: "Open" });
+  const open = await view.findByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/routines/schedules/r1");
 });
 
@@ -96,7 +96,7 @@ test("a goal that was made links to its page", async () => {
       startedConversationId: null,
     }),
   );
-  const open = await view.findByRole("button", { name: "Open" });
+  const open = await view.findByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/routines/goals/g1");
 });
 
@@ -109,7 +109,7 @@ test("a check-in that was made links to its page", async () => {
       startedConversationId: null,
     }),
   );
-  const open = await view.findByRole("button", { name: "Open" });
+  const open = await view.findByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/routines/check-ins/ci1");
 });
 
@@ -160,7 +160,7 @@ test("Finish opens the form with the draft", async () => {
     draft: DRAFT,
   });
   const user = userEvent.setup({ document });
-  await user.click(await view.findByRole("button", { name: "Finish" }));
+  await user.click(await view.findByRole("link", { name: "Finish" }));
   await settleReactWork();
   const { location } = router.state;
   expect(location.pathname).toBe("/routines/new");
@@ -191,7 +191,7 @@ test("a made line offers Open and Undo", async () => {
   const view = draw(
     made({ kind: "routine", id: "r1", when: "", startedConversationId: null }),
   );
-  await view.findByRole("button", { name: "Open" });
+  await view.findByRole("link", { name: "Open" });
   const undo = await view.findByRole("button", { name: "Undo" });
   expect((undo as HTMLButtonElement).disabled).toBe(false);
 });
@@ -203,7 +203,7 @@ test("a refusal that needs an app offers Connect, in amber", async () => {
     text: "Gmail isn't connected.",
     fix: "connectApp",
   });
-  const connect = await view.findByRole("button", { name: "Connect" });
+  const connect = await view.findByRole("link", { name: "Connect" });
   expect(connect.getAttribute("href")).toBe("/connections");
   const text = (await view.findByRole("status")).querySelector("p");
   expect(text?.className).toContain("text-warning");

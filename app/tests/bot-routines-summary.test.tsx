@@ -102,7 +102,7 @@ test("running first, then what starts soonest, then what is paused, counted, wit
   const title = await heading(view);
   expect(rowNames(view)).toEqual(["Running", "Soon", "Late", "Paused"]);
   expect(view.getByText("Running now")).toBeTruthy();
-  const seeAll = view.getByRole("button", { name: "All routines (4)" });
+  const seeAll = view.getByRole("link", { name: "All routines (4)" });
   expect(seeAll.getAttribute("href")).toBe("/bots/atlas/routines");
   // On the section's title line, on the right: never a button left on its own under the rows.
   expect(seeAll.parentElement).toBe(title.parentElement);
@@ -126,7 +126,7 @@ test("at most five, then All routines with the total", async () => {
     "Routine 3",
     "Routine 4",
   ]);
-  expect(view.getByRole("button", { name: "All routines (7)" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "All routines (7)" })).toBeTruthy();
 });
 
 test("a paused routine is listed with its switch off and when it would run, and switching it on resumes it", async () => {
@@ -134,7 +134,7 @@ test("a paused routine is listed with its switch off and when it would run, and 
   const toggle = await view.findByRole("switch", { name: "Standup summary" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   expect(view.getByText("Paused · Every weekday at 9:00")).toBeTruthy();
-  expect(view.getByRole("button", { name: "All routines (1)" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "All routines (1)" })).toBeTruthy();
   await act(async () => {
     fireEvent.click(toggle);
   });
@@ -162,5 +162,5 @@ test("a Bot with no routines has no Routines section", async () => {
 test("a read that fails is said, and All routines still goes to the Bot's Routines", async () => {
   const view = draw([], { fail: true });
   expect(await view.findByRole("alert")).toBeTruthy();
-  expect(view.getByRole("button", { name: "All routines" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "All routines" })).toBeTruthy();
 });

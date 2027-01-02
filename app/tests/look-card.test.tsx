@@ -164,7 +164,7 @@ test("a look's card says what woke it and lists what it raised, Now first, read 
   ).toBe("cleared");
   // The rest are on the Tasks list, one press away.
   expect(
-    parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
+    parts.getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
 });
 
@@ -199,7 +199,7 @@ test("in the new design a look's card names its parts as the Inbox does and open
   expect(parts.getByRole("region", { name: "Done today" })).toBeTruthy();
   expect(parts.queryByRole("region", { name: "Needs you" })).toBeNull();
   expect(
-    parts.getByRole("button", { name: "Open Inbox" }).getAttribute("href"),
+    parts.getByRole("link", { name: "Open Inbox" }).getAttribute("href"),
   ).toBe("/inbox");
   setCurrentOrganization(undefined);
 });
@@ -266,14 +266,14 @@ test("a task whose Bot now waits on the person's answer stays under Needs you, o
   ) as HTMLElement;
   expect(forecast.getAttribute("data-current")).toBe("question:q1");
   expect(
-    within(forecast).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(forecast).getByRole("link", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_forecast");
   const renewal = needsYou.querySelector(
     "[data-entry='task:t2']",
   ) as HTMLElement;
   expect(renewal.getAttribute("data-current")).toBe("approval:a2");
   expect(
-    within(renewal).getByRole("button", { name: "Open" }).getAttribute("href"),
+    within(renewal).getByRole("link", { name: "Open" }).getAttribute("href"),
   ).toBe("/channel/conv_renewal");
   expect(within(card).queryByRole("region", { name: "Done" })).toBeNull();
 });

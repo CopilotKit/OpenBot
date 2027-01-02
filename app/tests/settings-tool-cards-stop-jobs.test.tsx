@@ -257,8 +257,8 @@ for (const redesign of [false, true])
         href: `/channel/${subthreadOf(job.taskId)}`,
       })),
     );
-    // Each row is a way into its job: a link in the new design's hand-off row, Open in today's.
-    const ways = within(done).getAllByRole(redesign ? "link" : "button");
+    // Each row is a way into its job: a link, the new design's hand-off row or today's Open.
+    const ways = within(done).getAllByRole("link");
     expect(ways.map((way) => way.getAttribute("href"))).toEqual(
       JOBS.map((job) => `/channel/${subthreadOf(job.taskId)}`),
     );

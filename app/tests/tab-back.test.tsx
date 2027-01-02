@@ -136,9 +136,9 @@ async function said(page: Page, waiting: Promise<void>) {
   });
 }
 
-/** The in-page Back at the top of a screen, named by where it goes. */
+/** The in-page Back at the top of a screen, named by where it goes: a link, as it goes there. */
 const back = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true }).click();
+  page.getByRole("link", { name, exact: true }).click();
 
 const BOT_TABS = "Bot pages";
 
@@ -213,7 +213,7 @@ describe.skipIf(!asked)("a screen opened from a tab goes back to it", () => {
       try {
         expect(await on(page, "All tasks")).toBe(address);
         await page
-          .getByRole("button", { name: "Chief of Staff settings" })
+          .getByRole("link", { name: "Chief of Staff settings" })
           .click();
         expect(await on(page, "Chief of Staff settings")).toBe(
           "/chief-of-staff/settings",

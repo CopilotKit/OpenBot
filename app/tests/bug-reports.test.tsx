@@ -375,13 +375,13 @@ test("a reply's report goes back to the reply: by Cancel, by Back, and once sent
     });
 
   await openFromReply();
-  await user.click(view.getByRole("button", { name: "Cancel" }));
+  await user.click(view.getByRole("link", { name: "Cancel" }));
   await backAtTheReply();
   expect(sent).toHaveLength(0);
 
   // The bar above the title goes back too, named for where it goes.
   await openFromReply();
-  await user.click(view.getByRole("button", { name: "Conversation" }));
+  await user.click(view.getByRole("link", { name: "Conversation" }));
   await backAtTheReply();
   expect(sent).toHaveLength(0);
 
@@ -410,7 +410,7 @@ test("with bug reporting switched off, nothing offers Report a bug, and its page
   const on = draw("/channel/abc");
   await on.user.click(await on.view.findByRole("button", { name: "Help" }));
   expect(await on.view.findByRole("menuitem", { name: "Report a bug" }));
-  expect(on.view.getByRole("button", { name: "Report a bug" })).toBeTruthy();
+  expect(on.view.getByRole("link", { name: "Report a bug" })).toBeTruthy();
   expect(
     on.view.getByRole("button", { name: "Response options" }),
   ).toBeTruthy();
@@ -420,7 +420,7 @@ test("with bug reporting switched off, nothing offers Report a bug, and its page
   await off.user.click(await off.view.findByRole("button", { name: "Help" }));
   await settleReactWork();
   expect(off.view.queryByRole("menuitem", { name: "Report a bug" })).toBeNull();
-  expect(off.view.queryByRole("button", { name: "Report a bug" })).toBeNull();
+  expect(off.view.queryByRole("link", { name: "Report a bug" })).toBeNull();
   // The response's options menu held only Report a problem, so it goes too.
   expect(
     off.view.queryByRole("button", { name: "Response options" }),

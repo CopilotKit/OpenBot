@@ -178,7 +178,7 @@ test("a stop waits with the task's before and after, then the task reads Stopped
   const row = stopped.querySelector("[data-task-state]");
   expect(row?.getAttribute("data-task-state")).toBe("stopped");
   expect(stopped.getAttribute("data-state")).toBe("done");
-  const open = within(stopped).getByRole("button", { name: "Open" });
+  const open = within(stopped).getByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/channel/channel-t-report");
 
   expect(refused.getAttribute("data-state")).toBe("refused");
@@ -213,7 +213,7 @@ test("in today's design the requests read waiting first, then Later, each openin
     ["rq-send", "review"],
     ["rq-region", "later"],
   ]);
-  const open = within(card).getAllByRole("button", { name: "Open" });
+  const open = within(card).getAllByRole("link", { name: "Open" });
   expect(open.map((link) => link.getAttribute("href"))).toEqual([
     "/channel/channel-rq-send",
     "/channel/channel-rq-region",
@@ -319,7 +319,7 @@ test("Later and Bring back each show what moved, from before and after alone, an
     const row = done.querySelector("[data-request-now] [data-request-place]");
     expect(row?.getAttribute("data-request-place")).toBe(place);
     expect(
-      within(done).getByRole("button", { name: "Open" }).getAttribute("href"),
+      within(done).getByRole("link", { name: "Open" }).getAttribute("href"),
     ).toBe("/channel/channel-rq-region");
     cleanup();
     queryClient.clear();
@@ -362,7 +362,7 @@ test("open shows the entry with Open to its source in its own app, in a new tab"
   const view = await drawInbox("inbox-open");
   const [card] = cardsOf(view.container);
   if (!card) throw new Error("no card");
-  const open = within(card).getByRole("button", { name: "Open" });
+  const open = within(card).getByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe(
     "https://mail.google.com/mail/u/0/#inbox/westlake",
   );

@@ -577,7 +577,7 @@ describe.skipIf(!asked)("A part of the app that couldn't be fetched", () => {
           await page
             .getByRole("heading", { name: "This page didn't load" })
             .waitFor({ timeout: 15_000 });
-          await page.getByRole("button", { name: "Report a bug" }).waitFor();
+          await page.getByRole("link", { name: "Report a bug" }).waitFor();
           await page.getByRole("button", { name: "Open log folder" }).waitFor();
           const details =
             (await page.getByLabel("Error details").textContent()) ?? "";

@@ -565,9 +565,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             card.getByRole("region", { name: "Being handled" }).isVisible(),
           ).toBe(true);
           await expectSettled(() =>
-            card
-              .getByRole("button", { name: "Open Tasks" })
-              .getAttribute("href"),
+            card.getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
           // How many more need them than it names, read whole on the line with Open Tasks.
           const more = card.locator("[data-slot=morning-brief-more]");
@@ -594,7 +592,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
             "question:6",
           );
           await expectSettled(() =>
-            asked.getByRole("button", { name: "Open" }).getAttribute("href"),
+            asked.getByRole("link", { name: "Open" }).getAttribute("href"),
           ).toBe("/channel/conv_forecast");
           const done = card
             .getByRole("region", { name: "Done" })
@@ -602,7 +600,9 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
           await expectSettled(() => done.getAttribute("data-state")).toBe(
             "done",
           );
-          await expectSettled(() => done.getByRole("button").count()).toBe(0);
+          await expectSettled(() =>
+            done.locator("a[href], button").count(),
+          ).toBe(0);
           expect(await measured(page)).toEqual({
             sideways: false,
             cut: [],
@@ -653,9 +653,7 @@ describe.skipIf(!asked)("the Tasks list's screens", () => {
               .count(),
           ).toBe(1);
           await expectSettled(() =>
-            card
-              .getByRole("button", { name: "Open Tasks" })
-              .getAttribute("href"),
+            card.getByRole("link", { name: "Open Tasks" }).getAttribute("href"),
           ).toBe("/chief-of-staff/tasks");
           expect(await measured(page)).toEqual({
             sideways: false,

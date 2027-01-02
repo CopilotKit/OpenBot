@@ -61,11 +61,12 @@ type Screen = {
   check: (page: Page) => Promise<void>;
 };
 
-const visible = async (page: Page, role: "combobox" | "button", name: string) =>
+type Role = "combobox" | "button" | "link";
+const visible = async (page: Page, role: Role, name: string) =>
   await expectSettled(() =>
     page.getByRole(role, { name, exact: true }).isVisible(),
   ).toBe(true);
-const absent = async (page: Page, role: "combobox" | "button", name: string) =>
+const absent = async (page: Page, role: Role, name: string) =>
   await expectSettled(() =>
     page.getByRole(role, { name, exact: true }).count(),
   ).toBe(0);
@@ -159,7 +160,7 @@ const header = async (page: Page, { lookNow }: { lookNow: boolean }) => {
   ).toBe(true);
   await expectSettled(() =>
     page
-      .getByRole("button", { name: "Chief of Staff settings" })
+      .getByRole("link", { name: "Chief of Staff settings" })
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
 };
@@ -183,14 +184,14 @@ const SCREENS: Record<string, Screen> = {
       // Answer for any other.
       await expectSettled(() =>
         page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Review: Post the launch note to #general",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-launch");
       await expectSettled(() =>
         page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Answer: Keep going with the competitor pricing scan?",
           })
           .getAttribute("href"),
@@ -393,9 +394,9 @@ const SCREENS: Record<string, Screen> = {
   "check-in-follows": {
     ready: "Remove proactive check",
     check: async (page) => {
-      await visible(page, "button", "Change");
+      await visible(page, "link", "Change");
       await expectSettled(() =>
-        page.getByRole("button", { name: "Change" }).getAttribute("href"),
+        page.getByRole("link", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
       /*
@@ -417,9 +418,9 @@ const SCREENS: Record<string, Screen> = {
   "new-routine-follows": {
     ready: "Create routine",
     check: async (page) => {
-      await page.getByRole("button", { name: "Change" }).waitFor();
+      await page.getByRole("link", { name: "Change" }).waitFor();
       await expectSettled(() =>
-        page.getByRole("button", { name: "Change" }).getAttribute("href"),
+        page.getByRole("link", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
       await absent(page, "combobox", "How often");
     },
@@ -428,14 +429,14 @@ const SCREENS: Record<string, Screen> = {
     ready: "Create routine",
     check: async (page) => {
       await visible(page, "combobox", "How often");
-      await absent(page, "button", "Change");
+      await absent(page, "link", "Change");
     },
   },
   "check-in-own": {
     ready: "Remove proactive check",
     check: async (page) => {
       await visible(page, "combobox", "How often");
-      await absent(page, "button", "Change");
+      await absent(page, "link", "Change");
     },
   },
 };
@@ -618,7 +619,7 @@ for (const engine of engines)
               ])
                 await page.getByText(said).waitFor();
               // The started item's Open, to the conversation made for it alone, under what it says.
-              const open = page.getByRole("button", {
+              const open = page.getByRole("link", {
                 name: "Open: Reply to the three tickets about the login outage",
               });
               await expectSettled(() => open.getAttribute("href")).toBe(
@@ -834,12 +835,12 @@ for (const engine of engines)
               // What it found leads, with Look at it to its conversation; none without one.
               await expectSettled(() =>
                 card(page, "b2")
-                  .getByRole("button", { name: "Look at it" })
+                  .getByRole("link", { name: "Look at it" })
                   .getAttribute("href"),
               ).toBe("/channel/c-scan");
               await expectSettled(() =>
                 card(page, "a1")
-                  .getByRole("button", { name: "Look at it" })
+                  .getByRole("link", { name: "Look at it" })
                   .count(),
               ).toBe(0);
               await card(page, "c3")

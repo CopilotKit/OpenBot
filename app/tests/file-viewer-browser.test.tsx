@@ -447,7 +447,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
 
         // The viewer's Download is the share sheet, as the card's is, and the viewer stays.
         await dialog
-          .getByRole("button", { name: "Download Quarterly report.pdf" })
+          .getByRole("link", { name: "Download Quarterly report.pdf" })
           .click();
         await expectSettled(() => shared.length).toBe(1);
         expect(shared[0]).toEqual({
@@ -507,7 +507,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
         await styled(page);
         await expectSettled(() =>
           brief
-            .getByRole("button", { name: "Download Launch brief.docx" })
+            .getByRole("link", { name: "Download Launch brief.docx" })
             .isVisible(),
         ).toBe(true);
         await shoot(page, `phone-docx-dark-${name}`);
@@ -547,7 +547,7 @@ describe.skipIf(!asked)("View and Download a file", () => {
 
           if (theme === "light") {
             await dialog
-              .getByRole("button", { name: "Download Quarterly report.pdf" })
+              .getByRole("link", { name: "Download Quarterly report.pdf" })
               .click();
             if (name === "chromium") {
               await expectSettled(() => downloads.length).toBe(1);

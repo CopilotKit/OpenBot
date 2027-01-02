@@ -403,7 +403,7 @@ test("a task OpenBot stopped waits on the person: listed with what to act on, ne
     "OpenBot stopped it at the step limit. Reply to carry it on.",
   );
   // Open leads: a reply in its conversation carries it on. Never Try again, which starts over.
-  const open = within(row).getByRole("button", { name: /^Open / });
+  const open = within(row).getByRole("link", { name: /^Open / });
   expect(open.getAttribute("href")).toBe("/channel/channel_stopped");
   expect(within(row).queryByRole("button", { name: /^Try again / })).toBeNull();
 

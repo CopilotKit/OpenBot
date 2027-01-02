@@ -338,7 +338,7 @@ test("a Bot with no apps: open, nobody is told to ask an admin; locked down, the
 test("an admin keeps the way to this Bot's grants on each app, beside the action", async () => {
   serving({ role: "admin", apps: [appAccess({ state: "not_connected" })] });
   const gmail = await row(draw(), "composio-gmail");
-  const manage = gmail.getByRole("button", {
+  const manage = gmail.getByRole("link", {
     name: "Manage Gmail on this Bot",
   });
   expect(manage.getAttribute("href")).toBe(

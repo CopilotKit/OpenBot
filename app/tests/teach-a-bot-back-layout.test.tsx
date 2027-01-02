@@ -235,7 +235,7 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
               await page.setViewportSize(WINDOW);
               expect(opens).toBe(0);
             }
-            const back = page.getByRole("button", { name: "Skills" });
+            const back = page.getByRole("link", { name: "Skills" });
             const backBox = await drawnBox(back);
             const titleBox = await drawnBox(
               page.getByRole("heading", { name: "Teach a Bot" }),

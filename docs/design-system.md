@@ -243,6 +243,10 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `SelectTrigger`'s `row` (44px) is the menu in one of the new design's settings rows, and its
   `filter` variant, beside shadcn's boxed `default`, is the new design's compact filter menu: its
   words and a plain down chevron, no box, and the same focus ring.
+- **A control that goes to another address is a link, whatever it looks like.** A `Button` that
+  draws a router `Link` or an `<a href>` through `render` keeps the button's look and is a link: no
+  `role="button"`, and Space doesn't follow it. Links navigate and buttons act (WAI-ARIA APG, the
+  Link and Button patterns). A test finds it by role `link` and its name.
 - **A menu is the app's `Select`, never a native `<select>`.** Safari draws a native one about 22px
   tall whatever its height and padding say, and opens the system's list, not ours.
 - **A button's label is semibold** before the new design and the design's weight in it, and its

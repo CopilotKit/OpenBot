@@ -134,7 +134,7 @@ test("a CSV the Bot sent is a card with its name, kind, size and a download of t
   expect(card.getByText("revenue.csv")).toBeTruthy();
   expect(card.getByText("CSV · 31 KB")).toBeTruthy();
   // A link drawn as the app's own outline button, so it is announced as one.
-  const download = card.getByRole("button", { name: "Download revenue.csv" });
+  const download = card.getByRole("link", { name: "Download revenue.csv" });
   const address = attachmentAddress(`/api/attachments/${THERE}`);
   expect(download.getAttribute("href")).toBe(address);
   expect(download.getAttribute("download")).toBe("revenue.csv");
@@ -178,7 +178,8 @@ test("a sent file that is gone says so in its own name instead of offering a dow
 
   const note = await view.findByRole("note");
   expect(note.textContent).toContain("notes.md");
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  // A sent file's Download is a link to the file.
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });
 
 test("a file that could not be sent is one line with the reason, and no card", async () => {
@@ -190,5 +191,5 @@ test("a file that could not be sent is one line with the reason, and no card", a
   // The sentence names the file, so the line does not say the name twice.
   expect(view.getByText(reason)).toBeTruthy();
   expect(view.queryByRole("figure")).toBeNull();
-  expect(view.queryByRole("button", { name: /Download/ })).toBeNull();
+  expect(view.queryByRole("link", { name: /Download/ })).toBeNull();
 });
