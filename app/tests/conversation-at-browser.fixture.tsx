@@ -20,10 +20,12 @@ import {
   conversationAt,
   conversationAtPath,
 } from "@/lib/channels/conversation-at";
-import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
+import { showInChat } from "@/lib/channels/show-in-chat";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { ARTIFACT_CREATE_TOOL } from "../../shared/artifacts/tools";
 
 /**
  * A long conversation opened at one of its messages, for conversation-at-browser.test.tsx to bundle
@@ -32,13 +34,16 @@ import { queryClient } from "@/query-client";
  * address names (`conversationAt`), opened as the app's own link opens it. `window.addReply()` has
  * the Bot answer at the end, as a reply arriving while the person reads. `?from=artifact` opens on
  * an artifact's Show in conversation instead, for a task's subthread (`TaskConversation`).
+ * `?loaded` starts with all 600 held, as on return to a long conversation.
+ * `window.revealMessage(id)` jumps within it using the same Show in chat action.
  */
 setCurrentOrganization("default");
 
 const search = new URLSearchParams(location.search);
+queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 const at = search.get("at");
 const TOTAL = 600;
-const PAGE = 100;
+const PAGE = search.has("loaded") ? TOTAL : 100;
 const DELAY_MS = 250;
 
 const stored = readableTurns(
@@ -53,19 +58,24 @@ const stored = readableTurns(
           id: `m${index}`,
           role: "assistant",
           content:
-            index % 7 === 1
-              ? `Answer ${index}. Here is what I found.\n\n- Revenue is up 4% on last week.\n- Two invoices are still open.\n- The forecast holds.`
-              : `Answer ${index}. The numbers held steady this week.`,
+            search.has("reports") && index % 8 === 1
+              ? `Answer ${index}. This month's entries:\n\n${"- One invoice is still open.\n".repeat(22)}`
+              : index % 7 === 1
+                ? `Answer ${index}. Here is what I found.\n\n- Revenue is up 4% on last week.\n- Two invoices are still open.\n- The forecast holds.`
+                : `Answer ${index}. The numbers held steady this week.`,
         },
   ),
 ).messages;
 
 declare global {
   interface Window {
+    revealMessage: (messageId: string) => void;
     olderReads: number;
     addReply: () => void;
+    growReply: () => void;
   }
 }
+window.revealMessage = (messageId) => showInChat("long", { messageId });
 window.olderReads = 0;
 window.addReply = () => {};
 
@@ -74,6 +84,16 @@ function Conversation() {
   const [reading, setReading] = useState(false);
   const [added, setAdded] = useState<Message[]>([]);
   useEffect(() => {
+    window.growReply = () =>
+      setAdded((now) =>
+        now.map(
+          (message) =>
+            ({
+              ...message,
+              content: `${message.content}\n\n${"A new invoice was added to this page. ".repeat(18)}`,
+            }) as Message,
+        ),
+      );
     window.addReply = () =>
       setAdded((now) => [
         ...now,
@@ -103,6 +123,7 @@ function Conversation() {
   return (
     <ChatTranscript
       busy={false}
+      mainChat={search.has("main")}
       conversationId="long"
       messages={[...held, ...added]}
       restoring={false}

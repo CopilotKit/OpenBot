@@ -5891,7 +5891,7 @@ paths:
         - Conversations
       operationId: listConversationMessages
       summary: List the messages in a conversation
-      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
       security:
         - webSession: []
         - appOAuth:
@@ -5912,6 +5912,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 500
+        - name: reportAfter
+          in: query
+          description: With after, say in the answer whether the message after was found (after in the page) instead of refusing one the conversation doesn't hold. An id that is not in the conversation then answers 200 with the newest page, as the read without after or cursor answers it, and its nextCursor pages on without after. Without it, or false, an unknown after is refused with 400, as before. A server from before reportAfter leaves it unread and answers no after in the page.
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -21863,7 +21869,7 @@ paths:
         - Host access
       operationId: getHostAccess
       summary: Read a person's folder access
-      description: Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+      description: Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -46547,6 +46553,7 @@ components:
               - deliveries
               - memory
               - requests
+              - hostAccess
         openbotUpdates:
           type: boolean
           description: 'Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.'
@@ -50844,6 +50851,20 @@ components:
           description: 'For a Bot: the seed its orb is drawn from. Absent for a Bot with none, whose orb is drawn from its id.'
         finish:
           $ref: '#/components/schemas/BotFinish'
+    ConversationMessagesAfter:
+      type: object
+      description: 'Present only when the read gave after with reportAfter. found true: the page holds only what was said after that message. found false: the conversation doesn''t hold it, and the page is the newest page, which replaces what the client holds.'
+      required:
+        - messageId
+        - found
+      properties:
+        messageId:
+          type: string
+          maxLength: 500
+          description: The after the read gave.
+        found:
+          type: boolean
+          description: Whether the conversation holds that message.
     ConversationMessagePage:
       type: object
       required:
@@ -50867,6 +50888,8 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+        after:
+          $ref: '#/components/schemas/ConversationMessagesAfter'
     SendConversationMessageRequest:
       type: object
       required:
@@ -51587,6 +51610,20 @@ components:
           description: The account or source the task works from, such as an inbox or a spreadsheet. Null when none was named.
         limit:
           $ref: '#/components/schemas/TaskSuccessLimit'
+    TaskEnding:
+      type: object
+      description: 'The line a task''s job ended on, as OpenBot said it in the task''s own conversation: the person''s Stop and how far the job got, why it couldn''t finish, or that its Bot is no longer shared with the person. An app shows it at the end of that conversation, as the Bot''s last words there.'
+      required:
+        - text
+        - at
+      properties:
+        text:
+          type: string
+          description: The line, on one line and cut short when it runs long.
+        at:
+          type: string
+          format: date-time
+          description: When it was said.
     TaskSteer:
       type: object
       description: What the person told a task directly in its conversation, as its card says it in the conversation that started the task.
@@ -51760,6 +51797,11 @@ components:
             - string
             - 'null'
           description: One line on what comes next.
+        ending:
+          oneOf:
+            - $ref: '#/components/schemas/TaskEnding'
+            - type: 'null'
+          description: The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it.
         resolvedAt:
           type:
             - string
@@ -53253,6 +53295,12 @@ components:
             maxLength: 64
           additionalProperties:
             type: string
+        titles:
+          type: object
+          description: Each app action that gave itself a name for people (its title), by its whole name, with that title. A step shows the title, as the action's approval does. Actions with no title are left out.
+          additionalProperties:
+            type: string
+            maxLength: 81
     ConnectionCheckState:
       type: object
       description: What the last check of a connection found, and whether it can be checked now.
@@ -56855,6 +56903,24 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    CheckInPause:
+      type: object
+      description: A Bot's check-ins, paused because nothing it raised got an answer.
+      required:
+        - botId
+        - pausedAt
+        - why
+      properties:
+        botId:
+          type: string
+          description: The Bot whose check-ins are paused.
+        pausedAt:
+          type: string
+          format: date-time
+          description: When they were paused.
+        why:
+          type: string
+          description: Why, in one sentence written for the person.
     CheckInSkipReason:
       type: string
       enum:
@@ -56977,6 +57043,11 @@ components:
         followsChiefOfStaff:
           type: boolean
           description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
+        pause:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInPause'
+            - type: 'null'
+          description: Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.
         nextRunAt:
           type: string
           format: date-time
@@ -57540,24 +57611,6 @@ components:
           type: string
           maxLength: 2000
           description: The whole note, in the person's words. Empty clears it.
-    CheckInPause:
-      type: object
-      description: A Bot's check-ins, paused because nothing it raised got an answer.
-      required:
-        - botId
-        - pausedAt
-        - why
-      properties:
-        botId:
-          type: string
-          description: The Bot whose check-ins are paused.
-        pausedAt:
-          type: string
-          format: date-time
-          description: When they were paused.
-        why:
-          type: string
-          description: Why, in one sentence written for the person.
     CheckInPauseAnswer:
       type: object
       required:
@@ -92486,6 +92539,8 @@ components:
       value:
         names:
           mcp__acme-wiki__search_pages_by_title_and_last_editor_i_a2c87460: mcp__acme-wiki__search_pages_by_title_and_last_editor_in_a_shared_space
+        titles:
+          mcp__acme-wiki__open_page: Open a page
     ConnectionPageLast:
       summary: A Google Drive sign-in OpenBot keeps, and a Linear key, on one page.
       value:
@@ -97431,8 +97486,8 @@ components:
           - runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
             askedMessageId: msg_8a2f
             lastMessageId: msg_9c3d
-            model: anthropic/claude-sonnet-4-5
-            name: Claude Sonnet 4.5
+            model: anthropic/claude-sonnet-4-6
+            name: Claude Sonnet 4.6
             startedAt: '2026-11-14T12:04:02.000Z'
           - runId: 5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40
             askedMessageId: msg_6b0c

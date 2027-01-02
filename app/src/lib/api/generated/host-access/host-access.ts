@@ -106,7 +106,7 @@ export const getGetHostAccessUrl = (
 };
 
 /**
- * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
  * @summary Read a person's folder access
  */
 export const getHostAccess = async (
@@ -205,7 +205,7 @@ export type GetHostAccessQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
  * @summary Read a person's folder access
  */
 export function useGetHostAccess<
@@ -244,7 +244,7 @@ export function useGetHostAccess<
   >;
 };
 /**
- * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
  * @summary Read a person's folder access
  */
 export function useGetHostAccess<
@@ -283,7 +283,7 @@ export function useGetHostAccess<
   >;
 };
 /**
- * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
  * @summary Read a person's folder access
  */
 export function useGetHostAccess<
@@ -314,7 +314,7 @@ export function useGetHostAccess<
   >;
 };
 /**
- * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it. A server that names hostAccess in its deployment answer (dataChanged) says when this changes, on the conversation events socket of api/asyncapi.yaml (dataChanged with hostAccess), so a client reads it again then.
  * @summary Read a person's folder access
  */
 export function useGetHostAccess<

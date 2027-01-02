@@ -267,7 +267,14 @@ describe.skipIf(!asked)("a phone list row's swipe", () => {
       const page = await open(engine);
       const row = pinRow(page);
       const at = await middleOf(row, 250);
-      await finger(page, engine, at, line(at, -50, 0));
+      // End the short swipe with the finger coming to rest. A constant-speed lift is a fling
+      // in Chromium, which can consume the next tap to stop it (down and up, but no click).
+      // Keep the same 50px travel, then test the very first real tap, even with reduced motion.
+      const path = Array.from({ length: 20 }, (_, i) => {
+        const remaining = (19 - i) / 20;
+        return { x: at.x - 50 * (1 - remaining ** 3), y: at.y };
+      });
+      await finger(page, engine, at, path);
       await expectSettled(() => side(row)).toBe("end");
       const pin = action(row, "end");
       await expectSettled(() => inert(pin)).toBe(false);

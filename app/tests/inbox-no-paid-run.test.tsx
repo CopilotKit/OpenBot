@@ -336,6 +336,7 @@ test("the Inbox's options open All routines and Notifications", async () => {
       .getAttribute("href"),
   ).toBe("/settings/notifications");
   fireEvent.click(within(menu).getByRole("menuitem", { name: "All routines" }));
+  // The new frame opens Routines beside Inbox or in a sheet at this test's narrow width.
   await waitFor(
     () =>
       expect(router.state.location.search).toHaveProperty("panel", "routines"),

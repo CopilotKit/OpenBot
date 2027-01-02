@@ -17,7 +17,7 @@ const style = styler({ settle: "still" });
 /**
  * Bot settings in the new design's side panel, in a real Chromium and WebKit, light and dark, on a
  * computer's screen and a phone's: the title, the intro and the rows held to the design's
- * measurements (bot-settings-geometry.json), the rule between the groups, and Pin beside Close.
+ * measurements (bot-settings-geometry.json), the rule between the groups, and the header actions.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-settings-panel-layout.test.tsx
  *
@@ -262,15 +262,15 @@ describe.skipIf(!asked)("Bot settings in the side panel", () => {
               1,
             );
 
-            // Pin comes just before Close in the header.
+            // Close is still in the header. Pin belongs on the Bot in the sidebar.
             const labels = await page
               .locator(".side-panel-head button")
               .evaluateAll((buttons) =>
                 buttons.map((b) => b.getAttribute("aria-label")),
               );
-            expect(labels.indexOf("Pin Bot")).toBe(
-              labels.indexOf("Close panel") - 1,
-            );
+            expect(labels).toContain("Close panel");
+            expect(labels).not.toContain("Pin Bot");
+            expect(labels).not.toContain("Unpin Bot");
             await save(page, `bot-settings-${device}-${theme}-${engine}`);
 
             // Setup, in the panel.

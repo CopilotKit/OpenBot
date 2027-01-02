@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -11,6 +10,7 @@ import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -28,9 +28,10 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/renewal-keeps-typing-browser.test.tsx
  *
- * With OPENBOT_APP_SHOTS=<dir> the page back from the round trip is saved as
- * renewal-keeps-typing-<engine>.png, and the offer over the open Remove dialog, styled by the app's
- * stylesheet, as renewal-offer-<engine>-<width>.png, wide and on a phone.
+ * With OPENBOT_APP_SHOTS=<dir> each state is saved, styled by the app's stylesheet, with fake data
+ * only: renewal-0-before-<engine>.png (the Remove dialog, as before any renewal), the offer over it as
+ * renewal-offer-<engine>-<width>.png (wide and on a phone), renewal-2-signed-in-again-<engine>.png
+ * (the window back), and renewal-3-pop-ups-blocked-<engine>.png (back from the round trip).
  *
  * The way a person meets it first (renewal-stays-on-page.test.tsx has it through the app's own
  * code): the page never leaves. Continue opens the hosted sign-in in a real window of its own, which
@@ -317,62 +318,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-const APP = join(import.meta.dir, "..");
-
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/**
- * The app's stylesheet, built by Tailwind for the classes on the page, as the app's build does, and
- * laid on the page: the offer is pressed and seen as a person meets it, over the dialog's backdrop.
- */
-async function styled(page: Page) {
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  await page.addStyleTag({ content: compiler.build(classes) });
-}
-
 const WIDE = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
@@ -478,9 +423,11 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           ),
         ).toBeNull();
         if (shots) {
+          // Back from the round trip with pop-ups blocked: what was typed is back, and it's done.
           mkdirSync(shots, { recursive: true });
+          await style(page, { settle: "still" });
           await page.screenshot({
-            path: join(shots, `renewal-keeps-typing-${engine}.png`),
+            path: join(shots, `renewal-3-pop-ups-blocked-${engine}.png`),
           });
         }
       } finally {
@@ -519,10 +466,20 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           await search(page).click();
           await page.keyboard.insertText(SEARCH);
           await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
-          await styled(page);
+          await style(page);
           await page.getByRole("button", { name: "Remove Sam Ortiz" }).click();
           await page.getByRole("dialog").waitFor();
-          await styled(page);
+          await style(page);
+          const shoot = async (name: string) => {
+            if (!shots || way !== "straight back") return;
+            mkdirSync(shots, { recursive: true });
+            await style(page, { settle: "still" });
+            await page.screenshot({
+              path: join(shots, `renewal-${name}-${engine}.png`),
+            });
+          };
+          // The screen as it was before any renewal: the removal about to be confirmed.
+          await shoot("0-before");
           await page
             .getByRole("dialog")
             .getByRole("button", { name: "Remove" })
@@ -531,7 +488,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           // Asked in place, over the dialog that is still open, waiting on the removal.
           const proceed = page.getByRole("button", { name: "Continue" });
           await proceed.waitFor();
-          await styled(page);
+          await style(page);
           if (shots && way === "straight back") {
             mkdirSync(shots, { recursive: true });
             for (const size of [WIDE, PHONE]) {
@@ -581,6 +538,9 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
             "dana",
             "priya",
           ]);
+          // Back signed in: the removal done, and the page says so.
+          await page.getByText("You're signed in again.").first().waitFor();
+          await shoot("2-signed-in-again");
 
           // The focus back on the page, past the offer's wait for a window that said nothing: the
           // window said it's done, so nothing is offered again.

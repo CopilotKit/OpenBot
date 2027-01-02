@@ -26,6 +26,7 @@ import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
+import { inBackground } from "@/lib/in-background";
 import {
   applyEveryHint,
   applyHint,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/live/apply-hints";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
+import { modelKeys } from "@/lib/models/queries";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -42,7 +44,13 @@ import {
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { watchTaskEnds } from "@/lib/tasks/finished";
-import { type BotTask, taskKeys } from "@/lib/tasks/queries";
+import {
+  keepCardsWithList,
+  patchTaskSteps,
+  readTaskListsAgain,
+  tasksMayHaveMoved,
+  taskTurnEdge,
+} from "@/lib/tasks/live";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
 import {
@@ -62,6 +70,7 @@ import {
   rosterPatched,
 } from "./roster-head";
 import {
+  carriedOn,
   leavesArchivedOut,
   patchRows,
   readAgain,
@@ -466,57 +475,32 @@ export function applyChannelWork(
 }
 
 /**
- * A conversation's work changed, so the tasks it handed out may have too: their cards read again.
+ * What one event says about the tasks this tab shows (lib/tasks/live.ts), and no more:
+ * - a line said in a task's own conversation moves its last activity on its card, with no read;
+ * - a turn starting or ending there reads that task again, once;
+ * - the conversation's work changing with no turn moving (a task it asked for reported back, was
+ *   steered or stopped) reads the task list, which lays its cards; only where no screen reads the
+ *   list are that conversation's cards read, once each.
  *
- * A card reads its task every few seconds while the task works or waits on the person, and leaves
- * it alone once it is done or couldn't finish. A task that carries on after that (the person replied
- * in its thread, or pressed Try again) would stay Done on its card until a reload. The server says a
- * conversation's work changed whenever one of its tasks changes state, with the list's stamp
- * (`workAt`), and every card on screen reads its task again then. Cards not on screen are only
- * marked stale, and read when they are next drawn.
+ * The turns of the conversation that asked (the General Assistant answering, say) read no task: a task
+ * of its moves in its own conversation, which says so. A read under way is never thrown away: it is
+ * let finish and followed by one more, since it may have begun before the change.
+ *
+ * FOUND ON STAGING (build 344): three short turns with the General Assistant read its tasks 42 times
+ * from one tab. Every card of the conversation was read on each turn's start and end, on each work
+ * event twice, on each hint, and every three seconds by each part that drew a task while it worked.
  */
 export function refreshTaskCards(
   queryClient: QueryClient,
   activity: ChannelActivityEvent,
 ): void {
-  if (!activity.workAt) return;
-  readTasksOfConversation(queryClient, activity.channelId);
-}
-
-/**
- * THE CARDS OF ONE CONVERSATION READ THEIR TASKS AGAIN, AND A READ UNDER WAY IS NEVER THROWN AWAY.
- *
- * Every card on screen used to read its task again on any conversation's work changing, and each
- * read cancelled the one before it. Found under load, five conversations working at once: the
- * person's events came every 100 to 300 ms, a task's read took longer than that, so each card's
- * read was cancelled and started again until the events paused. A card left open read Done for 12 s
- * after its task needed the person, with no Stop on it, and every page's reads kept the server busy
- * enough that Stop itself answered in seconds. Now only the cards of the conversation the event is
- * about read again (the one that asked for a task, or the task's own), and a read already under way
- * is let finish, then read once more, since it may have begun before the change.
- */
-function readTasksOfConversation(queryClient: QueryClient, channelId: string) {
-  const cache = queryClient.getQueryCache();
-  for (const query of cache.findAll({ queryKey: taskKeys.ones })) {
-    const card = query.state.data as BotTask | null | undefined;
-    // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
-    if (card === null) continue;
-    // A task with no conversation that asked for it (a check-in's) is read on any change, as before.
-    if (
-      card?.originChannelId &&
-      card.originChannelId !== channelId &&
-      card.channelId !== channelId
-    )
-      continue;
-    if (query.state.fetchStatus === "fetching") {
-      readAgainWhenLanded(queryClient, query);
-      continue;
-    }
-    void queryClient.invalidateQueries(
-      { queryKey: query.queryKey, exact: true },
-      { cancelRefetch: false },
-    );
+  patchTaskSteps(queryClient, activity.channelId, activity.lastMessageAt);
+  if (activity.busy !== undefined) {
+    taskTurnEdge(queryClient, activity.channelId);
+    return;
   }
+  if (activity.work !== undefined)
+    tasksMayHaveMoved(queryClient, activity.channelId);
 }
 
 /**
@@ -920,20 +904,23 @@ export function applyToLists(
 
 /**
  * THE PERSON'S OWN ARRANGEMENT OF A CONVERSATION CHANGED IN ANOTHER TAB: ITS PIN, ITS PLACE AMONG
- * THE PINS, OR ITS ARCHIVE. The server tells the person's tabs with one frame for all three, the pin
- * as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads it again. So
- * on that frame alone, never on a turn's, the conversation is read once by its id, and the archive it
- * has now is laid on its row in every list (`patchRows`): an archived one leaves every list that
- * leaves archived ones out, and one brought back returns, the list that no longer holds it read
- * again for it. Still archived, or still not, with its pin still on, the pins were put in a new
- * order, which only the server knows: the lists that draw pins first are read again, the roster
+ * THE PINS, ITS ARCHIVE, OR THE BOT IT IS WITH. The server tells the tabs with one frame for all of
+ * them, the pin as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads
+ * it again. So on that frame alone, never on a turn's, the conversation is read once by its id. Its
+ * Bots changed, it was carried on with another Bot: it leaves the old Bot's lists and joins the new
+ * one's, and its screen starts over on the new Bot and thread (`carriedOn`). The archive it has now
+ * is laid on its row in every list (`patchRows`): an archived one leaves every list that leaves
+ * archived ones out, and one brought back returns, the list that no longer holds it read again for
+ * it. Still archived, or still not, with its pin still on, and its Bot the same, the pins were put in
+ * a new order, which only the server knows: the lists that draw pins first are read again, the roster
  * from its first page, where every pin is.
  *
  * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
  * `channel_unarchive`) and its clients update their lists from it.
  *
  * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
- * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched.
+ * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched. A
+ * conversation moved to another Bot stayed under the Bot it left until a reload.
  */
 export async function applyArrangement(
   queryClient: QueryClient,
@@ -941,7 +928,7 @@ export async function applyArrangement(
   before: ChannelSummary | undefined,
 ): Promise<void> {
   if (activity.pinned === undefined) return;
-  let read: { archivedAt?: string | null; agentIds: string[] };
+  let read: AgentChannel & { archivedAt?: string | null };
   try {
     read = channelOf(
       (
@@ -954,6 +941,22 @@ export async function applyArrangement(
     // Gone, or not reached: a deletion says so itself, and a reconnect reads every list again.
     return;
   }
+  const moved =
+    before !== undefined &&
+    (before.agentIds.length !== read.agentIds.length ||
+      before.agentIds.some((bot) => !read.agentIds.includes(bot)));
+  if (moved) {
+    carriedOn(queryClient, activity.channelId, read);
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(activity.channelId),
+      }),
+      // The new Bot's default model is the conversation's now.
+      queryClient.invalidateQueries({
+        queryKey: modelKeys.conversation(activity.channelId),
+      }),
+    );
+  }
   // A server without personal order keeps no archive: nothing more than the pin to lay.
   if (read.archivedAt === undefined) return;
   const archivedAt = read.archivedAt ?? null;
@@ -965,7 +968,7 @@ export async function applyArrangement(
   );
   const archiveChanged =
     before === undefined || Boolean(before.archivedAt) !== Boolean(archivedAt);
-  if (archiveChanged || !activity.pinned || !before?.pinned) return;
+  if (moved || archiveChanged || !activity.pinned || !before?.pinned) return;
   void refreshRoster(queryClient);
   for (const query of queryClient
     .getQueryCache()
@@ -1063,6 +1066,8 @@ export function useChannelEvents() {
    * task made (lib/tasks/finished.ts).
    */
   useEffect(() => watchTaskEnds(queryClient), [queryClient]);
+  // Every card of a task laid from the task list's answer, so a word that tasks moved reads the list once.
+  useEffect(() => keepCardsWithList(queryClient), [queryClient]);
 
   useEffect(() => {
     let socket: WebSocket | undefined;
@@ -1304,17 +1309,9 @@ export function useChannelEvents() {
          * reported back, or the person told one something in its thread. Its task cards read
          * their tasks again, so a card open here says so at once, not on its next slow read.
          */
-        if (activity.work !== undefined && activity.busy === undefined) {
-          readTasksOfConversation(queryClient, activity.channelId);
-          // The lists (the Bots page, the sidebar's count) finish any read under way first.
-          void queryClient.invalidateQueries(
-            {
-              queryKey: taskKeys.all,
-              predicate: (query) => query.queryKey[1] !== "one",
-            },
-            { cancelRefetch: false },
-          );
-        }
+        // The task lists, whose answer lays the cards (`refreshTaskCards` above).
+        if (activity.work !== undefined && activity.busy === undefined)
+          readTaskListsAgain(queryClient);
 
         /*
          * A tab looking at the channel somebody just deleted in another tab.

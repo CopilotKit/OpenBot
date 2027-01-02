@@ -6,10 +6,9 @@
  * `HOSTED_SIGN_IN_RENEWAL_REQUIRED`, naming where sign-in renews it (`OpenBot-Sign-In`). That is not
  * being signed out: the session still works.
  *
- * THE PAGE NEVER LEAVES BY ITSELF. Seen on staging, 1 Jan 2027, in a real account: Invite sent the
- * whole tab to the hosted sign-in, which asked for a sign-in there (the CopilotKit session had ended
- * while OpenBot's had not), and the person was left on a sign-in page with no invitation made, which
- * reads as being signed out. So the page stays, with what the person typed, and offers the renewal in
+ * THE PAGE NEVER LEAVES BY ITSELF. Sending the whole tab to the hosted sign-in leaves a person whose
+ * CopilotKit session has ended (while OpenBot's has not) on a sign-in page, with what they asked for
+ * not done, which reads as being signed out. So the page stays, with what the person typed, and offers the renewal in
  * place ("Confirm it's you"); its click opens the hosted sign-in in a window of its own (a browser
  * opens one only from a click). When that window comes back, signed in, it tells this page and
  * closes, and this page sends the refused write again, once. As Clerk's reverification does

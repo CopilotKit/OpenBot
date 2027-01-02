@@ -48,9 +48,9 @@ export function inboxOffersQueryOptions() {
     enabled: organization !== undefined,
     // The shared read retries, once for every answer taken from the deployment (`askDeployment`).
     retry: false,
-    queryFn: async ({ client }): Promise<InboxOffers> => {
+    queryFn: async (context): Promise<InboxOffers> => {
       const deployment = await askDeployment(
-        client,
+        context,
         "Couldn't load what OpenBot offers you.",
       );
       const inbox = deployment.inbox === true;
@@ -117,10 +117,14 @@ export function useInbox({ receipts = false }: { receipts?: boolean } = {}) {
   const list = useQuery(tasksListQueryOptions());
   const open = useQuery(openRequestsQueryOptions(offers.later));
   const closed = useQuery(closedRequestsQueryOptions(receipts && offers.later));
-  return useMemo(() => {
-    const entries = list.data?.entries ?? [];
+  // TanStack Query makes a new result wrapper on every render. Its shared data, by contrast,
+  // only changes when the answer does. Opening a row must not rebuild the entire Inbox.
+  const data = list.data;
+  const requests = open.data?.requests;
+  const groups = useMemo(() => {
+    const entries = data?.entries ?? [];
     const byKey = new Map<string, BotRequest>();
-    for (const request of open.data?.requests ?? []) {
+    for (const request of requests ?? []) {
       const key = requestKey(request);
       if (key) byKey.set(key, request);
     }
@@ -154,20 +158,19 @@ export function useInbox({ receipts = false }: { receipts?: boolean } = {}) {
       if (request.later || entry.later) laterIds.add(entry.id);
     }
     return {
-      list,
-      offers,
       lists: inboxLists(entries, laterIds),
       requestOf,
       closedOf,
-      counts: list.data?.counts,
+      counts: data?.counts,
       // The server counts what is saved for Later where it serves Inbox; else the requests say.
       forReview: forReviewCount(
-        list.data?.counts.needsYou,
-        list.data?.counts.later ?? laterIds.size,
+        data?.counts.needsYou,
+        data?.counts.later ?? laterIds.size,
       ),
-      unavailable: list.data?.unavailable ?? [],
+      unavailable: data?.unavailable ?? [],
     };
-  }, [list, open.data, closed.data, offers]);
+  }, [data, requests, closed.data]);
+  return { list, offers, ...groups };
 }
 
 /**

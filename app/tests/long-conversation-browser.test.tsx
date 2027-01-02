@@ -9,6 +9,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { stylesheet as appStylesheet, style } from "./page-style";
 import { test } from "./renderer-crash";
+import { watchResizeLoops } from "./resize-loops";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -113,9 +114,12 @@ function groupAnswer(path: string, url: URL): unknown {
       role: bot ? "bot" : "person",
       personId: "me",
       botId: bot ? "errands" : null,
-      text: bot
-        ? `Line ${index}. The errands are booked for Thursday.`
-        : `Line ${index}: what is left for this week?`,
+      text:
+        index === 851
+          ? "Here is the [errands list](https://example.test/errands)."
+          : bot
+            ? `Line ${index}. The errands are booked for Thursday.`
+            : `Line ${index}: what is left for this week?`,
       status: "completed",
       createdAt: new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString(),
     };
@@ -153,10 +157,15 @@ async function open(
   width: number,
   query: string,
   {
+    beforeLoad,
     busy = false,
+    holdOlder,
     styledFromStart,
   }: {
+    beforeLoad?: (page: Page) => Promise<void>;
     busy?: boolean;
+    /** Keep the older page in flight while measuring where the wheel actually stopped. */
+    holdOlder?: Promise<void>;
     /** The app's whole stylesheet in the page from its first frame. */
     styledFromStart?: boolean;
   } = {},
@@ -170,6 +179,8 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   if (busy) await page.addInitScript(busyPage);
+  if (holdOlder && !query.includes("screen=group"))
+    await page.exposeFunction("waitForOlder", () => holdOlder);
   /*
    * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
    * as the app is. Drawn unstyled, its view filled nothing and it read page after page. The rest is
@@ -192,7 +203,8 @@ async function open(
     if (groupRead) {
       // An older page takes a moment, as a read does, so the view has stopped moving before it lands.
       if (asked.searchParams.has("cursor"))
-        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        await (holdOlder ??
+          new Promise((resolve) => setTimeout(resolve, 2_500)));
       return route.fulfill({ json: groupRead });
     }
     if (path.startsWith("/api/"))
@@ -202,6 +214,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
     });
   });
+  await beforeLoad?.(page);
   await page.goto(`${ORIGIN}/?${query}`);
   await page
     .locator(
@@ -359,8 +372,9 @@ function offsetOf(page: Page, id: string) {
  * row is drawn. A wheel, not `scrollTop`: the transcript stops following the end on the person's
  * own input, as it does in the app.
  */
-async function toTheTop(page: Page) {
-  const box = await steadyBox(page.locator(VIEWPORT));
+async function toTheTop(page: Page, { exact = false } = {}) {
+  const view = page.locator(VIEWPORT);
+  const box = await steadyBox(view);
   if (!box) throw new Error("no transcript");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
@@ -371,12 +385,268 @@ async function toTheTop(page: Page) {
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
       .catch(() => null);
-    if (state === "reading" || state === "failed") return;
+    if (state !== "reading" && state !== "failed") continue;
+    // A read starts up to 800px before the edge. A test that holds the response can
+    // keep wheeling all the way there, even where WebKit splits one wheel over frames.
+    if (!exact || (await view.evaluate((element) => element.scrollTop <= 0)))
+      return;
   }
   throw new Error("never reached the top of what is held");
 }
 
 describe.skipIf(!asked)("a long conversation", () => {
+  for (const engine of engines)
+    test(`mounting older messages never retries a failed reactions read, and reconnecting restores the reaction in ${engine}`, async () => {
+      const older = Promise.withResolvers<void>();
+      const path = "/api/v2/organizations/default/reactions";
+      let available = false;
+      const reads: string[] = [];
+      const page = await open(
+        engine,
+        "light",
+        390,
+        "total=500&redesign&reactions",
+        {
+          holdOlder: older.promise,
+          styledFromStart: true,
+          beforeLoad: async (page) => {
+            await page.route(
+              (url) => url.pathname === path,
+              async (route) => {
+                const url = new URL(route.request().url());
+                reads.push(url.searchParams.get("threadId") ?? "");
+                if (!available)
+                  return route.fulfill({
+                    status: 404,
+                    json: { detail: "Not found." },
+                  });
+                return route.fulfill({
+                  json: {
+                    reactions: [
+                      {
+                        messageId: "m400",
+                        agentId: "ledger",
+                        emoji: "👍",
+                        createdAt: "2026-11-12T22:01:00.000Z",
+                      },
+                    ],
+                    nextCursor: null,
+                  },
+                });
+              },
+            );
+          },
+        },
+      );
+      try {
+        // Let the query client's own bounded retries finish before any more rows mount.
+        await still(page);
+        const opening = reads.length;
+        expect(opening).toBeGreaterThan(0);
+        await toTheTop(page, { exact: true });
+        await page.locator('[data-message-id="m400"]').waitFor();
+        older.resolve();
+        await page
+          .locator('[data-message-id="m380"]')
+          .waitFor({ state: "attached" });
+        await still(page);
+        await shoot(page, `reactions-before-reconnect-${engine}`);
+        expect(reads).toHaveLength(opening);
+        await expectSettled(() =>
+          page.locator("[data-slot=reactions]").count(),
+        ).toBe(0);
+
+        await page.context().setOffline(true);
+        await expectSettled(() => page.evaluate(() => navigator.onLine)).toBe(
+          false,
+        );
+        available = true;
+        await page.context().setOffline(false);
+        const reaction = page.locator(
+          '[data-message-id="m400"] [data-slot=reactions]',
+        );
+        await reaction.waitFor();
+        await still(page);
+        await expectSettled(() => reaction.getByRole("img").count()).toBe(1);
+        await expectSettled(() =>
+          page.locator("[data-slot=reactions]").count(),
+        ).toBe(1);
+        expect(reads).toEqual(Array(opening + 1).fill("thread-long"));
+        await shoot(page, `reactions-reconnected-${engine}`);
+      } finally {
+        older.resolve();
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    test(`a busy group reads an older page once across consecutive scrolls in ${engine}`, async () => {
+      groupReads.length = 0;
+      const older = Promise.withResolvers<void>();
+      const page = await open(engine, "dark", 1440, "screen=group&redesign", {
+        busy: true,
+        holdOlder: older.promise,
+      });
+      try {
+        const view = page.locator(VIEWPORT);
+        // A scrollbar drag crosses the prefetch margin and reaches the top on
+        // consecutive frames, before the query cache's notification is drawn.
+        await view.evaluate((element) => {
+          element.scrollTop = 550;
+          requestAnimationFrame(() => {
+            element.scrollTop = 0;
+          });
+        });
+        await page.locator('[data-older-messages="reading"]').waitFor();
+        await settled(page, VIEWPORT);
+        older.resolve();
+        await page.locator('[data-message-id="line-899"]').waitFor();
+        await still(page);
+        expect(
+          groupReads.filter((read) => read.includes("cursor")),
+        ).toHaveLength(1);
+      } finally {
+        older.resolve();
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const engine of engines)
+    for (const width of WIDTHS)
+      test(`repeated prepends in the redesign keep the first visible message in place in ${engine}, ${width}px`, async () => {
+        const older = Promise.withResolvers<void>();
+        let resizeLoops: (() => Promise<string[]>) | undefined;
+        const page = await open(engine, "light", width, "total=500&redesign", {
+          beforeLoad: async (page) => {
+            resizeLoops = await watchResizeLoops(page);
+          },
+          styledFromStart: true,
+          holdOlder: older.promise,
+        });
+        try {
+          await page.locator('[data-message-id="m499"]').waitFor();
+          await toTheTop(page, { exact: true });
+          await settled(page, VIEWPORT);
+          const before = await firstInView(page);
+          expect(before.id).toBe("m400");
+          await expectSettled(() =>
+            page.evaluate(() => window.olderReads),
+          ).toBe(1);
+          older.resolve();
+          await page
+            .locator('[data-message-id="m380"]')
+            .waitFor({ state: "attached" });
+          await still(page);
+          expect(
+            Math.abs((await offsetOf(page, before.id)) - before.offset),
+          ).toBeLessThanOrEqual(4);
+          // Move the scrollbar to the exact start. This page is already in memory, so any
+          // remaining momentum from a wheel would carry on through it after the prepend.
+          await page.locator(VIEWPORT).evaluate((view) => {
+            view.scrollTop = 0;
+          });
+          await page
+            .locator('[data-message-id="m360"]')
+            .waitFor({ state: "attached" });
+          await still(page);
+          expect(
+            Math.abs((await offsetOf(page, "m380")) - before.offset),
+          ).toBeLessThanOrEqual(4);
+          const rows = page.locator("[data-slot=message-scroller-item]");
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await shoot(page, `windowed-prepend-${engine}-${width}`);
+          // A spacer resized twice in one frame can drop WebKit's next size notification.
+          expect(await resizeLoops?.()).toEqual([]);
+        } finally {
+          older.resolve();
+          await page.close();
+        }
+      }, 60_000);
+
+  for (const engine of engines)
+    for (const width of WIDTHS)
+      test(`a long redesigned group holds the first unread line and a bounded window as older pages arrive in ${engine}, ${width}px`, async () => {
+        groupReads.length = 0;
+        const older = Promise.withResolvers<void>();
+        const page = await open(
+          engine,
+          "dark",
+          width,
+          "screen=group&redesign&readThrough=950",
+          { holdOlder: older.promise },
+        );
+        const viewport = "div:has(> [data-transcript-column])";
+        const top = (id: string) =>
+          page.locator(`[data-message-id="${id}"]`).evaluate((line) => {
+            const view = line.closest("[data-slot=message-scroller-viewport]");
+            if (!view) throw new Error("Missing group viewport");
+            return (
+              line.getBoundingClientRect().top -
+              view.getBoundingClientRect().top
+            );
+          });
+        try {
+          await page.locator('[data-message-id="line-951"]').waitFor();
+          await settled(page, viewport);
+          const first = await top("line-951");
+          expect(first).toBeGreaterThanOrEqual(0);
+          expect(first).toBeLessThanOrEqual(80);
+          const rows = page.locator("[data-slot=message-scroller-item]");
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await toTheTop(page, { exact: true });
+          await page.locator('[data-older-messages="reading"]').waitFor();
+          await settled(page, viewport);
+          const before = await top("line-900");
+          expect(before).toBeGreaterThanOrEqual(0);
+          expect(before).toBeLessThanOrEqual(80);
+          older.resolve();
+          await page.locator('[data-message-id="line-899"]').waitFor();
+          await still(page);
+          expect(
+            Math.abs((await top("line-900")) - before),
+          ).toBeLessThanOrEqual(4);
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          expect(
+            groupReads.filter((read) => read.includes("cursor")),
+          ).toHaveLength(1);
+          await shoot(page, `group-windowed-${engine}-${width}`);
+          // Files and links can know a link's address without knowing its line.
+          await expectSettled(() =>
+            page.locator('[data-message-id="line-851"]').count(),
+          ).toBe(0);
+          await page.evaluate(() => window.showGroupLink());
+          const link = page.locator(
+            'a[href="https://example.test/errands"][data-shown-in-chat]',
+          );
+          await expectSettled(() =>
+            link.evaluate(
+              (node) =>
+                node === document.activeElement &&
+                node
+                  .closest("[data-message-id]")
+                  ?.getAttribute("data-message-id"),
+            ),
+          ).toBe("line-851");
+          await settled(page, viewport);
+          await expectSettled(
+            async () => Math.abs((await top("line-851")) - 450) < 100,
+          ).toBe(true);
+          await expectSettled(async () => (await rows.count()) < 100).toBe(
+            true,
+          );
+          await shoot(page, `group-link-${engine}-${width}`);
+        } finally {
+          older.resolve();
+          await page.close();
+        }
+      }, 60_000);
+
   for (const engine of engines)
     for (const theme of THEMES)
       for (const width of WIDTHS)

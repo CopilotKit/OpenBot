@@ -381,12 +381,16 @@ async function scrollBack(page: Page, by: number) {
     middle.y + middle.height / 3,
   );
   await page.mouse.wheel(0, -by);
-  await still(page);
-  expect(
-    await viewport.evaluate(
+  // Playwright's mouse.wheel returns before scrolling finishes. Layout can stay still throughout
+  // the gesture, as it did in Linux WebKit when still(page) returned after only 85 of 120 px.
+  const back = () =>
+    viewport.evaluate(
       (one) => one.scrollHeight - one.clientHeight - one.scrollTop,
-    ),
-  ).toBeGreaterThanOrEqual(by - 1);
+    );
+  await expectSettled(back).toBeGreaterThanOrEqual(by - 1);
+  await still(page);
+  // The scroller must also hold the reader there instead of following the end again.
+  expect(await back()).toBeGreaterThanOrEqual(by - 1);
 }
 
 /** Every control of the box past its edge or over its neighbour, in words: nothing when whole. */
@@ -652,9 +656,19 @@ describe.skipIf(!asked)("the new design's message box", () => {
       expect(
         await page.evaluate(() => document.documentElement.dataset.chose),
       ).toBe("hand-back");
-      // A conversation gives it no rows: + opens the file picker, named for it.
-      const chat = await open(engine, `/channel/${CONVERSATION}`);
-      expect((await measure(chat)).attachName).toBe("Attach a file");
+      // The visible + is the one accessible button. Keep the underlying native chooser
+      // out of the tab order and accessibility tree, and prove the button still opens it.
+      for (const path of ["/", `/channel/${CONVERSATION}`]) {
+        const box = await open(engine, path);
+        expect((await measure(box)).attachName).toBe("Attach a file");
+        const [chooser] = await Promise.all([
+          box.waitForEvent("filechooser"),
+          box.getByRole("button", { name: "Attach a file" }).click(),
+        ]);
+        expect(chooser.isMultiple()).toBe(true);
+        await expectSettled(() => chooser.element().isVisible()).toBe(false);
+        await chooser.setFiles([]);
+      }
     }, 60_000);
 
     /*

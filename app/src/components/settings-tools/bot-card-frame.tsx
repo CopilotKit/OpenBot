@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Card } from "@/components/ui/card";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { cn } from "@/lib/utils";
 import type { BotRef } from "./bot-tool-results";
 import { CardMark, listedBot } from "./card-bot";
@@ -28,7 +27,8 @@ const WORDS = (state: SettingsToolCallState): string =>
  * Bots list knows it, or the Bot making the call when it names none.
  */
 export function useAskedBot(args: Record<string, unknown>): BotRef | null {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const said = typeof args.botId === "string" ? args.botId.trim() : "";
   if (!said) return null;
   const found = roster.data?.find(

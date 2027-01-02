@@ -3,6 +3,7 @@ import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { type DesktopUsageData, invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { askedIn } from "@/lib/request-lanes";
 
 /**
  * That the person opened the signed-in app (`recordAppOpen`): once each time the app loads signed
@@ -50,17 +51,20 @@ async function send(): Promise<void> {
   }
   let status = 0;
   try {
-    await recordAppOpen(
-      { "Idempotency-Key": idempotencyKey() },
-      {
-        keepalive: true,
-        // A refusal asking for the hosted sign-in to be renewed starts no renewal here: the app's
-        // own requests do that. This report is sent once, and the app goes on.
-        renew: false,
-        onResponse: (response) => {
-          status = response.status;
+    // After what the screen shows, which never waits for it (lib/request-lanes.ts).
+    await askedIn("later", () =>
+      recordAppOpen(
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          keepalive: true,
+          // A refusal asking for the hosted sign-in to be renewed starts no renewal here: the app's
+          // own requests do that. This report is sent once, and the app goes on.
+          renew: false,
+          onResponse: (response) => {
+            status = response.status;
+          },
         },
-      },
+      ),
     );
   } catch (error) {
     if (error instanceof ClientError) status = error.status;

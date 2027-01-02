@@ -40,6 +40,7 @@ import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import {
   currentOrganizationId,
   organizationId,
+  organizationSignal,
   setCurrentOrganization,
 } from "@/lib/organizations/current";
 import {
@@ -532,9 +533,16 @@ test("every cached answer is kept under the organization it was asked in", async
   });
   setCurrentOrganization(ACME.id);
   cache.setQueryData(agentKeys.list(), [{ name: BOTS[ACME.id] }]);
+  const firstVisit = organizationSignal();
+  setCurrentOrganization(ACME.id);
+  expect(firstVisit.aborted).toBeFalse();
   setCurrentOrganization(RESEARCH.id);
+  expect(firstVisit.aborted).toBeTrue();
   expect(cache.getQueryData(agentKeys.list())).toBeUndefined();
   setCurrentOrganization(ACME.id);
+  // The cache key is the same on return, but a late write from the first visit stays retired.
+  expect(firstVisit.aborted).toBeTrue();
+  expect(organizationSignal().aborted).toBeFalse();
   expect(cache.getQueryData<unknown>(agentKeys.list())).toEqual([
     { name: BOTS[ACME.id] },
   ]);

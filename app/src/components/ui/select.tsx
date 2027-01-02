@@ -40,6 +40,7 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
 function SelectTrigger({
   className,
   size = "default",
+  variant = "default",
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & {
@@ -48,14 +49,23 @@ function SelectTrigger({
    * in one of the new design's settings rows, as tall as the design's 44px tap target.
    */
   size?: "sm" | "default" | "row";
+  /**
+   * `default` is shadcn's boxed field with its up-and-down chevron. `filter` is ours: the new
+   * design's compact filter menu (search's Bot filter, Add connector's "Suggested"), its words with a
+   * plain down chevron and no box, and the same focus ring for a keyboard. A screen may draw a
+   * filter in a chip of its own (search's Bot filter); the chevron stays this one.
+   */
+  variant?: "default" | "filter";
 }) {
+  const filter = variant === "filter";
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
+      data-variant={variant}
       className={cn(
         // As wide as its words, and never wider than where it is put: there the words give way.
-        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input disabled:opacity-50 aria-invalid:border-destructive data-placeholder:text-muted-foreground data-readonly:bg-muted data-[size=default]:h-9 data-[size=row]:h-11 data-[size=sm]:h-7 data-[size=sm]:rounded-md [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input disabled:opacity-50 aria-invalid:border-destructive data-placeholder:text-muted-foreground data-readonly:bg-muted data-[size=default]:h-9 data-[size=row]:h-11 data-[size=sm]:h-7 data-[size=sm]:rounded-md data-[variant=filter]:gap-1 data-[variant=filter]:border-transparent data-[variant=filter]:bg-transparent data-[variant=filter]:px-1.5 data-[variant=filter]:hover:border-transparent data-[variant=filter]:focus-visible:border-transparent data-[variant=filter]:disabled:border-transparent [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -63,7 +73,11 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <IconSelector className="pointer-events-none size-4 text-muted-foreground" />
+          filter ? (
+            <IconChevronDown className="pointer-events-none size-3.5 text-muted-foreground" />
+          ) : (
+            <IconSelector className="pointer-events-none size-4 text-muted-foreground" />
+          )
         }
       />
     </SelectPrimitive.Trigger>

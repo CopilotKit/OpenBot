@@ -50,7 +50,9 @@
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
- *   one sentence, which went stale the day the sentence changed.
+ *   one sentence, which went stale the day the sentence changed. It imports bot-prompt/unsent.ts, copied beside
+ *   it in its folder: a copy's own imports are copies too, or the phone doesn't build (mobile/tests/
+ *   ai-providers-copy.test.ts fails a copy that imports a file that isn't copied).
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
@@ -74,6 +76,8 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - job-end-words.ts: shared/job-end-words.ts, word for word, so how a job ended (Done, Stopped, Couldn't finish)
+ *   reads on the phone as in the web app, on its row and in its subthread.
  * - inbox-words.ts and old-design-words.ts: shared/inbox-words.ts and shared/old-design-words.ts, word for word, so
  *   the phone says where something stands, and whose schedule a Bot looks on and where it reports, in the web app's
  *   words in either design: For review and "On your checks across Bots' schedule" in the new one, Needs you and "On
@@ -144,6 +148,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",
   "bot-templates.ts",
@@ -160,6 +165,7 @@ export const COPIED = [
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",
+  "job-end-words.ts",
   "inbox-words.ts",
   "membership-words.ts",
   "mention-words.ts",

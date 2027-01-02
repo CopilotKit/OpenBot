@@ -34,11 +34,15 @@ import { CHECK_INS_PATH, pathOf } from "./schedules-api";
  * - `notifications`: Notifications' first group with the new design on.
  * - `checks`: Checks across Bots, set up, with something held back; `checks-new`: not set up yet.
  * - `frequency`, `bots`, `connections`, `instructions`, `activity`, `brief`: its screens.
+ * - `notifications-paused`, `checks-paused`, `brief-paused`: those, with the Chief of Staff paused
+ *   by 14 days unanswered, so no morning brief comes.
  *
  * Every answer is the server's own shape, from a stand-in for the API.
  */
 const view = new URLSearchParams(location.search).get("view") ?? "checks";
 const known = view !== "checks-new";
+/** `-paused`: the Chief of Staff paused itself, nothing it raised answered for 14 days. */
+const chiefPaused = view.endsWith("-paused");
 
 const ago = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
@@ -245,6 +249,30 @@ const BRIEF = {
   lastBriefId: known ? "brief_1" : null,
 };
 
+/** The Chief of Staff's own check-in, paused, as the check-ins list carries it. */
+const CHIEF_CHECK_IN = {
+  id: "chk_cos",
+  botId: "cos",
+  conversationId: "conv_cos",
+  focus: "",
+  subject: "",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: CHIEF_OF_STAFF_DEFAULT.intervalMinutes,
+  nextRunAt: ago(8 * 1440),
+  lastRunAt: ago(8 * 1440),
+  lastStatus: "idle",
+  lastError: null,
+  createdAt: ago(3000),
+  updatedAt: ago(3000),
+  lastRun: null,
+  pause: {
+    botId: "cos",
+    pausedAt: ago(8 * 1440),
+    why: "Nothing your Chief of Staff raised got an answer in 14 days, so it stopped checking.",
+  },
+};
+
 const WAKE_UPS = [
   {
     id: "wake_1",
@@ -319,7 +347,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       },
     });
   if (path === CHECK_INS_PATH)
-    return Response.json({ checkIns: [], allowed: true, nextCursor: null });
+    return Response.json({
+      checkIns: chiefPaused ? [CHIEF_CHECK_IN] : [],
+      allowed: true,
+      nextCursor: null,
+    });
   if (path.endsWith("/people/me/proactivity/activity"))
     return Response.json({ looks: known ? LOOKS : [], nextCursor: null });
   if (path.endsWith("/people/me/proactivity/usage"))
@@ -395,6 +427,9 @@ const START: Record<string, string> = {
   instructions: "/settings/notifications/checks/instructions",
   activity: "/settings/notifications/checks/activity",
   brief: "/settings/notifications/brief",
+  "notifications-paused": "/settings/notifications",
+  "checks-paused": "/settings/notifications/checks",
+  "brief-paused": "/settings/notifications/brief",
 };
 
 const router = createRouter({

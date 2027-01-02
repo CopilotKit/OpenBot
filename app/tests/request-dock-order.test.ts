@@ -210,6 +210,27 @@ describe("the dock's order", () => {
     expect([closed.view, closed.selectedId]).toEqual(["focus", "work"]);
   });
 
+  test("reopening keeps each counted request in place, drops closed ones and leads with new questions here", () => {
+    const work = [
+      { ...item("work-1", 5), botDriven: true },
+      { ...item("work-2", 8), botDriven: true },
+    ];
+    const city = { ...item("city", 10), here: true };
+    const kept = {
+      remembered: "work-2",
+      rememberedSeen: 10,
+      rememberedOrder: ["closed", "work-2", "work-1", "city"],
+    };
+    const reopened = run(EMPTY_DOCK, sync([city, ...work], kept));
+    expect(reopened.order).toEqual(["work-2", "work-1", "city"]);
+    expect(dockPaging(reopened)).toMatchObject({ position: 1, total: 3 });
+    // Two questions can share a timestamp. Only the second arrived while the chat was closed.
+    const units = { ...item("units", 10), here: true };
+    const more = run(EMPTY_DOCK, sync([city, units, ...work], kept));
+    expect(more.order).toEqual(["units", "work-2", "work-1", "city"]);
+    expect(more.selectedId).toBe("units");
+  });
+
   test("Later goes last, and the first request still waiting is selected", () => {
     const state = run(
       EMPTY_DOCK,

@@ -311,10 +311,11 @@ async function open(
 }
 
 /** Waits until the server has been asked for what the page needs; the test's limit ends it if not. */
-async function heardFrom(trail: Trail, path: string) {
-  // Routines asks for no conversations: the frame's panel, which would, is not there.
+async function heardFrom(trail: Trail, path: string, width: Width) {
+  // Only the desktop Home panel mounts the list. On phones the sheet is
+  // closed. Waiting for a hidden list there would require a needless read.
   const needed: (keyof Trail)[] =
-    path === "/" ? ["person", "conversations"] : ["person"];
+    path === "/" && width !== 390 ? ["person", "conversations"] : ["person"];
   for (const key of needed)
     await waitUntil(() => trail[key], `the page to ask for the ${key}`, {
       every: 25,
@@ -342,12 +343,13 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
                 });
               }
               await page.locator("[data-stub-page]").waitFor();
-              await heardFrom(trail, path);
+              await heardFrom(trail, path, width);
               await still(page);
               if (shots)
                 await page.screenshot({
                   path: join(shots, `${name}-settled.png`),
                 });
+              if (width === 390) expect(trail.conversations).toBe(false);
               const frames = await framesOf(page);
               // Both frames were drawn, the skeleton first, or there is nothing to compare.
               expect(frames[0]?.skeleton).toBe(true);
@@ -380,5 +382,17 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
                     };
               for (const frame of frames)
                 expect(seen(frame)).toEqual(seen(first));
+
+              // The first press opens the sheet and starts the deferred list read.
+              if (width === 390 && path === "/") {
+                await page.keyboard.press("Control+b");
+                await page
+                  .locator('[data-slot="sidebar"][data-mobile="true"]')
+                  .waitFor();
+                await waitUntil(
+                  () => trail.conversations,
+                  "the open sheet to ask for conversations",
+                );
+              }
             }, 60_000);
 });

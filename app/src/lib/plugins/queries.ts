@@ -21,6 +21,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 
 /**
  * Re-exported, not re-declared.
@@ -476,6 +477,8 @@ export function agentSkillsQueryOptions(agentId: string) {
     queryKey: pluginKeys.skillsForAgent(agentId),
     enabled: agentId.length > 0,
     ...NOT_POLLED,
+    // After what a screen shows: the `/` menu opens after it (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
     queryFn: async ({ signal }): Promise<BotSkill[]> =>
       grantedPluginsOf(
         await skillGrantsOf(agentId, undefined, {
@@ -540,6 +543,8 @@ export function botsSkillsQueryOptions(agentIds: readonly string[]) {
     queryKey: pluginKeys.skillsForAgents(wanted),
     enabled: wanted.length > 0,
     ...NOT_POLLED,
+    // After what a screen shows: the `/` menu opens after it (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
     queryFn: async ({ signal }): Promise<Record<string, BotSkill[]>> => {
       const options = { signal, fallback: "Couldn't load your Bots' skills." };
       const skills: Record<string, BotSkill[]> = {};

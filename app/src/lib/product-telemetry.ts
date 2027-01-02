@@ -4,6 +4,7 @@ import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { nudgeMoment } from "@/lib/notices";
 import { organizationId } from "@/lib/organizations/current";
+import { askedIn } from "@/lib/request-lanes";
 import { queryClient } from "@/query-client";
 
 export type ResultReference = { threadId: string; messageId: string };
@@ -22,16 +23,19 @@ export async function recordResultAction(
   reference: ResultReference,
 ): Promise<void> {
   try {
-    await recordProductEvent(
-      organizationId(),
-      {
-        kind,
-        threadId: reference.threadId,
-        messageId: reference.messageId,
-        surface: "web",
-      },
-      { "Idempotency-Key": idempotencyKey() },
-      { keepalive: true },
+    // After what a screen shows, in the low lane, as Chrome has telemetry sent (lib/request-lanes.ts).
+    await askedIn("later", () =>
+      recordProductEvent(
+        organizationId(),
+        {
+          kind,
+          threadId: reference.threadId,
+          messageId: reference.messageId,
+          surface: "web",
+        },
+        { "Idempotency-Key": idempotencyKey() },
+        { keepalive: true },
+      ),
     );
     /*
      * A copied answer is a win, which the server has now recorded: read the preferences again, so a

@@ -59,7 +59,7 @@ export const DIALOG_HEADER = "min-h-14 justify-center gap-0 pr-0";
 export const DIALOG_TITLE = "text-15 font-[610] tracking-[-0.035em]";
 export const DIALOG_TEXT = "mt-1 mb-3 text-14 leading-[1.55]";
 export const DIALOG_FOOTER = "mt-[18px] justify-end gap-2";
-export const DIALOG_BUTTON = "tap:min-h-11";
+export const DIALOG_BUTTON = "tap:min-h-11 tap:min-w-11";
 export const DIALOG_NOTE = "text-13 text-muted-foreground";
 export const DIALOG_ALERT = "text-13 text-destructive";
 
