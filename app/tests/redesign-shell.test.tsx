@@ -330,6 +330,17 @@ describe.skipIf(!asked)("the new design's frame", () => {
             toggle(page).getAttribute("aria-expanded"),
           ).toBe("true");
 
+          // Hiding the rails focuses the toggle. Dismiss its shortcut hint, which
+          // opens over the page's first button, without moving keyboard focus.
+          await expectSettled(() =>
+            toggle(page).evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await page.keyboard.press("Escape");
+          await page.getByRole("tooltip").waitFor({ state: "hidden" });
+          expect(
+            await toggle(page).evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+
           // The panel beside the page.
           await page.locator("#open-panel").click();
           const panel = page.getByRole(want.panel.role as "complementary", {
