@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { LiveTerminal } from "@/components/computer/live-terminal";
@@ -63,6 +65,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   SocketDouble.latest = undefined;
+  document.body.style.letterSpacing = "";
 });
 
 afterAll(() => {
@@ -108,6 +111,76 @@ test("it connects to the Bot's terminal and draws what the shell prints", async 
   await waitFor(() =>
     expect(socket.sent.some((message) => message.type === "ack")).toBe(true),
   );
+});
+
+/**
+ * The box the terminal fits, and the width of one character cell, as people see them. The boxes are the Computer
+ * panel's terminal at a 390 and a 1440 window (the panel's width less the terminal's 10px padding each side). The cells
+ * are the 13px monospace the terminal is set in, measured in real browsers: SF Mono where WebKit draws `ui-monospace`,
+ * Menlo where Chromium falls back to it. The terminal is dark in both of the app's themes, in the same font.
+ */
+const SEEN = [
+  { screen: 390, box: 333, font: "SF Mono", cell: 8.03 },
+  { screen: 390, box: 333, font: "Menlo", cell: 7.83 },
+  { screen: 1440, box: 430, font: "SF Mono", cell: 8.03 },
+  { screen: 1440, box: 430, font: "Menlo", cell: 7.83 },
+];
+/** xterm.js's scrollbar, which its fit add-on leaves out of the width (ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH). */
+const SCROLLBAR = 14;
+
+/** The app's body text spacing in the new design, from its own tokens: `--text-body--letter-spacing` of `--text-body`. */
+function bodyLetterSpacing(): string {
+  const css = readFileSync(
+    resolve(import.meta.dir, "../src/redesign.css"),
+    "utf8",
+  );
+  const em = Number(
+    /--text-body--letter-spacing:\s*(-?[\d.]+)em/.exec(css)?.[1],
+  );
+  const rem = Number(/--text-body:\s*([\d.]+)rem/.exec(css)?.[1]);
+  expect(Number.isFinite(em) && Number.isFinite(rem)).toBe(true);
+  return `${em * rem * 16}px`;
+}
+
+/**
+ * Cut at a wrap, a character went missing: "shell, so" showed as "shel" and ", so". The fit add-on gives the terminal as
+ * many columns as cells fit the box, and the DOM renderer draws each cell at the measured width plus a correcting
+ * letter-spacing: the cell width less what a character measured in its hidden measuring span. That span sits inside the
+ * page, so it took the page's own letter-spacing (the new design's body text is -0.015em), and every cell was drawn that
+ * much wider than the terminal counts it. Over a row, the last column ran past the row's edge and was cut off.
+ *
+ * What is pinned: the terminal measures its characters with nothing of the page's spacing in them, so at each width and
+ * font people see, every column the terminal wraps at is drawn, and a long command wraps with no character lost.
+ */
+test("a long line wraps with no character lost, at the widths and fonts people see", async () => {
+  document.body.style.letterSpacing = bodyLetterSpacing();
+  const { view } = await attached(false);
+  const measuring = view.container.querySelector(
+    ".xterm-width-cache-measure-container .xterm-char-measure-element",
+  ) as HTMLElement;
+  expect(measuring).toBeTruthy();
+  // "normal" is no spacing.
+  const carried =
+    Number.parseFloat(getComputedStyle(measuring).letterSpacing) || 0;
+
+  const line =
+    "~ $ end=$((SECONDS+120)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); done; echo counted $n";
+  for (const { screen, box, font, cell } of SEEN) {
+    // The fit add-on's columns (FitAddon.proposeDimensions).
+    const cols = Math.floor((box - SCROLLBAR) / cell);
+    // Each cell as the DOM renderer draws it: the character, plus the cell width less the character as measured.
+    const drawnCell = cell - carried;
+    // Each row is `cols` cells wide and cuts off what runs past it.
+    const shown = Math.min(cols, Math.floor((cols * cell) / drawnCell + 1e-9));
+    const rows: string[] = [];
+    for (let at = 0; at < line.length; at += cols)
+      rows.push(line.slice(at, at + cols).slice(0, shown));
+    expect({ screen, font, seen: rows.join("") }).toEqual({
+      screen,
+      font,
+      seen: line,
+    });
+  }
 });
 
 test("typing reaches the shell only while the person holds the wheel", async () => {

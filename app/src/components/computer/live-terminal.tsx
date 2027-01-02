@@ -273,6 +273,14 @@ export function LiveTerminal({
       className="h-full w-full"
       data-live={live ? "" : undefined}
       ref={host}
+      /*
+       * None of the page's letter-spacing reaches the terminal. xterm.js measures a character in a hidden span inside
+       * this box and draws every cell at its cell width by the difference, so a spacing the page gives its text (the
+       * new design's body is -0.015em) made every cell that much wider than the terminal counts it, and the last
+       * column of a row was cut off: a character lost at every wrap. Spacing in a terminal is xterm.js's own
+       * `letterSpacing` option, which its measuring and drawing both take.
+       */
+      style={{ letterSpacing: 0 }}
     />
   );
 }
