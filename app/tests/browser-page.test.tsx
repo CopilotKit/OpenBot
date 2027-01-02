@@ -1516,9 +1516,7 @@ test("on hosted OpenBot Record's (i) beside Narration says what narration is for
   await user.type(await taskField(view, user), "Refund an order");
   const about = view.getByRole("button", { name: "About narration" });
   await user.hover(about);
-  expect(
-    await view.findByText(NARRATION_EXPLAINED, {}, { timeout: 3_000 }),
-  ).toBeTruthy();
+  expect(await view.findByText(NARRATION_EXPLAINED)).toBeTruthy();
   // In Record's form, so it must not submit it: pressing it starts no recording.
   expect(about.getAttribute("type")).toBe("button");
   await user.click(about);

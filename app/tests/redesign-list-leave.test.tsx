@@ -386,9 +386,7 @@ function setUp() {
 test("a conversation somebody else started offers Archive and Leave, never Rename or Delete; one the person started keeps Delete", async () => {
   setUp();
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy());
 
   const theirs = await menuOf(container, THEIRS);
   expect(theirs).toContain("archive");
@@ -416,9 +414,7 @@ test("a conversation somebody else started offers Archive and Leave, never Renam
 test("Leave asks first, takes the person out with their own id, and the row leaves the list", async () => {
   setUp();
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy());
   await menuOf(container, THEIRS);
   press("leave");
 
@@ -445,9 +441,7 @@ test("Leave asks first, takes the person out with their own id, and the row leav
       ["DELETE", conversationPath(THEIRS, "/members/dana"), undefined],
     ]),
   );
-  await waitFor(() => expect(rowButton(container, THEIRS)).toBeNull(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeNull());
   expect(rowButton(container, MINE)).toBeTruthy();
 });
 
@@ -463,9 +457,7 @@ test("owner, not starter: made the owner of a shared conversation somebody else 
     row(HANDED, 4, { shared: true, canRename: true, owner: true }),
   ];
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy());
   const handed = await menuOf(container, HANDED);
   expect(handed).toContain("archive");
   expect(handed).toContain("leave");
@@ -493,9 +485,7 @@ test("starter, not owner: once the person who started a shared conversation hand
     row(HANDED, 4, { shared: true, canRename: true, owner: false }),
   ];
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, HANDED)).toBeTruthy());
   const handed = await menuOf(container, HANDED);
   expect(handed).toContain("archive");
   expect(handed).toContain("leave");
@@ -506,9 +496,7 @@ test("starter, not owner: once the person who started a shared conversation hand
 test("a member, not the owner: Archive and Leave, never Rename or Delete", async () => {
   setUp();
   const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, THEIRS)).toBeTruthy());
   const theirs = await menuOf(container, THEIRS);
   expect(theirs).toEqual(expect.arrayContaining(["archive", "leave"]));
   expect(theirs).not.toContain("rename");
@@ -524,9 +512,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
    */
   setUp();
   const first = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(first.container, OURS)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(first.container, OURS)).toBeTruthy());
   const ours = await menuOf(first.container, OURS);
   // The owner leaves too, once they hand it over: Leave asks and says so (Slack, Google Chat).
   expect(ours).toContain("leave");
@@ -547,9 +533,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   );
   // The request asks for nothing beyond the delete.
   expect(deletesAsked).toEqual([""]);
-  await waitFor(() => expect(rowButton(first.container, OURS)).toBeNull(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(first.container, OURS)).toBeNull());
   await waitFor(() =>
     expect(
       document.querySelector("[data-shell-announcer]")?.textContent?.trim(),
@@ -560,9 +544,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   cleanup();
   queryClient.clear();
   const again = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(again.container, MINE)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(again.container, MINE)).toBeTruthy());
   expect(rowButton(again.container, OURS)).toBeNull();
 
   // Maya, who was in it with them, still has it in her list and may leave it.
@@ -570,9 +552,7 @@ test("a shared conversation's owner deletes it with the one Delete: it leaves on
   queryClient.clear();
   me = MAYA.userId;
   const maya = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(maya.container, OURS)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(maya.container, OURS)).toBeTruthy());
   const hers = await menuOf(maya.container, OURS);
   expect(hers).toContain("leave");
   expect(hers).not.toContain("remove");
@@ -592,9 +572,7 @@ test("on Home a subthread's row offers Delete and a main chat's row doesn't; Del
     ...conversations,
   ];
   const { container } = view("/");
-  await waitFor(() => expect(rowButton(container, MINE)).toBeTruthy(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, MINE)).toBeTruthy());
   /*
    * The main chat has no row at all, so no Delete to offer: a list of subthreads never draws one,
    * whatever a server sends (SEEN IN REAL USE: drawn, it was highlighted as the page open).
@@ -622,9 +600,7 @@ test("on Home a subthread's row offers Delete and a main chat's row doesn't; Del
   );
   expect(keys).toHaveLength(1);
   expect(keys[0]).toBeTruthy();
-  await waitFor(() => expect(rowButton(container, MINE)).toBeNull(), {
-    timeout: 3000,
-  });
+  await waitFor(() => expect(rowButton(container, MINE)).toBeNull());
   await waitFor(() =>
     expect(
       document.querySelector("[data-shell-announcer]")?.textContent?.trim(),

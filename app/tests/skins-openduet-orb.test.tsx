@@ -108,9 +108,7 @@ test("the orb reads the Bot as working for as long as the real composer offers t
     <Composer compact onStop={() => {}} onSubmit={() => {}} pending />,
     { container: host },
   );
-  await waitFor(() => expect(output()?.dataset.working).toBe("true"), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(output()?.dataset.working).toBe("true"));
   composer.rerender(
     <Composer compact onStop={() => {}} onSubmit={() => {}} pending={false} />,
   );

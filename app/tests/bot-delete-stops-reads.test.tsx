@@ -200,9 +200,7 @@ test("a deleted Bot is never asked about again", async () => {
   const dialog = await view.findByRole("dialog", { name: "Delete Expenses?" });
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   // The page going back to Bots...
-  await waitFor(() => expect(router.state.location.pathname).toBe("/bots"), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/bots"));
   /*
    * ...and long enough after for a read started by the delete to have gone out, a list read again
    * included. The Bot's page no longer holds the whole list of Bots (its Needs you board reads only

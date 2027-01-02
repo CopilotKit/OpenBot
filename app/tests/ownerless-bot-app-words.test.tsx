@@ -222,9 +222,7 @@ async function card(view: ReturnType<typeof drawn>, words: string) {
       throw new Error("not drawn yet");
     return drawnCard as HTMLElement;
   });
-  await waitFor(() => expect(found.textContent).toContain(words), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(found.textContent).toContain(words));
   await settleReactWork();
   return {
     text: found.textContent ?? "",
@@ -261,9 +259,7 @@ const PROFILE = (ownerless: boolean): AgentProfile => ({
 
 /** The Apps page's or Skills page's words once they say `words`. */
 async function page(view: ReturnType<typeof drawn>, words: string) {
-  await waitFor(() => expect(view.container.textContent).toContain(words), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(view.container.textContent).toContain(words));
   await settleReactWork();
   return view.container.textContent ?? "";
 }

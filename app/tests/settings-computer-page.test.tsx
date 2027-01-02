@@ -25,8 +25,8 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
-import type { DesktopStatus } from "@/lib/desktop/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import type { DesktopStatus } from "@/lib/desktop/queries";
 import { Route as ComputerRoute } from "@/routes/_authed/settings/computer";
 import { settleReactWork } from "./settle-react-work";
 
@@ -142,9 +142,7 @@ test("Desktop's Status lands on This computer, scrolled to once its section draw
   const view = renderPage("team", { desktop: true, at: "/#this-computer" });
   await descriptionOf(view);
   expect(view.container.querySelector("#this-computer")).toBeNull();
-  await waitFor(() => expect(scrolledTo).toContain("this-computer"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(scrolledTo).toContain("this-computer"));
   expect(view.container.querySelector("#this-computer")).not.toBeNull();
 });
 

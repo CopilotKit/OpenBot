@@ -1135,7 +1135,7 @@ describe("on load", () => {
     failing = true;
     const view = load(light);
     const before = performance.now();
-    await view.findByTestId("app", {}, { timeout: 2_500 });
+    await view.findByTestId("app");
     expect(performance.now() - before).toBeLessThan(2_500);
     expect(payment(view)).toBeNull();
     expect(stopIfReadOnly()).toBeFalse();
@@ -1148,7 +1148,7 @@ describe("on load", () => {
     licenceStatus = says;
     hold();
     const view = load(light);
-    await view.findByTestId("app", {}, { timeout: 2_500 });
+    await view.findByTestId("app");
     expect(reads).toBe(0);
   });
 });

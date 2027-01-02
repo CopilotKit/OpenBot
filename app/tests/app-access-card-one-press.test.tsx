@@ -230,7 +230,7 @@ test.each([
     // While the sign-in is being asked for, the button says so.
     await view.findByRole("button", { name: "Opening sign-in…" });
     answer();
-    await waitFor(() => expect(browser).toEqual([CONSENT]), { timeout: 3_000 });
+    await waitFor(() => expect(browser).toEqual([CONSENT]));
     expect(writes).toEqual([
       `POST ${botAppPath("assistant", "composio-gmail")}/approve`,
       `POST ${myConnectionPath("composio-gmail", "connect")}`,
@@ -450,9 +450,7 @@ test("one Connect turns Slack on and opens its sign-in in a tab claimed on the c
   expect(button.textContent).toBe("Connect");
   browser.click(button);
 
-  await waitFor(() => expect(browser.tabs[0]?.to).toEqual([CONSENT]), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(browser.tabs[0]?.to).toEqual([CONSENT]));
   expect(browser.tabs).toHaveLength(1);
   expect(browser.tabs[0].duringClick).toBe(true);
   expect(writes).toEqual([
@@ -595,9 +593,7 @@ test.each([
         name: `Connect ${title} and give it to General Assistant`,
       }),
     );
-    await waitFor(() => expect(browser.tabs[0]?.to).toHaveLength(1), {
-      timeout: 3_000,
-    });
+    await waitFor(() => expect(browser.tabs[0]?.to).toHaveLength(1));
     expect(browser.tabs[0].duringClick).toBe(true);
     await view.findByText("Finish in the tab that opened.");
     expect(view.queryByRole("alert")).toBeNull();
@@ -635,9 +631,7 @@ test("an admin's Connect and give it goes on to the sign-in for an app that sign
       name: "Connect Fireflies and give it to Personal Assistant",
     }),
   );
-  await waitFor(() => expect(browser.tabs[0]?.to).toEqual([CONSENT]), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(browser.tabs[0]?.to).toEqual([CONSENT]));
   expect(browser.tabs[0].duringClick).toBe(true);
   await view.findByText("Finish in the tab that opened.");
 });

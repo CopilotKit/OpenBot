@@ -284,9 +284,7 @@ test("after a reconnect the roster reads its first page once, however many pages
   // While the socket is down, somebody speaks in a conversation on the fourth page.
   act(() => first.onclose?.(new CloseEvent("close", { code: 1006 })));
   speakIn("c180", "2026-12-02T00:00:00.000Z", "back again");
-  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2));
   reads = [];
   const second = ServerSocket.opened[1] as ServerSocket;
   act(() => second.onopen?.(new Event("open")));

@@ -306,9 +306,8 @@ test("Shared lists only the conversations with somebody else, combines with a Bo
   // With a Bot and words too, in one request.
   await chooseBot(filters, "Budget Buddy");
   await userEvent.setup({ document }).type(box(), "plan");
-  await waitFor(
-    () => expect(options("Conversations")).toEqual(["Plan across teams"]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual(["Plan across teams"]),
   );
   expect(lastRead().get("shared")).toBe("true");
   expect(lastRead().get("botId")).toBe("budget");
@@ -342,9 +341,7 @@ test("where the server doesn't read the filters there is no filter button, and n
   ).toBeNull();
   expect(screen().queryByRole("checkbox", { name: "Shared" })).toBeNull();
   await userEvent.setup({ document }).type(box(), "plan");
-  await waitFor(() => expect(lastRead().get("q")).toBe("plan"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(lastRead().get("q")).toBe("plan"));
   for (const read of conversationReads)
     for (const name of ["shared", "botId", "unread", "pinned", "order"])
       expect(read.has(name)).toBe(false);
@@ -385,23 +382,20 @@ test("searches what the sidebar lists, by the titles the sidebar shows", async (
 
   // A subthread's exact title, and part of a task thread's.
   await search("e2e canvas s9r8b");
-  await waitFor(
-    () => expect(options("Conversations")).toEqual(["e2e canvas s9r8b"]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual(["e2e canvas s9r8b"]),
   );
   expect(lastRead().get("subthreads")).toBe("true");
   expect(lastRead().get("q")).toBe("e2e canvas s9r8b");
   await search("launch note");
-  await waitFor(
-    () => expect(options("Conversations")).toEqual(["Write the launch note"]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual(["Write the launch note"]),
   );
 
   // A main chat, by the title the sidebar gives it, never by an old summary.
   await search("chat with");
-  await waitFor(
-    () => expect(options("Conversations")).toEqual(["Chat with Helper"]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual(["Chat with Helper"]),
   );
 
   // A Bot's chip and no words: that Bot's sidebar list, one nobody named called "New subthread".
@@ -411,9 +405,8 @@ test("searches what the sidebar lists, by the titles the sidebar shows", async (
   );
   const filters = screen().getByRole("group", { name: "Conversation filters" });
   await chooseBot(filters, "Helper");
-  await waitFor(
-    () => expect(options("Conversations")).toContain("New subthread"),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toContain("New subthread"),
   );
   expect(lastRead().get("subthreads")).toBe("true");
   expect(lastRead().get("botId")).toBe("helper");
@@ -430,13 +423,9 @@ test("the morning brief finds Inbox, and Enter opens it", async () => {
   const router = await openSearch();
   const typing = userEvent.setup({ document });
   await typing.type(box(), "brief");
-  await waitFor(() => expect(options("Actions")).toContain("Inbox"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(options("Actions")).toContain("Inbox"));
   await typing.type(box(), "{Backspace>5/}morning brief");
-  await waitFor(() => expect(options("Actions")).toContain("Inbox"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(options("Actions")).toContain("Inbox"));
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
   expect(screen().queryByRole("dialog")).toBeNull();
@@ -471,9 +460,8 @@ test("with a Bot's chip on, the words offer every action they offer without it, 
   expect(lastRead().get("botId")).toBe("helper");
   // Nothing says no match while an action does.
   await typing.type(box(), "{Backspace}bug");
-  await waitFor(
-    () => expect(screen().getByRole("status").textContent).toBe("1 result"),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(screen().getByRole("status").textContent).toBe("1 result"),
   );
 
   fireEvent.click(chip);
@@ -488,9 +476,8 @@ test("with a Bot's chip on, the words offer every action they offer without it, 
 test("a found conversation opens on Enter, a group one as a group", async () => {
   const router = await openSearch();
   await userEvent.setup({ document }).type(box(), "across");
-  await waitFor(
-    () => expect(options("Conversations")).toEqual(["Plan across teams"]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual(["Plan across teams"]),
   );
   fireEvent.keyDown(box(), { key: "Enter" });
   await waitFor(() =>

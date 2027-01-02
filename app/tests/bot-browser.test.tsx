@@ -595,8 +595,9 @@ test("taking control makes the bar live at once, and it works the Bot's browser 
   const { dialog, user } = await openScreen();
   await user.click(dialog.getByRole("button", { name: "Take control" }));
   // Read again as the wheel changes hands, not on the next once-a-second read.
+  const BEFORE_THE_NEXT_READ_MS = 900;
   await waitFor(() => expect(address(dialog).readOnly).toBe(false), {
-    timeout: 900,
+    timeout: BEFORE_THE_NEXT_READ_MS,
   });
 
   const [, second] = dialog.getAllByRole("tab");
@@ -932,10 +933,8 @@ test("when someone else holds the wheel the row says so, offers no Hand back, an
 
   // The holder themselves is still told they have it, and may hand it back.
   control = heldBy(ME);
-  await waitFor(
-    () =>
-      expect(dialog.getByRole("button", { name: "Hand back" })).toBeTruthy(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(dialog.getByRole("button", { name: "Hand back" })).toBeTruthy(),
   );
   expect(dialog.queryByText("Someone else has control.")).toBeNull();
 });
@@ -996,9 +995,8 @@ test("the wheel's line never echoes the person's own take as a reason, and says 
       "Sign in to the bank, then hand back.",
     ),
   };
-  await waitFor(
-    () => expect(dialog.getByText("The Bot needs you.")).toBeTruthy(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(dialog.getByText("The Bot needs you.")).toBeTruthy(),
   );
   // Take control is what the hand back just turned the wheel into: it takes a press once that second is over.
   await user.click(

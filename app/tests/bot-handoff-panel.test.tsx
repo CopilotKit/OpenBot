@@ -160,11 +160,7 @@ test("with hundreds of Bots it never reads the whole list, and typing finds and 
     view.getByRole("combobox", { name: "Find a Bot to let this Bot ask" }),
     "zeph",
   );
-  const found = await view.findByRole(
-    "option",
-    { name: "Zephyr, Forecasts" },
-    { timeout: 2000 },
-  );
+  const found = await view.findByRole("option", { name: "Zephyr, Forecasts" });
   // The server was asked, with what was typed.
   expect(
     requests.some(
@@ -180,11 +176,9 @@ test("with hundreds of Bots it never reads the whole list, and typing finds and 
     view.getByRole("combobox", { name: "Find a Bot to let this Bot ask" }),
     "resea",
   );
-  const already = await view.findByRole(
-    "option",
-    { name: "Research, Reads, can ask it" },
-    { timeout: 2000 },
-  );
+  const already = await view.findByRole("option", {
+    name: "Research, Reads, can ask it",
+  });
   expect(already.getAttribute("aria-disabled")).toBe("true");
   expect(found).toBeTruthy();
 
@@ -196,11 +190,7 @@ test("with hundreds of Bots it never reads the whole list, and typing finds and 
     "zeph",
   );
   await person.click(
-    await view.findByRole(
-      "option",
-      { name: "Zephyr, Forecasts" },
-      { timeout: 2000 },
-    ),
+    await view.findByRole("option", { name: "Zephyr, Forecasts" }),
   );
   // Chosen is allowed: the grant is sent, and Zephyr gets its switch, on.
   await waitFor(() =>

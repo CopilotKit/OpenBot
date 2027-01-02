@@ -213,12 +213,10 @@ test("a person taken out while reading is told they no longer have access", asyn
   readAnswer = () =>
     problem(404, "Couldn't find that conversation.", "CONVERSATION_NOT_FOUND");
   await queryClient.refetchQueries();
-  await waitFor(
-    () =>
-      expect(
-        view.container.querySelector("[data-slot=access-lost]"),
-      ).toBeTruthy(),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(
+      view.container.querySelector("[data-slot=access-lost]"),
+    ).toBeTruthy(),
   );
   expect(view.queryByText("So far")).toBeNull();
 });

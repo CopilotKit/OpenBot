@@ -224,7 +224,7 @@ test("Bot replies heard on the conversation socket read the preferences once, no
     lastMessageAgentId: "researcher",
   });
   act(() => socket.say(reply("2026-12-01T09:00:00.000Z")));
-  await waitFor(() => expect(reads).toBe(1), { timeout: 3_000 });
+  await waitFor(() => expect(reads).toBe(1));
   act(() => socket.say(reply("2026-12-01T09:00:05.000Z")));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 2_000));

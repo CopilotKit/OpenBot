@@ -162,17 +162,13 @@ function openApp(start: string) {
 }
 
 const at = (app: ReturnType<typeof openApp>, path: string) =>
-  waitFor(() => expect(app.router.state.location.pathname).toBe(path), {
-    timeout: 3_000,
-  });
+  waitFor(() => expect(app.router.state.location.pathname).toBe(path));
 
 test("the sign-in's page is let through while onboarding is open, confirms, and says to close the tab", async () => {
   const server = serveOnboarding("cloud-member");
   openedFor("composio-gmail");
   const app = openApp("/connections/composio-gmail");
-  await app.page.findByText("Connected. You can close this tab.", undefined, {
-    timeout: 3_000,
-  });
+  await app.page.findByText("Connected. You can close this tab.");
   expect(app.router.state.location.pathname).toBe(
     "/connections/composio-gmail",
   );
@@ -206,10 +202,8 @@ test("in a Home Screen web app the one window goes back to onboarding once conne
     serveOnboarding("cloud-member");
     openedFor("composio-gmail");
     const app = openApp("/connections/composio-gmail");
-    await waitFor(
-      () =>
-        expect(app.router.state.location.href).toBe("/onboarding?step=apps"),
-      { timeout: 3_000 },
+    await waitFor(() =>
+      expect(app.router.state.location.href).toBe("/onboarding?step=apps"),
     );
     expect(
       app.page.queryByText("Connected. You can close this tab."),
@@ -229,9 +223,7 @@ test("a tab opened for the sign-in closes itself once connected, back to onboard
     serveOnboarding("cloud-member");
     openedFor("composio-gmail");
     const app = openApp("/connections/composio-gmail");
-    await app.page.findByText("Connected. You can close this tab.", undefined, {
-      timeout: 3_000,
-    });
+    await app.page.findByText("Connected. You can close this tab.");
     await waitFor(() => expect(closed).toBe(1));
   } finally {
     window.close = close;
@@ -243,8 +235,6 @@ test("a failed sign-in says so, and stays", async () => {
   const app = openApp("/connections?connected=failed");
   await app.page.findByText(
     "Couldn't connect that account. Close this tab and try again.",
-    undefined,
-    { timeout: 3_000 },
   );
 });
 
@@ -279,5 +269,5 @@ test("with onboarding finished, the app's page is drawn as always", async () => 
   });
   openedFor("composio-gmail");
   const app = openApp("/connections/composio-gmail");
-  await app.page.findByText("The app's page", undefined, { timeout: 3_000 });
+  await app.page.findByText("The app's page");
 });

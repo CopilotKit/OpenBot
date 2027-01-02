@@ -476,16 +476,12 @@ test("with hundreds of Bots, Send to another Bot never reads the whole list, and
   const box = view.getByRole("combobox", { name: "Search your Bots" });
   await person.type(box, "qqq");
   expect(
-    await view.findByText("No Bots match “qqq”. Try other words.", undefined, {
-      timeout: 2000,
-    }),
+    await view.findByText("No Bots match “qqq”. Try other words."),
   ).toBeTruthy();
 
   await person.clear(box);
   await person.type(box, "zeph");
-  await person.click(
-    await view.findByRole("option", { name: "Zephyr" }, { timeout: 2000 }),
-  );
+  await person.click(await view.findByRole("option", { name: "Zephyr" }));
   await waitFor(() =>
     expect(writes.at(-1)).toEqual({
       method: "POST",

@@ -184,9 +184,7 @@ test("with hundreds of Bots it never reads the whole list, and another Bot past 
   await person.click(choice);
   const box = await view.findByRole("combobox", { name: "Search your Bots" });
   await person.type(box, "zeph");
-  await person.click(
-    await view.findByRole("option", { name: "Zephyr" }, { timeout: 2000 }),
-  );
+  await person.click(await view.findByRole("option", { name: "Zephyr" }));
   await waitFor(() =>
     expect(
       view.getByRole("button", { name: "Use the connectors of" }).textContent,

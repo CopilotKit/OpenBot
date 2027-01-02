@@ -182,9 +182,7 @@ async function card(words: string) {
     if (!drawn?.getAttribute("data-state")) throw new Error("not drawn yet");
     return drawn as HTMLElement;
   });
-  await waitFor(() => expect(found.textContent).toContain(words), {
-    timeout: 3_000,
-  });
+  await waitFor(() => expect(found.textContent).toContain(words));
   await settleReactWork();
   return {
     text: found.textContent ?? "",

@@ -158,9 +158,7 @@ test("allowing or denying an action reads the badge again at once, as answering 
   });
   expect(decided).toHaveLength(1);
   // Well inside the badge's own poll, which is 15 seconds away.
-  await waitFor(() => expect(view.queryByText("1")).toBeNull(), {
-    timeout: 2_000,
-  });
+  await waitFor(() => expect(view.queryByText("1")).toBeNull());
   expect(view.container.innerHTML).toBe("");
 });
 

@@ -853,11 +853,9 @@ describe("the frame", () => {
         within(sheet).getByRole("searchbox", { name: "Search your Bots" }),
         "zeph",
       );
-    const zephyr = await within(sheet).findByRole(
-      "button",
-      { name: /^Zephyr/ },
-      { timeout: 2000 },
-    );
+    const zephyr = await within(sheet).findByRole("button", {
+      name: /^Zephyr/,
+    });
     fireEvent.click(zephyr);
     await page().findByRole("button", { name: /^Zephyr, / });
     expect(window.localStorage.getItem(chosenBotKey("u-1"))).toBe("zephyr");

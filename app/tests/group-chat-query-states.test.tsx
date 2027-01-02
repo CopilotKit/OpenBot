@@ -140,11 +140,7 @@ test("while it loads, the conversation's shape is drawn and said once", async ()
 test("a failed read says so and Retry loads it without a reload", async () => {
   answer = "fail";
   const view = conversation();
-  const retry = await view.findByRole(
-    "button",
-    { name: "Retry" },
-    { timeout: 3000 },
-  );
+  const retry = await view.findByRole("button", { name: "Retry" });
   expect(
     view.getByText("Couldn't load this conversation. Try again."),
   ).toBeDefined();
@@ -163,12 +159,10 @@ test("a refetch that fails keeps the conversation on screen", async () => {
   await queryClient
     .refetchQueries({ queryKey: groupKeys.detail(CHANNEL) })
     .catch(() => {});
-  await waitFor(
-    () =>
-      expect(queryClient.getQueryState(groupKeys.detail(CHANNEL))?.status).toBe(
-        "error",
-      ),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(queryClient.getQueryState(groupKeys.detail(CHANNEL))?.status).toBe(
+      "error",
+    ),
   );
 
   expect(view.getByText("Which area first?")).toBeDefined();

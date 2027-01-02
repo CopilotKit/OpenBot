@@ -799,5 +799,5 @@ test("a conversation's approval observer lets its agent go once the person has l
     );
   expect(agent).toBeDefined();
 
-  await waitFor(() => expect(observers()).toEqual([]), { timeout: 3000 });
+  await waitFor(() => expect(observers()).toEqual([]));
 });

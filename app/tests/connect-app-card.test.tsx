@@ -482,13 +482,10 @@ async function comeBack(card: ReturnType<typeof mounted>) {
     expect(card.view.getByText(/Finish in the tab that opened/)).toBeTruthy(),
   );
   card.closeTab();
-  await waitFor(
-    () => {
-      window.dispatchEvent(new Event("focus"));
-      expect(card.view.queryByText(/Finish in the tab that opened/)).toBeNull();
-    },
-    { timeout: 3_000 },
-  );
+  await waitFor(() => {
+    window.dispatchEvent(new Event("focus"));
+    expect(card.view.queryByText(/Finish in the tab that opened/)).toBeNull();
+  });
   await settleReactWork();
 }
 

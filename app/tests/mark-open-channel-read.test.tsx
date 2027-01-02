@@ -235,11 +235,9 @@ test("a run that ends after focus left through a frame, which tells this window 
   expect(writes).toEqual([]);
   // Back into the frame: no event either. The owed mark asks again on its own.
   focused = true;
-  await waitFor(
-    () =>
-      expect(writes).toEqual([
-        "POST /api/v2/organizations/default/conversations/group-1/mark-read",
-      ]),
-    { timeout: 3_000 },
+  await waitFor(() =>
+    expect(writes).toEqual([
+      "POST /api/v2/organizations/default/conversations/group-1/mark-read",
+    ]),
   );
 });

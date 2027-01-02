@@ -323,9 +323,7 @@ test("with hundreds of Bots it shows the pinned ones, never reads the whole list
   await waitFor(() => expect(options("Bots")).toEqual(["Atlas", "Nova"]));
 
   await typeIn("zeph");
-  await waitFor(() => expect(options("Bots")).toEqual(["Zephyr"]), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(options("Bots")).toEqual(["Zephyr"]));
   expect(
     requests.some(
       (request) =>
@@ -346,9 +344,7 @@ test("more Bots than a search shows are a press away, and a word no Bot has find
   botsServed = MANY;
   await openMenu();
   await typeIn("helper 1");
-  await waitFor(() => expect(options("Bots")).toHaveLength(8), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(options("Bots")).toHaveLength(8));
   fireEvent.click(
     await within(document.body).findByRole("button", { name: "More Bots" }),
   );
@@ -430,11 +426,9 @@ test("a failed history search says so, offers Retry, and keeps the pages and Bot
   await openMenu();
   await typeIn("budget");
   // Said on screen, beside Retry, and once to a screen reader.
-  const retry = await within(document.body).findByRole(
-    "button",
-    { name: "Retry" },
-    { timeout: 2000 },
-  );
+  const retry = await within(document.body).findByRole("button", {
+    name: "Retry",
+  });
   expect(retry.parentElement?.textContent).toContain(
     "Couldn't search conversations.",
   );

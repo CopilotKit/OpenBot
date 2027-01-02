@@ -1,4 +1,3 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { AbstractAgent, CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -45,6 +44,7 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
+import { isPhoenixFrame } from "./phoenix-frame";
 
 /*
  * Opening a conversation shows what it already holds without waiting for the join's replay.
@@ -836,6 +836,8 @@ test("a message sent while the replay runs is drawn at once, with Thinking, and 
 
 /** Longer than the join's deadline (`JOIN_DEADLINE_MS`, 1500 ms), which ends the join part way. */
 const SLOW_REPLAY_MS = 2500;
+/** The stored copy is drawn within this: well before a slow replay could bring the same words. */
+const STORED_COPY_MS = 1000;
 
 const LOADING = { name: "Loading this conversation" };
 const COULD_NOT_LOAD = /Couldn't load earlier messages\./;
@@ -854,7 +856,7 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
 
   const view = opened();
   const reply = await view.findByText(PLAIN_REPLY, undefined, {
-    timeout: 1000,
+    timeout: STORED_COPY_MS,
   });
   // Looked at every 20 ms from the stored copy until well after the read that replaces it.
   const from = Date.now();
@@ -894,7 +896,7 @@ test("a turn the store was behind on at a slow opening comes in from the roster'
   roster(false, LATE_REPLY);
 
   const view = opened();
-  await view.findByText(PLAIN_REPLY, undefined, { timeout: 1000 });
+  await view.findByText(PLAIN_REPLY, undefined, { timeout: STORED_COPY_MS });
   const reply = await view.findByText(LATE_REPLY, undefined, {
     timeout: SLOW_REPLAY_MS + 4000,
   });
@@ -944,7 +946,7 @@ test("the stored copy is drawn at rest while the replay runs", async () => {
   roster();
 
   const view = opened();
-  await view.findByText(PLAIN_USER, undefined, { timeout: 1000 });
+  await view.findByText(PLAIN_USER, undefined, { timeout: STORED_COPY_MS });
 
   expect(replayEnded).toBe(false);
   expect(view.queryByText("Thinking")).toBeNull();
@@ -1015,7 +1017,7 @@ test("a stored copy that comes after a failed read takes the failure notice down
     await sleep(50);
     await act(() => noteAnswer(new NativeResponse(null, { status: 200 })));
 
-    await view.findByText(PLAIN_REPLY, undefined, { timeout: 1000 });
+    await view.findByText(PLAIN_REPLY, undefined, { timeout: STORED_COPY_MS });
     expect(joins).toBe(2);
     expect(view.queryByText(COULD_NOT_LOAD)).toBeNull();
   } finally {
