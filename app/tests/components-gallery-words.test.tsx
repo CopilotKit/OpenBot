@@ -169,7 +169,10 @@ test("an empty personal gallery does not wait on an admin", async () => {
 
 test("one component's page says what it shows, in either edition", async () => {
   for (const edition of ["personal", "team"] as const) {
-    const view = draw(edition, "/settings/components-gallery/showActivityReport");
+    const view = draw(
+      edition,
+      "/settings/components-gallery/showActivityReport",
+    );
     try {
       expect(
         await view.findByText(

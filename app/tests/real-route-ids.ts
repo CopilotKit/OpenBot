@@ -114,9 +114,10 @@ function giveAppIds(route: AnyRoute): void {
   const chain: AnyRoute[] = [];
   for (let at: AnyRoute | null = route; at; at = parentInApp(at))
     chain.unshift(at);
-  const root = (
-    chain[0]?.options as { getParentRoute?: () => AnyRoute }
-  ).getParentRoute?.();
+  const top = chain[0]?.options as
+    | { getParentRoute?: () => AnyRoute }
+    | undefined;
+  const root = top?.getParentRoute?.();
   for (const at of root ? [root, ...chain] : chain) {
     const route = at as unknown as {
       originalIndex?: number;
@@ -138,7 +139,10 @@ export function realRoot(
   }: { take?: readonly OptionName[] | "all" } & Record<string, unknown> = {},
 ): AnyRoute {
   const { options: taken } = real(route, { take });
-  return createRootRoute({ ...taken, ...options } as never) as unknown as AnyRoute;
+  return createRootRoute({
+    ...taken,
+    ...options,
+  } as never) as unknown as AnyRoute;
 }
 
 /**
@@ -160,7 +164,9 @@ export function routeTreeWith<TRoot extends AnyRoute>(
 
   const top: AnyRoute[] = [];
   const copies = new Map<AnyRoute, { copy: AnyRoute; children: AnyRoute[] }>();
-  const copyOf = (route: AnyRoute): { copy: AnyRoute; children: AnyRoute[] } => {
+  const copyOf = (
+    route: AnyRoute,
+  ): { copy: AnyRoute; children: AnyRoute[] } => {
     const known = copies.get(route);
     if (known) return known;
     const parent = parentInApp(route);

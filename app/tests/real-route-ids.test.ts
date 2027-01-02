@@ -7,9 +7,9 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
+import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
-import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 import { real, routeTreeWith, under } from "./real-route-ids";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
@@ -59,7 +59,7 @@ function routeImports(source: string): string[] {
   return names.filter((name) => /^[A-Za-z_$][\w$]*$/.test(name));
 }
 
-const escape = (name: string) => name.replace(/[$]/g, "\\$");
+const forPattern = (name: string) => name.replace(/[$]/g, "\\$");
 
 /** Where one test file mounts a route file's page some other way than through the helper. */
 export function otherMounts(file: string, source: string): string[] {
@@ -80,9 +80,11 @@ export function otherMounts(file: string, source: string): string[] {
   for (const match of source.matchAll(
     /\(\s*await\s+import\(\s*["']@\/routes\/[^"']+["']\s*\)\s*\)\s*\.\s*Route\s*\.\s*(options|update)\b/g,
   ))
-    found.push(`${at(match.index ?? 0)} reads a route file's Route.${match[1]}`);
+    found.push(
+      `${at(match.index ?? 0)} reads a route file's Route.${match[1]}`,
+    );
   for (const name of names) {
-    const id = escape(name);
+    const id = forPattern(name);
     const direct = new RegExp(`\\b${id}\\s*\\.\\s*update\\s*\\(`, "g");
     const cast = new RegExp(
       // A cast's type may hold `;` (`{ update: (o: unknown) => X; }`), so it reads a bounded stretch.
@@ -93,7 +95,10 @@ export function otherMounts(file: string, source: string): string[] {
       found.push(`${at(match.index ?? 0)} moves ${name} with .update(...)`);
     if (buildsRouter)
       for (const match of source.matchAll(
-        new RegExp(`\\b${id}\\s*\\.\\s*options\\b(?!\\s*\\.\\s*component\\b)`, "g"),
+        new RegExp(
+          `\\b${id}\\s*\\.\\s*options\\b(?!\\s*\\.\\s*component\\b)`,
+          "g",
+        ),
       ))
         found.push(
           `${at(match.index ?? 0)} copies ${name}.options into its own router`,
@@ -136,7 +141,7 @@ const onboarding = (
   expect(otherMounts("planted.fixture.tsx", castWithMembers)).toEqual([
     "planted.fixture.tsx:2 moves OnboardingRoute with .update(...)",
   ]);
-  const dynamic =`const Page = (await import("@/routes/_authed/_app/index")).Route.options.component;`;
+  const dynamic = `const Page = (await import("@/routes/_authed/_app/index")).Route.options.component;`;
   expect(otherMounts("planted.tsx", dynamic)).toContain(
     "planted.tsx:1 reads a route file's Route.options",
   );
@@ -162,7 +167,7 @@ test("a page copied under the test's own root matches under an id its own Route 
   // Any helper use (or the app's router) gives the route file its app id.
   routeTreeWith(createRootRoute(), [real(NewSubthreadRoute)]);
   await router.load();
-  const matched = router.state.matches.map((match) => match.routeId);
+  const matched: string[] = router.state.matches.map((match) => match.routeId);
   expect(matched).toEqual(["__root__", "/new-subthread"]);
   // `Route.useSearch()` looks for this id, which the copy's router has no match for.
   expect(matched).not.toContain(NewSubthreadRoute.id);
