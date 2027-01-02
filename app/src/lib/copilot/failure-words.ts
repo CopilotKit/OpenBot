@@ -27,7 +27,12 @@ export type FailureWay =
   /** Ask the person who can fix it: an admin, or the Bot's owner. */
   | "ask-someone"
   /** Start a new conversation, the notice's own button. */
-  | "new-conversation";
+  | "new-conversation"
+  /**
+   * Look at the conversation before sending again: the Bot may already be doing the work, so sending
+   * again blindly could do it twice. Said where the notice offers no Try again for that reason.
+   */
+  | "check-first";
 
 export type FailureWords = {
   /** What the person reads. */
@@ -165,6 +170,23 @@ export const FAILURE_WORDS = {
   answerWhileBusy: {
     words: "The Bot is still finishing its last reply. Try again in a moment.",
     way: "try-again",
+  },
+  /**
+   * Added after a failure's own sentence where the Bot may have started on the work before it failed.
+   * No Try again: it could run the work twice (channel-chat.tsx `failedTurn`).
+   */
+  mayHaveStarted: {
+    words: "This may have started. Check before sending again.",
+    way: "check-first",
+  },
+  /**
+   * A message sent again as itself (Try again, Send again) that was turned away: it was taken already
+   * (another tab's, a moment ago), or this Bot is still working in the conversation.
+   */
+  notSentAgain: {
+    words:
+      "This message didn't go again. It's already been sent, or this Bot is still working on it. Check the conversation before sending again.",
+    way: "check-first",
   },
   /** A Stop the server didn't take. */
   stopFailed: {

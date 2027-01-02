@@ -10,6 +10,7 @@ import {
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { REQUESTS_AT_ONCE } from "@/lib/client";
 import { componentListQueryOptions } from "@/lib/components/queries";
+import { readThreadMessages } from "@/lib/copilot/thread-messages";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import {
   importListQueryOptions,
@@ -52,6 +53,8 @@ const ORGANIZATION = "/api/v2/organizations/default";
 const CAPABILITIES = `${ORGANIZATION}/people/me/capabilities`;
 const CONVERSATION_PATH = `${ORGANIZATION}/conversations/${CONVERSATION}`;
 const MESSAGES = `${CONVERSATION_PATH}/messages`;
+const THREAD = "thread_open";
+const THREAD_MESSAGES = `/api/copilotkit/threads/${THREAD}/messages`;
 /** What a Bot's chat shows first, as the reads here ask for it. */
 const FIRST_CONTENT = new Set([CAPABILITIES, CONVERSATION_PATH, MESSAGES]);
 
@@ -61,10 +64,13 @@ type Held = { path: string; answer: () => void };
 function holdingServer() {
   const held: Held[] = [];
   const reached: string[] = [];
+  /** The priority each request was handed to the browser with, by its path. */
+  const priorities = new Map<string, RequestInit["priority"]>();
   globalThis.fetch = Object.assign(
-    (input: Parameters<typeof fetch>[0]) => {
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = new URL(String(input), "http://openbot.invalid").pathname;
       reached.push(path);
+      priorities.set(path, init?.priority);
       return new Promise<Response>((resolve) => {
         held.push({
           path,
@@ -84,6 +90,7 @@ function holdingServer() {
   return {
     held,
     reached,
+    priorities,
     /** Answer what is held now whose path `which` picks, and let the next ones go out. */
     async answer(which: (path: string) => boolean = () => true) {
       for (const request of held.filter((one) => which(one.path))) {
@@ -184,6 +191,39 @@ test("asked while reads that can wait fill every place, what a screen shows is t
   expect(server.held.filter((one) => canWait(one.path))).toHaveLength(
     REQUESTS_AT_ONCE - 1,
   );
+
+  for (let round = 0; round < 50 && server.held.length > 0; round += 1)
+    await server.answer();
+});
+
+/*
+ * A CONVERSATION'S MESSAGES GO AHEAD OF THE REST OF WHAT ITS SCREEN SHOWS. FOUND IN A COLD LOAD
+ * MEASURED IN CHROMIUM AND WEBKIT (1 Jan 2027): in WebKit the messages read went out about 500 ms after
+ * the message box, behind seven reads of the same screen's asked a moment before it, each waiting for
+ * one of the page's places in the order it was asked.
+ */
+test("a conversation's messages are the next to go out, past the screen's other reads asked before them", async () => {
+  const server = holdingServer();
+  // The screen's own reads, more than the page sends at once: the rest wait, in the order asked.
+  const others = ["a", "b", "c", "d", "e", "f", "g"].map(
+    (id) => `${ORGANIZATION}/conversations/channel_${id}`,
+  );
+  for (const id of ["a", "b", "c", "d", "e", "f", "g"])
+    ask(channelQueryOptions(`channel_${id}`));
+  await settle();
+  expect(server.reached).toEqual(others.slice(0, REQUESTS_AT_ONCE));
+
+  // The conversation's messages, asked last.
+  void readThreadMessages(THREAD, "bot_open");
+  await settle();
+  expect(server.reached).not.toContain(THREAD_MESSAGES);
+
+  // One place frees: it goes to the messages, not to the screen's next read asked before them.
+  await server.answer((path) => path === others[0]);
+  expect(server.reached.at(-1)).toBe(THREAD_MESSAGES);
+  // Handed to the browser as the one read to fetch first, as a page's largest image is.
+  expect(server.priorities.get(THREAD_MESSAGES)).toBe("high");
+  expect(server.priorities.get(others[0] ?? "")).toBeUndefined();
 
   for (let round = 0; round < 50 && server.held.length > 0; round += 1)
     await server.answer();

@@ -7,13 +7,13 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   deliverArtifactActivity,
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { getConversation } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
@@ -271,6 +271,27 @@ export function applyDriverFrame<
       : {}),
     run: activity.run,
   } as C;
+}
+
+/**
+ * Somebody took a conversation over or handed it back, here or in another tab or device: who drives
+ * it, on its read, at once (`applyDriverFrame`). The event names the driver and the run, not whether
+ * the person took it over, which is what offers Hand back (`canHandBack`): so the conversation is read
+ * again, and every tab offers Hand back the moment the person drives what they took over, never only
+ * after a reload.
+ */
+export function driverChanged(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+) {
+  queryClient.setQueryData(
+    channelKeys.detail(activity.channelId),
+    (channel: AgentChannel | undefined) => applyDriverFrame(channel, activity),
+  );
+  void queryClient.invalidateQueries({
+    queryKey: channelKeys.detail(activity.channelId),
+    exact: true,
+  });
 }
 
 /** The infinite query's cache, which holds pages rather than one array. */
@@ -1295,14 +1316,8 @@ export function useChannelEvents() {
           );
         }
 
-        // Somebody took a shared conversation over: who drives it, on its read, at once.
-        if (activity.driver !== undefined) {
-          queryClient.setQueryData(
-            channelKeys.detail(activity.channelId),
-            (channel: AgentChannel | undefined) =>
-              applyDriverFrame(channel, activity),
-          );
-        }
+        // Somebody took a conversation over or handed it back (`driverChanged`).
+        if (activity.driver !== undefined) driverChanged(queryClient, activity);
 
         /*
          * What a conversation waits on moved with no turn starting or ending: a task it started

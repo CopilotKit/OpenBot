@@ -269,6 +269,7 @@ import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
+import { startRun, turnAsked } from "@/lib/copilot/start-run";
 import {
   lastAsk,
   useStoppedTurnDismissal,
@@ -1937,12 +1938,21 @@ export function ChannelChat({
             ? held
             : null;
         /*
-         * A replay that finished leaves nothing the usable read lacks. One cut short at the
-         * deadline is followed by a read of the store, as it was before there was an early read,
-         * since a turn that ended just before opening can be missing from the early one.
+         * THE OPENING'S READ IS THE HISTORY, WHETHER THE REPLAY FINISHED OR WAS CUT AT THE DEADLINE.
+         * A replay that finished leaves nothing the usable read lacks. One cut short at the deadline
+         * used to be followed by a second read of the same newest page, in case a turn that ended
+         * just before opening was not in the store yet when the first was taken.
+         *
+         * FOUND IN A COLD LOAD MEASURED IN CHROMIUM AND WEBKIT (1 Jan 2027): every long
+         * main chat's replay is slower than the deadline, so every cold open read its newest page
+         * twice, the second a moment after the first had drawn it, holding one of the page's few
+         * places (`REQUESTS_AT_ONCE`) for nothing. A store still behind is what the roster's line
+         * is for: a line the history doesn't hold is read after it, with retries while the store
+         * catches up (`pull`, the news below). Asked again only when there is no usable read: the
+         * join was kept for a turn still going, or the opening's read failed.
          */
         const fresh =
-          joined === "connected" && usable !== null
+          usable !== null
             ? usable
             : // The opening's read, if it is still on its way: asked again, a long history is
               // built again from the start.
@@ -3591,6 +3601,8 @@ export function ChannelChat({
     /** The task the person replied to, when they wrote in a reply aimed at one task. */
     replyTo?: string,
   ) => {
+    // Whose turn this is, before anything it waits on (lib/copilot/start-run.ts).
+    const askedIn = turnAsked();
     /*
      * NO READ WAITS BEHIND ANOTHER IN FRONT OF THE RUN. As Claude and ChatGPT send, the request leaves
      * as soon as what it carries is known, and everything else the page does catches up beside it.
@@ -3976,29 +3988,33 @@ export function ChannelChat({
           voiceHistory,
           () =>
             whileObserved(target, () =>
-              copilotkit.runAgent({
-                agent: target,
-                ...(!carriedOn && firstTaskRun
-                  ? { runId: firstTaskRun.runId }
-                  : {}),
-                ...(!carriedOn && (reportOnboarding || replyTo)
-                  ? {
-                      forwardedProps: {
-                        ...(reportOnboarding
-                          ? { openbotOnboarding: firstTaskRun }
-                          : {}),
-                        /*
-                         * A REPLY AIMED AT ONE TASK SAYS SO (R33): written in the dock's reply to
-                         * that task's request, so the server refuses to pass it on to, or stop, any
-                         * other task, and the Bot asks which the person meant. This message only.
-                         */
-                        ...(replyTo
-                          ? { [REPLY_TO_PROP]: { taskId: replyTo } }
-                          : {}),
-                      },
-                    }
-                  : {}),
-              }),
+              startRun(
+                copilotkit,
+                {
+                  agent: target,
+                  ...(!carriedOn && firstTaskRun
+                    ? { runId: firstTaskRun.runId }
+                    : {}),
+                  ...(!carriedOn && (reportOnboarding || replyTo)
+                    ? {
+                        forwardedProps: {
+                          ...(reportOnboarding
+                            ? { openbotOnboarding: firstTaskRun }
+                            : {}),
+                          /*
+                           * A REPLY AIMED AT ONE TASK SAYS SO (R33): written in the dock's reply to
+                           * that task's request, so the server refuses to pass it on to, or stop, any
+                           * other task, and the Bot asks which the person meant. This message only.
+                           */
+                          ...(replyTo
+                            ? { [REPLY_TO_PROP]: { taskId: replyTo } }
+                            : {}),
+                        },
+                      }
+                    : {}),
+                },
+                askedIn,
+              ),
             ),
         );
         const ended = await Promise.race([
@@ -4818,8 +4834,9 @@ export function ChannelChat({
    * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
    * that failed on the way is already said under the transcript, by the same `fail` as any turn.
    */
-  const answerBotWait = ({ resume, forwardedProps }: InterruptRunInput) =>
-    duringTurn(async () => {
+  const answerBotWait = ({ resume, forwardedProps }: InterruptRunInput) => {
+    const askedIn = turnAsked();
+    return duringTurn(async () => {
       const target = agentRef.current;
       setRunError(null);
       turnFailure.current = null;
@@ -4848,7 +4865,11 @@ export function ChannelChat({
       try {
         await whileObserved(target, () =>
           // The versions it answers ride beside the answers, so the server takes them for those only.
-          copilotkit.runAgent({ agent: target, resume, forwardedProps }),
+          startRun(
+            copilotkit,
+            { agent: target, resume, forwardedProps },
+            askedIn,
+          ),
         );
       } finally {
         watching.unsubscribe();
@@ -4862,6 +4883,7 @@ export function ChannelChat({
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
     });
+  };
 
   useEffect(() => {
     /*
@@ -6406,11 +6428,12 @@ export function ChannelChat({
                       isReady && !restoring && !copyShown && channel.active
                     }
                     run={async (input) => {
+                      const askedIn = turnAsked();
                       setRunsInFlight((count) => count + 1);
                       try {
                         // `resume` names the wait the agent holds for the call it answers.
                         await whileObserved(agent, () =>
-                          copilotkit.runAgent({ agent, ...input }),
+                          startRun(copilotkit, { agent, ...input }, askedIn),
                         );
                       } finally {
                         setRunsInFlight((count) => count - 1);
