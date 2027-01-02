@@ -240,9 +240,7 @@ function draw() {
 test("a helper's question is in the main chat's dock and not the subthread's; the job's own Bot's question stays in the subthread's", async () => {
   const view = draw();
   const user = userEvent.setup({ document });
-  const main = within(
-    await view.findByRole("region", { name: "Main chat" }),
-  );
+  const main = within(await view.findByRole("region", { name: "Main chat" }));
   const subthread = within(
     await view.findByRole("region", { name: "Subthread" }),
   );
