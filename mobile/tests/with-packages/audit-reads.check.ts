@@ -446,7 +446,10 @@ describe("a conversation brought up to date", () => {
   test("a message the server no longer holds is answered with the newest page, in one read and no refusal", async () => {
     const held = await read();
     // m3, the newest settled message held, was deleted since.
-    conversation = [message("m4"), ...conversation.filter((each) => each.id !== "m3")];
+    conversation = [
+      message("m4"),
+      ...conversation.filter((each) => each.id !== "m3"),
+    ];
     seen.length = 0;
     const now = await read(held);
     expect(asked()).toEqual([

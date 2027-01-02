@@ -95,7 +95,8 @@ const refused = (asked: Asked[]) =>
 test("the stand-in answers as the server does: 400 for an unknown after without reportAfter, 200 not found with it", async () => {
   const asked: Asked[] = [];
   const fetchLike = standIn(asked);
-  const base = "http://localhost/api/v2/organizations/default/conversations/c_1/messages?limit=1";
+  const base =
+    "http://localhost/api/v2/organizations/default/conversations/c_1/messages?limit=1";
   expect((await fetchLike(`${base}&after=gone`)).status).toBe(400);
   const reported = await fetchLike(`${base}&after=gone&reportAfter=true`);
   expect(reported.status).toBe(200);
