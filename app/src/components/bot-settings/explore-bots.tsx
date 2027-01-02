@@ -9,7 +9,8 @@ import {
   useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
+import type { MouseEvent } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import {
@@ -53,6 +54,7 @@ import {
   useOffersMemory,
 } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { isPlainClick } from "@/lib/link-clicks";
 import { loadFailure } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { conversationTitle, matchLine } from "@/lib/search/match";
@@ -392,7 +394,6 @@ function FoundConversations({
   search: BotsConversationSearch;
 }) {
   const panel = useSidePanel();
-  const navigate = useNavigate();
   const bots = useQuery(agentListQueryOptions()).data;
   const serverQuotes =
     useQuery(deploymentCapabilitiesQueryOptions()).data
@@ -400,19 +401,21 @@ function FoundConversations({
   const { results, settled, term } = search;
   if (settled && results.data !== undefined && matches.length === 0)
     return null;
-  const open = (channel: ChannelSummary) => {
-    panel.close({ focus: false });
+  // Where a found conversation opens: at the message the words were in, where the server names it.
+  const address = (channel: ChannelSummary) => {
     const at = channel.matchedMessage?.id;
-    void navigate(
-      at
-        ? conversationAt(channel.id, at)
-        : {
-            to: opensAsGroup(channel)
-              ? "/group/$channelId"
-              : "/channel/$channelId",
-            params: { channelId: channel.id },
-          },
-    );
+    return at
+      ? conversationAt(channel.id, at)
+      : {
+          to: opensAsGroup(channel)
+            ? ("/group/$channelId" as const)
+            : ("/channel/$channelId" as const),
+          params: { channelId: channel.id },
+        };
+  };
+  // A plain press opens it here and closes the panel; a new tab or window leaves the panel as it is.
+  const leave = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (isPlainClick(event)) panel.close({ focus: false });
   };
   return (
     <section aria-label={SEARCH_GROUPS.conversations}>
@@ -450,13 +453,16 @@ function FoundConversations({
               channel,
               conversationBotNames(channel, bots),
             );
+            // A link, as every row that opens a page is: a new tab, Copy link and the rest work on it.
             return (
-              <button
+              <Link
+                {...address(channel)}
                 className="flex min-h-[42px] w-full items-center justify-start gap-3 rounded-md px-2.5 py-[11px] text-left text-13.5 text-foreground leading-[1.42] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 active:bg-accent phone:min-h-12 phone:text-15"
                 data-found-conversation={main ? "main" : "subthread"}
+                draggable={false}
                 key={channel.id}
-                onClick={() => open(channel)}
-                type="button"
+                onClick={leave}
+                preload={false}
                 {...(bot?.avatarSeed
                   ? finishAttributes(bot.avatarSeed, bot.finish)
                   : {})}
@@ -487,7 +493,7 @@ function FoundConversations({
                     {matchLine(channel, term, serverQuotes)}
                   </em>
                 </span>
-              </button>
+              </Link>
             );
           })}
           {results.hasNextPage ? (
