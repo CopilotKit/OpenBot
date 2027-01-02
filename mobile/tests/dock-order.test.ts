@@ -28,6 +28,7 @@ import {
   rowTitle,
   runChoices,
 } from "../src/dock/dock-words";
+import { clearOf, NO_EDGES, scrollEdges } from "../src/dock/scroll-edges";
 
 /** Requests as listRequests answers them for a Bot's main chat, trimmed to what the dock orders by. */
 const item = (
@@ -494,6 +495,28 @@ test("a reply begun to one version is never the reply to the next", () => {
   memory.forgetAll();
   expect(memory.replyText(v1)).toBe("");
   expect(memory.rememberedSelection("c_launch")).toBeNull();
+});
+
+// A stop-all card's list of jobs, 412 tall, in a dock giving it 236 on a 390-wide phone.
+test("a card's body fades at an edge with more beyond it, and not once it fits or is scrolled to its end", () => {
+  expect(scrollEdges({ offset: 0, viewport: 236, content: 412 })).toEqual({
+    above: false,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 90, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: true,
+  });
+  expect(scrollEdges({ offset: 176, viewport: 236, content: 412 })).toEqual({
+    above: true,
+    below: false,
+  });
+  // A card that fits, to the pixel or with a fraction of one to spare, has no fade.
+  expect(scrollEdges({ offset: 0, viewport: 120, content: 120.5 })).toEqual(
+    NO_EDGES,
+  );
+  expect(clearOf("#242426")).toBe("#24242600");
+  expect(clearOf("rgb(36, 36, 38)")).toBe("transparent");
 });
 
 test("a change in how many wait is said once, with what is selected", () => {

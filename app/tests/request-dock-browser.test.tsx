@@ -891,6 +891,76 @@ describe.skipIf(!asked)("the decision dock", () => {
     }, 120_000);
 
     /*
+     * A card's body cut short by the dock's room says so: its bottom edge fades while more lies below,
+     * its top once scrolled, and neither when it fits or is scrolled to its end (lib/edge-fades.ts).
+     */
+    for (const theme of ["light", "dark"] as const)
+      test(`a card's body cut short fades at the edge with more, and not once it fits, ${theme}, in ${engine}`, async () => {
+        const jobs = Array.from(
+          { length: 30 },
+          (_, index) => `- Job ${index + 1}: weekly report for region ${index + 1}`,
+        ).join("\n");
+        api.requests = [
+          request({
+            id: "stop-all",
+            subject: "Stop all 30 running jobs?",
+            message: `These jobs are running now:\n${jobs}`,
+            options: ["Stop all", "Keep them"],
+          }),
+        ];
+        const page = await open(engine, PHONE, theme, true);
+        await docked(page);
+        const said = dock(page).locator(".rd-said");
+        const flags = () =>
+          said.evaluate((box) => [
+            box.hasAttribute("data-more-above"),
+            box.hasAttribute("data-more-below"),
+          ]);
+        // Cut short: more below, nothing above, and the mask is drawn.
+        await expectSettled(flags).toEqual([false, true]);
+        expect(
+          await said.evaluate(
+            (box) =>
+              getComputedStyle(box).maskImage ||
+              getComputedStyle(box).getPropertyValue("-webkit-mask-image"),
+          ),
+        ).toContain("gradient");
+        await shoot(page, shots, `dock-fade-below-${engine}-${theme}-390`);
+        // Scrolled part way: more both ways.
+        await said.evaluate((box) => {
+          box.scrollTop = 40;
+        });
+        await expectSettled(flags).toEqual([true, true]);
+        // Scrolled to its end: only the top fades.
+        await said.evaluate((box) => {
+          box.scrollTop = box.scrollHeight;
+        });
+        await expectSettled(flags).toEqual([true, false]);
+        await shoot(page, shots, `dock-fade-above-${engine}-${theme}-390`);
+        await page.close();
+
+        // A card that fits is drawn as before: no flag, no mask.
+        api.requests = [
+          request({
+            id: "short",
+            subject: "Include drafts?",
+            options: ["Yes", "No"],
+          }),
+        ];
+        const fits = await open(engine, PHONE, theme, true);
+        await docked(fits);
+        const box = dock(fits).locator(".rd-said");
+        await expectSettled(() =>
+          box.evaluate((one) => [
+            one.hasAttribute("data-more-above"),
+            one.hasAttribute("data-more-below"),
+            getComputedStyle(one).maskImage || "none",
+          ]),
+        ).toEqual([false, false, "none"]);
+        await fits.close();
+      }, 120_000);
+
+    /*
      * A Bot that asks two questions in one step has both waiting together: the dock shows one at a
      * time (R45), with its counter, never one with a count of 1 while two wait.
      */
