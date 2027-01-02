@@ -1,4 +1,3 @@
-import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
   MutationObserver,
@@ -22,16 +21,13 @@ import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { setConversationSkip } from "@/lib/approvals";
 import { factsFor } from "@/lib/copilot/bot-offer";
-import { buildFirstRun, holdFirstRunAnswer } from "@/lib/copilot/first-run";
+import { holdFirstRunAnswer } from "@/lib/copilot/first-run";
 import {
-  type FirstRunSource,
-  useFirstRunSource,
-} from "@/lib/copilot/first-run-source";
-import { firstRunBody } from "@/lib/copilot/run-parts";
-import {
-  type DeploymentCapabilities,
-  deploymentKeys,
-} from "@/lib/deployment/queries";
+  firstRunGoesWithCreate,
+  firstRunToSend,
+  pickSays,
+} from "@/lib/copilot/first-run-send";
+import { useFirstRunSource } from "@/lib/copilot/first-run-source";
 import {
   createGroupMutationOptions,
   createSharedConversationMutationOptions,
@@ -42,7 +38,6 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import type { FirstTaskRun } from "@/lib/onboarding/first-task";
-import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { organizationSignal } from "@/lib/organizations/current";
 import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
@@ -379,9 +374,21 @@ function handOnWhatWasTyped(
  * conversation, with the message in it, for everybody when the first send's answer was lost on the way
  * back.
  */
-/** Whether a pick asks for a model or an effort of its own. */
-function pickSays(pick: ConversationModelInput | null | undefined): boolean {
-  return pick != null && (pick.model !== null || pick.effort !== null);
+/** Whether two picks ask for the same thing: null, or both halves null, is the default. */
+function samePick(
+  a: ConversationModelInput | null,
+  b: ConversationModelInput | null,
+): boolean {
+  const said = (pick: ConversationModelInput | null) =>
+    pickSays(pick)
+      ? JSON.stringify([
+          pick.model,
+          pick.effort,
+          pick.pinModel ?? false,
+          pick.connection ?? null,
+        ])
+      : "default";
+  return said(a) === said(b);
 }
 
 /**
@@ -454,44 +461,6 @@ export function useStartChannel(
   );
   const source = useFirstRunSource();
 
-  /** A new conversation's first run, built as its screen would send it, and the form it is sent in. */
-  const firstRunFor = async (
-    from: () => FirstRunSource,
-    botId: string,
-    message: Message,
-    firstTaskRun?: FirstTaskRun,
-  ) => {
-    const built = await buildFirstRun({
-      ...from(),
-      queries: queryClient,
-      botId,
-      message,
-    });
-    /*
-     * Onboarding's first task goes as the screen's own run marks it (`deliver`): its id, and, where
-     * the person shares onboarding data, the marker the server joins the run to the onboarding
-     * attempt by. Without them the run the server starts here is never joined.
-     */
-    const run = firstTaskRun
-      ? {
-          ...built,
-          runId: firstTaskRun.runId,
-          ...((await sharesOnboardingData())
-            ? {
-                forwardedProps: {
-                  ...built.forwardedProps,
-                  openbotOnboarding: firstTaskRun,
-                },
-              }
-            : {}),
-        }
-      : built;
-    const { body, carried } = await firstRunBody(run, queryClient);
-    // The server sets the thread: the conversation's, made in the same request.
-    const { threadId: _setByTheServer, ...sendable } = body;
-    return { run, body: sendable, carried };
-  };
-
   const start = (
     agentId: string,
     text: string,
@@ -507,9 +476,10 @@ export function useStartChannel(
     /*
      * THE FIRST RUN GOES WITH THE REQUEST THAT MAKES THE CONVERSATION, where the server takes it
      * (`lib/copilot/first-run.ts`): built here, started by the server as it makes the conversation,
-     * and answered to the screen's own first run. Not with a model pick or a choice about
-     * approvals to save, or files to upload, first, which the run must not leave without: those start
-     * as before.
+     * and answered to the screen's own first run. A model picked first goes with it too (`model`),
+     * saved by the server before the run starts, where it says `firstRunWithPicks`
+     * (`first-run-send.ts`). Not with a choice about approvals to save, or files to upload, first,
+     * which the run must not leave without: those start as before.
      *
      * ONLY WHERE THE SCREEN JOINS RUNS THROUGH THE THREAD'S GATEWAY (Intelligence mode). Where the
      * runtime streams each run on its own request (`sse`, OpenBot run on this computer), the server
@@ -518,15 +488,14 @@ export function useStartChannel(
      * the message sat with nothing under it until the reply was read back (self-contained preview,
      * 21 Dec 2026). There the screen posts its own run and streams it, "Thinking" under it.
      */
-    const withRun =
-      source !== null &&
-      source().copilotkit.runtimeMode === "intelligence" &&
-      queryClient.getQueryData<DeploymentCapabilities>(
-        deploymentKeys.capabilities(),
-      )?.firstRunInCreate === true &&
-      files.length === 0 &&
-      skipApprovals === null &&
-      !pickSays(pick);
+    const withRun = firstRunGoesWithCreate(source, queryClient, {
+      create: "conversation",
+      pick,
+      files: files.length,
+      skipApprovals,
+    });
+    /** The pick went with the create, and the run the server started with it came back. */
+    let pickSaved = false;
     /** The first message's id, once its run started with the conversation. */
     let firstId: string | undefined;
     /** The first run went, with an earlier try, without a model or approvals picked since. */
@@ -558,26 +527,37 @@ export function useStartChannel(
          * since is saved on the conversation once it is there (`startWithModel`), and said where the
          * first run went without it. A run that can't be built goes as before: the screen sends its own.
          */
-        const { first } = await attempt.body(async () => ({
-          first:
+        const { first, model } = await attempt.body(async () => {
+          const built =
             withRun && source
-              ? await firstRunFor(
+              ? await firstRunToSend(
                   source,
+                  queryClient,
                   agentId,
                   seedMessage(text, id),
                   firstTaskRun,
                 ).catch(() => undefined)
-              : undefined,
-        }));
+              : undefined;
+          // The pick rides only with the run: saved by the server before it starts.
+          return {
+            first: built,
+            model: built && pickSays(pick) ? pick : undefined,
+          };
+        });
         // A model or approvals picked since the first try, whose run went without them: saved for the
         // conversation as it opens, and said.
-        if (first && !withRun && (pickSays(pick) || skipApprovals !== null))
+        if (
+          first &&
+          (skipApprovals !== null ||
+            (pickSays(pick) && !samePick(model ?? null, pick)))
+        )
           ranWithoutPicks = true;
         signal.throwIfAborted();
         const { firstRun, ...channel } = await createChannel
           .mutateAsync({
             agentIds: [agentId],
             ...(first ? { run: first.body } : {}),
+            ...(first && model ? { model } : {}),
             key: attempt.key,
           })
           .catch((error: unknown) => {
@@ -592,6 +572,8 @@ export function useStartChannel(
             carried: first.carried,
           });
           firstId = id;
+          // A run started only once the pick it went with was saved (`pickThenFirstRun` on the server).
+          pickSaved = model !== undefined && samePick(model, pick ?? null);
         }
         threadId = channel.threadId;
         return channel;
@@ -603,7 +585,9 @@ export function useStartChannel(
               signal.throwIfAborted();
               return setConversationSkip(threadId, skipApprovals);
             },
-      save: (channelId, model) => {
+      save: async (channelId, model) => {
+        // Saved by the server with the conversation, before its run: nothing to save again.
+        if (pickSaved) return;
         signal.throwIfAborted();
         return saveConversationModel(channelId, model);
       },

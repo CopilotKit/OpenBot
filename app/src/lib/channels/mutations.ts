@@ -23,7 +23,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
-import { modelKeys } from "@/lib/models/queries";
+import { type ConversationModelInput, modelKeys } from "@/lib/models/queries";
 import { organizationSignal } from "@/lib/organizations/current";
 import { askedIn } from "@/lib/request-lanes";
 import { settingsKeys } from "@/lib/settings/queries";
@@ -57,6 +57,8 @@ export function createChannelMutationOptions(
         | {
             agentIds: string[];
             run?: CreateConversationRequestRun;
+            /** The pick made before the conversation existed, saved by the server before `run`. */
+            model?: ConversationModelInput;
             /**
              * The write's own key, where a try again must get the conversation the first try made
              * (a first message's, `startTry`); else one for this press.
@@ -65,13 +67,22 @@ export function createChannelMutationOptions(
           },
     ): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
       // With its first run, when the start flow built one to go with it (`lib/copilot/first-run.ts`).
-      const { agentIds, run, key } = Array.isArray(variables)
-        ? { agentIds: variables, run: undefined, key: undefined }
+      const { agentIds, run, model, key } = Array.isArray(variables)
+        ? {
+            agentIds: variables,
+            run: undefined,
+            model: undefined,
+            key: undefined,
+          }
         : variables;
       signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
-        { botIds: agentIds, ...(run ? { run } : {}) },
+        {
+          botIds: agentIds,
+          ...(run ? { run } : {}),
+          ...(model ? { model } : {}),
+        },
         key ? { "Idempotency-Key": key } : once(),
         { signal, fallback: "Couldn't start a conversation." },
       );

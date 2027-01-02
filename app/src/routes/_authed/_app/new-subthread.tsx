@@ -49,8 +49,12 @@ import { keepHomeList } from "@/components/redesign-shell/shell-state";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { takesNoModelChoice } from "@/lib/bot-agents/queries";
+import {
+  takesNoModelChoice,
+  useBotModelTaking,
+} from "@/lib/bot-agents/queries";
 import { mentionLabel, messagePrompt } from "@/lib/channels/message-box-words";
+import { useFirstRunSource } from "@/lib/copilot/first-run-source";
 import {
   deploymentCapabilitiesQueryOptions,
   redesignQueryOptions,
@@ -155,6 +159,12 @@ function NewSubthread() {
    */
   const startKey = useRef(newId());
   const messageId = useRef(newId());
+  /** A call made the subthread under `startKey` before the first send. */
+  const madeForCall = useRef(false);
+  // What the first run is built from, to go with the subthread (`sendNewSubthread`).
+  const firstRunSource = useFirstRunSource();
+  // Whether the Bot takes a pick, read as the picker reads it, so a send waits only while it's unknown.
+  const modelTaking = useBotModelTaking(bot);
   // The draft's Files and links, open in the side panel while it shows this draft's.
   const filesOffered = useOffersConversationFiles();
   const draftFiles = `draft:${startKey.current}`;
@@ -191,6 +201,8 @@ function NewSubthread() {
     setError(null);
     const press = starting();
     try {
+      // Made without a run under the draft's key: a send after it finds it, and sends its own run.
+      madeForCall.current = true;
       const subthread = await startNewSubthread(
         queryClient,
         {
@@ -240,12 +252,17 @@ function NewSubthread() {
     /** The subthread whose own screen sends this message, once it is made. */
     let opened: string | undefined;
     try {
+      /*
+       * Only what isn't known yet is waited for: the list the pick reads against where it isn't read
+       * (`atSend`), and whether the Bot takes a pick where its answer isn't here (`modelTaking`).
+       */
       const model = await draftModel.atSend({ botId: bot.id });
       signal.throwIfAborted();
-      const pick =
-        model && !(await takesNoModelChoice(queryClient, bot))
-          ? model.request
-          : null;
+      const takesPick =
+        modelTaking === "pending"
+          ? !(await takesNoModelChoice(queryClient, bot))
+          : modelTaking === "pick";
+      const pick = model && takesPick ? model.request : null;
       signal.throwIfAborted();
       const tags = sendScope(
         { kind: "main", lead: bot.id },
@@ -289,6 +306,15 @@ function NewSubthread() {
             attachments: draft.attachments,
             pick,
             skipApprovals: skipApprovals.choice,
+            // Its run goes with the subthread, unless a call already made it without one.
+            ...(firstRunSource && !madeForCall.current
+              ? {
+                  firstRun: {
+                    messageId: messageId.current,
+                    source: firstRunSource,
+                  },
+                }
+              : {}),
           },
           signal,
         );

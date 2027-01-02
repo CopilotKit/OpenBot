@@ -12,7 +12,11 @@ import {
   openMainConversation,
   takeOverConversation,
 } from "@/lib/api/generated/conversations/conversations";
-import type { ConversationDriverChange } from "@/lib/api/generated/model";
+import type {
+  ConversationDriverChange,
+  CreateSubthreadRequestRun,
+  FirstRunStart,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type AgentChannel,
@@ -24,6 +28,7 @@ import { refreshConversations } from "@/lib/channels/roster-head";
 import { ClientError } from "@/lib/client";
 import { groupKeys } from "@/lib/groups";
 import { inBackground } from "@/lib/in-background";
+import type { ConversationModelInput } from "@/lib/models/queries";
 import { organizationSignal } from "@/lib/organizations/current";
 import { taskKeys } from "@/lib/tasks/queries";
 import { HAND_BACK_NOTE_MAX } from "./driver";
@@ -85,6 +90,8 @@ export function createSubthreadMutationOptions(
       botIds,
       title,
       key,
+      run,
+      model,
     }: {
       mainId: string;
       /** Bots besides the main chat's own, tagged in the first message. */
@@ -95,22 +102,29 @@ export function createSubthreadMutationOptions(
        * draft's first send, `sendNewSubthread`); else one for this press.
        */
       key?: string;
-    }): Promise<AgentChannel> => {
+      /** Its first run, started by the server as it makes it (`lib/copilot/first-run-send.ts`). */
+      run?: CreateSubthreadRequestRun;
+      /** The pick made in the draft, saved by the server before `run`. */
+      model?: ConversationModelInput;
+    }): Promise<AgentChannel & { firstRun?: FirstRunStart }> => {
       signal.throwIfAborted();
-      const { conversation } = await createSubthread(
+      const made = await createSubthread(
         organizationId(),
         mainId,
         key ? { "Idempotency-Key": key } : once(),
         {
           ...(botIds?.length ? { botIds: [...botIds] } : {}),
           ...(title ? { title } : {}),
+          ...(run ? { run } : {}),
+          ...(model ? { model } : {}),
         },
         { signal, fallback: "Couldn't start a subthread." },
       );
       signal.throwIfAborted();
-      return channelOf(conversation);
+      const channel = channelOf(made.conversation);
+      return made.run ? { ...channel, firstRun: made.run } : channel;
     },
-    onSuccess: (channel, { mainId }) => {
+    onSuccess: ({ firstRun: _heldForItsScreen, ...channel }, { mainId }) => {
       if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(

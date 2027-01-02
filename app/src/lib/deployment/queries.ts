@@ -29,7 +29,6 @@ import {
 } from "@/lib/channels/attachments";
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
-import { connectionLost } from "@/lib/desktop/connection-lost";
 import {
   DesignUnknownError,
   designAnswered,
@@ -39,6 +38,7 @@ import {
   rememberDesign,
   rememberedDesign,
 } from "@/lib/deployment/remembered-design";
+import { connectionLost } from "@/lib/desktop/connection-lost";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -274,6 +274,13 @@ export type DeploymentCapabilities = {
    * False from a server that doesn't say, which refuses `run`: the screen posts the first run itself.
    */
   firstRunInCreate?: boolean;
+  /**
+   * Whether createSubthread takes its first run too, and both creates take the pick made before the
+   * conversation existed (`model`), saved before that run starts (`lib/copilot/first-run-send.ts`).
+   * False from a server that doesn't say, which refuses either: the pick is saved, and the screen
+   * posts the run, as before.
+   */
+  firstRunWithPicks?: boolean;
   /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
@@ -1535,6 +1542,8 @@ export function deploymentCapabilitiesQueryOptions() {
           body.runPartsByReference === true &&
           body.runHistoryByReference === true,
         firstRunInCreate: body.firstRunInCreate === true,
+        firstRunWithPicks:
+          body.firstRunInCreate === true && body.firstRunWithPicks === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowsComputerSelfService: body.windowsComputerSelfService === true,
         windowConnections: body.windowConnections === true,
