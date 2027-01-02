@@ -490,6 +490,7 @@ export function ConversationOptions({
         }
         onOpenChange={setDeleting}
         open={deleting}
+        subthread
         title={title}
       />
     </>

@@ -211,8 +211,10 @@ people are in, deleting takes only you out, as leaving does: everyone else keeps
 said in it, and is told you left.
 
 Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
-right-click on the row), and only on a subthread you own. In a shared conversation you own, **Delete**
-takes it off your list only: everyone else keeps it. One someone else owns has **Leave
+right-click on the row), and only on a subthread you own. You can also open the subthread and choose
+**Delete subthread** from **...** at the top. Both ask the same question. On a phone, the confirmation
+opens at the bottom of the screen. Choose **Cancel** to keep it. In a shared conversation you own,
+**Delete** takes it off your list only. Everyone else keeps it. One someone else owns has **Leave
 conversation** and no Delete. See [Leave or delete a shared
 conversation](#leave-or-delete-a-shared-conversation).
 

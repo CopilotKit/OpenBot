@@ -251,6 +251,14 @@ test("a subthread's options lead back to its Bot, and offer Move to… and Delet
   expect(
     within(menu).getByRole("menuitem", { name: "Back to Ledger" }),
   ).toBeTruthy();
+  fireEvent.click(
+    within(menu).getByRole("menuitem", { name: "Delete subthread" }),
+  );
+  const question = await view.findByRole("dialog", {
+    name: "Delete subthread?",
+  });
+  fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
 });
 
 for (const [why, more] of [
