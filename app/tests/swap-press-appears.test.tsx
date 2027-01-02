@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import { DriverBar } from "@/components/main-chat/driver-bar";
 import { Button } from "@/components/ui/button";
-import { useSwapPress } from "@/lib/swap-press";
+import { PANEL_SPOT, SEND_SPOT, useSwapPress } from "@/lib/swap-press";
 
 /*
  * WHAT APPEARS UNDER A PRESS WAITS OUT THE REST OF THE DOUBLE CLICK (lib/swap-press.ts). Seen in
@@ -62,9 +62,9 @@ function paint(at: number) {
   }
 }
 
-/** Send, as the box draws it: a click of it is a press of the rule (`pressed`), then the box goes. */
+/** Send, as the box draws it (composer.tsx): a click of it is a press of the send spot (`pressed`). */
 function SendBox({ onSend }: { onSend: () => void }) {
-  const gate = useSwapPress("send");
+  const gate = useSwapPress("send", { place: SEND_SPOT });
   return (
     <Button
       aria-label="Send message"
@@ -79,17 +79,30 @@ function SendBox({ onSend }: { onSend: () => void }) {
   );
 }
 
-/** Stop, in a box drawn afresh: its own gate, never the one Send was pressed in. */
+/** Stop, in a box drawn afresh in the send spot: its own gate, never the one Send was pressed in. */
 function StopBox({ onStop }: { onStop: () => void }) {
-  const gate = useSwapPress("stop");
+  return <Swap label="Stop the Bot" onPress={onStop} place={SEND_SPOT} />;
+}
+
+/** A control on the rule, in `place` or (absent) a place of its own. */
+function Swap({
+  label,
+  onPress,
+  place,
+}: {
+  label: string;
+  onPress: () => void;
+  place?: string;
+}) {
+  const gate = useSwapPress(label, { place });
   return (
     <Button
-      aria-label="Stop the Bot"
+      aria-label={label}
       {...gate.button}
-      onClick={() => gate.press(onStop)}
+      onClick={() => gate.press(onPress)}
       type="button"
     >
-      Stop
+      {label}
     </Button>
   );
 }
@@ -248,4 +261,102 @@ test("the driver bar in the box's place after Send: Take over and Stop wait out 
   fireEvent.click(stopOf(view.container, "Stop Sam"));
   await act(async () => {});
   expect(onStop).toHaveBeenCalledTimes(1);
+});
+
+test("the Computer panel's spot: after Hand back, Take control and the Stop drawn beside it wait out the second", async () => {
+  clock = 500_000;
+  const onTake = jest.fn();
+  const onStop = jest.fn();
+  function Panel() {
+    const [holding, setHolding] = useState(true);
+    const primary = useSwapPress(holding ? "release" : "take", {
+      place: PANEL_SPOT,
+    });
+    return (
+      <>
+        <Button
+          aria-label={holding ? "Hand back" : "Take control"}
+          {...primary.button}
+          onClick={() =>
+            primary.press(holding ? () => setHolding(false) : onTake)
+          }
+          type="button"
+        >
+          {holding ? "Hand back" : "Take control"}
+        </Button>
+        {holding ? null : (
+          <Swap label="Stop the Bot" onPress={onStop} place={PANEL_SPOT} />
+        )}
+      </>
+    );
+  }
+  const view = render(<Panel />);
+  paint(500_016);
+  fireEvent.click(stopOf(view.container, "Hand back"));
+  // The answer: Take control, and Stop beside it, drawn at once; the frame that shows them paints 40 ms later.
+  await act(async () => {});
+  const painted = clock + 40;
+  paint(painted);
+
+  // at once: both read as not ready the moment they show.
+  expect(
+    ["Take control", "Stop the Bot"].map((name) =>
+      stopOf(view.container, name).getAttribute("aria-disabled"),
+    ),
+  ).toEqual(["true", "true"]);
+  clock = painted + 999;
+  view.rerender(<Panel />);
+  fireEvent.click(stopOf(view.container, "Take control"));
+  fireEvent.click(stopOf(view.container, "Stop the Bot"));
+  await act(async () => {});
+  expect([onTake.mock.calls.length, onStop.mock.calls.length]).toEqual([0, 0]);
+
+  clock = painted + 1_001;
+  view.rerender(<Panel />);
+  fireEvent.click(stopOf(view.container, "Take control"));
+  await act(async () => {});
+  expect(onTake).toHaveBeenCalledTimes(1);
+});
+
+test("a control elsewhere, drawn or turned right after Send, takes a press at once: only the send spot waits", async () => {
+  clock = 400_000;
+  const onPause = jest.fn();
+  const onHandBack = jest.fn();
+  // The side panel's Pause, drawn with the subthread's screen; the computer's wheel, in its own place, turning as well.
+  const elsewhere = (wheel: string) => (
+    <>
+      <Swap label="Pause computer" onPress={onPause} />
+      <Swap label={wheel} onPress={onHandBack} place="computer-wheel" />
+    </>
+  );
+  const view = render(
+    <>
+      <NewSubthread opened={() => <StopBox onStop={() => {}} />} sent={false} />
+      {elsewhere("Take control")}
+    </>,
+  );
+  paint(400_016);
+  fireEvent.click(stopOf(view.container, "Send message"));
+  clock = 400_450;
+  view.rerender(
+    <>
+      <NewSubthread opened={() => <StopBox onStop={() => {}} />} sent />
+      {elsewhere("Hand back")}
+      <Swap label="Open the menu" onPress={onPause} place="side-panel" />
+    </>,
+  );
+  paint(400_470);
+
+  // at once: the send spot's Stop waits; nothing outside it does.
+  expect(
+    ["Stop the Bot", "Pause computer", "Hand back", "Open the menu"].map(
+      (name) => stopOf(view.container, name).getAttribute("aria-disabled"),
+    ),
+  ).toEqual(["true", null, null, null]);
+  fireEvent.click(stopOf(view.container, "Pause computer"));
+  fireEvent.click(stopOf(view.container, "Hand back"));
+  await act(async () => {});
+  expect([onPause.mock.calls.length, onHandBack.mock.calls.length]).toEqual([
+    1, 1,
+  ]);
 });

@@ -13,7 +13,9 @@ import {
 import { useEffect, useMemo, useReducer, useRef } from "react";
 import { keptByThePage } from "@/lib/page-memory";
 
-// The last press is the page's: a page just loaded has none (lib/page-memory.ts).
+export { PANEL_SPOT, SEND_SPOT } from "@openbot/shared/swap-press";
+
+// The last press in each place is the page's: a page just loaded has none (lib/page-memory.ts).
 keptByThePage(swapPressForgotten);
 
 /**
@@ -26,8 +28,9 @@ keptByThePage(swapPressForgotten);
  * second. `pending` is a press going elsewhere that this control waits on too (the computer's one
  * wheel, pressed from the panel, a card or the full-size view). A press that goes some other way (a
  * form's submit button) is told to the gate with `pressed`. Either way the control is busy: disabled,
- * yet still holding focus, and `aria-busy`. A control drawn, or turned, within a second of a press of
- * any control on the rule appeared under that press, and ignores a press for a second too.
+ * yet still holding focus, and `aria-busy`. Controls that take turns in one place name it (`place`):
+ * one drawn, or turned, within a second of a press there appeared under that press, and ignores a
+ * press for a second too. A control elsewhere is not touched by it.
  *
  * Spread `button` on the Button. `disabled` there is the control's own reason to be off (nothing to
  * take, someone else holds it), drawn as any disabled button is; busy and settling keep the button's
@@ -57,14 +60,16 @@ export function useSwapPress(
     disabled?: boolean;
     /** When a press made elsewhere last turned what this control stands for (the wheel's `turnedAt`). */
     turnedAt?: number | null;
+    /** The place it takes turns in with other controls (`SEND_SPOT`); absent, it has its own. */
+    place?: string;
   } = {},
 ): SwapPress {
   const now = Date.now();
   /*
-   * A control drawn for the first time within a second of a press of any control on the rule appeared
-   * under that press (Stop the Bot in the box a new subthread's screen draws after Send), so it settles.
+   * A control drawn for the first time within a second of a press in its place appeared under that
+   * press (Stop the Bot in the box a new subthread's screen draws after Send), so it settles.
    */
-  const gate = useRef<SwapGate>(swapGate(action, now));
+  const gate = useRef<SwapGate>(swapGate(action, now, options.place ?? null));
   // A press going elsewhere when last drawn: what it turned the control into settles too.
   const pendingBefore = useRef(false);
   /*

@@ -18,9 +18,10 @@ import {
  *
  * `action` names what the control does now. A tap made through `press` is going until what it runs
  * settles, and once it has turned the control into another action, that action ignores a tap for a
- * second. `pending` is a tap going elsewhere that this control waits on too. A control drawn, or
- * turned, within a second of a tap of any control on the rule appeared under that tap, and ignores a
- * tap for a second too. `inert` is when the control ignores a tap; `busy` is while a tap is going.
+ * second. `pending` is a tap going elsewhere that this control waits on too. Controls that take
+ * turns in one place name it (`place`, `SEND_SPOT`): one drawn, or turned, within a second of a tap
+ * there appeared under that tap, and ignores a tap for a second too. `inert` is when the control
+ * ignores a tap; `busy` is while a tap is going.
  */
 export type SwapPress = {
   busy: boolean;
@@ -28,18 +29,21 @@ export type SwapPress = {
   press: (act: () => unknown) => void;
 };
 
+export { SEND_SPOT } from "./shared-copy/swap-press";
+
 export function useSwapPress(
   action: string | undefined,
   options: {
     pending?: boolean;
     disabled?: boolean;
+    place?: string;
     /** When a tap made elsewhere last turned what this control stands for (Stop beside Take control). */
     turnedAt?: number | null;
   } = {},
 ): SwapPress {
   const now = Date.now();
-  // Drawn for the first time within a second of a tap of any control on the rule: it appeared under that tap.
-  const gate = useRef<SwapGate>(swapGate(action, now));
+  // Drawn for the first time within a second of a tap in its place: it appeared under that tap.
+  const gate = useRef<SwapGate>(swapGate(action, now, options.place ?? null));
   // A tap going elsewhere when last drawn: what it turned the control into settles too.
   const pendingBefore = useRef(false);
   // Settled as it is drawn, so the tap that lands next reads it. The same action again changes nothing.

@@ -3,7 +3,7 @@ import { BotOrb } from "../components/bot-orb";
 import { cn } from "../components/cn";
 import { Text } from "../components/text";
 import { CHECKS_SAID } from "../coordinator";
-import { useSwapPress } from "../swap-press";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { reviewLabel, type Waiting } from "./driver";
 import type { ChatPaint } from "./paint";
 
@@ -45,7 +45,7 @@ export function DriverBar({
   onReview?: () => void;
 }) {
   // The bar takes the box's place once the Bot starts on what was sent: Take over appears under that tap, and settles.
-  const takeOver = useSwapPress("take-over", { pending });
+  const takeOver = useSwapPress("take-over", { pending, place: SEND_SPOT });
   const review = onReview ? reviewLabel(waiting) : null;
   const asksUser = waiting.kind !== "none";
   const whole = computerStep && !asksUser;

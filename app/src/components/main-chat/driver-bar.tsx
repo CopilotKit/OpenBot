@@ -7,7 +7,7 @@ import {
   MessageBoxStop,
 } from "@/components/message-box/message-box";
 import { reviewLabel, type Waiting } from "@/lib/main-chat/driver";
-import { useSwapPress } from "@/lib/swap-press";
+import { SEND_SPOT, useSwapPress } from "@/lib/swap-press";
 import { cn } from "@/lib/utils";
 import {
   DRIVER_INFO_NARROW_TYPE,
@@ -72,9 +72,10 @@ export function DriverBar({
    * The bar takes the box's place once the Bot starts on what was sent, so Take over and Stop appear
    * under the press of Send: each settles for the rest of that double click (lib/swap-press.ts).
    */
-  const takeOver = useSwapPress("take-over", { pending });
+  const takeOver = useSwapPress("take-over", { pending, place: SEND_SPOT });
   const stopGate = useSwapPress(stop ? "stop" : undefined, {
     disabled: stop?.pending,
+    place: SEND_SPOT,
   });
   const review = onReview && !computerStep ? reviewLabel(waiting) : null;
   const question = waiting.kind === "question";

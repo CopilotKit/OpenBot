@@ -353,7 +353,11 @@ function open(which: Case) {
  * (shared/swap-press.ts), as it does for a person.
  */
 function ready(button: HTMLElement): HTMLElement {
-  expect(button.getAttribute("aria-disabled")).toBeNull();
+  // As ./stop-when-ready.ts reads it, inside the lookup that finds the control.
+  expect({
+    disabled: button.hasAttribute("disabled"),
+    ariaDisabled: button.getAttribute("aria-disabled") === "true",
+  }).toEqual({ disabled: false, ariaDisabled: false });
   return button;
 }
 

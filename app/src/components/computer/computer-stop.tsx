@@ -29,7 +29,12 @@ export type ComputerStop = {
 export function useComputerStop(
   botId: string,
   covers: boolean,
-  wheel: { pending?: boolean; turnedAt?: number | null },
+  wheel: {
+    pending?: boolean;
+    turnedAt?: number | null;
+    /** The place it takes turns in with the wheel's button, where that button names one (`PANEL_SPOT`). */
+    place?: string;
+  },
 ): ComputerStop {
   const chat = useSidePanelIfAny()?.current?.chat ?? null;
   const live = useLiveStop(botId, chat);
@@ -38,6 +43,7 @@ export function useComputerStop(
   const gate = useSwapPress(stop ? "stop" : undefined, {
     pending: wheel.pending === true,
     turnedAt: wheel.turnedAt ?? null,
+    ...(wheel.place ? { place: wheel.place } : {}),
   });
   return {
     shown: stop !== null,
