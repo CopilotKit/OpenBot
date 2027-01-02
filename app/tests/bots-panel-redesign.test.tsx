@@ -31,6 +31,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { closeBotMaker } from "@/lib/bot-maker";
 import { queryClient } from "@/query-client";
 import { answerBotsList, sentRequest } from "./bots-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -122,9 +123,11 @@ function serving() {
 /**
  * The new design's frame as RedesignFrame draws it (the side panel, New Bot and the Bots addresses
  * opening here), Home with its Workspace button, and the routes the Bots pages' addresses take, as their route
- * files draw them in the new design.
+ * files draw them in the new design. The panel views the frame warms have loaded first, as on a
+ * person's page, since an address can open a panel as the frame draws (./panel-views.ts).
  */
-function draw(at: string) {
+async function draw(at: string) {
+  await panelViewsLoaded();
   const root = createRootRoute({
     component: () => (
       <ShellProvider>
@@ -210,7 +213,7 @@ function draw(at: string) {
 test("Home's Workspace button opens Workspace, and its Explore Bots row opens Explore Bots in the panel", async () => {
   serving();
   const user = userEvent.setup({ document });
-  const { view, router } = draw("/");
+  const { view, router } = await draw("/");
   await view.findByRole("heading", { name: "Home" });
 
   await user.click(await view.findByRole("button", { name: "Workspace" }));
@@ -252,7 +255,7 @@ test("Home's Workspace button opens Workspace, and its Explore Bots row opens Ex
 test("a link inside the app to the Bots page opens Explore Bots over the screen the person is on", async () => {
   serving();
   const user = userEvent.setup({ document });
-  const { view, router, history } = draw("/inbox");
+  const { view, router, history } = await draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
 
   await user.click(view.getByRole("link", { name: "See every Bot" }));
@@ -287,7 +290,7 @@ test("a link inside the app to the Bots page opens Explore Bots over the screen 
 test("a link to the Templates page opens New Bot on Browse templates, with what was searched", async () => {
   serving();
   const user = userEvent.setup({ document });
-  const { view, router } = draw("/inbox");
+  const { view, router } = await draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
 
   await user.click(view.getByRole("link", { name: "Templates for status" }));
@@ -299,7 +302,7 @@ test("a link to the Templates page opens New Bot on Browse templates, with what 
 
 test("the Bots page's address opened from outside opens Home with Explore Bots over it", async () => {
   serving();
-  const { view, router } = draw("/bots");
+  const { view, router } = await draw("/bots");
 
   const explore = await view.findByRole("complementary", {
     name: "Explore Bots",

@@ -1,7 +1,10 @@
 import {
+  ANSWER_NOT_SENT,
   NOT_SENT,
+  openBotAnswered,
   saysServerSentence,
   UNREACHED_NOT_SENT,
+  type Unsendable,
   unsentSentence,
 } from "@openbot/shared/unsent-words";
 import { CANT_SEND_HERE, sendRefused } from "@/lib/channels/send-refused";
@@ -94,46 +97,77 @@ export function unsentSaid(
   if (error instanceof Error && isHeld(error))
     return { ending: error, sendsAgain: true };
   // Never a status, nor a fallback of the caller's, nor a page or a proxy's words in OpenBot's place.
-  const reached = !(error instanceof NoAnswerError);
+  const reached = reachedBy(error);
   return {
-    ending: {
-      message: unsentSentence(
-        error instanceof ClientError
-          ? {
-              reached,
-              status: error.status,
-              ...(error.said ? { said: error.said } : {}),
-            }
-          : { reached },
-        pageSurface(),
-      ),
-    },
+    ending: { message: saidByTheRule(error, "message") },
     sendsAgain: true,
     ...(reached ? {} : { unreached: true as const }),
   };
 }
 
+/**
+ * Whether OpenBot itself answered: not a request nothing answered, nor one only a gateway in front of
+ * OpenBot answered, with a page or a bare status (`openBotAnswered`, shared with the phone and read
+ * the same way by a Bot's run, stopped-turn.ts).
+ */
+function reachedBy(error: unknown): boolean {
+  if (error instanceof NoAnswerError) return false;
+  if (error instanceof ClientError)
+    return openBotAnswered(error.status, error.body ?? null);
+  return true;
+}
+
+/** The shared rule's sentence for a failure OpenBot answered, or that nothing answered. */
+function saidByTheRule(error: unknown, what: Unsendable): string {
+  const reached = reachedBy(error);
+  return unsentSentence(
+    error instanceof ClientError
+      ? {
+          reached,
+          status: error.status,
+          ...(error.said ? { said: error.said } : {}),
+        }
+      : { reached },
+    pageSurface(),
+    what,
+  );
+}
+
 /** Said under a request's answer (an approval, a choice, a file, a reply) that wasn't taken. */
-export const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
+export { ANSWER_NOT_SENT };
 
 /**
  * AN ANSWER TO A BOT'S REQUEST OR QUESTION THAT FAILED (approve or deny, a choice, a file, a reply
  * typed in the dock, a group, the Inbox, a Bot's waiting requests, a task), drawn as a line under it: by the same status rule as every send (`saysServerSentence`). A hold
  * keeps its refusal, drawn calmly with its wait; a refusal the server wrote a sentence for says it;
- * anything else, OpenBot failing itself or nothing answering, says {@link ANSWER_NOT_SENT}, never
- * the error's own text. A failure that never was OpenBot's answer keeps its own words.
+ * OpenBot failing itself says {@link ANSWER_NOT_SENT}, and nothing answering says the connection, as
+ * a message's send does (shared/unsent-words.ts), never the error's own text. A failure that never
+ * was OpenBot's answer keeps its own words.
  *
- * FOUND ON STAGING, by the same cause as Home's: each request's card drew
+ * SEEN IN REAL USE, by the same cause as Home's: each request's card drew
  * `failureSaid(answer.error)`, so a 500 said the server's own words.
  */
 export function answerLine(error: Failure): Failure {
   if (error instanceof Error && isHeld(error)) return error;
-  if (error instanceof ClientError)
-    return error.said?.trim() && saysServerSentence(error.status)
-      ? { message: error.said.trim() }
-      : { message: ANSWER_NOT_SENT };
-  if (error instanceof NoAnswerError) return { message: ANSWER_NOT_SENT };
+  if (error instanceof ClientError || error instanceof NoAnswerError)
+    return { message: saidByTheRule(error, "answer") };
   return error;
+}
+
+/**
+ * The sentence OpenBot wrote for the person with a refusal, when the rule says it is theirs to read
+ * (`saysServerSentence`): a refusal of the request, or one for now. Undefined otherwise. A screen
+ * that draws a refusal of its own (an answer to a request that was answered or changed elsewhere)
+ * says this in place of its own words, as every send does.
+ *
+ * SEEN IN REAL USE: an answer in the dock refused 409 with OpenBot's "This question was already
+ * answered somewhere else." said the dock's own "This request was answered or closed. Your reply
+ * wasn't sent.", and named the answer a reply where a failed one said answer.
+ */
+export function serverSentence(error: unknown): string | undefined {
+  if (!(error instanceof ClientError)) return undefined;
+  const said = error.said?.trim();
+  return said && saysServerSentence(error.status) ? said : undefined;
 }
 
 /**

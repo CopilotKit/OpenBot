@@ -693,7 +693,9 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     "../src/api/generated/conversations/conversations"
   );
   const { unsentSaid } = await import("../src/unsent");
-  const { NOT_SENT } = await import("../src/shared-copy/unsent-words");
+  const { NOT_SENT, unsentSentence } = await import(
+    "../src/shared-copy/unsent-words"
+  );
   const sent = () =>
     sendConversationMessage(ORGANIZATION_ID, "refused-send", {
       id: "m1",
@@ -716,9 +718,28 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
     }),
   };
   expect(await sent()).toBe(SAID);
-  // Refused with nothing to say: not a status.
-  sendAnswer = { status: 503, type: "text/plain", body: "" };
+  // OpenBot failing itself, with or without its own words: the one sentence every screen says for it.
+  sendAnswer = {
+    status: 500,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/internal",
+      title: "Internal error",
+      status: 500,
+      detail: "Couldn't start the run.",
+    }),
+  };
   expect(await sent()).toBe(NOT_SENT);
+  expect(NOT_SENT).toBe(
+    unsentSentence({ reached: true, status: 500 }, "phone", "message"),
+  );
+  // Only a gateway in front of OpenBot answered, with a bare status: OpenBot not reached, as a Bot's
+  // main chat in the web app says it. SEEN IN REAL USE: the phone said "not sent" where the web said
+  // "couldn't reach".
+  sendAnswer = { status: 503, type: "text/plain", body: "" };
+  expect(await sent()).toBe(
+    "Couldn't reach OpenBot, so your message wasn't sent. Check your connection and try again.",
+  );
   // Nothing answered: the platform's fetch fails ("Network request failed" in React Native).
   const original = globalThis.fetch;
   globalThis.fetch = (async () => {
@@ -733,6 +754,57 @@ test("a message that wasn't sent says the server's sentence, one sentence for no
   } finally {
     globalThis.fetch = original;
   }
+});
+
+/*
+ * An answer to a Bot's request or question says the same kinds in an answer's words, as the web app's answer boxes
+ * do. SEEN IN REAL USE: a reply in the phone's dock said "Request failed (500)." and a task's choice said a message
+ * wasn't sent.
+ */
+test("an answer that wasn't sent says the rule's answer sentences, never a status", async () => {
+  const { sendConversationMessage } = await import(
+    "../src/api/generated/conversations/conversations"
+  );
+  const { answerSaid } = await import("../src/unsent");
+  const { ANSWER_NOT_SENT, ANSWER_UNREACHED } = await import(
+    "../src/shared-copy/unsent-words"
+  );
+  const said = () =>
+    sendConversationMessage(ORGANIZATION_ID, "refused-send", {
+      id: "m2",
+      text: "Yes, go ahead",
+    }).then(
+      () => {
+        throw new Error("the send was not refused");
+      },
+      (error: unknown) => answerSaid(error),
+    );
+  sendAnswer = {
+    status: 500,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/internal",
+      title: "Internal error",
+      status: 500,
+      detail: "Couldn't start the run.",
+    }),
+  };
+  expect(await said()).toBe(ANSWER_NOT_SENT);
+  sendAnswer = {
+    status: 409,
+    type: "application/problem+json",
+    body: JSON.stringify({
+      type: "https://open.bot/errors/conflict",
+      title: "Conflict",
+      status: 409,
+      detail: "This question was already answered somewhere else.",
+    }),
+  };
+  expect(await said()).toBe(
+    "This question was already answered somewhere else.",
+  );
+  sendAnswer = { status: 502, type: "text/html", body: "<html></html>" };
+  expect(await said()).toBe(ANSWER_UNREACHED);
 });
 
 test("a 204 answers nothing", async () => {
