@@ -45,6 +45,7 @@ import {
 } from "@/lib/computers/handoff";
 import { secretAnswer, secretRequestOver } from "@/lib/computers/secret";
 import { sentFileOf } from "@/lib/computers/sent-file";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import {
   type ToolCallContext,
   useActiveBotHolder,
@@ -84,12 +85,22 @@ async function waitForSecret(
   giveUpAfterMs = WAIT_FOR_SECRET_MS,
 ): Promise<"answered" | "gave up" | "cancelled"> {
   const deadline = Date.now() + giveUpAfterMs;
+  let failures = 0;
   while (Date.now() < deadline) {
     // Stop must actually stop, including out of a wait. The SDK aborts this when a person presses it.
     if (signal?.aborted) return "cancelled";
-    const state = await readControl(botId).catch(() => null);
+    let failed: unknown;
+    const state = await readControl(botId, undefined, undefined, (error) => {
+      failed = error;
+    }).catch(() => null);
     if (state && done(state)) return "answered";
-    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
+    // A failed read waits on the app's one rule (doubled, never sooner than Retry-After), so a 429
+    // is not asked again every second while it lasts (lib/failure-wait.ts).
+    failures = state ? 0 : failures + 1;
+    const wait = state
+      ? WAIT_POLL_MS
+      : (waitAfterFailure(failed, failures, WAIT_POLL_MS) ?? WAIT_POLL_MS);
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
   return "gave up";
 }

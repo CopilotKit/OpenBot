@@ -133,10 +133,10 @@ export const planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
-  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
-  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
+  "Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then the moment a step is done, never saving the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Cancelled is only for a step you did not do at all.",
+  "You need not tick the last step: once you have answered, every open step is shown done.",
   "Do not repeat the list in your words: the person can see it.",
 ].join(" ");
 

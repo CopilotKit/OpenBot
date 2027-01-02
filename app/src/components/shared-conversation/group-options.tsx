@@ -1,3 +1,4 @@
+import { DELETE_BY_KIND } from "@openbot/shared/conversation-actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
@@ -229,7 +230,8 @@ export function GroupOptions({
     },
     owner === true && {
       key: "delete",
-      label: "Delete subthread",
+      // Named as the question it opens names it ("Delete group?"), from the one wording both apps read.
+      label: DELETE_BY_KIND.group.menu,
       icon: <ChatIcon.remove />,
       run: () => setDeleting(true),
       danger: true,

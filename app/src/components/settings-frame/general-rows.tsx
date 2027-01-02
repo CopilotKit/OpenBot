@@ -24,6 +24,7 @@ import {
 } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { routeExists } from "@/components/layout/redesign-page";
+import { ConversationListRows } from "@/components/settings/message-list-preference";
 import { ThemeRow } from "@/components/settings/theme-row";
 import {
   Item,
@@ -40,6 +41,7 @@ import {
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
+import { SkinPicker } from "@/skins/skin-picker";
 import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
 import {
@@ -115,7 +117,8 @@ export function ProfileRow() {
 }
 
 /**
- * GENERAL'S LISTS in the new design: the person's own row, Preferences (Appearance, Account access, Import, Help), then on a
+ * GENERAL'S LISTS in the new design: the person's own row, Preferences (Appearance, Skin, Conversation list, Account access,
+ * Import, Help), then on a
  * phone what the navigation holds on a desktop (Notifications; Your Bots; the organization's own),
  * then, under the organization's name, Explore Bots, Artifacts and Inbox. Each row goes to the page
  * that already does it; a row whose page this app doesn't have is left out.
@@ -234,7 +237,19 @@ export function GeneralRows() {
         </PageRows>
       </PageSection>
       <PageSection title="Preferences">
-        {draw(preferences, <ThemeRow />)}
+        {draw(
+          preferences,
+          /*
+           * How OpenBot looks for the person, first, where the design puts Appearance: light or
+           * dark, the skin, and how the conversation list reads. Every one of them is a preference
+           * today's General offers, so each keeps its row here (settings-keeps-every-preference.test.tsx).
+           */
+          <>
+            <ThemeRow />
+            <SkinPicker />
+            <ConversationListRows />
+          </>,
+        )}
       </PageSection>
       {bots ? (
         <PageSection className="hidden phone:block" title="Your Bots">
