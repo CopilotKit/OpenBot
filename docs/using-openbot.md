@@ -3685,8 +3685,12 @@ and **Files and links**; then **Tasks** (opens Inbox), **Routines** and **Goals*
 settings** (opens Account) and **OpenBot home**. Files and links and Goals open the page in OpenBot in your browser,
 since the phone has no screen for them; Files and links shows only where your OpenBot lists a conversation's files. In
 a subthread the bar shows the way back to the Bot, the subthread's name on up to two lines, then **...**: **Back to**
-the Bot, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot settings** and
-**Global settings**. On a decision waiting on you, **...** at the end of
+the Bot, **Participants**, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot
+settings** and **Global settings**. **Participants** opens a sheet with the Bots in the subthread, as on a computer: in
+one you're driving, tap a Bot (**Mention in this subthread**) and it is tagged in your message box, and **Mention a
+Bot** lists your other Bots, to tag one and bring it into this subthread only. In one a Bot is driving, tap a Bot to
+open its chat, or **Take over** to write in it yourself, keeping every message, file and Bot. A Bot you can no longer
+use isn't listed. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 

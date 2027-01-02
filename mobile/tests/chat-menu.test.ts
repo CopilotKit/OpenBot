@@ -65,6 +65,7 @@ test("a subthread's menu leads back to its Bot by name, and has no New subthread
   });
   expect(ids(rows)).toEqual([
     "back-to-bot",
+    "participants",
     "add-people",
     "bot-settings",
     "global-settings",

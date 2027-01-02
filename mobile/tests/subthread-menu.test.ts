@@ -159,6 +159,7 @@ test("the bar's menu on a subthread puts the settings after the subthread's own 
   });
   expect(ids(rows)).toEqual([
     "back-to-bot",
+    "participants",
     "add-people",
     "files",
     "rename",
@@ -183,15 +184,16 @@ test("each group after the first is drawn as its own section, with a line before
   );
   expect(actions.map((action) => action.id)).toEqual([
     "back-to-bot",
+    "participants",
     "section-1",
     "section-2",
   ]);
-  expect(actions[1]?.displayInline).toBe(true);
-  expect(actions[2]?.subactions?.map((action) => action.id)).toEqual([
+  expect(actions[2]?.displayInline).toBe(true);
+  expect(actions[3]?.subactions?.map((action) => action.id)).toEqual([
     "archive",
     "remove",
   ]);
-  expect(actions[2]?.subactions?.[1]?.attributes?.destructive).toBe(true);
+  expect(actions[3]?.subactions?.[1]?.attributes?.destructive).toBe(true);
 });
 
 test("a group's menu has People in this group, its details, in Add people's place", () => {
@@ -202,9 +204,13 @@ test("a group's menu has People in this group, its details, in Add people's plac
     group: true,
     subthread: bar({ botCount: 2 }),
   });
-  expect(ids(rows).slice(0, 2)).toEqual(["back-to-bot", "people-in-group"]);
+  expect(ids(rows).slice(0, 3)).toEqual([
+    "back-to-bot",
+    "participants",
+    "people-in-group",
+  ]);
   expect(ids(rows)).not.toContain("add-people");
-  expect(rows[1]?.title).toBe("People in this group");
+  expect(rows[2]?.title).toBe("People in this group");
 });
 
 test("a row's All subthread options opens the subthread with its whole menu, the bar's own, and strands no details", () => {

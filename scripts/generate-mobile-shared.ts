@@ -105,6 +105,9 @@
  *   missing. Both dropped every page read when a later one failed.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
+ * - participants.ts: shared/participants.ts, word for word, so a subthread's Participants on the phone lists the Bots
+ *   the web app's panel lists, each row saying and doing what it does there (Mention in this subthread, Open chat),
+ *   with Mention a Bot or Take over after the list. It imports only mention-words.ts, copied beside it.
  * - people-actions.ts: shared/people-actions.ts, word for word, so a shared conversation's People sheet offers
  *   Leave, Remove and Make owner on the same rows as the web app's people panel, only where the server would do it.
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
@@ -183,6 +186,7 @@ export const COPIED = [
   "old-design-words.ts",
   "open-requests-read.ts",
   "outside-steps.ts",
+  "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
   "reply-model.ts",
