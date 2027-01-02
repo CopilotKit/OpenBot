@@ -1,6 +1,7 @@
 import { Pressable, useColorScheme, View } from "react-native";
 import { type FinishedBot, finishOf, finishPaint } from "../bot-finish";
 import { Text } from "../components";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { type DriverState, driverAction, driverLine } from "./driver";
 import { BotFace, PersonFace } from "./faces";
 
@@ -29,9 +30,14 @@ export function DriverBar({
   const byPerson = state === "person";
   const line = driverLine(state, byPerson ? (person ?? "Someone") : bot.name);
   const action = driverAction(state);
+  const strong = action?.label === "Take over";
+  // The bar takes the box's place once the Bot starts on what was sent: its button appears under that tap, and settles.
+  const gate = useSwapPress(action ? action.label : undefined, {
+    pending: action?.busy,
+    place: SEND_SPOT,
+  });
   if (!line || !action) return null;
   const paint = finishPaint(finishOf(bot)?.finish, scheme).composer;
-  const strong = action.label === "Take over";
   return (
     <View
       className="flex-row items-center justify-between"
@@ -68,9 +74,9 @@ export function DriverBar({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: action.busy, busy: action.busy }}
+        accessibilityState={{ disabled: gate.inert, busy: gate.busy }}
         disabled={action.busy}
-        onPress={strong ? onTakeOver : onRefresh}
+        onPress={() => gate.press(strong ? onTakeOver : onRefresh)}
         className={strong ? "active:opacity-80" : "active:bg-fill"}
         style={{
           minHeight: 44,

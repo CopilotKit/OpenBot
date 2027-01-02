@@ -24,7 +24,7 @@ import {
   type RefusedTurn,
 } from "@/lib/channels/queries";
 import { NOT_SENT_AGAIN } from "@/lib/channels/unsent";
-import { unsentReason } from "@/lib/channels/unsent-record";
+import { sendStallPeriod, unsentReason } from "@/lib/channels/unsent-record";
 import { ClientError, NoAnswerError } from "@/lib/client";
 import { reportCopilotError } from "@/lib/copilot/provider";
 import {
@@ -165,8 +165,11 @@ type RunPlan =
    * problem whose `detail` says it, or 429 with a problem and its wait (`Retry-After`).
    */
   | { kind: "said"; status: 503 | 429; detail: string }
-  /** The run request never reaches a back end at all. */
-  | { kind: "unreachable" }
+  /**
+   * The run request never reaches a back end at all, in the browser's own words: Chromium's
+   * "Failed to fetch" unless another is given (WebKit's "Load failed").
+   */
+  | { kind: "unreachable"; words?: string }
   /** The run request is taken and nothing of it ever comes back: its server died under it. */
   | { kind: "silent" }
   /**
@@ -375,7 +378,8 @@ function run(input: RunAgentInput): Response {
         },
       },
     );
-  if (plan.kind === "unreachable") throw new TypeError("Failed to fetch");
+  if (plan.kind === "unreachable")
+    throw new TypeError(plan.words ?? "Failed to fetch");
   if (plan.kind === "silent")
     return new NativeResponse(new ReadableStream<Uint8Array>(), {
       headers: { "content-type": "text/event-stream" },
@@ -2585,6 +2589,52 @@ test("a message the runtime client turns down before it leaves is said as not se
 });
 
 /*
+ * SEEN IN REAL USE: a subthread's message was drawn as sent and its run never started;
+ * nothing failed, the person reloaded, and the next page could only say it had been lost. A send
+ * whose run has not started a while on is recorded while it waits, once, by the step it stands at,
+ * and a send whose run starts is never recorded.
+ */
+test("a send whose run never starts is recorded while it waits, by its step, and one that starts is not", async () => {
+  const stallAfter = sendStallPeriod.ms;
+  const quietAfter = quietRunPeriod.ms;
+  sendStallPeriod.ms = 300;
+  quietRunPeriod.ms = 1_000;
+  const stalls = () =>
+    appErrors
+      .filter(
+        (report) =>
+          report.source === "message_not_sent" &&
+          report.message?.startsWith("stalled") === true,
+      )
+      .map((report) => report.message);
+  try {
+    // Started at once: never recorded (it would be, 300 ms on, long before the second send's).
+    plans = [
+      { kind: "answers", text: "Three unread, none urgent." },
+      { kind: "silent" },
+    ];
+    const live = open();
+    await send(live, "Summarise my inbox");
+    await live.findByText("Three unread, none urgent.");
+
+    // Taken, and never heard starting: recorded while it waits, by its step.
+    await send(live, "And my calendar");
+    await waitFor(() => expect(stalls()).toEqual(["stalled: run_sent"]));
+    expect(JSON.stringify(appErrors)).not.toContain("calendar");
+    // The turn ends once the server has no run (`quiet-run.ts`), and the stall is still said once.
+    await waitFor(
+      () =>
+        expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+      { timeout: 15_000 },
+    );
+    expect(stalls()).toEqual(["stalled: run_sent"]);
+  } finally {
+    sendStallPeriod.ms = stallAfter;
+    quietRunPeriod.ms = quietAfter;
+  }
+}, 20_000);
+
+/*
  * THE SAME RULE FOR ANY STEP OF A SEND, on the errors a send really fails with: one OpenBot never
  * answered is recorded by why (it threw here, by its class; nothing answered; only a gateway
  * answered), and one OpenBot answered or held is not, since the server writes its own line for it.
@@ -2633,6 +2683,67 @@ test("a failed send is recorded by name only where OpenBot never answered it", (
     ),
   ).toBeNull();
 });
+
+/*
+ * SEEN IN REAL USE, IN WEBKIT: a message sent in a Bot's main chat that nothing answered (WebKit's
+ * fetch says "Load failed") said it wasn't sent, with Try again, above the dock and out of view,
+ * over an empty box. However the browser words it and whichever way the run travels, the notice is
+ * brought into view as it appears, and the words are back in the box, to go from there once.
+ */
+test.each(["sse", "intelligence"] as const)(
+  "runs over %s: a message nothing answered is said in view, with its words back in the box",
+  async (how) => {
+    transport = how;
+    stored.set(channel.threadId, [
+      { id: "earlier-ask", role: "user", content: "What is on today?" },
+      { id: "earlier-answer", role: "assistant", content: "Two meetings." },
+    ]);
+    plans = [
+      { kind: "unreachable", words: "Load failed" },
+      { kind: "answers", text: "Sent it to Ana." },
+    ];
+    // Which elements were scrolled into view (happy-dom lays nothing out, so only the ask is seen).
+    const broughtIntoView: Element[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      broughtIntoView.push(this);
+    };
+    try {
+      const live = open();
+      await live.findByText("Two meetings.");
+      const user = await send(live, "Send the plan to Ana");
+      const shown = await live.findByTestId("transcript-stopped");
+      expect(within(shown).getByRole("alert").textContent).toBe(UNREACHABLE);
+      await waitFor(() => expect(broughtIntoView).toContain(shown));
+      await waitFor(() =>
+        expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+      );
+      await waitFor(() => expect(typed(live)).toBe("Send the plan to Ana"));
+      // The harness streams a run over Intelligence as the plain stream: Try again is asked over one.
+      if (how !== "sse") return;
+      await sendAgainOnce(live, user, shown);
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  },
+);
+
+/** Try again on a message that wasn't sent: it goes from the box, once, and the box empties. */
+async function sendAgainOnce(
+  live: ReturnType<typeof open>,
+  user: Awaited<ReturnType<typeof send>>,
+  shown: HTMLElement,
+) {
+  await user.click(within(shown).getByRole("button", { name: "Try again" }));
+  await live.findByText("Sent it to Ana.");
+  expect(runInputs).toHaveLength(2);
+  const sent = runInputs[1]?.messages.filter(
+    (message) =>
+      message.role === "user" && message.content === "Send the plan to Ana",
+  );
+  expect(sent).toHaveLength(1);
+  await waitFor(() => expect(typed(live)).toBe(""));
+}
 
 /*
  * FOUND ON A PERSON'S 1.1.2 DESKTOP. The server stopped and started again in the middle of a long

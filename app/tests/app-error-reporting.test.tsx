@@ -17,6 +17,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import { recordNeverLeft } from "@/lib/channels/unsent-record";
 import {
   installAppErrorReporting,
   ReportedErrorComponent,
@@ -465,4 +466,38 @@ test("signed in or not, the same error is sent once and a page sends at most ten
   expect(
     reports.filter((report) => report.url === SIGNED_OUT_APP_ERRORS),
   ).toHaveLength(6);
+});
+
+/*
+ * SEEN IN REAL USE: a tab open for hours said "your message wasn't sent" and OpenBot held no
+ * record of it. A send that never left is a count, not a crash heard once: each one is sent, the same
+ * reason again included, after the page's ten errors are spent, under a bound of its own.
+ */
+test("every send that never left is reported, the same reason again and after the page's ten errors", async () => {
+  installAppErrorReporting();
+  setCurrentOrganization("default");
+  for (let index = 0; index < 12; index += 1)
+    rejectUnhandled(new Error(`different error ${index}`));
+  await waitFor(() => expect(reports).toHaveLength(10));
+  reports = [];
+  recordNeverLeft("earlier_page_lost");
+  recordNeverLeft("earlier_page_lost");
+  recordNeverLeft("join_timeout");
+  await waitFor(() => expect(reports).toHaveLength(3));
+  expect(reports.map((report) => report.body.source)).toEqual([
+    "message_not_sent",
+    "message_not_sent",
+    "message_not_sent",
+  ]);
+  expect(reports.map((report) => report.body.message)).toEqual([
+    "earlier_page_lost",
+    "earlier_page_lost",
+    "join_timeout",
+  ]);
+  // Still bounded: a loop can't flood OpenBot.
+  for (let index = 0; index < 60; index += 1) recordNeverLeft("join_timeout");
+  await settleReactWork();
+  await waitFor(() => expect(reports).toHaveLength(50));
+  await settleReactWork();
+  expect(reports).toHaveLength(50);
 });
