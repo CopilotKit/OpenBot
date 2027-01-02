@@ -497,14 +497,10 @@ test("a member finds a Settings page, not an admin's", async () => {
   const router = await openSearch();
   const typing = userEvent.setup({ document });
   await typing.type(box(), "monthly spend");
-  await waitFor(() => expect(lastRead().get("q")).toBe("monthly spend"), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(lastRead().get("q")).toBe("monthly spend"));
   expect(option("Monthly spend")).toBeNull();
   await typing.type(box(), "{Backspace>13/}push");
-  await waitFor(() => expect(option("Notifications")).not.toBeNull(), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(option("Notifications")).not.toBeNull());
   fireEvent.click(option("Notifications") as HTMLElement);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/settings/notifications"),
@@ -515,9 +511,7 @@ test("a member finds a Settings page, not an admin's", async () => {
 test("an admin finds Monthly spend by the design's words, and it opens", async () => {
   const router = await openSearch({ role: "admin", botAdmin: true });
   await userEvent.setup({ document }).type(box(), "budget");
-  await waitFor(() => expect(option("Monthly spend")).not.toBeNull(), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(option("Monthly spend")).not.toBeNull());
   fireEvent.click(option("Monthly spend") as HTMLElement);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/spend"),
@@ -527,9 +521,7 @@ test("an admin finds Monthly spend by the design's words, and it opens", async (
 test("New Bot opens New Bot from the search", async () => {
   await openSearch();
   await userEvent.setup({ document }).type(box(), "create bot");
-  await waitFor(() => expect(option("New Bot")).not.toBeNull(), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(option("New Bot")).not.toBeNull());
   fireEvent.click(option("New Bot") as HTMLElement);
   await waitFor(() =>
     expect(document.querySelector('[data-bot-maker="open"]')).not.toBeNull(),

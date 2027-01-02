@@ -268,7 +268,7 @@ for (const [how, sentence] of [
     const at = Date.now();
     const SAID_WITHIN_MS = 1500;
     await view.findByText(sentence, {}, { timeout: SAID_WITHIN_MS });
-    expect(Date.now() - at).toBeLessThan(SAID_WITHIN_MS);
+    expect(Date.now() - at).toBeLessThan(1500);
     const again = view.getByRole("button", { name: "Connect this browser" });
     expect((again as HTMLButtonElement).disabled).toBe(false);
     // Connect again starts afresh: the wait before it is not read for this one.

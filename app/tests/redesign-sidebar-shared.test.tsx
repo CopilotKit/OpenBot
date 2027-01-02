@@ -374,9 +374,8 @@ test("a shared conversation shows under each of its Bots, newest first, and open
 test("a shared conversation nobody has written in is listed under Subthreads by who else is in it, never as a new subthread of the reader's own", async () => {
   // FOUND IN REAL USE: it read "New subthread", like the reader's own empty one beside it.
   const { container } = view(`/bot?agent=${ASSISTANT}`);
-  await waitFor(
-    () => expect(subthreadIds(container)).toEqual([UNNAMED, "assistant_own"]),
-    { timeout: 3000 },
+  await waitFor(() =>
+    expect(subthreadIds(container)).toEqual([UNNAMED, "assistant_own"]),
   );
   const titleOf = (id: string) =>
     container
