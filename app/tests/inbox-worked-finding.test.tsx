@@ -39,7 +39,7 @@ import { settleReactWork } from "./settle-react-work";
  * A FINDING BEING WORKED ON IS IN THE INBOX TAB THAT SAYS WHERE ITS WORK STANDS, AND OPENS IN ITS
  * CONVERSATION.
  *
- * Found on staging (1.5, E2E 357 A4, task threads off): after Work on it the finding was in no tab,
+ * Seen in real use (task threads off): after Work on it the finding was in no tab,
  * In progress said "No tasks in progress." and Done today was empty, so there was no way back to
  * it. The server now lists it (tasks/task-list.ts `workedItemsQuery`): In progress while its Bot
  * works on it, Done today once its Bot answered, under the entry id it had for review. This holds

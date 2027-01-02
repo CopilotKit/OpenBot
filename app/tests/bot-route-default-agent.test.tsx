@@ -415,7 +415,7 @@ test("/bot opens a live Computer sidebar with ownership controls and preserves t
 /*
  * THE BOT PAGE'S BAR SAYS A FAILED TURN BY THE RULE A CONVERSATION DOES (`failedTurnWords`). Only a
  * run known to have done nothing may tell the person to send their message again; one that did work,
- * or whose start this page never heard, says to check first. FOUND ON STAGING 361: the conversation
+ * or whose start this page never heard, says to check first. SEEN IN REAL USE: the conversation
  * said to check, and this bar still said the Bot's "Send your message again to try again." for the
  * same kind of run.
  */

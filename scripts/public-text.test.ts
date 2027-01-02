@@ -20,9 +20,12 @@ import {
   count,
   mentions,
   NOT_PUBLIC,
+  newCommitMessages,
+  numbered,
   over,
   ROOT,
   readBaseline,
+  runNumbers,
 } from "./public-text";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (1,423 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -109,6 +112,146 @@ describe("public text in the tree", () => {
   });
 });
 
+/**
+ * Comments and test names in this tree carried these, word for word but for the numbers, which are
+ * changed here so that this file carries none of the real ones.
+ */
+const CARRIED_RUN_NUMBERS = [
+  "FOUND ON STAGING (1.5, E2E 123): a subthread started from General Assistant's chat opened under",
+  'FOUND ON STAGING (1.5, build 123): the row read "Stopped" for a job taken over.',
+  "and the server's next one (staging 1.5 build 123: the cache read 31,389 tokens of 156,232). The",
+  "that may have started. FOUND ON STAGING 123, WEBKIT: after a reload whose join failed, the",
+  "FOUND ON STAGING (1.5, 123): For review titled a row the Bot was waiting in with its question",
+  "(409) and the turn never followed live (FOUND ON STAGING, 1.5, 123 and 124). `waits` between reads",
+  "Staging builds 123 and 124 lost Take over in the main chat's dock: it was decided from the first page",
+  "FOUND IN THE END-TO-END RUN (1.5, builds 123 to 125): the page was reloaded, or closed, a second",
+  'finds it (`useFindingTask`). Staging, E2E 123-124: the finding said "This is done." while the',
+  'FOUND ON STAGING (1.5, candidate 123): no "Today" over anything, even in a new one-Bot chat. A',
+  "A STEP WITH TOOLS OFF KEEPS ITS TOOL LIST. Candidate 2 on staging (12 Dec 2026): the last step of",
+  "FOUND ON CANDIDATE 4, 12 DEC 2026: the service that carries a run's events",
+  "Found on staging (2026-12-31, rc 123): Home listed a Bot's main chat as a row, and its menu had no",
+  "FOUND ON STAGING (candidate-20261213-123, Claude plan): a call on which Anthropic's tool search ran",
+  "Found in the parity runs on staging (round 2, 2026-12-04, build staging-20261205-12):",
+  'FOUND ON STAGING (#1234, 1 Jan 2027): General Assistant handed "Find Breakwater\'s wave code word" to',
+  "left of every other row's (post-ready E2E on staging 123). The design's list row has no quick",
+  "E2E 123: a finding's page named the coordinator's Bot \"Chief of Staff\" until the rule's answer came,",
+  "test(\"in the new design, a finding in chat is the checks', never Chief of Staff's (E2E 123)\", async () => {",
+  "FOUND IN THE SPEED BUILD (candidate 3, PX-53 and PX-57, 12 Dec 2026). Every run called the clock in",
+  "the fix went out in build 12x",
+];
+
+/** Lines in this tree that carry a date, a version, a count or "E2E" alone, and no run number. */
+const NEAR_MISSES = [
+  "Found on staging, 1 January 2027, in WebKit: leaving /settings/teams while its reads loaded raised",
+  "FOUND ON STAGING (2026-12-31): Ines, made the owner of a shared conversation Morgan started, had",
+  "the separators sat between items and a wrapped line began with one (staging, 2026-12-07).",
+  'Staging, 16 Dec: "Read 2 files and saved a file", though the first read found no file.',
+  "as it projects the run's events, and staging held 3,352 of the reply's 5,117 characters when the",
+  "working signal this page's own send raised (on staging, within 200 ms of Send, before the join's",
+  '"https://api-staging.open.bot:8443",',
+  '["OpenBot Cloud (staging) v1.2.10"]',
+  "A test build: a candidate or a beta (`1.2.0-rc.5`, `1.2.0-beta.2`), never a stable release and never",
+  "gh workflow run downloads-sync.yml --ref main -f tag=v1.0.0-rc.1  # a candidate or beta",
+  '"<<<<<<<< HEAD:e2e/fixtures/lane-a/anthropic-2026-12-17T05-53-19-212Z-022083eb.json",',
+  'Found on staging\'s E2E (1 Jan 2027): the subthread Work on it made opened empty, "New subthread"',
+  'END-TO-END RUN ON STAGING (1 Jan 2027): the step read "Post message on E2E Chat" while the card',
+  "Use a candidate to test what will become a release. The details are in",
+  "3. Cut the first candidate from `main`:",
+];
+
+describe("staging builds' and test runs' numbers", () => {
+  test("no tracked file carries one", () => {
+    expect(numbered()).toEqual([]);
+  });
+
+  test("every shape the tree carried is caught, by its line", () => {
+    for (const line of CARRIED_RUN_NUMBERS)
+      expect({ line, lines: runNumbers(`Before.\n${line}\n`) }).toEqual({
+        line,
+        lines: [2],
+      });
+  });
+
+  test("dates, versions, counts and E2E alone are not", () => {
+    for (const line of NEAR_MISSES)
+      expect({ line, lines: runNumbers(line) }).toEqual({ line, lines: [] });
+  });
+
+  test("a tracked file with one is named, by the line it is on", () => {
+    const work = mkdtempSync(join(tmpdir(), "public-text-numbers-"));
+    try {
+      Bun.spawnSync(["git", "init", "-q"], { cwd: work });
+      writeFileSync(
+        join(work, "a.ts"),
+        `// A comment.\n/* ${CARRIED_RUN_NUMBERS[1]} */\nexport const a = 1;\n`,
+      );
+      writeFileSync(join(work, "b.ts"), `// ${NEAR_MISSES[0]}\n`);
+      Bun.spawnSync(["git", "add", "a.ts", "b.ts"], { cwd: work });
+      expect(numbered(work)).toEqual(["a.ts:2"]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  test("a commit not yet on any remote branch is named for one; a pushed one never is", () => {
+    const work = mkdtempSync(join(tmpdir(), "public-text-commits-"));
+    const git = (...args: string[]) =>
+      Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: work },
+      )
+        .stdout.toString()
+        .trim();
+    try {
+      git("init", "-q");
+      git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        `Pushed\n\n${CARRIED_RUN_NUMBERS[0]}`,
+      );
+      // Already on a remote branch: pushed history is left as it is.
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        `Fix the dock\n\n${NEAR_MISSES[0]}`,
+      );
+      git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        `Fix the row\n\n${CARRIED_RUN_NUMBERS[1]}`,
+      );
+      const numberedOne = git("rev-parse", "HEAD");
+      expect(newCommitMessages(work)).toEqual([
+        `${numberedOne.slice(0, 12)}: a run number`,
+      ]);
+      // Once pushed, it is never asked for again.
+      git("update-ref", "refs/remotes/origin/fix", "HEAD");
+      expect(newCommitMessages(work)).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("a pull request's own text", () => {
   const work = mkdtempSync(join(tmpdir(), "public-text-pr-"));
   afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -147,6 +290,16 @@ describe("a pull request's own text", () => {
     expect(leaking.exit).toBe(1);
     expect(leaking.out).toContain("::error title=Public text::");
     expect(leaking.out).toContain("(lines 5)");
+  });
+
+  test("a description that carries a staging build's or a test run's number fails, by its line", () => {
+    const carrying = check(
+      pullRequest,
+      `Fix the thing\n\n${CARRIED_RUN_NUMBERS[1]}\n`,
+    );
+    expect(carrying.exit).toBe(1);
+    expect(carrying.out).toContain("::error title=Public text::");
+    expect(carrying.out).toContain("(lines 3)");
   });
 
   test("a clean title and description pass", () => {

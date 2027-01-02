@@ -6741,6 +6741,16 @@ function supersededAcknowledgements(messageIds) {
   }
   return superseded;
 }
+function latestSteers(messageIds) {
+  const latest = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer")
+      latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+var TOLD_IT = "You told it:";
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -7334,6 +7344,18 @@ function approvalPhrase(action, whose, titleOf) {
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
 var SETTINGS_APP = "openbot-settings";
+function stopJobsCount(said) {
+  if (!said || typeof said !== "object")
+    return;
+  const held = said;
+  const change = held.change && typeof held.change === "object" ? held.change : said;
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return;
+}
 function settingsAsk(tool, args, target) {
   const asked = args && typeof args === "object" ? args.action : undefined;
   switch (tool) {
@@ -7563,9 +7585,7 @@ function settingsAsk(tool, args, target) {
         bring_back_request: "bring a request back from Later"
       }[String(asked)] ?? "change your Inbox";
     case "stop_jobs": {
-      const given = target && typeof target === "object" ? target.change?.count : undefined;
-      const named = args && typeof args === "object" ? args.tasks : undefined;
-      const count = typeof given === "number" && Number.isInteger(given) && given >= 0 ? given : Array.isArray(named) ? new Set(named.filter((id) => typeof id === "string" && id.trim())).size : 0;
+      const count = stopJobsCount(target) ?? 0;
       if (count === 1)
         return "stop a job in this conversation";
       return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
@@ -11328,6 +11348,7 @@ export {
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  TOLD_IT,
   activityLookRun,
   appName,
   approvalPhrase,
@@ -11343,6 +11364,7 @@ export {
   formatTime,
   knowShortenedToolNames,
   knowToolTitles,
+  latestSteers,
   lookRunning,
   lookSentences,
   lookWaitsOnYou,
@@ -11352,6 +11374,7 @@ export {
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
+  readTaskReport,
   readToolName,
   researchRoleOfToolName,
   routinesAsk,

@@ -331,7 +331,7 @@ test("the phone reads tags from history and the socket, the live one winning", (
 });
 
 /*
- * FOUND ON STAGING (1.5, build 353): after Take over of a job's thread, Hand back was on the box's + and
+ * SEEN IN REAL USE: after Take over of a job's thread, Hand back was on the box's + and
  * nothing said so. On the phone as on the web: every thread the person took over offers it, read from the
  * server's own fields, and the + says "Attach a file or hand back to {Bot}" in the web app's words.
  */
@@ -380,7 +380,7 @@ test("Hand back after a take over, in every kind of thread, read from the server
 });
 
 /*
- * FOUND ON STAGING (1.5, build 358): a job's thread named after its Bot gave "Hand back General Assistant to General
+ * SEEN IN REAL USE: a job's thread named after its Bot gave "Hand back General Assistant to General
  * Assistant?". The sheet names the job's own work, else the thread's, never the Bot's own name, the same as the web
  * app's dialog, whether the job's Bot is the chat's Bot or another one.
  */

@@ -519,7 +519,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * every row, kept live by the socket): only one no list holds is read by its id, a request saved
    * for Later's or one on a server that doesn't narrow lists.
    *
-   * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
+   * SEEN IN REAL USE (1 Jan 2027): a main chat with requests from a dozen subthreads read
    * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
    * one tab went past the twelve a person may have open on a server.
    */

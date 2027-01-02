@@ -53,7 +53,7 @@ export function withWaits(
  * (`state`: an approval, or a question or a paused run), and, where the Tasks list says more of it,
  * that (`withWaits`).
  *
- * FOUND ON STAGING (1.5, 244): a subthread a Bot asked a question in listed as an ordinary row, with
+ * SEEN IN REAL USE: a subthread a Bot asked a question in listed as an ordinary row, with
  * no For review section, because only the Tasks list marked a row, and it named that wait under
  * another conversation. The row's own state is read with the list, so it is never missed.
  */

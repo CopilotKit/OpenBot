@@ -230,7 +230,7 @@ test("A harness's error category is relayed with its words", async () => {
 });
 
 // A step with tools off keeps its tool list, so the plan's model reads its cache (OpenAI's caching
-// guide: set tool_choice "none" instead of removing the tool definitions; candidate 2, 12 Dec 2026).
+// guide: set tool_choice "none" instead of removing the tool definitions; seen in real use, 12 Dec 2026).
 test("A call with tools switched off (tool_choice none) sends the plan's model the same tools, with tool_choice none", async () => {
   const fake = await harness(fixture("text"));
   try {

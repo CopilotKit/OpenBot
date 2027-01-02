@@ -805,8 +805,8 @@ export function mergeStoredMessages(
  * The screen's message with the time the store says it was written (`createdAt`), when the screen's
  * copy has none. The same message otherwise.
  *
- * WHEN A MESSAGE WAS WRITTEN IS THE STORE'S WORD, WHOEVER HOLDS ITS WORDS. Found on staging (1.5,
- * candidate 237): no day label over any message, in any chat. A conversation opened while its thread
+ * WHEN A MESSAGE WAS WRITTEN IS THE STORE'S WORD, WHOEVER HOLDS ITS WORDS. Seen in real
+ * use: no day label over any message, in any chat. A conversation opened while its thread
  * could be joined took its messages from the gateway's snapshot, which carries no times, and the
  * store's copy of each, which does, was read and then dropped because the screen already held that
  * message. With no message timed, nothing says what day it is (`dayStarts`), and the time beside a
@@ -1751,8 +1751,8 @@ export function ChannelChat({
             /*
              * NOR ONE ONLY THE ROSTER KNOWS OF, WHEN THE SERVER SAYS NONE IS GOING ("over"). Kept
              * for it, the join waited for the whole replay, or for the quiet watch when the replay
-             * never ended, and a message sent as the conversation opened waited behind it (found on
-             * staging, 1.5 build 270: a replay 3 s slow held Home's send until it ended).
+             * never ended, and a message sent as the conversation opened waited behind it (seen in
+             * real use: a replay 3 s slow held Home's send until it ended).
              */
             return replayOpen || liveness === "live";
           },
@@ -2147,7 +2147,7 @@ export function ChannelChat({
        * is in, so the conversation is never held for it.
        */
       /*
-       * NOR WHEN THE REPLAY NEVER HEARD HOW THE LAST RUN ENDED. FOUND ON CANDIDATE 4, 12 DEC 2026: the
+       * NOR WHEN THE REPLAY NEVER HEARD HOW THE LAST RUN ENDED. SEEN IN REAL USE, 12 DEC 2026: the
        * service that carries a run's events stalled, the server failed the run because it could not
        * deliver them ("Timed out trying to durably deliver runner events"), and the run's end was
        * never written. Live, the page asked the server and said "The Bot stopped before it finished";
@@ -2229,7 +2229,7 @@ export function ChannelChat({
               void setChannelBusy({ channelId: channel.id, busy: true });
               /*
                * A RUN GOING IS FOLLOWED WITH STOP UP, SO WHAT THIS JOIN SAID OF THE LAST ONE GIVES WAY.
-               * FOUND ON CANDIDATE 4, 12 DEC 2026: "The Bot stopped before it finished" stayed up
+               * SEEN IN REAL USE, 12 DEC 2026: "The Bot stopped before it finished" stayed up
                * over the run the server had carried the turn on in, with Stop beside it. Said again
                * below if that run ends without finishing.
                */
@@ -2329,7 +2329,7 @@ export function ChannelChat({
    * report, which the store can be a beat behind on: read for it, it is asked again until it is in.
    * Held as a plain "read once more", the turn's end read the store once, a beat early, found
    * nothing new and stopped, and the result and its artifact card stayed off the screen until the
-   * conversation was opened again (FOUND IN THE END-TO-END RUN on staging, 1.5 candidate 258).
+   * conversation was opened again (SEEN IN REAL USE).
    */
   const readAfterTurn = useRef<HistoryAsk | null>(null);
   useEffect(() => {
@@ -3254,7 +3254,7 @@ export function ChannelChat({
   carriedByServerRef.current = carriedByServer;
   /*
    * A RUN THE SERVER SAYS IS GOING THAT NOTHING OF REACHES HERE IS SAID ON THE LIVE LINE, not left on
-   * "Thinking" (`run-truth.ts`). FOUND ON CANDIDATE 4, 12 DEC 2026: the service that carries a run's
+   * "Thinking" (`run-truth.ts`). SEEN IN REAL USE, 12 DEC 2026: the service that carries a run's
    * events stalled for five minutes, and the turn read "Thinking" for all of them with nothing said.
    * "Reconnecting…" until anything of the run arrives, as the Bot's own retries are said.
    */
@@ -3280,7 +3280,7 @@ export function ChannelChat({
   /*
    * AND A JOB'S RUN, IN ITS SUBTHREAD, WHILE THE JOB IS AT WORK. The server runs a job's turns on its
    * own queue, which the conversation's work doesn't list, so a subthread open as a turn of its job
-   * started never joined it: only one opened mid-turn streamed. FOUND ON STAGING (1.5, build 358):
+   * started never joined it: only one opened mid-turn streamed. SEEN IN REAL USE:
    * after Hand back, the Bot's next step appeared only once it was done. Read from the job's state,
    * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
    */
@@ -4123,7 +4123,7 @@ export function ChannelChat({
                     /*
                      * A RUN THE SERVER SAYS IS OVER, WITH NONE CARRYING IT ON, IS ONLY REPLAYED: the
                      * join is asked about as soon as a carried turn's replay is (`CARRIED_REPLAY_MS`).
-                     * FOUND ON CANDIDATE 4, 12 DEC 2026: with the service that carries a run's events
+                     * SEEN IN REAL USE, 12 DEC 2026: with the service that carries a run's events
                      * stalled, the replay of a run the server had failed brought nothing, and the
                      * turn read "Thinking" for another quiet period after the server had said so.
                      */
@@ -5843,8 +5843,8 @@ export function ChannelChat({
       : null) ??
     (personStopped ? stoppedAsSuch : null);
   /*
-   * STOP AND A NOTICE THAT THE TURN ENDED ARE NEVER DRAWN TOGETHER: one of them is not true. FOUND ON
-   * CANDIDATE 4, 12 DEC 2026, while a run's events stalled: "The Bot stopped before it finished" with
+   * STOP AND A NOTICE THAT THE TURN ENDED ARE NEVER DRAWN TOGETHER: one of them is not true. SEEN IN
+   * REAL USE, 12 DEC 2026, while a run's events stalled: "The Bot stopped before it finished" with
    * Stop still up. A notice that the turn ended is said only on the run's own end or the server's
    * word that it is over, so Stop goes while it is up; and with no turn of this page's going, the
    * agent's own flag is a stream this page let go of, so the conversation is not working either and
@@ -5946,7 +5946,7 @@ export function ChannelChat({
   /*
    * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY BE SENT AGAIN: its events were heard from its start,
    * and none of them was work (`mayHaveStarted` false). One not known either way is said as one
-   * that may have started. FOUND ON STAGING 361, WEBKIT: after a reload whose join failed, the
+   * that may have started. SEEN IN REAL USE, IN WEBKIT: after a reload whose join failed, the
    * failure came from the server's record alone, with no events to read, and a turn that had run a
    * step said "start a new conversation" with no word to check first.
    */
@@ -6050,7 +6050,7 @@ export function ChannelChat({
   /*
    * A finding's subthread whose turn never named the finding (it never started, or failed first):
    * headed by the finding all the same, from its task's own link to it, never by a new subthread's
-   * starter (`FindingHead`). Found on staging (1.5, E2E 277).
+   * starter (`FindingHead`). Seen in real use.
    */
   const finding = useFindingHead(
     channel.id,
@@ -6074,7 +6074,7 @@ export function ChannelChat({
     : /*
        * A FINDING'S TURN THAT COULDN'T FINISH, where the server put its item back on the lists: Try
        * again is Work on it once more, in this conversation, on the same row, never a new
-       * conversation (staging, E2E 302).
+       * conversation (seen in real use).
        */
       shownEnding !== null && finding.tryAgain
       ? finding.tryAgain

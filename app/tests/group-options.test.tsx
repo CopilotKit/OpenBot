@@ -2,7 +2,7 @@
  * A GROUP'S SUBTHREAD OPTIONS, at the top of a shared conversation in the new design, on the group
  * screen's real route (the design's `conversationMenu` for a group, P:9559-9565).
  *
- * FOUND IN END-TO-END (1.5 candidate 348, WebKit and Chromium): a shared conversation's head had no
+ * SEEN IN REAL USE (WebKit and Chromium): a shared conversation's head had no
  * Conversation options at all, so a member had no Leave group there and its owner no Delete
  * subthread, and the list's "All subthread options" opened a group with nothing open. The design
  * gives whoever owns it Delete subthread, and everybody else Leave group and no Delete (H:12875).

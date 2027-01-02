@@ -2,7 +2,7 @@
  * WHAT THE SERVER SAYS OF A CONVERSATION'S RUN, HEARD OUTSIDE THE RUN'S OWN EVENTS.
  *
  * A run's events reach the page by a service that can stall without closing anything, so the page's
- * idea of the run can fall behind the server's. FOUND ON CANDIDATE 4, 12 DEC 2026: the service
+ * idea of the run can fall behind the server's. SEEN IN REAL USE, 12 DEC 2026: the service
  * stalled for five minutes, the server failed the runs it could not deliver, and the page went on
  * showing "Thinking". A message typed meanwhile was answered 409 "The Bot isn't working on anything
  * here", and the page let the answer go and kept the message "Queued" behind a turn that was over.

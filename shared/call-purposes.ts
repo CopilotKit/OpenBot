@@ -4,7 +4,7 @@
  * always match. The server writes the words (model-gateway/call-purpose.ts); the trace shows the
  * labels.
  *
- * WHY. On staging (build 347, a real-model proof run) a summary prepared ahead, in the background,
+ * WHY. In a real-model proof run a summary prepared ahead, in the background,
  * before the conversation reached its limit, was recorded as "compaction", the same word as a
  * compaction asked at the limit. Read beside the run it was made in, it looked like compaction had
  * run late. Whether a conversation was compacted is told by its compaction record, not by this
