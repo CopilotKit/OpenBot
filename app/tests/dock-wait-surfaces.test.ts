@@ -58,8 +58,9 @@ const NOT_WAITS: Record<string, string> = {
  * off, or the dock handed to it (`docked`).
  */
 const STANDS_DOWN: Record<keyof typeof WAIT_SURFACES, RegExp> = {
+  // Directly, or through the one-surface rule (`answerSurface`, drawn-once.ts) with the dock in charge.
   QuestionNotice:
-    /question && channel\.active && !requestDock\.on \? \(\s*<QuestionNotice|const question = dockOn \? undefined/,
+    /question && channel\.active && !requestDock\.on \? \(\s*<QuestionNotice|const ownRequestsInDock =\s*answerSurface\(\{[^}]*dockInCharge: requestDock\.on[^}]*\}\) === "dock";[\s\S]*?question && channel\.active && !ownRequestsInDock \? \(\s*<QuestionNotice|const question = dockOn \? undefined/,
   BotApprovalNotice: /<BotApprovalNotice[^>]*\sdocked=\{requestDock\.on\}/,
   FiledApprovals: /channel\.active && !requestDock\.on \? \(\s*<FiledApprovals/,
   SharedWaits: /shared && !dockOn \? \(\s*<div[^>]*>\s*<SharedWaits/,
