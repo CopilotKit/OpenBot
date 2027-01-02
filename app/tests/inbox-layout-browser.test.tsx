@@ -734,28 +734,36 @@ describe.skipIf(!asked)("the Inbox", () => {
       for (const theme of ["light", "dark"] as const) {
         const key = `${view}-${theme}`;
 
-        test(`a finding from Checks across Bots starts at the section edge, without a missing avatar, ${key}, in ${engine}`, async () => {
+        // Every row has a mark where the design draws its Bot's orb (staging, 1.5 builds 351 and 355:
+        // the checks' rows had a blank, then no slot at all, their titles out of line).
+        test(`a finding from Checks across Bots leads with their mark at the orb's place, its title in line with a Bot's row, ${key}, in ${engine}`, async () => {
           const { page } = await open(engine, "/inbox", {
             view,
             theme,
             world: { ...WORLD, acrossBots: true },
           });
           await rowsDrawn(page);
-          const finding = page.locator(
-            `[data-entry-key="${FINDING_ENTRY}"] .inbox-row-words`,
-          );
+          const row = page.locator(`[data-entry-key="${FINDING_ENTRY}"]`);
+          const finding = row.locator(".inbox-row-words");
           await finding.getByText(/Checks across Bots/).waitFor();
           await restyle(page);
           await shoot(page, `inbox-checks-${key}${suffix}`);
-          const heading = await drawnBox(
-            page.locator(".inbox-subhead[data-now]"),
+          const botRow = page
+            .locator(`${REGION} article.inbox-row`)
+            .filter({ has: page.locator('[data-lead="orb"]') })
+            .first();
+          const mark = await drawnBox(
+            row.locator('[data-lead="checks"] [data-slot="item-media"]'),
           );
-          const nextOrb = await drawnBox(
-            page.locator(".inbox-orb:not(:empty)").first(),
-          );
+          const orb = await drawnBox(botRow.locator('[data-lead="orb"]'));
           const words = await drawnBox(finding);
-          expect(words.x).toBeCloseTo(heading.x, 0);
-          expect(words.x).toBeCloseTo(nextOrb.x, 0);
+          const botWords = await drawnBox(botRow.locator(".inbox-row-words"));
+          // The mark fills the orb's slot, at its size and place.
+          expect(mark.x).toBeCloseTo(orb.x, 0);
+          expect(mark.width).toBeCloseTo(orb.width, 0);
+          expect(mark.height).toBeCloseTo(orb.height, 0);
+          // Both titles start in one column.
+          expect(words.x).toBeCloseTo(botWords.x, 0);
         }, 120_000);
 
         test(`the list measures as the design does, ${key}, in ${engine}`, async () => {

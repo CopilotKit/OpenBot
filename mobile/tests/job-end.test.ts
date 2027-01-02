@@ -16,6 +16,7 @@ import type { ConversationMessage, Task } from "../src/api/generated/model";
 import { placeEndings, readSubthreadJob } from "../src/main-chat/job-end-rows";
 import { stoppedLabel } from "../src/routines";
 import { NO_CALLS, stepLines } from "../src/run-steps";
+import { jobHeld } from "../src/shared-copy/job-end";
 import {
   JOB_COULD_NOT_FINISH_WORD,
   JOB_DONE_WORD,
@@ -189,6 +190,26 @@ test("carried on after the stop (Try again): its Bot drives again, nothing says 
     "r-ls",
     "brief",
   ]);
+});
+
+/*
+ * A job the person took over is held, never ended (shared/job-end.ts `jobHeld`): no strip says it
+ * stopped, and a line it ended on before it carried on stays where it was said.
+ */
+test("taken over: held is under way, so no strip says it ended, and an earlier stop line stays where it was said", () => {
+  const held = task({
+    status: "working",
+    jobState: "held",
+    endings: [{ text: STOP_LINE, at: SAID_AT }],
+    updatedAt: "2027-01-01T23:20:00.000Z",
+  });
+  const job = readSubthreadJob([held], SUBTHREAD, HOME_FOLDER, LEAD);
+  expect({ end: job.end, label: job.label, held: jobHeld(held) }).toEqual({
+    end: null,
+    label: null,
+    held: true,
+  });
+  expect(rowsOf(HOME_FOLDER, job)).toContain(`ending: ${STOP_LINE}`);
 });
 
 test("every way a job ends says its word, from the shared words; a server that keeps only the last line still shows it", () => {

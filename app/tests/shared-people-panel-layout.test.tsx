@@ -52,7 +52,7 @@ const SCREENS = {
   // Opened from elsewhere: a one-Bot chat's Start a group, a row's Leave and Delete.
   start: "Start a group",
   rowLeave: "Leave conversation",
-  rowDelete: "Delete subthread",
+  rowDelete: "Delete group",
 } as const;
 type Screen = keyof typeof SCREENS;
 

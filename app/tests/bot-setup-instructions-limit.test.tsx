@@ -100,9 +100,16 @@ const server = setupServer(
       title: body.title ?? stored.title,
       // As the server keeps it: a field the change leaves out stays as stored.
       roleDescription: body.roleDescription ?? stored.roleDescription,
-      ...(body.instructions === undefined
-        ? {}
-        : { instructions: body.instructions }),
+      // On the starter Bot, ownInstructions do what instructions do.
+      ...(typeof body.ownInstructions === "string"
+        ? {
+            ownInstructions: body.ownInstructions,
+            ownInstructionsInUse: true,
+            ...(stored.instructions === undefined
+              ? {}
+              : { instructions: body.ownInstructions }),
+          }
+        : {}),
     };
     return { bot: stored };
   }),
@@ -218,7 +225,8 @@ test(
 
     await save(view, null, "Instructions", most);
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]?.instructions).toBe(most);
+    // Sent as what the Bot is told, the one field every Bot's Instructions use.
+    expect(patches[0]?.ownInstructions).toBe(most);
   },
   TYPING,
 );

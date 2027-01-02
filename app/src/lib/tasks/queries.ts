@@ -134,6 +134,11 @@ export type BotTask = {
    * server that keeps only the last one (`ending`).
    */
   endings?: TaskEnding[];
+  /**
+   * The steps a take over by the person cut, by their call ids: they read "held" for good, and
+   * under way again once the job carries on, never "interrupted". Absent from a server that doesn't say.
+   */
+  heldSteps?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -449,6 +454,7 @@ export {
   jobEnded,
   jobEndings,
   jobEndStands,
+  jobHeld,
   jobKeepsItsBotDriving,
   jobStateOf,
   jobUnderWay,
@@ -460,6 +466,9 @@ export {
   stoppedByYou,
   subthreadJob,
 } from "@openbot/shared/job-end";
+
+/** A held job, in a word or two, wherever it is listed: the person's own doing, never a stop. */
+export { JOB_HELD_LABEL } from "@openbot/shared/job-end-words";
 
 /**
  * How a job ended, in a word or two, as every place that shows an ended job says it: Done, Stopped,

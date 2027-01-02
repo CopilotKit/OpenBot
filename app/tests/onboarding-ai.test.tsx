@@ -428,6 +428,60 @@ test("the connected summary has Back to the step before", async () => {
 });
 
 /*
+ * One connection, one name, on every screen that shows it: onboarding's AI step, its recap beside it,
+ * Settings and Admin (which title a row with `connectionName`).
+ * FOUND 2 JAN 2027: the step titled a connection by its provider ("Any OpenAI-compatible endpoint",
+ * "Anthropic") and the recap dropped its host, while Settings and Admin said "Claude plan" and the host.
+ */
+test("a connection is titled the same on the AI step and its recap as in Settings", async () => {
+  const connected = (
+    provider: "anthropic" | "openai-compatible",
+    login: "plan" | "endpoint",
+    endpointHost: string | null,
+    isDefault: boolean,
+  ) => ({
+    id: provider,
+    provider,
+    login,
+    ready: true,
+    isDefault,
+    problem: null,
+    model: null,
+    endpointHost,
+    connectedAt: "2026-12-16T00:00:00Z",
+  });
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [
+      connected("anthropic", "plan", null, true),
+      connected("openai-compatible", "endpoint", "llm.example.com", false),
+    ],
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  const stepTitles = () =>
+    view
+      .getAllByRole("status")
+      .map((row) => row.querySelector("[data-slot=item-title]")?.textContent)
+      .filter(Boolean);
+  await waitFor(() =>
+    expect(stepTitles()).toEqual(["Claude plan", "llm.example.com"]),
+  );
+  const recapLabels = () =>
+    [
+      ...view.container.querySelectorAll(
+        "[data-workspace-preview] li span.font-medium",
+      ),
+    ].map((label) => label.textContent);
+  await waitFor(() =>
+    expect(recapLabels()).toEqual(
+      expect.arrayContaining(["Claude plan", "llm.example.com"]),
+    ),
+  );
+  expect(recapLabels()).not.toContain("Any OpenAI-compatible endpoint");
+});
+
+/*
  * A provider can take a key and still refuse to run anything: no credit, or its limit used up. The
  * step said "Your AI is connected", and the person found out from their first task.
  */

@@ -4,7 +4,6 @@ import { Pressable, View } from "react-native";
 import type { TaskListDay } from "../api/generated/model";
 import { authClient } from "../auth";
 import {
-  BotOrb,
   LoadMore,
   Notice,
   Screen,
@@ -16,7 +15,8 @@ import { searchable } from "../conversation-search";
 import { headerActions } from "../header";
 import { IconSearch } from "../icons";
 import { useRedesign } from "../use-redesign";
-import { holderOf, type InboxEntry, rowMeta } from "./inbox-model";
+import { type InboxEntry, rowMeta } from "./inbox-model";
+import { RowLead } from "./inbox-row";
 import {
   findInInbox,
   foundHref,
@@ -169,7 +169,7 @@ export function InboxSearch({
 }
 
 /**
- * A found row, drawn as the Inbox draws its rows on a phone (./inbox-row.tsx): the holding Bot's orb (22), the title
+ * A found row, drawn as the Inbox draws its rows on a phone (./inbox-row.tsx): what leads it (`RowLead`, 22), the title
  * (15, two lines at most) over "Bot · 10:51 AM". Pressed, it opens the row's conversation, or the Inbox on the row
  * where it has none.
  */
@@ -180,7 +180,6 @@ function FoundRow({
   entry: InboxEntry;
   day: Pick<TaskListDay, "date" | "timeZone"> | null | undefined;
 }) {
-  const holder = holderOf(entry);
   const meta = rowMeta(entry, day);
   return (
     <View className="px-1.5">
@@ -191,12 +190,7 @@ function FoundRow({
         onPress={() => router.push(foundHref(entry))}
         className="min-h-[66px] flex-row items-center gap-2.5 rounded-md py-2 pr-1.5 pl-3 active:bg-fill"
       >
-        <BotOrb
-          seed={holder?.avatarSeed || null}
-          finish={holder?.finish}
-          name={holder?.name ?? "Bot"}
-          size={22}
-        />
+        <RowLead entry={entry} />
         <View className="flex-1 gap-0.5">
           <Text
             numberOfLines={2}

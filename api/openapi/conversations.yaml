@@ -658,7 +658,10 @@ paths:
         - name: botId
           in: query
           description: Only the conversations this Bot takes part in, one-Bot
-            and group alike. A Bot the caller has no conversations with answers
+            and group alike. A subthread, a task's or a routine's own
+            conversation is listed under the Bot it was started with alone,
+            while that Bot is still in it, whoever is added later (its first
+            botIds). A Bot the caller has no conversations with answers
             an empty page. Goes with q, for a search of this Bot's
             conversations, only where getDeployment says listFilters; a server
             older than it refuses the two together with 400.
@@ -4998,9 +5001,7 @@ components:
             was shown it. Never more than they were shown: what a Bot itself
             said as it failed is not here.
           example: >-
-            OpenBot hit an error while sending this conversation to Claude.
-            This is a problem in OpenBot, and it has been reported. Start a new
-            conversation to keep going.
+            Claude couldn't answer this request. It has been reported.
         code:
           type: [string, 'null']
           description: >-
@@ -5176,7 +5177,11 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: >-
+            The Bots in the conversation. A subthread, a task's or a routine's
+            own conversation lists the Bot it was started with first, while
+            that Bot is still in it, whoever is added later: it is the Bot the
+            conversation sits under. The other Bots follow in no set order.
           items:
             type: string
         threadId:
@@ -5443,7 +5448,11 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: >-
+            The Bots in the conversation. A subthread, a task's or a routine's
+            own conversation lists the Bot it was started with first, while
+            that Bot is still in it, whoever is added later: it is the Bot the
+            conversation sits under. The other Bots follow in no set order.
           items:
             type: string
         threadId:
@@ -8139,6 +8148,11 @@ components:
           description: When the person stopped its run. Its status is failed while this is set. Null or absent otherwise, and once it carries on.
         jobState:
           $ref: '#/components/schemas/TaskJobState'
+        heldSteps:
+          type: array
+          items:
+            type: string
+          description: The steps of the task's work that the person's take over cut off, by their tool call ids. Each reads as held in the task's own conversation, never as interrupted, whatever came after it. Empty when none was, and absent from a server that predates it.
         runNumber:
           type: integer
           minimum: 1
@@ -8213,15 +8227,19 @@ components:
         - accepted
         - at_work
         - waiting_for_you
+        - held
         - succeeded
         - failed
         - stopped
       description: 'Where a task stands as a job: handed out and not yet started,
-        at work, waiting for the person, finished with its result, failed (a
-        reply or trying again carries it on), or stopped, by the person when
-        `stoppedAt` is set and by OpenBot when `stopReason` is. Unlike `status`,
-        a task the person stopped reads stopped here. Absent from a server that
-        does not say. An app reads a value it doesn''t know as nothing to say.'
+        at work, waiting for the person, held (the person took its conversation
+        over and has not handed it back: nothing of its Bot runs there, and
+        handing back carries it on; its status reads working), finished with
+        its result, failed (a reply or trying again carries it on), or stopped,
+        by the person when `stoppedAt` is set and by OpenBot when `stopReason`
+        is. Unlike `status`, a task the person stopped reads stopped here.
+        Absent from a server that does not say. An app reads a value it
+        doesn''t know as nothing to say.'
     TaskSuccessLimit:
       type: string
       x-extensible-enum:
@@ -9927,9 +9945,7 @@ components:
           endedAt: '2026-11-14T12:04:10.000Z'
           failure:
             message: >-
-              OpenBot hit an error while sending this conversation to Claude.
-              This is a problem in OpenBot, and it has been reported. Start a
-              new conversation to keep going.
+              Claude couldn't answer this request. It has been reported.
             code: malformed_request
     ConversationRunStoppingExample:
       summary: A run being stopped

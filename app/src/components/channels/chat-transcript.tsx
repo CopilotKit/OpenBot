@@ -68,6 +68,8 @@ import {
   askStoppedByYou,
   CutOffWordContext,
   cutOffSentence,
+  cutOffWordFor,
+  JobHeldSteps,
   JobStoppedByYou,
   STOPPED_ASK_SENTENCE,
   useCutOffWord,
@@ -720,6 +722,17 @@ const READ_ONLY_ROW = {
   onSubmitCapture: holdPress,
 } as const;
 const LIVE_ROW = {} as const;
+
+/**
+ * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
+ * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
+ * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
+ * a card whose renderer drew an empty fragment. FOUND ON STAGING (1.5, build 358): a finished job's
+ * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
+ * nothing once did (`render_ui`, fixed for that one tool only).
+ */
+const DREW_NOTHING =
+  "[&:has(>[data-slot=message-arriving]:only-child:empty)]:hidden";
 
 /** The person's message a row is part of: a message's attachments row is `<id>:attachments`. */
 function personMessageOf(rowId: string): string {
@@ -3453,12 +3466,23 @@ function SpeakerIndent({
  * work and nothing has come after it (carried on after Hand back, an answer or an approval);
  * "interrupted" only for a cut-off nobody chose that nothing carries on.
  */
-function carriedOnAtEnd<Step extends { result?: string }>(
+function carriedOnAtEnd<
+  Step extends { result?: string; toolCall: { id: string } },
+>(
   steps: readonly Step[],
+  held: ReadonlySet<string>,
+  atEnd = true,
 ): Step[] | null {
-  if (!steps.some((step) => cutOffStep(step.result))) return null;
+  /*
+   * And a step the person's take over cut (`heldSteps`), whatever its run left as its answer and
+   * wherever it sits: after Hand back the job carries it on, so it reads under way again, not held
+   * and never "interrupted". Any other cut-off step only at the conversation's end.
+   */
+  const cut = (step: Step) =>
+    (atEnd && cutOffStep(step.result)) || held.has(step.toolCall.id);
+  if (!steps.some(cut)) return null;
   return steps.map((step) => {
-    if (!cutOffStep(step.result)) return step;
+    if (!cut(step)) return step;
     const { result: _cutOff, ...underWay } = step;
     return underWay as Step;
   });
@@ -3588,13 +3612,19 @@ export const ToolRow = memo(function ToolRow({
   }));
   /*
    * A step cut off in the latest turn of a conversation whose job the person stopped was cut off by
-   * their Stop: it says "Stopped", the job's word. Any other cut-off nobody chose, "interrupted".
+   * their Stop: it says "Stopped", the job's word. One a take over cut says "held", while the job is
+   * held and for good after (`cutOffWordFor`). Any other cut-off nobody chose, "interrupted".
    */
-  const stoppedByYou = useContext(JobStoppedByYou) && latest;
+  const stoppedByYou = useContext(JobStoppedByYou);
+  const held = useContext(JobHeldSteps);
+  const word = cutOffWordFor({
+    stepIds: steps.map((step) => step.toolCall.id),
+    latest,
+    stoppedByYou,
+    held,
+  });
   return (
-    <CutOffWordContext.Provider
-      value={stoppedByYou ? "stopped" : "interrupted"}
-    >
+    <CutOffWordContext.Provider value={word}>
       <TurnInFlightContext.Provider value={inFlight}>
         <ToolRenderBoundary
           fallback={<PlainToolLines steps={plain} />}
@@ -4397,10 +4427,14 @@ export function ChatTranscript({
     Boolean(stopped) && (stopped as TurnEnding).ending !== "stopped";
   // The job at work carries on the step its conversation ends on: its turn reads as working.
   const endsOn = items.at(-1);
+  const heldSteps = useContext(JobHeldSteps).steps;
   const carriedAtEnd =
     carriesOn &&
     (endsOn?.kind === "tools" || endsOn?.kind === "tool") &&
-    carriedOnAtEnd(endsOn.kind === "tools" ? endsOn.steps : [endsOn]) !== null;
+    carriedOnAtEnd(
+      endsOn.kind === "tools" ? endsOn.steps : [endsOn],
+      heldSteps,
+    ) !== null;
   const folds = taskThread
     ? foldTurnWork(items, busy || carriedAtEnd, waiting)
     : foldTurnWork(
@@ -5320,8 +5354,13 @@ export function ChatTranscript({
       return otherRow(item, index);
     const drawn = item.kind === "tools" ? item.steps : [item];
     // A step cut off at the end of a job at work is being carried on: under way (`carriedOnAtEnd`).
-    const carried =
-      carriesOn && index === items.length - 1 ? carriedOnAtEnd(drawn) : null;
+    /*
+     * And a step the take over cut, wherever it sits, once Hand back carries the job on: the person
+     * may have worked in the subthread after it, and it is still the job's step under way.
+     */
+    const carried = carriesOn
+      ? carriedOnAtEnd(drawn, heldSteps, index === items.length - 1)
+      : null;
     const steps = carried ?? drawn;
     return (
       <SpeakerIndent
@@ -5537,12 +5576,12 @@ export function ChatTranscript({
             : undefined
         }
         {...openingProps(item.id)}
-        // The row is the hover that brings out an earlier drawn answer's action.
-        {...(offersArtifact || cardCopy !== undefined
-          ? {
-              className: cn(openingProps(item.id).className, "group/message"),
-            }
-          : {})}
+        className={cn(
+          openingProps(item.id).className,
+          // The row is the hover that brings out an earlier drawn answer's action.
+          (offersArtifact || cardCopy !== undefined) && "group/message",
+          DREW_NOTHING,
+        )}
         {...rowGuard}
       >
         {/* In the row it stands above, not a row of its own: the scroller counts rows by position. */}

@@ -12,8 +12,10 @@ import {
   type PanelRestorer,
   useSidePanel,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { botAppQueryOptions } from "@/lib/app-access/queries";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import { type BotSettingsAt, botSettingsAtAddress } from "./address";
+import { openBotConnector } from "./bot-connector-page";
 import type { BotPageScreen } from "./bot-pages";
 import { openRunTrace } from "./bot-run-trace";
 import { openNewSkill, openSkill, openSkillFile } from "./instructions-files";
@@ -31,6 +33,7 @@ import { type BotAt, openBotPage, openBotSettings } from "./open-bot-settings";
  * A skill's file (`?settings=instructionsFile&file=determined/skills/<skill>/<file>`, or the panel's
  * `panelView=botSkillFile&panelItem=<skill>/<file>`) opens the same way: Setup, the skill's page,
  * then the file, as Setup's Files rows lead there. A skill's page and New skill open under Setup.
+ * A connector's page (`panelView=botConnector&panelItem=<key>`) opens over Plugins.
  */
 
 /**
@@ -68,7 +71,7 @@ export function Dropped({ drop }: { drop: () => void }) {
 
 function OpenBotSettingsAt({
   at,
-  page: { page, file, item, skill, newSkill },
+  page: { page, file, item, skill, newSkill, connector },
   reopen,
 }: {
   at: BotAt;
@@ -94,12 +97,18 @@ function OpenBotSettingsAt({
   const skillTitle = skillSlug
     ? folder.data?.skills.find((one) => one.slug === skillSlug)?.title
     : undefined;
+  // A connector's page over Plugins is titled with the connector's name, read for this Bot.
+  const app = useQuery({
+    ...botAppQueryOptions(at.botId, connector ?? ""),
+    enabled: connector !== undefined,
+  });
   const done = useRef(false);
 
   useEffect(() => {
     if (done.current) return;
     if (needsName && name === undefined && !bot.error) return;
     if (skillSlug && folder.isPending) return;
+    if (connector && app.isPending) return;
     done.current = true;
     reopen(() => {
       const underSetup = skillSlug !== null || newSkill === true;
@@ -128,6 +137,14 @@ function OpenBotSettingsAt({
       if (skillSlug) openSkill(panel, at, skillSlug, skillTitle ?? skillSlug);
       if (skillFile) openSkillFile(panel, at, skillFile.slug, skillFile.path);
       if (newSkill) openNewSkill(panel, at);
+      // A connector that can't be read opens its page all the same, which says so.
+      if (connector)
+        openBotConnector(
+          panel,
+          at,
+          connector,
+          app.data?.displayName ?? connector,
+        );
     });
   }, [
     needsName,
@@ -136,6 +153,9 @@ function OpenBotSettingsAt({
     page,
     item,
     newSkill,
+    connector,
+    app.isPending,
+    app.data?.displayName,
     skillFile,
     skillSlug,
     skillTitle,

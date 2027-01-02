@@ -122,6 +122,57 @@ export function fromName(
   return shownName(botId, name, redesign, coordinator).name;
 }
 
+/**
+ * WHAT LEADS AN INBOX ROW, on the web and the phone: every row has a mark where the design draws its
+ * Bot's orb, never an empty slot.
+ *
+ * - `orb`: a Bot of the person's holds it, drawn as that Bot's orb.
+ * - `checks`: the checks across Bots raised it (the coordinator's Bot, in the new design), drawn as
+ *   their own mark: the design's glyph for "across Bots", Every Bot's stacked layers. Never the Bot's
+ *   orb, and never a blank.
+ * - `kind`: no Bot is named at all, drawn as the mark of what it is ({@link kindMark}).
+ *
+ * Each screen draws the three in its own glyphs; which one a row gets is decided only here, so a new
+ * kind of row can't come back with nothing in the slot.
+ */
+export type RowLead =
+  | { lead: "orb" }
+  | { lead: "checks" }
+  | { lead: "kind"; mark: KindMark };
+
+export function rowLead(
+  entry: MarkedEntry,
+  bot: { id: string } | null | undefined,
+  checks: boolean,
+): RowLead {
+  if (checks) return { lead: "checks" };
+  if (bot) return { lead: "orb" };
+  return { lead: "kind", mark: kindMark(entry) };
+}
+
+/** What {@link kindMark} reads of an Inbox entry. */
+export type MarkedEntry = { kind: string; state: string; looksDone?: unknown };
+
+/**
+ * The design's mark for what an Inbox entry is, as the phone's Review or Answer button draws it: a
+ * tick for what is done or looks done, a shield for an approval, a bubble for a question, a computer
+ * for a computer's hold, and the tray for a finding and anything else.
+ */
+export type KindMark =
+  | "done"
+  | "approval"
+  | "question"
+  | "computer"
+  | "finding";
+
+export function kindMark(entry: MarkedEntry): KindMark {
+  if (entry.state === "done" || entry.looksDone) return "done";
+  if (entry.kind === "approval") return "approval";
+  if (entry.kind === "question") return "question";
+  if (entry.kind === "computer") return "computer";
+  return "finding";
+}
+
 /** The coordinator's own conversation, as getChiefOfStaff names it, when its Bot is left out. */
 export function coordinatorConversationId(
   chief: CoordinatorState | null | undefined,

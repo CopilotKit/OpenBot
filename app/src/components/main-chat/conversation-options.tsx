@@ -542,8 +542,9 @@ export function ConversationOptions({
           })
         }
         onOpenChange={setDeleting}
+        // A group never has this menu (chatPlaceOf leaves it out), so what it deletes is a subthread.
+        kind="subthread"
         open={deleting}
-        subthread
         title={title}
       />
     </>

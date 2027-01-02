@@ -235,8 +235,8 @@ export function GroupOptions({
         channelId={channel.id}
         leave={goAway}
         onOpenChange={setDeleting}
+        kind="group"
         open={deleting}
-        subthread
         title={title}
       />
     </>

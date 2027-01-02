@@ -49,11 +49,7 @@ function aiRows(
       ? [
           {
             id: `ai:${scope}:${entry.provider}`,
-            label: connectionName({
-              ...entry,
-              provider: entry.provider,
-              endpointHost: null,
-            }),
+            label: connectionName({ ...entry, provider: entry.provider }),
             detail: scope === "personal" ? "Just you" : "Organization AI",
             provider: entry.provider,
             sidebarName: providerById(entry.provider)?.name ?? entry.provider,

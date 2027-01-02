@@ -140,6 +140,7 @@ import { pageLeaving } from "@/lib/cancelled-reads";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   type MessageBoxPlace,
@@ -357,6 +358,7 @@ import {
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
+import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -2175,8 +2177,14 @@ export function ChannelChat({
         ended === null &&
         keptEnded === null &&
         saidStopped === null;
+      /*
+       * NOR WHEN THE JOIN FAILED. A connect that fails settles the join as over, the same as one that
+       * replayed the whole thread, and nothing was said of how the last run ended. FOUND ON STAGING
+       * 361, WEBKIT: a reload whose join the browser turned away ("access control checks").
+       */
+      const joinBroke = joined === "connected" && lastRun.broke();
       if (
-        (joined !== "connected" || endUnheard) &&
+        (joined !== "connected" || endUnheard || joinBroke) &&
         current &&
         turnsRef.current === 0
       ) {
@@ -3285,9 +3293,33 @@ export function ChannelChat({
    * the end-to-end test of the Chief of Staff: while the server ran a turn in an open conversation,
    * the page showed at most that it was working.
    */
-  const serverRuns = serverRunsHere(
-    work?.filter((entry) => entry.key !== stoppedCarried),
-  );
+  /*
+   * AND A JOB'S RUN, IN ITS SUBTHREAD, WHILE THE JOB IS AT WORK. The server runs a job's turns on its
+   * own queue, which the conversation's work doesn't list, so a subthread open as a turn of its job
+   * started never joined it: only one opened mid-turn streamed. FOUND ON STAGING (1.5, build 358):
+   * after Hand back, the Bot's next step appeared only once it was done. Read from the job's state,
+   * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
+   */
+  const jobAtWorkHere =
+    useQuery({
+      ...taskListQueryOptions(),
+      enabled: Boolean(channel.originConversationId),
+      select: (tasks) =>
+        jobAtWork(
+          tasks
+            .filter((task) => task.channelId === channel.id)
+            .reduce<(typeof tasks)[number] | undefined>(
+              (last, task) =>
+                last === undefined || task.updatedAt > last.updatedAt
+                  ? task
+                  : last,
+              undefined,
+            ),
+        ),
+    }).data === true;
+  const serverRuns =
+    serverRunsHere(work?.filter((entry) => entry.key !== stoppedCarried)) ||
+    jobAtWorkHere;
   const serverRunsRef = useRef(serverRuns);
   serverRunsRef.current = serverRuns;
   useEffect(() => {
@@ -4922,8 +4954,11 @@ export function ChannelChat({
       details?: string,
       /** What the server calls the refusal (`RunFailure.refusalKind`). */
       refusalKind?: string,
-      /** The run may have started on the work (`RunFailure.mayHaveStarted`). */
-      started = false,
+      /**
+       * The run may have started on the work (`RunFailure.mayHaveStarted`): false only where it is
+       * known to have done nothing, undefined where that isn't known.
+       */
+      started?: boolean,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -4968,13 +5003,18 @@ export function ChannelChat({
           ...(details ? { details } : {}),
           ...(refusalKind ? { refusalKind } : {}),
           ...(resumesAt !== undefined ? { resumesAt } : {}),
-          ...(started ? { mayHaveStarted: true } : {}),
+          ...(started !== undefined ? { mayHaveStarted: started } : {}),
         } as TurnEnding);
       void truer.then((sentence) => {
         // The next turn clears the failure; a sentence about the one before it is dropped.
         if (turnFailure.current !== message) return;
         turnFailure.current = sentence.message;
-        say(sentence);
+        // What is known of whether it started goes with the truer words; an Error keeps its class.
+        say(
+          started === undefined || sentence instanceof Error
+            ? sentence
+            : ({ ...sentence, mayHaveStarted: started } as RunFailure),
+        );
       });
     };
     const subscription = agent.subscribe?.({
@@ -5083,6 +5123,7 @@ export function ChannelChat({
           if (runErrorSaid.current) return;
           const said = laterRunFailure(error);
           // A request refused may be OpenBot holding off, which the server is asked about first.
+          // Whether the turn's earlier runs did anything isn't this run's to say: not known.
           if (said)
             fail(
               said,
@@ -5126,6 +5167,12 @@ export function ChannelChat({
             ? failedRunReason(error, runtimeAgentId)
             : undefined,
           refusedForPerson(error),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          // It never began (no RUN_STARTED): known to have done nothing.
+          false,
         );
       },
       onRunFinishedEvent: ({ event }) => {
@@ -5786,8 +5833,11 @@ export function ChannelChat({
             ...(lastHeard.resumesAt !== undefined
               ? { resumesAt: lastHeard.resumesAt }
               : {}),
-            // And whether it may have started, where its run's record says so.
-            ...(lastHeard.mayHaveStarted ? { mayHaveStarted: true } : {}),
+            // And whether it may have started, where its run's record says so: either saying it did wins.
+            ...(lastHeard.mayHaveStarted !== undefined &&
+            runError.mayHaveStarted !== true
+              ? { mayHaveStarted: lastHeard.mayHaveStarted }
+              : {}),
           }
         : runError;
   const stoppedTurn: TurnEnding | null =
@@ -5917,23 +5967,28 @@ export function ChannelChat({
     !shownRefusals.has(lastShown.id)
       ? lastShown
       : null;
+  /*
+   * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY BE SENT AGAIN: its events were heard from its start,
+   * and none of them was work (`mayHaveStarted` false). One not known either way is said as one
+   * that may have started. FOUND ON STAGING 361, WEBKIT: after a reload whose join failed, the
+   * failure came from the server's record alone, with no events to read, and a turn that had run a
+   * step said "start a new conversation" with no word to check first.
+   */
+  const knownToHaveDoneNothing = shownEnding?.mayHaveStarted === false;
   const failedTurn =
-    failedBeforeWork !== null && !shownEnding?.mayHaveStarted
+    failedBeforeWork !== null && knownToHaveDoneNothing
       ? failedBeforeWork
       : null;
   /*
    * A FAILED TURN THAT MAY HAVE STARTED ON THE WORK SAYS TO CHECK, WHEREVER ITS WORK IS ON SCREEN.
    * Decided by the run's own events (`mayHaveStarted`: a step, a tool call, reasoning, any output
-   * after it began, heard live or in its replay after a reload), never by what is last on screen.
-   * SEEN IN REAL USE: a stock AG-UI Bot ran a step ("Look up order") and then failed; the step sat
-   * after the message, so the notice kept the server's "Send your message again to try again." and
-   * never said to check, live and after a reload. Sent again, a task that had started would run
-   * twice.
+   * after it began, heard live or in its replay after a reload), never by what is last on screen,
+   * and by default where they weren't heard. SEEN IN REAL USE: a stock AG-UI Bot ran a step ("Look
+   * up order") and then failed; the step sat after the message, so the notice kept the server's
+   * "Send your message again to try again." and never said to check, live and after a reload. Sent
+   * again, a task that had started would run twice.
    */
-  const checkFirst =
-    failedToSendAgain &&
-    failedTurn === null &&
-    (shownEnding?.mayHaveStarted === true || failedBeforeWork !== null);
+  const checkFirst = failedToSendAgain && !knownToHaveDoneNothing;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -5946,7 +6001,7 @@ export function ChannelChat({
   const canvas = useContext(CanvasContext);
   // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
   const computerStepHere = useComputerStepHere(
-    channel.originConversationId ? channel.agentIds[0] : undefined,
+    channel.originConversationId ? botItSitsUnder(channel) : undefined,
     transcript,
   );
   /*

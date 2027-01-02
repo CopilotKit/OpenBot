@@ -485,14 +485,17 @@ export function readTaskReport(
  * - `stop`: what stopped and what already happened, with the changes that went out before it.
  * - `partial`: a result with part of the work held back: a step waiting on the person's approval, or
  *   an app the Bot can't reach yet.
+ * - `held`: the person took the job over, and it waits for them to hand it back. Never an ending, so
+ *   never drawn as a Stop (no Stop mark): the job carries on once they hand it back.
  */
-export type TaskReportShape = "stop-received" | "stop" | "partial";
+export type TaskReportShape = "stop-received" | "stop" | "partial" | "held";
 
 const REPORT_SHAPES: readonly TaskReportShape[] = [
   // Longest first: "stop-received-" also starts with "stop-".
   "stop-received",
   "stop",
   "partial",
+  "held",
 ];
 
 /** The `once` of a report of this shape, from what makes it unique (`key`). */
