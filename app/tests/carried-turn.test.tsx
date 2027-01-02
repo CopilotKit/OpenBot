@@ -41,6 +41,7 @@ import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A turn the server carries on by itself, followed by the page.
@@ -1359,15 +1360,17 @@ async function stopInTheGap() {
   await send(view, ASKED);
   await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   view.rerender(app(CARRYING));
-  // No run is going, and the person can still stop the turn.
-  const stop = await view.findByRole(
-    "button",
-    { name: "Stop the Bot" },
-    { timeout: 15_000 },
+  /*
+   * No run is going, and the person can still stop the turn: once Stop takes a press, as Send only
+   * just turned into it and a press in the second after is ignored (lib/swap-press.ts).
+   */
+  const stop = await whenReady(
+    view.findByRole("button", { name: "Stop the Bot" }, { timeout: 15_000 }),
   );
   stops = [];
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(stop);
+  // Stop drew in the send spot right after Send: it waits out the rest of that double click first.
+  await user.click(await whenReady(stop));
   // The server is asked to stop the turn in this thread.
   await waitFor(() => expect(stops.length).toBeGreaterThan(0), {
     timeout: 5_000,

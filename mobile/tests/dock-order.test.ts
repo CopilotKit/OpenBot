@@ -6,7 +6,6 @@
  * two must agree step by step. The phone kept a hand copy, which fell behind the web's rule each time it changed.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import * as web from "../../shared/dock-order";
 import type { BotRequest } from "../src/api/generated/model";
@@ -519,12 +518,16 @@ describe("the phone's rules are the web app's", () => {
 test("a reply's key is the web app's", async () => {
   const key = replyDraftKey("bot_research", "req_renewals", 3);
   expect(key).toBe("request-reply:bot_research:req_renewals@3");
-  if (existsSync(WEB_MEMORY)) {
-    const source = await Bun.file(WEB_MEMORY).text();
-    expect(source).toContain('const REPLY = "request-reply:";');
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: the web source's own template literal, matched as text.
-    expect(source).toContain("`${REPLY}${botId}:${requestId}@${version}`");
-  }
+  const source = await Bun.file(WEB_MEMORY)
+    .text()
+    .catch(() => {
+      throw new Error(
+        `${WEB_MEMORY} is missing. The web's reply key moved: point this test at its new file.`,
+      );
+    });
+  expect(source).toContain('const REPLY = "request-reply:";');
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the web source's own template literal, matched as text.
+  expect(source).toContain("`${REPLY}${botId}:${requestId}@${version}`");
 });
 
 test("a reply begun to one version is never the reply to the next", () => {

@@ -3,6 +3,7 @@ import { BotOrb } from "../components/bot-orb";
 import { cn } from "../components/cn";
 import { Text } from "../components/text";
 import { CHECKS_SAID } from "../coordinator";
+import { SEND_SPOT, useSwapPress } from "../swap-press";
 import { reviewLabel, type Waiting } from "./driver";
 import type { ChatPaint } from "./paint";
 
@@ -43,6 +44,8 @@ export function DriverBar({
   /** Shows the waiting card. Absent, no Review button. */
   onReview?: () => void;
 }) {
+  // The bar takes the box's place once the Bot starts on what was sent: Take over appears under that tap, and settles.
+  const takeOver = useSwapPress("take-over", { pending, place: SEND_SPOT });
   const review = onReview ? reviewLabel(waiting) : null;
   const asksUser = waiting.kind !== "none";
   const whole = computerStep && !asksUser;
@@ -98,9 +101,9 @@ export function DriverBar({
         <Pressable
           accessibilityRole="button"
           accessibilityHint={label}
-          accessibilityState={{ disabled: pending }}
+          accessibilityState={{ disabled: takeOver.inert, busy: takeOver.busy }}
           disabled={pending}
-          onPress={onTakeOver}
+          onPress={() => takeOver.press(onTakeOver)}
           className={cn(
             "min-h-11 min-w-11 items-center justify-center rounded-full px-3.5 active:opacity-70",
             pending && "opacity-60",

@@ -8,7 +8,9 @@
  * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
  * `withoutOpenBotNotes` in shared/openbot-notes.ts, and of `desktopStepEnding` in shared/desktop-step.ts with
  * `ownToolAttempt` and `ownToolFailedLabel`, and of `settingsAsk`, `routinesAsk`, `approvalPhrase` and `shareWords` in
- * shared/tool-name.ts, and of `approvalBodyOf` in shared/approval-body.ts (scripts/generate-mobile-shared.ts).
+ * shared/tool-name.ts, of the headers `TIME_ZONE_HEADER` and `CAPABILITIES_HEADER` in shared/person-time-zone.ts
+ * and shared/client-capabilities.ts, and of `approvalBodyOf` in shared/approval-body.ts
+ * (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -243,6 +245,12 @@ export function deviceZoneDiffers(
 
 /** A zone as a person reads it: "Pacific Time", "UTC". */
 export function zoneName(zone: string, locale?: string): string;
+
+/** The header every request names the device's IANA zone in (shared/person-time-zone.ts). */
+export const TIME_ZONE_HEADER: string;
+
+/** The header an app lists the newer answers it understands in (shared/client-capabilities.ts). */
+export const CAPABILITIES_HEADER: string;
 
 /**
  * Which clock a scheduled time is said on (shared/scheduled-time.ts): the zone its schedule is kept in (the person's

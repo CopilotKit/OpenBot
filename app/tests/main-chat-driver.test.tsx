@@ -58,6 +58,7 @@ import {
   taskPath,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * WHO DRIVES A SUBTHREAD, AND HANDING IT OVER, AS A PERSON DOES IT.
@@ -352,7 +353,7 @@ test("a subthread its Bot drives shows who is driving in place of the box; Take 
   expect(view.getByText("Ledger")).toBeTruthy();
   expect(view.queryByRole("group", { name: "Message box" })).toBeNull();
 
-  await userEvent.setup({ document }).click(takeOver);
+  await userEvent.setup({ document }).click(await whenReady(takeOver));
   await view.findByRole("group", { name: "Message box" });
   expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
   // Named against the run this tab read.
@@ -381,7 +382,7 @@ test("a subthread whose Bot is at work has the job's own Stop beside Take over: 
   });
   expect(view.getByRole("button", { name: "Take over" })).toBeTruthy();
 
-  await userEvent.setup({ document }).click(stop);
+  await userEvent.setup({ document }).click(await whenReady(stop));
   await waitFor(() =>
     expect(
       view.queryByRole("button", { name: "Stop Pricing page draft" }),
@@ -613,7 +614,7 @@ test("Take over reads the job again: it no longer reads as working", async () =>
 
   await userEvent
     .setup({ document })
-    .click(view.getByRole("button", { name: "Take over" }));
+    .click(await whenReady(view.getByRole("button", { name: "Take over" })));
   await view.findByRole("group", { name: "Message box" });
   await waitFor(() => expect(listReads.at(-1)).toEqual(["failed"]));
 });
@@ -633,7 +634,7 @@ test("a take over another tab beat is refused in the server's words, and the sub
   const takeOver = await view.findByRole("button", { name: "Take over" });
   // Another tab took it over and handed it back since this tab read it.
   server = { driver: "bot", tookOver: false, run: 5 };
-  await userEvent.setup({ document }).click(takeOver);
+  await userEvent.setup({ document }).click(await whenReady(takeOver));
   expect((await view.findByRole("alert")).textContent).toBe(
     "Someone else changed who drives this subthread.",
   );
@@ -647,7 +648,7 @@ test("a take over another tab beat is refused in the server's words, and the sub
   );
   await userEvent
     .setup({ document })
-    .click(view.getByRole("button", { name: "Take over" }));
+    .click(await whenReady(view.getByRole("button", { name: "Take over" })));
   await view.findByRole("group", { name: "Message box" });
   expect(asked.map((one) => one.body)).toEqual([
     { expectedRun: 3 },
