@@ -4,6 +4,7 @@ import { type ComponentProps, Suspense, useState } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { QuestionParts } from "@/components/approvals/question-notice";
 import { RunLimitDecision } from "@/components/decisions/run-limit-decision";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconDots,
   IconFileAttachment,
@@ -282,7 +283,10 @@ function RequestCardDrawn({
             <h3 id={titleId} tabIndex={-1}>
               {request.subject}
             </h3>
-            {asked ? <p>{asked}</p> : null}
+            {/* What the Bot wrote, drawn as the chat draws its reply: its line breaks, lists and bold. */}
+            <GalleryMarkdown className="card-words rd-message">
+              {asked ?? undefined}
+            </GalleryMarkdown>
             {whichJob?.words ? (
               <figure className="rd-words">
                 <figcaption className="sr-only">Your words</figcaption>

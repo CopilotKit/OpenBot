@@ -7,6 +7,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -357,21 +358,18 @@ export function QuestionNotice({
                 : "max-h-20 space-y-1.5 overflow-y-auto"
             }
           >
+            {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
             {repeatedByChoice ? null : (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
+              <GalleryMarkdown className="card-words text-sm leading-snug">
                 {question.question}
-              </p>
+              </GalleryMarkdown>
             )}
-            {detail ? (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
-                {detail}
-              </p>
-            ) : null}
-            {question.why ? (
-              <p className="whitespace-pre-wrap text-muted-foreground text-xs">
-                {question.why}
-              </p>
-            ) : null}
+            <GalleryMarkdown className="card-words text-sm leading-snug">
+              {detail}
+            </GalleryMarkdown>
+            <GalleryMarkdown className="card-words text-muted-foreground text-xs">
+              {question.why}
+            </GalleryMarkdown>
           </div>
         ) : null}
         {!usesComposer && question.parts ? (

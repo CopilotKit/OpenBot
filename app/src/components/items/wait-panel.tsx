@@ -8,6 +8,7 @@ import {
 } from "@/components/approvals/waiting";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { Composer } from "@/components/channels/composer";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -183,14 +184,13 @@ function QuestionBody({
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="font-medium text-sm">{name}</span>
-          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
+          {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
+          <GalleryMarkdown className="card-words text-sm">
             {question.question}
-          </p>
-          {question.why ? (
-            <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
-              {question.why}
-            </p>
-          ) : null}
+          </GalleryMarkdown>
+          <GalleryMarkdown className="card-words text-muted-foreground text-sm">
+            {question.why}
+          </GalleryMarkdown>
         </div>
       </div>
       {options.length ? (

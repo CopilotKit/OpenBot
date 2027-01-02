@@ -112,7 +112,41 @@ function messageStyle(theme: keyof typeof scheme): MarkdownStyle {
   };
 }
 
-const styles = { light: messageStyle("light"), dark: messageStyle("dark") };
+/**
+ * A Bot's words in a card (a dock request's question, an approval's words, Keep going?'s summary): the same
+ * renderer and rules as its reply, in the card's own type, 13.5 on a 19 line, its blocks close together, as the
+ * web app's `card-words`. The muted tone is the card's, for words under its heading.
+ */
+function cardStyle(theme: keyof typeof scheme, tone: "default" | "muted") {
+  const reply = messageStyle(theme);
+  const color =
+    tone === "muted" ? scheme[theme]["muted-foreground"] : scheme[theme].foreground;
+  const body = {
+    color,
+    fontFamily: "Inter_400Regular",
+    fontSize: 13.5,
+    lineHeight: 19,
+  };
+  return {
+    ...reply,
+    paragraph: { ...body, marginBottom: 6 },
+    strong: { ...reply.strong, color },
+    link: { ...reply.link, color },
+    list: { ...reply.list, ...body, marginBottom: 6 },
+  } satisfies MarkdownStyle;
+}
+
+const styles = {
+  reply: { light: messageStyle("light"), dark: messageStyle("dark") },
+  card: {
+    light: cardStyle("light", "default"),
+    dark: cardStyle("dark", "default"),
+  },
+  "card-muted": {
+    light: cardStyle("light", "muted"),
+    dark: cardStyle("dark", "muted"),
+  },
+};
 const markdownFlags = { hardSoftBreaks: true };
 
 function openLink(url: string) {
@@ -133,9 +167,12 @@ const OWN_ORIGINS = [serverUrl];
 export const BotMarkdown = memo(function BotMarkdown({
   text,
   streaming = false,
+  size = "reply",
 }: {
   text: string;
   streaming?: boolean;
+  /** A reply's type, or a card's (`cardStyle`), plain or muted. */
+  size?: keyof typeof styles;
 }) {
   const { theme } = useUniwind();
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
@@ -187,7 +224,7 @@ export const BotMarkdown = memo(function BotMarkdown({
       streamingAnimation={streaming}
       flavor="github"
       md4cFlags={markdownFlags}
-      markdownStyle={styles[theme === "dark" ? "dark" : "light"]}
+      markdownStyle={styles[size][theme === "dark" ? "dark" : "light"]}
       selectable
       allowFontScaling
       enableTaskListItemToggle={false}

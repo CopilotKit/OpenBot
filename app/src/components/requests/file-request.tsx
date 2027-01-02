@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type DragEvent, useId, useRef, useState } from "react";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconFileAttachment,
   IconFileText,
@@ -365,7 +366,9 @@ export function FileRequestCard({
         </span>
         <span className="file-request-card-label">{label}</span>
       </header>
-      <p className="file-request-card-question">{question}</p>
+      <GalleryMarkdown className="card-words file-request-card-question">
+        {question}
+      </GalleryMarkdown>
       {state === "given" && given ? (
         <div className="file-request-chosen" data-slot="given-file">
           <span aria-hidden className="file-request-tile">

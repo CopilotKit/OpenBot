@@ -6,6 +6,7 @@ import {
   useCutOffWord,
 } from "@/components/channels/cut-off-word";
 import { ToolLine } from "@/components/channels/tool-line";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { FileRequestCard } from "@/components/requests/file-request";
 import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
 import {
@@ -131,14 +132,15 @@ function AskPerson({
       interrupted={stopped}
     >
       <div className="space-y-1 text-sm">
-        {given?.question ? <p>{given.question}</p> : null}
+        {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
+        <GalleryMarkdown className="card-words">{given?.question}</GalleryMarkdown>
         {/*
          * Why it stopped, which is the half a person is owed. "I need a decision only you can
          * make" and "I could not find the answer" look the same from the outside and are not.
          */}
-        {given?.why ? (
-          <p className="text-muted-foreground">{given.why}</p>
-        ) : null}
+        <GalleryMarkdown className="card-words text-muted-foreground">
+          {given?.why}
+        </GalleryMarkdown>
         {/*
          * Numbered when there are several, so "the second one" means something. One decision
          * is just the question, and a list of one numbered "1." reads as if more were missing.

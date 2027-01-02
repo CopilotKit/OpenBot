@@ -61,7 +61,10 @@ export function RunLimitDecision({
       <h3 id={headingId} tabIndex={-1}>
         {PAUSE_HEADINGS[args.verdict]}
       </h3>
-      <p className="run-limit-said">{args.summary}</p>
+      {/* How far it got, in the run's own words: drawn as the chat draws a Bot's reply. */}
+      <GalleryMarkdown className="card-words run-limit-said">
+        {args.summary}
+      </GalleryMarkdown>
       {found ? (
         <section aria-label="What it found" className="run-limit-found">
           <GalleryMarkdown className="text-sm">{found}</GalleryMarkdown>
