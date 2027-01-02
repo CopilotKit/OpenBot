@@ -89,8 +89,8 @@ import { type SavedSearch, useSaveSearchForBack } from "./search-return";
  *
  * The filter button opens the filters, where the server reads them (`listFilters`): one Bot, who leads
  * (All, You, Bot), and Unread, For review, Pinned, Shared and Archived, each with the others and with
- * the words. A filter shows only conversations; closed, the filters stay as chips, each one press
- * from gone.
+ * the words. A filter lists conversations, no Bots or files, but every action the words name still
+ * shows. Closed, the filters stay as chips, each one press from gone.
  *
  * Navigation only, as the palette always is: every row opens something that already exists.
  */
@@ -440,11 +440,14 @@ export function SearchMenuBody({
   // Who leads what the words find: not set while the design's default gives way to words.
   const leader = drivenBy(filters, enough);
 
-  const shownActions = filtered
-    ? []
-    : actions.filter((action) =>
-        trimmed ? actionMatches(action, trimmed) : action.first,
-      );
+  /*
+   * A filter narrows the conversations, never what the words name: an action they match shows with
+   * any filter on (over a Bot's chat the search opens narrowed to it, and "bug" must still offer
+   * Report a bug). With nothing typed, a filter lists its conversations only, as the design does.
+   */
+  const shownActions = actions.filter((action) =>
+    trimmed ? actionMatches(action, trimmed) : !filtered && action.first,
+  );
   const actionResults: Result[] = shownActions.map((action) => {
     const Icon = action.icon;
     return {
