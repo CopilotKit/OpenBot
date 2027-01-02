@@ -357,6 +357,7 @@ def _openbot_prepare_crewai_inputs(
     and the server's are the Bot's role and the guidance for the tools it holds. They are kept
     under a key of their own here, in order, each with the id of the turn it came after (`None`
     for those ahead of the first), and the turn puts each back where it was (`_with_instructions`).
+
     """
     inputs = _prepare_crewai_inputs(
         state=state,
@@ -1266,6 +1267,8 @@ class OpenBotAgentFlow(Flow[OpenBotConversationState]):
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# CrewAI's state takes no reasoning row: the thread it is given has none (reasoning_wire.py).
+app.add_middleware(reasoning_wire.ThreadForTheModel)
 # And each step's reasoning, read from the thread and written to it. See reasoning_wire.py.
 app.add_middleware(reasoning_wire.ReasoningCarry)
 

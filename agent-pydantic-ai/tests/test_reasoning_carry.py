@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from reasoning_contract import check_model_switch, check_reasoning_carry
+from working_lines_contract import check_working_lines
 
 TOKEN = "contract-token"
 
@@ -44,3 +45,9 @@ def test_a_model_switch_sends_reasoning_only_within_its_provider(app_for):
     """Claude to GPT and back, GPT to GPT, Claude to Claude: each run answers, and reasoning goes
     back only to the provider that made the model that wrote it."""
     check_model_switch(app_for, token=TOKEN)
+
+
+def test_a_line_gpt_marks_as_about_its_work_is_a_progress_line_kept_in_its_place(app_for):
+    """GPT's commentary line: in the fold live and after a reload, never the Bot's words, and back to
+    the model as it wrote it (shared/working_lines_contract.py)."""
+    check_working_lines(app_for, token=TOKEN)

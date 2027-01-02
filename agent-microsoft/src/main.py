@@ -9,6 +9,7 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 import gemini_signatures
+import reasoning_wire
 from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
 
@@ -60,6 +61,10 @@ agent = _client().as_agent(
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# A line GPT marks as about its work is a progress line, never the Bot's words: Agent Framework says
+# every message of a Responses answer as its words. See reasoning_wire.py.
+reasoning_wire.setup("agent-microsoft", carry_reasoning=False)
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")

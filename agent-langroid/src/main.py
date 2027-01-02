@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import bot_settings, litellm_model_id, openai_api
 from run_model_key import RunModelKey
 import gemini_signatures
+import reasoning_wire
 
 # A tool call handed back to Gemini 3 goes with Google's placeholder for its thought signature,
 # which the integration does not carry between runs. See gemini_signatures.py.
@@ -98,6 +99,12 @@ agent = ChatAgent(
 app = create_langroid_app(FrontendToolsAgent(name="openbot", agent=agent))
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# A line GPT marks as about its work is a progress line, never the Bot's words: litellm's Responses
+# route drops the mark, so it is read at the HTTP answer. See reasoning_wire.py.
+reasoning_wire.setup("agent-langroid", carry_reasoning=False)
+# Langroid has no role for a reasoning row: the thread it is given has none.
+app.add_middleware(reasoning_wire.ThreadForTheModel)
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")

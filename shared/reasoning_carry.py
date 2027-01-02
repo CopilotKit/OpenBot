@@ -352,7 +352,12 @@ def carried(value: Any, family: str | None, model: str) -> list[dict[str, Any]] 
     if not same_maker(parsed.get("model"), model):
         return None
     if family == "responses":
-        items = [p for p in parsed["parts"] if isinstance(p, dict) and p.get("type") == "reasoning"]
+        # Its reasoning items, and each line the model marked as about its work, as it wrote it.
+        items = [
+            p
+            for p in parsed["parts"]
+            if isinstance(p, dict) and (p.get("type") == "reasoning" or commentary_text(p))
+        ]
         return items or None
     return [p for p in parsed["parts"] if isinstance(p, dict)] or None
 

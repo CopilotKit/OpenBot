@@ -14,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 import gemini_signatures
 import reasoning_carry
+import reasoning_wire
 from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
 
@@ -173,6 +174,11 @@ agent = Agent(
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)
+# A line GPT marks as about its work is a progress line, never the Bot's words: Pydantic AI keeps the
+# mark but its AG-UI adapter says every text part as words. Its reasoning it carries itself (above).
+# See reasoning_wire.py.
+reasoning_wire.setup("agent-pydantic-ai", carry_reasoning=False)
+app.add_middleware(reasoning_wire.ReasoningCarry)
 
 
 @app.middleware("http")
