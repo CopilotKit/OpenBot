@@ -186,10 +186,7 @@ const textIn = (element: HTMLElement) => (element as HTMLInputElement).value;
  */
 async function leaveForTheRoundTrip(view: ReturnType<typeof screen>) {
   expect(sentTo).toEqual([]);
-  const button = await view.findByRole("button", {
-    name: "Continue",
-    hidden: true,
-  });
+  const button = await view.findByRole("button", { name: "Continue" });
   await userEvent.setup({ document, delay: null }).click(button);
   await waitFor(() => expect(sentTo).toHaveLength(1));
 }

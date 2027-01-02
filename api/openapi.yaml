@@ -4777,7 +4777,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
       security:
         - webSession: []
         - appOAuth:
@@ -4788,12 +4788,6 @@ paths:
         - name: discardFailedStart
           in: query
           description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
-          schema:
-            type: boolean
-            default: false
-        - name: forEveryone
-          in: query
-          description: true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -49178,7 +49172,7 @@ components:
       description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
     ConversationOwnedByCaller:
       type: boolean
-      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
+      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -57216,6 +57210,26 @@ components:
         conversationId:
           type: string
           description: The task's own conversation.
+    CheckInItemWorkFailure:
+      type: object
+      description: Why the work Work on it started on an item couldn't finish.
+      required:
+        - reason
+        - at
+        - conversationId
+      properties:
+        reason:
+          type: string
+          description: Why, as the turn's failure said it.
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        conversationId:
+          type:
+            - string
+            - 'null'
+          description: The item's own conversation, where the turn ran, or null once it is deleted.
     CheckInItem:
       type: object
       description: 'Something a Bot''s check-in found that needs the person: what it is, why, and where the Bot read it.'
@@ -57316,6 +57330,11 @@ components:
             - $ref: '#/components/schemas/CheckInItemTask'
             - type: 'null'
           description: 'Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.'
+        workFailure:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInItemWorkFailure'
+            - type: 'null'
+          description: 'Where the turn Work on it started in the item''s own conversation couldn''t finish: why, when, and that conversation. The item is back on the person''s lists, open, and Work on it tries again there. Null while nothing failed, once Work on it is pressed again, and where the item became a task (the task says its own state). A server from before leaves it out.'
         nextSteps:
           type: array
           maxItems: 3

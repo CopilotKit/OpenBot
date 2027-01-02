@@ -379,6 +379,7 @@ export * from "./checkInItemResponse";
 export * from "./checkInItemTask";
 export * from "./checkInItemWork";
 export * from "./checkInItemWorkConversation";
+export * from "./checkInItemWorkFailure";
 export * from "./checkInItemWorkTask";
 export * from "./checkInNote";
 export * from "./checkInNoteResponse";

@@ -12,6 +12,8 @@ import {
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
@@ -49,6 +51,8 @@ import {
   type ChannelSummary,
   type ChannelWork,
   channelKeys,
+  channelOf,
+  heldRow,
   holdsRosterTop,
 } from "./queries";
 import {
@@ -57,6 +61,12 @@ import {
   refreshRoster,
   rosterPatched,
 } from "./roster-head";
+import {
+  leavesArchivedOut,
+  patchRows,
+  readAgain,
+  readAgainWhenLanded,
+} from "./row-lists";
 import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
 import { noteUnreadChange, rowUnread } from "./unread";
 
@@ -473,32 +483,6 @@ export function refreshTaskCards(
   readTasksOfConversation(queryClient, activity.channelId);
 }
 
-/** Reads waiting on a read under way, to read once more when it lands. */
-const readAgainAfter = new WeakSet<Query>();
-
-/**
- * Read a query once more when the read under way lands, since that read may have begun before the
- * change being answered.
- *
- * The read under way is let finish rather than cancelled: cancelling and starting again under a
- * stream of events starves it (see `readTasksOfConversation`). However many changes arrive while it
- * runs, it is read once more, once.
- */
-function readAgainWhenLanded(queryClient: QueryClient, query: Query): void {
-  if (readAgainAfter.has(query)) return;
-  readAgainAfter.add(query);
-  const cache = queryClient.getQueryCache();
-  const stop = cache.subscribe((event) => {
-    if (event.query !== query || query.state.fetchStatus === "fetching") return;
-    stop();
-    readAgainAfter.delete(query);
-    void queryClient.invalidateQueries(
-      { queryKey: query.queryKey, exact: true },
-      { cancelRefetch: false },
-    );
-  });
-}
-
 /**
  * THE CARDS OF ONE CONVERSATION READ THEIR TASKS AGAIN, AND A READ UNDER WAY IS NEVER THROWN AWAY.
  *
@@ -723,18 +707,6 @@ function saidSomething(activity: ChannelActivityEvent): boolean {
   );
 }
 
-/** Read a query again: now, or once a read already under way lands. Never cancels that read. */
-function readAgain(queryClient: QueryClient, query: Query): void {
-  if (query.state.fetchStatus === "fetching") {
-    readAgainWhenLanded(queryClient, query);
-    return;
-  }
-  void queryClient.invalidateQueries(
-    { queryKey: query.queryKey, exact: true },
-    { cancelRefetch: false },
-  );
-}
-
 /** The Bots in a conversation, as the roster holds it; undefined when the roster does not. */
 function botsInConversation(
   queryClient: QueryClient,
@@ -854,7 +826,8 @@ function isMainChat(queryClient: QueryClient, channelId: string): boolean {
  * counts per driver with it, when:
  * - a subthread changed driver (a take over or a hand back, in any tab): it moves between the
  *   filter's choices, and their counts change;
- * - a conversation went (deleted, or left): one fewer to count;
+ * - a conversation went (deleted, or left): one fewer to count. Its row leaves the list at once
+ *   too, not when that read lands;
  * - somebody spoke in a conversation the list doesn't hold, other than a main chat: a new subthread
  *   or a Bot's newly handed-out work, or an older one coming to the top.
  */
@@ -875,6 +848,11 @@ export function applyToSubthreadLists(
     const data = query.state.data as ChannelCache | undefined;
     if (!data?.pages) continue;
     if (moved) {
+      if (activity.deleted) {
+        const patched = applyChannelEvent(data, shown);
+        if (patched !== "unknown" && patched !== data)
+          queryClient.setQueryData(query.queryKey, patched);
+      }
       readAgain(queryClient, query);
       continue;
     }
@@ -926,11 +904,73 @@ export function applyToLists(
   activity: ChannelActivityEvent,
 ): void {
   const before = rowUnread(queryClient, activity.channelId);
+  // The row as it was before this event, for what an arrangement event changed (`applyArrangement`).
+  const arranged =
+    activity.pinned === undefined
+      ? undefined
+      : heldRow(queryClient, activity.channelId);
   applyToRoster(queryClient, activity);
   applyToBotLists(queryClient, activity);
   applyToSubthreadLists(queryClient, activity);
   applyToSearches(queryClient, activity);
   noteUnreadChange(queryClient, activity.channelId, before);
+  if (activity.pinned !== undefined)
+    void applyArrangement(queryClient, activity, arranged);
+}
+
+/**
+ * THE PERSON'S OWN ARRANGEMENT OF A CONVERSATION CHANGED IN ANOTHER TAB: ITS PIN, ITS PLACE AMONG
+ * THE PINS, OR ITS ARCHIVE. The server tells the person's tabs with one frame for all three, the pin
+ * as it stands (`pinned`) and nothing else, and says an app that keeps the archive reads it again. So
+ * on that frame alone, never on a turn's, the conversation is read once by its id, and the archive it
+ * has now is laid on its row in every list (`patchRows`): an archived one leaves every list that
+ * leaves archived ones out, and one brought back returns, the list that no longer holds it read
+ * again for it. Still archived, or still not, with its pin still on, the pins were put in a new
+ * order, which only the server knows: the lists that draw pins first are read again, the roster
+ * from its first page, where every pin is.
+ *
+ * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
+ * `channel_unarchive`) and its clients update their lists from it.
+ *
+ * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
+ * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched.
+ */
+export async function applyArrangement(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+  before: ChannelSummary | undefined,
+): Promise<void> {
+  if (activity.pinned === undefined) return;
+  let read: { archivedAt?: string | null; agentIds: string[] };
+  try {
+    read = channelOf(
+      (
+        await getConversation(organizationId(), activity.channelId, {
+          fallback: "Couldn't load this conversation.",
+        })
+      ).conversation,
+    );
+  } catch {
+    // Gone, or not reached: a deletion says so itself, and a reconnect reads every list again.
+    return;
+  }
+  // A server without personal order keeps no archive: nothing more than the pin to lay.
+  if (read.archivedAt === undefined) return;
+  const archivedAt = read.archivedAt ?? null;
+  patchRows(
+    queryClient,
+    activity.channelId,
+    { archivedAt },
+    { agentIds: read.agentIds },
+  );
+  const archiveChanged =
+    before === undefined || Boolean(before.archivedAt) !== Boolean(archivedAt);
+  if (archiveChanged || !activity.pinned || !before?.pinned) return;
+  void refreshRoster(queryClient);
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.all }))
+    if (leavesArchivedOut(query.queryKey)) readAgain(queryClient, query);
 }
 
 /**

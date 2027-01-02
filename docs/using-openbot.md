@@ -207,9 +207,9 @@ people are in, deleting takes only you out, as leaving does: everyone else keeps
 said in it, and is told you left.
 
 Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
-right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
-for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
-someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+right-click on the row), and only on a subthread you own. In a shared conversation you own, **Delete**
+takes it off your list only: everyone else keeps it. One someone else owns has **Leave
+conversation** and no Delete. See [Leave or delete a shared
 conversation](#leave-or-delete-a-shared-conversation).
 
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
@@ -331,8 +331,9 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   **Leave conversation** asks first; everyone else keeps it, with everything said in it, and it goes
   from your list.
 - A shared conversation you own, whether you started it or were made its owner, has **Rename**,
-  **Leave conversation** and **Delete for everyone**. **Delete for everyone** first names everyone
-  who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
+  **Leave conversation** and **Delete**. **Delete** asks first, then takes it off your list only:
+  everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
+  You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
 
@@ -783,7 +784,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
-  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  above the message box, everything its work is waiting on you for, its subthreads' included. A
+  question from a Bot it handed part of the work to (shown as "Research via Ledger") is answered
+  there and in Inbox, never in the subthread's own list, which holds only what the subthread's Bot
+  asks. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
@@ -793,6 +797,13 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   nothing else: your other work and other Bots carry on. Stop in your chat with the Bot ends only the
   answer it's writing there; each piece of work it handed out keeps going until you stop it on its
   own.
+- **When the work has ended.** A Bot drives its subthread only while the work there is under way.
+  Once the work has ended (it's done, you stopped it, or it couldn't finish, for example because it
+  waited for you in the Bot's browser and that request ended before anyone answered it), nothing
+  says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
+  Where the work stands shows on its line in your chat. A step your **Stop** cut off says
+  **Stopped**; a step cut off for any other reason says **interrupted**. Work you stopped isn't
+  listed in Inbox for review. Use **Try again** on work that couldn't finish.
 - **Review.** When the Bot is waiting on you in a subthread it's driving, the line that says it
   **is driving** names what it waits for instead: **Review approval** for an action it needs you to
   allow, **Review pause** for work that stopped at its limit, and **Review request** for something
@@ -807,7 +818,8 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
   on finishes, and carries on with them, and your chat shows what you told it. The close button beside the title turns the box
   back to the chat and keeps your draft. **Later** saves that request for later, as the list's own
   **Later** does. **Take over** takes the work's subthread over and opens it, where its Bot drives
-  it. **Open subthread** opens it. **Stop** stops the work, its helpers included, at any stage: also
+  it; once the work has ended, the menu no longer offers it. **Open subthread**
+  opens it. **Stop** stops the work, its helpers included, at any stage: also
   while it waits for your approval, which then closes as stopped and never runs. The line's own
   **Stop** button (named for the work) does the same in one press. What the work waits on shows
   once, in the list above the message box, never again as a line in the chat.
@@ -2350,7 +2362,7 @@ renaming it) may ask you to **Confirm it's you to continue**. You're still signe
 stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
-sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
 goes to the sign-in and comes back, and your change goes through then.
 
 ## Report a bug

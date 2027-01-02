@@ -13,7 +13,8 @@
  *
  * Every key is under `needsYou`, so the socket's word that what waits on the person changed reads them all again.
  */
-import { ApiError, everyPage, ME, ORGANIZATION_ID } from "../api";
+import type { QueryFunctionContext } from "@tanstack/react-query";
+import { ApiError, ME, ORGANIZATION_ID } from "../api";
 import { dismissCheckInItem } from "../api/generated/check-ins/check-ins";
 import type {
   BotRequest,
@@ -26,7 +27,6 @@ import type {
 import {
   bringBackRequest,
   deferRequest,
-  listRequests,
 } from "../api/generated/requests/requests";
 import {
   dismissTaskListEntry,
@@ -34,7 +34,12 @@ import {
   listTaskListHistory,
   restoreTaskListEntry,
 } from "../api/generated/tasks/tasks";
-import { KINDS, notOffered } from "../queries";
+import {
+  KINDS,
+  notOffered,
+  type OpenRequestList,
+  readOpenRequestsFor,
+} from "../queries";
 import type { InboxEntry } from "./inbox-model";
 import { hiddenItemEntry, oldEntries, resolvedTaskEntry } from "./old-list";
 
@@ -146,12 +151,14 @@ export async function readHistoryPage(
   return { entries, nextCursor: null, partial: true };
 }
 
-/** Every open request the person's Bots wait on them for, to find the one an entry stands for (Later, Bring back). */
-export async function readOpenRequests(): Promise<BotRequest[]> {
-  return everyPage(
-    (page) => listRequests(ORGANIZATION_ID, ME, { ...page, state: "open" }),
-    (page) => page.requests,
-  );
+/**
+ * Every open request the person's Bots wait on them for, to find the one an entry stands for (Later, Bring back). A
+ * later page that fails keeps what was read (`readOpenRequestsFor`).
+ */
+export function readOpenRequests(
+  context: QueryFunctionContext,
+): Promise<OpenRequestList> {
+  return readOpenRequestsFor({}, context);
 }
 
 /** Dismiss an entry from review: the server's Inbox dismissal, or, where it has none, hiding the item it is. */
