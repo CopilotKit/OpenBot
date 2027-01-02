@@ -133,8 +133,9 @@ export const taskKeys = {
 export type { Reaction };
 
 /**
- * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
- * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ * A task is working, on a server that sends no word of what moved: read again soon, so its steps and
+ * its end show. Where the server says so, its own turn's edges and the word that what waits on the
+ * person changed (`needsYou`, `lib/live/hinted.ts`) keep it current instead (`lib/tasks/live.ts`).
  *
  * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
  * the list used to be read every three seconds for as long as one did. Their answer, and anything
@@ -259,12 +260,25 @@ export const taskQueryOptions = (id: string) =>
         throw error;
       }
     },
+    /*
+     * KEPT CURRENT BY THE SERVER'S WORDS, NOT BY EACH PART THAT DRAWS IT (lib/tasks/live.ts). Its turn
+     * starting or ending, and a word that some task moved, read it again (or lay it from the task
+     * list's answer) whatever this says; a card, its steer line and its report mounting one after
+     * another read it once. Only a server that sends no such word has it read every few seconds while
+     * it works.
+     */
     staleTime: (query) =>
       query.state.status === "success" && query.state.data === null
         ? Number.POSITIVE_INFINITY
-        : 0,
+        : hintsSent("needsYou")
+          ? HINTED_STALE_MS
+          : LIVE_MS,
     refetchInterval: (query) =>
-      query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
+      !hintsSent("needsYou") &&
+      query.state.data &&
+      moving(query.state.data.status)
+        ? LIVE_MS
+        : false,
   });
 
 /** One finished turn of a task: what it answered, how long it worked, and which model answered. */
