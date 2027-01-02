@@ -6,7 +6,7 @@ import {
   dockPaging,
   dockReducer,
   EMPTY_DOCK,
-} from "@/lib/requests/dock-order";
+} from "@openbot/shared/dock-order";
 
 /**
  * The decision dock's order and views, as a person meets them: a request already shown keeps its
