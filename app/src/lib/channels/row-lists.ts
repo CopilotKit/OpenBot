@@ -10,7 +10,7 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "./queries";
-import { noteUnreadChange, rowUnread } from "./unread";
+import { noteBotsChanged, noteUnreadChange, rowUnread } from "./unread";
 
 /*
  * ONE CONVERSATION'S ROW CHANGES THE SAME WAY IN EVERY LIST THAT HOLDS IT.
@@ -164,8 +164,8 @@ export function patchRows(
 
 /**
  * A conversation carried on with another Bot, here or in another tab: the Bots, thread and name it
- * has now, on its screen (which starts over on the new Bot and thread) and in every list
- * (`patchRows`).
+ * has now, on its screen (which starts over on the new Bot and thread), in every list (`patchRows`)
+ * and, unread, in the two Bots' unread counts (`noteBotsChanged`).
  */
 export function carriedOn(
   queryClient: QueryClient,
@@ -177,9 +177,12 @@ export function carriedOn(
     threadId: now.threadId,
     ...(now.name === undefined ? {} : { name: now.name }),
   };
+  const before = rowUnread(queryClient, channelId);
   queryClient.setQueryData<AgentChannel>(
     channelKeys.detail(channelId),
     (channel) => channel && { ...channel, ...change },
   );
   patchRows(queryClient, channelId, change);
+  // Its unread leaves the Bot it left and joins the new one's count.
+  noteBotsChanged(queryClient, before);
 }

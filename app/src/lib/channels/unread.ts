@@ -109,13 +109,20 @@ export function countSaid(count: number): string {
 
 type ChannelCache = { pages: ChannelPage[] };
 
-/** Every cached list a conversation's row can be in: Chats, each Bot's, each search. */
+/**
+ * Every cached list a conversation's row can be in: Chats, each Bot's, each search, and the new
+ * design's lists of subthreads, where a subthread may be the only row of it this tab holds.
+ */
 function listsOf(queryClient: QueryClient): ChannelCache[] {
   const cache = queryClient.getQueryCache();
   const lists: ChannelCache[] = [];
   const roster = queryClient.getQueryData<ChannelCache>(channelKeys.list());
   if (roster) lists.push(roster);
-  for (const key of [channelKeys.byBots(), channelKeys.searches()])
+  for (const key of [
+    channelKeys.byBots(),
+    channelKeys.searches(),
+    channelKeys.subthreadLists(),
+  ])
     for (const query of cache.findAll({ queryKey: key })) {
       const data = query.state.data as ChannelCache | undefined;
       if (data?.pages) lists.push(data);
@@ -140,12 +147,15 @@ export function cachedRow(
  * What a row counts toward its Bots' unread: a Bot's message unread, as the server counts it
  * (`unseenFromBot`). Another person's message makes the row bold and adds to no Bot's count. Nothing
  * for a shared conversation, which the server leaves out of the count (no list names it to an app
- * that does not ask for shared ones).
+ * that does not ask for shared ones), nor for one the person archived, which the server counts as
+ * nothing unread: archived, here or in another tab, it leaves its Bots' counts in the same tick, and
+ * brought back, it returns to them.
  */
 function countedUnread(row: ChannelSummary | undefined): boolean {
   return (
     row !== undefined &&
     row.shared !== true &&
+    !row.archivedAt &&
     unseenFromBot(unreadFactsOf(row))
   );
 }
@@ -206,6 +216,23 @@ export function noteUnreadChange(
   const after = now?.unread ?? false;
   if (before.unread === after) return;
   stepBotUnread(queryClient, now?.botIds ?? before.botIds, after ? 1 : -1);
+}
+
+/**
+ * A conversation carried on with another Bot (`carriedOn`), given its unread before (`rowUnread`):
+ * unread, or not held here to say, its count belongs to another Bot now, the one it left taking it
+ * and the new one gaining it. The Bots' counts are read again, where they are drawn now
+ * (`refetchType: "active"`); one not drawn is read when it next is.
+ */
+export function noteBotsChanged(
+  queryClient: QueryClient,
+  before: RowUnread,
+): void {
+  if (before !== null && !before.unread) return;
+  void queryClient.invalidateQueries({
+    queryKey: botAttentionQueryOptions().queryKey,
+    refetchType: "active",
+  });
 }
 
 /**
