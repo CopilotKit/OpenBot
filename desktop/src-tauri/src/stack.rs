@@ -4747,6 +4747,25 @@ pub fn service_answer(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// `service_answer`, with the answer written straight to `file` (`quiet::output_to_file_within`).
+pub fn service_answer_to(
+    engine: &Address,
+    root: &Path,
+    service: &str,
+    argv: &[&str],
+    file: std::fs::File,
+    limit: std::time::Duration,
+) -> Result<(), String> {
+    let mut asked = compose_command(engine, root, &Secrets::new());
+    asked.args(["exec", "-T", service]).args(argv);
+    let output = crate::quiet::output_to_file_within(&mut asked, file, limit)
+        .map_err(|error| format!("could not ask its {service}: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("its {service}: {}", command_said(&output.stderr)));
+    }
+    Ok(())
+}
+
 /// The volumes a computer the supervisor made keeps (`<namespace>-workspace-…`,
 /// `<namespace>-profile-…`) that the installation at `root` owns: what removing it deletes beside
 /// the shared computer's own.

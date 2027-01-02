@@ -120,7 +120,8 @@ pub const ABSENT_UNLESS: &[(&str, &str)] = &[(
 pub const SUSPENDED: &[&str] = &["cronjob/cpki-v2-write-receipt-cleanup"];
 
 /// What keeps running as it is: the database the fingerprint reads, the Redis that holds the
-/// gateway's outboxes, and the object storage the export doesn't read.
+/// gateway's outboxes, and the object storage, which the copy of its records reads
+/// (`scv1_record_files`).
 pub const KEPT: &[&str] = &[
     "statefulset/cpki-postgresql",
     "statefulset/cpki-redis-subchart-master",
@@ -1790,6 +1791,21 @@ for file in "${POSTGRES_POSTGRES_PASSWORD_FILE:-}" "${POSTGRES_PASSWORD_FILE:-}"
   if [ -z "$pw" ] && [ -n "$file" ] && [ -r "$file" ]; then pw="$(cat "$file")"; fi
 done
 PGPASSWORD="$pw" exec psql -X -h 127.0.0.1 -U postgres "$@""#;
+
+/// `PSQL` with `args`, asked through the cluster's node (`k3d-<stack>-server-0`) on `engine`.
+pub fn psql_command(
+    engine: &crate::engine::Address,
+    stack: &str,
+    args: &[&str],
+) -> std::process::Command {
+    let node = format!("k3d-{stack}-server-0");
+    let mut command = engine.command();
+    command
+        .args(["exec", &node, "kubectl", "exec", "-n", "default"])
+        .args([DATABASE_POD, "--", "sh", "-c", PSQL, "sh"])
+        .args(args);
+    command
+}
 
 impl K3d<'_> {
     fn kubectl(&self, args: &[&str]) -> Result<String, String> {
