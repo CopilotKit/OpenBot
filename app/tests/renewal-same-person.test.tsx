@@ -308,6 +308,20 @@ test("back from the round trip (pop-ups blocked) as the same person: the invitat
   );
 });
 
+test("the renewal's window back when OpenBot can't say who is signed in: nothing is sent, and the page never says it's signed in again", async () => {
+  const { view, sent, settled } = await danaInvites();
+  whoAnswers = false;
+  await windowSaysRenewed(sent);
+
+  expect(posts).toBe(1);
+  expect(invitations).toEqual([]);
+  expect((settled()?.error as Error | undefined)?.name).toBe("NotSentError");
+  expect(await view.findByText(EMBED_UNCONFIRMED_MESSAGE)).toBeTruthy();
+  expect(view.queryByText(/signed in again/)).toBeNull();
+  // The page stays where it was: it may well be Dana's still.
+  expect(sentTo).toEqual([]);
+});
+
 test("back from the round trip when OpenBot can't say who is signed in: nothing is sent and nothing is put back, and the write is kept for a later try", async () => {
   popUpsBlocked = true;
   await danaInvites();

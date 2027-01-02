@@ -161,7 +161,10 @@ async function renewedInWindow() {
   const offered = onOffer !== null;
   onOffer = null;
   show(null);
-  if ((await settleRenewal(true)) === "another person") return;
+  const ended = await settleRenewal(true);
+  // Another person, or OpenBot couldn't say who: nothing waited is sent, and the page is not told
+  // it's signed in again (the page opens afresh, or says nothing was sent).
+  if (ended === "another person" || ended === "not known") return;
   void readEverythingAgain(queryClient);
   if (!offered) return;
   toast.add({
