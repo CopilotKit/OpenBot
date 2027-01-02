@@ -349,7 +349,7 @@ test("the move's screen shows what is left out while it runs, then tells the she
   );
   await page.findByText(line);
   await page.findByText(
-    "Recordings in Platform don't move. A copy of their records is saved on this computer. Everything else of them is deleted when your earlier OpenBot is removed.",
+    "Recordings in Platform don't move. A copy of them, with their screenshots and voice notes, is saved on this computer before your earlier OpenBot is removed.",
   );
   await waitFor(() => expect(reported).toEqual([{ shown: leftOut }]));
   expect(onPage).toEqual([true]);

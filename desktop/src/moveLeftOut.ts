@@ -50,7 +50,7 @@ export function leftOutSaid(left: readonly LeftOut[]): string[] {
 
   if (some.some(({ kind }) => kind === RECORDINGS)) {
     said.push(
-      "Recordings in Platform don't move. A copy of their records is saved on this computer. Everything else of them is deleted when your earlier OpenBot is removed.",
+      "Recordings in Platform don't move. A copy of them, with their screenshots and voice notes, is saved on this computer before your earlier OpenBot is removed.",
     );
   }
   if (some.some(({ kind }) => kind === BOT_TESTS)) {

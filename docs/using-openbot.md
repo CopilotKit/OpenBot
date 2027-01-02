@@ -1203,12 +1203,13 @@ this OpenBot, and the learned skills that move come without the record, includin
 each one was learned from. OpenBot saves a copy of these as files on this computer before it removes
 your earlier OpenBot, and the move's last screen says in which folder: on a Mac in your Library
 folder, under **Application Support → OpenBot → Migration**, and on Windows in your local app data
-folder, under **OpenBot → Migration**. Each file is a table you can open in a spreadsheet app, and
-`README.txt` beside them says what they are. OpenBot doesn't show them anywhere, and only your account
-on this computer can open them. Passwords, keys, codes and sign-ins are left out, and so are files
-your earlier OpenBot kept outside its databases, such as large files that belong to a recording. If
-the copy can't be finished, for example because the disk is full, your earlier OpenBot stays, nothing
-is deleted, and the screen offers **Retry**.
+folder, under **OpenBot → Migration**. Each `.csv` file is a table you can open in a spreadsheet app.
+The screenshots and voice notes of your recordings, and the other files behind these records, are in
+the folder `files`, and `files.csv` lists them. `README.txt` says what everything is. OpenBot doesn't
+show the copy anywhere, and only your account on this computer can open it. Columns for passwords,
+keys, codes and sign-ins are left out of the tables; the files are saved just as they were. If the
+copy can't be finished, for example because the disk is full, your earlier OpenBot stays, nothing is
+deleted, and the screen offers **Retry**.
 
 If a learned skill can't come
 along, your earlier OpenBot stays on this computer. The move's screen lists your own skills that

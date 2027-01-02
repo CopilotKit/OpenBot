@@ -19,7 +19,7 @@ test("every number above 0 is said, and nothing when there is none", () => {
 
 test("recordings and Bot tests in Platform are named only where there are some", () => {
   const recordings =
-    "Recordings in Platform don't move. A copy of their records is saved on this computer. Everything else of them is deleted when your earlier OpenBot is removed.";
+    "Recordings in Platform don't move. A copy of them, with their screenshots and voice notes, is saved on this computer before your earlier OpenBot is removed.";
   const tests =
     "Tests of your Bots in Platform don't move. They're deleted when your earlier OpenBot is removed.";
   expect(of({ platformRecordings: 4, platformBotTests: 1 })).toEqual([

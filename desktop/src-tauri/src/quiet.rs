@@ -14,7 +14,8 @@
 
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// `CREATE_NO_WINDOW`: run the console application without giving it a console.
@@ -170,6 +171,76 @@ pub fn output_to_file_within(
         None,
         Some(Stdio::from(file)),
     )
+}
+
+/// What `output_read_within` gives its `read`: the command's standard output, noting when something
+/// last came.
+struct Watched {
+    from: std::io::PipeReader,
+    came: Arc<Mutex<Instant>>,
+}
+
+impl Read for Watched {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.from.read(into)?;
+        *self.came.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        Ok(count)
+    }
+}
+
+/**
+`command` run with `input` on its standard input, and what it prints given to `read` as it comes, on a
+thread of its own: for an answer of any size, never held in memory. It is stopped at `limit`, once
+nothing came for `silent`, or once `read` fails. Ok only when the command succeeded and `read` did.
+*/
+pub fn output_read_within(
+    mut command: Command,
+    input: Vec<u8>,
+    limit: Duration,
+    silent: Duration,
+    read: Box<dyn FnOnce(&mut dyn Read) -> Result<(), String> + Send>,
+) -> Result<(), String> {
+    let (from, into) = std::io::pipe().map_err(|error| error.to_string())?;
+    let came = Arc::new(Mutex::new(Instant::now()));
+    let failed = Arc::new(AtomicBool::new(false));
+    let (sender, received) = mpsc::channel();
+    let mut watched = Watched {
+        from,
+        came: came.clone(),
+    };
+    let fails = failed.clone();
+    std::thread::spawn(move || {
+        let said = read(&mut watched);
+        fails.store(said.is_err(), Ordering::Relaxed);
+        let _ = sender.send(said);
+    });
+    let stopped = || {
+        let last = *came.lock().unwrap_or_else(PoisonError::into_inner);
+        failed.load(Ordering::Relaxed) || last.elapsed() >= silent
+    };
+    let ended = wait_for_into(
+        &mut command,
+        limit,
+        None,
+        &stopped,
+        Some(input),
+        Some(Stdio::from(into)),
+    );
+    // It holds this side's end of the pipe, and `read` sees the end once every one is closed.
+    drop(command);
+    let read = received
+        .recv_timeout(Duration::from_secs(60))
+        .unwrap_or_else(|_| Err("what it printed wasn't read to its end".to_owned()));
+    let ended = match ended {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(format!("{}: {}", output.status, said(&output.stderr))),
+        Err(error) => Err(error.to_string()),
+    };
+    match (read, ended) {
+        (Ok(()), ended) => ended,
+        (Err(read), Ok(())) => Err(read),
+        (Err(read), Err(ended)) => Err(format!("{read} ({ended})")),
+    }
 }
 
 /// `output_within`, also asking `stopped` while it waits: once it says yes, the command is stopped

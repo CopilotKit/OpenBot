@@ -38,7 +38,8 @@ use openbot_desktop_lib::{
 };
 use openbot_desktop_lib::{
     move_earlier, move_skills_left, move_waiting, scv1_computer_files, scv1_delivery,
-    scv1_learning, scv1_profiles, scv1_records, scv1_secrets, scv1_set_aside, scv1_tables,
+    scv1_learning, scv1_profiles, scv1_record_files, scv1_records, scv1_secrets, scv1_set_aside,
+    scv1_tables,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -5235,8 +5236,8 @@ fn records_note(folder: &Path, scv1: &Path) -> Option<String> {
 
 /**
 scv1's records, which no move carries, copied to files in `folder` (`scv1_records::save`) from its
-running databases, and the finished copy put on record, before anything of scv1 is removed. `since`:
-the move's export start.
+running databases and its local Platform's file storage, and the finished copy put on record, before
+anything of scv1 is removed. `since`: the move's export start.
 */
 fn save_records(
     engine: &openbot_desktop_lib::engine::Address,
@@ -5252,17 +5253,22 @@ fn save_records(
         root,
         stack: stack.as_str(),
     };
-    records_saved_from(&mut databases, root, folder, since)
+    let mut storage = scv1_record_files::Running {
+        engine,
+        stack: stack.as_str(),
+    };
+    records_saved_from(&mut databases, &mut storage, root, folder, since)
 }
 
-/// `save_records`, from `databases`.
+/// `save_records`, from `databases` and `storage`.
 fn records_saved_from(
     databases: &mut dyn scv1_records::Databases,
+    storage: &mut dyn scv1_record_files::Storage,
     root: &Path,
     folder: &Path,
     since: &str,
 ) -> Result<(), String> {
-    let kept = scv1_records::save(folder, since, databases)?;
+    let kept = scv1_records::save(folder, since, databases, storage)?;
     Journal::update(folder, root, |journal| journal.records_kept = Some(kept))
         .map(|_| ())
         .map_err(|error| format!("the copy couldn't be put on record: {error}"))
@@ -5307,7 +5313,7 @@ pub(crate) fn save_records_now<R: tauri::Runtime>(
 }
 
 /// Only scv1's two databases started, and answering: its own, and its local Platform's with the
-/// cluster it runs in. The engine they run on.
+/// cluster it runs in, whose file storage answers too. The engine they run on.
 fn databases_started<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     folder: &Path,
@@ -5340,8 +5346,14 @@ fn databases_started<R: tauri::Runtime>(
     }
     let until = std::time::Instant::now() + WITHIN;
     loop {
-        match platform_answer(&engine, stack.as_str(), &["-qtA", "-c", "select 1"]) {
-            Ok(_) => return Ok(engine),
+        let mut storage = scv1_record_files::Running {
+            engine: &engine,
+            stack: stack.as_str(),
+        };
+        let answers = platform_answer(&engine, stack.as_str(), &["-qtA", "-c", "select 1"])
+            .and_then(|_| storage.ready());
+        match answers {
+            Ok(()) => return Ok(engine),
             Err(detail) if std::time::Instant::now() >= until => return Err(detail),
             Err(_) => std::thread::sleep(openbot_desktop_lib::backoff::jittered(
                 std::time::Duration::from_secs(2),
@@ -13812,11 +13824,32 @@ mod tests {
         }
     }
 
+    /// Its local Platform's file storage with nothing in it, as it lists that, or one that stopped
+    /// answering.
+    struct NoFiles {
+        answers: bool,
+    }
+
+    impl scv1_record_files::Storage for NoFiles {
+        fn list(&mut self) -> Result<Option<String>, String> {
+            if self.answers {
+                Ok(Some("{\"status\":\"end\"}\n".to_owned()))
+            } else {
+                Err("connection refused".to_owned())
+            }
+        }
+
+        fn send(&mut self, _: Vec<u8>, _: scv1_record_files::Take) -> Result<(), String> {
+            unreachable!("it has no file")
+        }
+    }
+
     /// The copy of the earlier OpenBot's records for the move whose export started at `since`,
     /// finished and on record, as the move's stop takes it.
     fn copied(folder: &Path, scv1: &Path, since: &str) {
         let mut databases = TwoDatabases { full_disk: false };
-        records_saved_from(&mut databases, scv1, folder, since).unwrap();
+        let mut storage = NoFiles { answers: true };
+        records_saved_from(&mut databases, &mut storage, scv1, folder, since).unwrap();
     }
 
     /**
@@ -13840,7 +13873,13 @@ mod tests {
         })
         .unwrap();
         let mut full = TwoDatabases { full_disk: true };
-        let failed = records_saved_from(&mut full, &scv1, &folder, "2");
+        let mut storage = NoFiles { answers: true };
+        let failed = records_saved_from(&mut full, &mut storage, &scv1, &folder, "2");
+        // Its tables whole, and its files not.
+        let mut tables = TwoDatabases { full_disk: false };
+        let mut stuck = NoFiles { answers: false };
+        let no_files = records_saved_from(&mut tables, &mut stuck, &scv1, &folder, "2");
+        assert!(no_files.is_err(), "{no_files:?}");
         let kept = resume_at_launch(&folder, &scv1, &native, &alone);
         let unconfirmed = std::cell::Cell::new(false);
         let confirmed_kept = remove_scv1_confirmed(&scv1, &native, &folder, || {

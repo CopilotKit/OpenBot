@@ -187,7 +187,8 @@ export const SCV1_MOVE_STAGES = [
  * What the move doesn't carry, said from its start, before anything is removed: the `history`
  * tables of `scv1_tables.json` a person would miss (the audit trail, usage counts, action records,
  * "Allow for this conversation" answers), and what the learned skills were learned from. All but
- * those answers are saved as files first (`scv1_records.rs`).
+ * those answers are saved as files first, with a recording's screenshots and voice notes
+ * (`scv1_records.rs`).
  */
 export const SCV1_NOT_MOVED =
   "Your earlier OpenBot's activity log, usage history and recorded Bot actions aren't moved into this OpenBot. The learned skills that move come without the record, including recordings, of what each one was learned from. A copy of all of these is saved on this computer before your earlier OpenBot is removed. Your conversations themselves move. Bots ask again for anything you had allowed for one conversation only.";

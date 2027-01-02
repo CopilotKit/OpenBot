@@ -120,7 +120,8 @@ pub const ABSENT_UNLESS: &[(&str, &str)] = &[(
 pub const SUSPENDED: &[&str] = &["cronjob/cpki-v2-write-receipt-cleanup"];
 
 /// What keeps running as it is: the database the fingerprint reads, the Redis that holds the
-/// gateway's outboxes, and the object storage the export doesn't read.
+/// gateway's outboxes, and the object storage, which the copy of its records reads
+/// (`scv1_record_files`).
 pub const KEPT: &[&str] = &[
     "statefulset/cpki-postgresql",
     "statefulset/cpki-redis-subchart-master",
