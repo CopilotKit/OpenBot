@@ -41,6 +41,10 @@ let controls: Control[] = [];
 let shown: string[] = [];
 /** Each answer the card sent. */
 let sent: unknown[] = [];
+/** Each piece of what the Bot wrote, as drawn. */
+let said: { text: string; inScroll: boolean; numberOfLines?: number }[] = [];
+/** Each scrolling body, as drawn. */
+let scrolls: { scrollEnabled?: boolean; accessible?: boolean }[] = [];
 
 const without = <T>(list: T[], one: T) => {
   const at = list.indexOf(one);
@@ -77,8 +81,17 @@ mock.module("react-native", () => ({
     }, [control]);
     return null;
   },
-  ScrollView: (props: { children?: ReactNode }) =>
-    createElement(InScroll.Provider, { value: true }, props.children),
+  ScrollView: (props: {
+    children?: ReactNode;
+    scrollEnabled?: boolean;
+    accessible?: boolean;
+  }) => {
+    scrolls.push({
+      scrollEnabled: props.scrollEnabled,
+      accessible: props.accessible,
+    });
+    return createElement(InScroll.Provider, { value: true }, props.children);
+  },
   Pressable: (props: {
     accessibilityRole?: string;
     accessibilityLabel?: string;
@@ -125,8 +138,17 @@ const Text = (props: { children?: ReactNode }) => {
 };
 mock.module("../../src/components/text", () => ({ Text }));
 mock.module("../../src/components/icon", () => ({ Icon: nothing }));
+// What the Bot wrote: its words whole, and whether they are in the scrolling body.
 mock.module("../../src/components/bot-markdown", () => ({
-  BotMarkdown: nothing,
+  BotMarkdown: (props: { text: string; numberOfLines?: number }) => {
+    const inScroll = useContext(InScroll);
+    said.push({
+      text: props.text,
+      inScroll,
+      numberOfLines: props.numberOfLines,
+    });
+    return null;
+  },
 }));
 mock.module("../../src/approval-lines", () => ({ ApprovalLines: nothing }));
 mock.module("../../src/icons", () => iconFakes(nothing));
@@ -187,6 +209,8 @@ afterEach(() => {
   controls = [];
   shown = [];
   sent = [];
+  said = [];
+  scrolls = [];
 });
 
 async function draw(request: Request) {
@@ -305,6 +329,27 @@ test("a question asked in parts draws its choices, Other and its field outside t
     ["Renewals, in your own words", false],
   ]);
   expect(button("Other")).toBeUndefined();
+});
+
+/*
+ * On a short phone what a card says can show as little as its title and a faded line. All of it is still there, in
+ * one scrolling body that a drag moves and that VoiceOver reads through (a scroll view's words are read, and scrolled
+ * to, whether or not they are on screen), never cut to a line count.
+ */
+test("what a question in parts says is drawn whole in a scrolling body a drag and VoiceOver reach", async () => {
+  const message =
+    "The comparison covers the last two quarters. A few deals closed early or changed owner, so I'd rather ask than guess.";
+  await draw({ ...PARTS, message } as unknown as Request);
+  expect(said).toEqual([
+    { text: message, inScroll: true, numberOfLines: undefined },
+  ]);
+  expect(shown.includes(PARTS.subject)).toBe(true);
+  expect(scrolls.length).toBeGreaterThan(0);
+  expect(
+    scrolls.every(
+      (one) => one.scrollEnabled !== false && one.accessible !== true,
+    ),
+  ).toBe(true);
 });
 
 test("a part with no options is its field, outside the scrolling body", async () => {
