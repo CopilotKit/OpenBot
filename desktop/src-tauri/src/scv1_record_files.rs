@@ -314,7 +314,10 @@ fn name(number: usize, key: &str, kind: Option<(&str, &str)>) -> String {
         .collect();
     let end = end.strip_suffix(ending.as_str()).unwrap_or(&end);
     let end = end.replace('.', "-");
-    format!("{number:06}-{}{ending}", &end[end.len().saturating_sub(KEPT)..])
+    format!(
+        "{number:06}-{}{ending}",
+        &end[end.len().saturating_sub(KEPT)..]
+    )
 }
 
 /// The workload the storage is, and the volume claim it keeps its files on.
@@ -529,7 +532,10 @@ pub(crate) mod tests {
         }
         let named = |key: &str, head: &[u8]| name(1, key, kind(key, head));
         assert_eq!(
-            named("learning/recordings/o/1/i/ab/frames/3", b"\x89PNG\r\n\x1a\n"),
+            named(
+                "learning/recordings/o/1/i/ab/frames/3",
+                b"\x89PNG\r\n\x1a\n"
+            ),
             "000001-frames-3.png"
         );
         assert_eq!(
@@ -612,7 +618,10 @@ pub(crate) mod tests {
         let lab = std::env::temp_dir().join(format!("scv1-files-{}", uuid::Uuid::new_v4()));
         let large: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
         let files: [(&str, &[u8]); 5] = [
-            ("data/learning/r/frames/1", b"\xff\xd8\xff\0\n\nsaved x\nend\n"),
+            (
+                "data/learning/r/frames/1",
+                b"\xff\xd8\xff\0\n\nsaved x\nend\n",
+            ),
             ("data/learning/r/it's \"a\" \\n $(x) ü", b""),
             ("data/learning/r/narration", &large),
             ("data/thread-transcripts/v1/o/t", b"moved"),
