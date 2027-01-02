@@ -2,7 +2,6 @@ import {
   afterAll,
   afterEach,
   beforeAll,
-  beforeEach,
   describe,
   expect,
   test,
@@ -37,6 +36,7 @@ import {
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * ARRIVING AT ANOTHER APP'S PAGE WITH THE PRESS CARRIED OPENS THAT APP'S KEY FORM.
@@ -130,77 +130,23 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-/*
- * Capture and restore of the exported `Route` singleton, as `brokered-account-row.test.tsx` does:
- * `.update()` merges into the live object, which every other file in this bun process shares.
- */
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) delete (route as Record<string, unknown>)[key];
-  }
-  Object.assign(route, snapshot);
-}
-
-const pristineRouteState = captureRouteState(ConnectedAccountRoute);
-let routeSnapshot: Record<string, unknown>;
-beforeEach(() => {
-  routeSnapshot = captureRouteState(pristineRouteState);
-});
-afterEach(() => {
-  restoreRouteState(ConnectedAccountRoute, routeSnapshot);
-});
-
 type TestRouter = {
   navigate: (options: unknown) => Promise<void>;
   state: { location: { searchStr: string } };
 };
 
-/** The connection page at its real id, under decoy parents, starting on `at`. */
+/** The connection page under its real id (real-route-ids.ts), starting on `at`. */
 function renderScreen(at: string) {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const connectionsRoute = createRoute({
-    path: "/connections",
-    getParentRoute: () => appRoute,
-    component: Outlet,
-  });
   const indexRoute = createRoute({
-    path: "/",
-    getParentRoute: () => connectionsRoute,
+    path: "/connections/",
+    getParentRoute: () => rootRoute,
     component: () => null,
   });
-  const wired = (
-    ConnectedAccountRoute as unknown as {
-      update: (options: unknown) => typeof ConnectedAccountRoute;
-    }
-  ).update({
-    id: "/$key",
-    path: "/$key",
-    getParentRoute: () => connectionsRoute,
-  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([
-          connectionsRoute.addChildren([indexRoute, wired]),
-        ]),
-      ]),
+    routeTree: routeTreeWith(rootRoute, [
+      indexRoute,
+      real(ConnectedAccountRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });

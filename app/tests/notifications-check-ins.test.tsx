@@ -8,13 +8,13 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { authKeys } from "@/lib/auth/queries";
 import { queryClient } from "@/query-client";
 import { Route as NotificationsRoute } from "@/routes/_authed/settings/notifications";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 import { notificationsResponse } from "./notifications-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -75,10 +75,11 @@ test("Settings → Notifications keeps a Proactivity row, first, opening the Chi
     name: "Alice",
     role: "user",
   });
-  const Page = NotificationsRoute.options.component as ComponentType;
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(NotificationsRoute)]),
+    history: createMemoryHistory({
+      initialEntries: ["/settings/notifications"],
+    }),
   });
   await router.load();
   const view = render(

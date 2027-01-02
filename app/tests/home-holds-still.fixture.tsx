@@ -1,7 +1,6 @@
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createBrowserHistory,
   createRootRoute,
   createRoute,
@@ -14,8 +13,8 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
 import {
-  currentUserQueryOptions,
   type AuthenticatedUser,
+  currentUserQueryOptions,
 } from "@/lib/auth/queries";
 import {
   type DeploymentCapabilities,
@@ -24,6 +23,7 @@ import {
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The home screen, for home-holds-still.test.tsx to bundle and load in a browser: the app's own
@@ -66,20 +66,15 @@ const rootRoute = createRootRoute({
     </SidebarShell>
   ),
 });
-/** Home's own `beforeLoad` and `loader`, which are typed for the app's route tree, not this one. */
-const home = HomeRoute.options as unknown as Record<string, unknown>;
 const router = createRouter({
   history: createBrowserHistory(),
   // What the app hands every route's `beforeLoad` and `loader` (main.tsx).
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-      ...{ beforeLoad: home.beforeLoad, loader: home.loader },
-    } as never) as unknown as AnyRoute,
+  // Home's real route with its own `beforeLoad` and `loader`, under its real id (real-route-ids.ts).
+  routeTree: routeTreeWith(rootRoute, [
+    real(HomeRoute, {
+      take: ["validateSearch", "component", "beforeLoad", "loader"],
+    }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",

@@ -2,10 +2,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
-  type RouteComponent,
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
@@ -24,9 +22,13 @@ import type { AgentChannel } from "@/lib/channels/queries";
 import { CopilotProvider } from "@/lib/copilot/provider";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as AdminApprovalsRoute } from "@/routes/_authed/admin/approvals";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsApprovalsRoute } from "@/routes/_authed/settings/approvals";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Every screen Skip approvals is on, for skip-approvals-browser.test.tsx to bundle and load in a
@@ -55,82 +57,49 @@ const frame = (sidebar: React.ReactNode) => () => (
   </SidebarShell>
 );
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
-const under = (id: string, sidebar: React.ReactNode) =>
-  createRoute({
-    getParentRoute: () => rootRoute,
-    id,
-    component: frame(sidebar),
-  });
-const appRoute = under("app", <AppSidebar />);
-const settingsRoute = under("settings", <SettingsSidebar />);
-const adminRoute = under("admin", <AdminSidebar />);
-
-const page = (parent: () => unknown, path: string, component: unknown) =>
-  createRoute({
-    getParentRoute: parent as () => typeof appRoute,
-    path,
-    component: component as RouteComponent,
-  });
 
 const CANVAS = { open: () => undefined };
 
+/*
+ * Every page under its own id: the app's, Settings' and Admin's real layouts, each drawn as the
+ * frame with its own sidebar.
+ */
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    appRoute.addChildren([
-      createRoute({
-        getParentRoute: () => appRoute,
-        path: "/",
-        validateSearch: HomeRoute.options.validateSearch,
-        component: HomeRoute.options.component,
-      }),
-      page(
-        () => appRoute,
-        "/start/$startId",
-        () => null,
+  routeTree: routeTreeWith(rootRoute, [
+    real(AppRoute, { component: frame(<AppSidebar />) }),
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
+    under(AppRoute, { path: "/start/$startId", component: () => null }),
+    under(AppRoute, {
+      path: "/channel/$channelId",
+      component: () => (
+        <CanvasContext.Provider value={CANVAS}>
+          <ChannelChat
+            channel={CONVERSATION}
+            runtimeAgentId="general-assistant"
+          />
+        </CanvasContext.Provider>
       ),
-      page(
-        () => appRoute,
-        "/channel/$channelId",
-        () => (
-          <CanvasContext.Provider value={CANVAS}>
-            <ChannelChat
-              channel={CONVERSATION}
-              runtimeAgentId="general-assistant"
-            />
-          </CanvasContext.Provider>
-        ),
+    }),
+    under(AppRoute, {
+      path: "/group/$channelId",
+      component: () => (
+        <GroupChat channelId="group-1" threadId="group-thread" />
       ),
-      page(
-        () => appRoute,
-        "/group/$channelId",
-        () => <GroupChat channelId="group-1" threadId="group-thread" />,
+    }),
+    under(AppRoute, {
+      path: "/bots/$agentId/approvals",
+      component: () => (
+        <PageShell title="Approvals">
+          <BotApprovalRules agentId="general-assistant" mayChangeBot />
+        </PageShell>
       ),
-      page(
-        () => appRoute,
-        "/bots/$agentId/approvals",
-        () => (
-          <PageShell title="Approvals">
-            <BotApprovalRules agentId="general-assistant" mayChangeBot />
-          </PageShell>
-        ),
-      ),
-    ]),
-    settingsRoute.addChildren([
-      page(
-        () => settingsRoute,
-        "/settings/approvals",
-        SettingsApprovalsRoute.options.component,
-      ),
-    ]),
-    adminRoute.addChildren([
-      page(
-        () => adminRoute,
-        "/admin/approvals",
-        AdminApprovalsRoute.options.component,
-      ),
-    ]),
+    }),
+    real(SettingsRoute, { component: frame(<SettingsSidebar />) }),
+    real(SettingsApprovalsRoute),
+    real(AdminRoute, { component: frame(<AdminSidebar />) }),
+    real(AdminApprovalsRoute),
   ]),
 });
 

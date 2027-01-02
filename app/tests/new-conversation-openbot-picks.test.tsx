@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Link,
   Outlet,
@@ -13,6 +12,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import {
   BOT_GRANTS_READ_PATH,
@@ -26,6 +26,7 @@ import {
   problem,
   ROUTE_PATH,
 } from "./conversations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -195,41 +196,14 @@ function PlusBesidePage() {
 }
 
 const rootRoute = createRootRoute({ component: PlusBesidePage });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const homeRoute = createRoute({
-  path: "/",
-  getParentRoute: () => appRoute,
-  component: () => <p>Home</p>,
-});
-type TestFileRouteWiring = Parameters<typeof ChannelNewRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-};
-const testChannelNewRoute = ChannelNewRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as TestFileRouteWiring);
-/** Where a started conversation opens. Its own screen is not under test here. */
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => <p>Conversation opened</p>,
-});
-const routeTree = rootRoute.addChildren([
-  authedRoute.addChildren([
-    appRoute.addChildren([homeRoute, testChannelNewRoute, channelRoute]),
-  ]),
+const routeTree = routeTreeWith(rootRoute, [
+  under(AppRoute, { path: "/", component: () => <p>Home</p> }),
+  real(ChannelNewRoute, { take: "all" }),
+  /** Where a started conversation opens. Its own screen is not under test here. */
+  under(AppRoute, {
+    path: "/channel/$channelId",
+    component: () => <p>Conversation opened</p>,
+  }),
 ]);
 
 function renderApp(initialEntry = "/") {

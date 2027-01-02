@@ -29,6 +29,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Home and a Bot's chats in the new design's frame, for home-main-chat-browser.test.tsx to bundle
@@ -90,24 +91,14 @@ function Conversation() {
 const rootRoute = createRootRoute({ component: RedesignFrame });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  routeTree: routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "channel/$channelId",
       component: Conversation,
     }),
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "new-subthread",
-      validateSearch: NewSubthreadRoute.options.validateSearch,
-      component: NewSubthreadRoute.options.component,
-    }),
+    real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "$",

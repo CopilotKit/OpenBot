@@ -13,6 +13,7 @@ import { identityKeys } from "@/lib/identity/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { Route } from "@/routes/_authed/_app/connections.index";
 import { seedAppReads } from "./apps-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * EVERY ONE-SHOT PARAMETER THIS SCREEN CONSUMES IS DROPPED FROM THE URL, NOT JUST `?linked=`.
@@ -57,14 +58,9 @@ function renderScreen(search: string) {
   });
 
   const root = createRootRoute({ component: () => <Outlet /> });
-  const screen = Route.update({
-    id: PATH,
-    path: PATH,
-    getParentRoute: () => root,
-  } as never);
   // The route tree is assembled by hand, so its types cannot describe it.
   const router = createRouter({
-    routeTree: root.addChildren([screen]),
+    routeTree: routeTreeWith(root, [real(Route, { take: "all" })]),
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [`${PATH}${search}`] }),
   } as never) as never;

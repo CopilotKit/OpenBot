@@ -3,6 +3,7 @@ import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
@@ -15,6 +16,7 @@ import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/people";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Admin's People page and Identity providers' SCIM row on a self-hosted OpenBot that keeps one
@@ -84,24 +86,24 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 const scim = new URLSearchParams(location.search).get("screen") === "scim";
+const rootRoute = createRootRoute({
+  component: scim
+    ? () => (
+        <div className="h-svh overflow-auto bg-background p-6 text-foreground">
+          <SignInSection />
+        </div>
+      )
+    : () => (
+        <div className="h-svh overflow-auto bg-background text-foreground">
+          <Outlet />
+        </div>
+      ),
+});
 const router = createRouter({
-  routeTree: createRootRoute({
-    component: scim
-      ? () => (
-          <div className="h-svh overflow-auto bg-background p-6 text-foreground">
-            <SignInSection />
-          </div>
-        )
-      : () => {
-          const People = Route.options.component as () => React.JSX.Element;
-          return (
-            <div className="h-svh overflow-auto bg-background text-foreground">
-              <People />
-            </div>
-          );
-        },
+  routeTree: routeTreeWith(rootRoute, scim ? [] : [real(Route)]),
+  history: createMemoryHistory({
+    initialEntries: [scim ? "/" : "/admin/people"],
   }),
-  history: createMemoryHistory({ initialEntries: ["/"] }),
 });
 
 const root = document.getElementById("root");

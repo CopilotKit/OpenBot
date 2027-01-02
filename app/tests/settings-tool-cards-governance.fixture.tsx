@@ -35,6 +35,8 @@ import { queryClient } from "@/query-client";
 import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { CALLS, type Call } from "./settings-tool-cards-governance.calls";
 
 /**
@@ -278,14 +280,13 @@ function ComputersNetworkScreen() {
   );
 }
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
+/*
+ * Admin's frame and its real pages keep the app's own ids and addresses (real-route-ids.ts): the
+ * Boundaries screens read their own params, and Activity is the real page.
+ */
+const adminRoute = real(AdminRoute, {
   component: () => (
     <SidebarShell className="h-svh overflow-hidden">
       <AdminSidebar />
@@ -296,15 +297,7 @@ const adminRoute = createRoute({
   ),
 });
 const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
-
-/* The Boundaries screens read their own params, so they are wired under their own ids. */
-const wire = (route: unknown, id: string, path: string) =>
-  (route as { update: (options: unknown) => never }).update({
-    id,
-    path,
-    getParentRoute: () => adminRoute,
-  });
+  under(AdminRoute, { path, component: page });
 
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -323,15 +316,14 @@ const app = (path: string, page: () => ReactNode) =>
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/approvals", ApprovalsScreen),
-      wire(BoundariesRoute, "/boundaries", "/boundaries"),
-      wire(RuleRoute, "/boundaries_/$index", "/boundaries/$index"),
-      admin("/what-if", WhatIfScreen),
-      admin("/audit", component(AuditRoute)),
-      admin("/computers", ComputersNetworkScreen),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    adminRoute,
+    admin("/approvals", ApprovalsScreen),
+    real(BoundariesRoute, { take: "all" }),
+    real(RuleRoute, { take: "all" }),
+    admin("/what-if", WhatIfScreen),
+    real(AuditRoute),
+    admin("/computers", ComputersNetworkScreen),
     appRoute.addChildren([
       app("/conversation/$scene", Conversation),
       app("/bots/scout/activity", BotActivityScreen),

@@ -22,7 +22,6 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
   createRootRouteWithContext,
@@ -76,6 +75,7 @@ import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { ServerSocket, serveConversationSocket } from "./conversation-socket";
 import { queryClock } from "./query-clock";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const NOW = new Date(2027, 0, 9, 12).getTime();
@@ -1042,33 +1042,31 @@ describe("on load", () => {
   });
 
   function load(component?: () => React.ReactNode) {
-    const gate = AuthedRoute.options as unknown as Record<string, unknown>;
     const root = createRootRouteWithContext<RouterContext>()({
       component: Outlet,
     });
-    const authed = createRoute({
-      id: "_authed",
-      getParentRoute: () => root,
-      ...{
-        beforeLoad: gate.beforeLoad,
-        pendingComponent: gate.pendingComponent,
-        pendingMs: gate.pendingMs,
-        pendingMinMs: gate.pendingMinMs,
-        component: component ?? gate.component,
-      },
-    } as never) as unknown as AnyRoute;
     const page = (at: string) =>
-      createRoute({
-        getParentRoute: () => authed,
+      under(AuthedRoute, {
         path: at,
         component: () => {
           drawn += 1;
           return <p data-testid="app">The app</p>;
         },
-      } as never) as unknown as AnyRoute;
+      });
     const router = createRouter({
-      routeTree: root.addChildren([
-        authed.addChildren([page("/"), page("/bots")]),
+      routeTree: routeTreeWith(root, [
+        real(AuthedRoute, {
+          take: [
+            "beforeLoad",
+            "pendingComponent",
+            "pendingMs",
+            "pendingMinMs",
+            "component",
+          ],
+          ...(component ? { component } : {}),
+        }),
+        page("/"),
+        page("/bots"),
       ]),
       history: createMemoryHistory({ initialEntries: ["/"] }),
       context: { queryClient },

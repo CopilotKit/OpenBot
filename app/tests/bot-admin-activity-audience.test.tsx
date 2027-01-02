@@ -5,7 +5,6 @@ import {
   createMemoryHistory,
   createRootRoute,
   createRouter,
-  isRedirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
@@ -17,6 +16,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/bot-admin.$botId.activity";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -141,23 +141,24 @@ async function tabsFor(botId: string): Promise<string[]> {
 /** Where the Activity tab's address takes this person: null to stay, or where it redirects. */
 async function activityOpens(botId: string): Promise<string | null> {
   queryClient.clear();
-  const beforeLoad = ActivityRoute.options.beforeLoad as unknown as (match: {
-    context: { queryClient: typeof queryClient };
-    params: { botId: string };
-    search: Record<string, unknown>;
-  }) => Promise<void>;
-  try {
-    // As the router calls it: with the address's search, here none.
-    await beforeLoad({
-      context: { queryClient },
-      params: { botId },
-      search: {},
-    });
-    return null;
-  } catch (thrown) {
-    if (!isRedirect(thrown)) throw thrown;
-    return String(thrown.options.to);
-  }
+  const opened = `/bot-admin/${botId}/activity`;
+  // The tab's own address, opened in a router with the route's real check, with no search.
+  const router = createRouter({
+    routeTree: routeTreeWith(createRootRoute(), [
+      real(ActivityRoute, {
+        take: ["beforeLoad"],
+        component: () => <p>Activity</p>,
+      }),
+    ]),
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: [opened] }),
+  } as never) as unknown as {
+    load: () => Promise<void>;
+    state: { location: { pathname: string } };
+  };
+  await router.load();
+  const landed = router.state.location.pathname;
+  return landed === opened ? null : landed;
 }
 
 test("the Activity tab is the owner's, its Bot admins' and the organization's admins', and nobody else's", async () => {
@@ -171,6 +172,6 @@ test("the Activity tab is the owner's, its Bot admins' and the organization's ad
     owner: { tab: true, opens: null },
     "bot-admin": { tab: true, opens: null },
     "org-admin": { tab: true, opens: null },
-    user: { tab: false, opens: "/bot-admin/$botId" },
+    user: { tab: false, opens: "/bot-admin/user" },
   });
 });

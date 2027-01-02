@@ -18,6 +18,7 @@ import { queryClient } from "@/query-client";
 import { Route as BotAdminRoute } from "@/routes/_authed/_app/bot-admin";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Settings and Admin in their real frames, with their real sidebars, for
@@ -62,27 +63,9 @@ const framed = (title: string) => () => (
   </PageShell>
 );
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  component: SettingsRoute.options.component,
-});
-
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
-  component: AdminRoute.options.component,
-});
-
-const botAdminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/bot-admin",
-  component: BotAdminRoute.options.component,
-});
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
+  routeTree: routeTreeWith(rootRoute, [
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",
@@ -103,37 +86,20 @@ const router = createRouter({
         </Page>
       ),
     }),
-    settingsRoute.addChildren([
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/",
-        component: framed("General"),
-      }),
-      createRoute({
-        getParentRoute: () => settingsRoute,
-        path: "/notifications",
-        component: framed("Notifications"),
-      }),
-    ]),
-    botAdminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => botAdminRoute,
-        path: "/",
-        component: framed("Bot administration"),
-      }),
-    ]),
-    adminRoute.addChildren([
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/",
-        component: framed("Admin overview"),
-      }),
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/people",
-        component: framed("People"),
-      }),
-    ]),
+    real(SettingsRoute),
+    under(SettingsRoute, { path: "/", component: framed("General") }),
+    under(SettingsRoute, {
+      path: "/notifications",
+      component: framed("Notifications"),
+    }),
+    real(BotAdminRoute),
+    under(BotAdminRoute, {
+      path: "/",
+      component: framed("Bot administration"),
+    }),
+    real(AdminRoute),
+    under(AdminRoute, { path: "/", component: framed("Admin overview") }),
+    under(AdminRoute, { path: "/people", component: framed("People") }),
   ]),
 });
 
