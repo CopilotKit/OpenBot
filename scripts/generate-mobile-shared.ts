@@ -73,6 +73,10 @@
  *   they do in the web app. The phone kept its own copies, and said "Someone who left" for everyone who had left.
  * - conversation-state.ts: shared/conversation-state.ts, word for word, so a conversation's state on its row
  *   (Working, Needs input, Approval, Done, Idle), which the server decides, reads on the phone as on the web.
+ * - dock-order.ts: shared/dock-order.ts, word for word, so the decision dock on the phone shows the requests waiting,
+ *   and in the order, the web app's dock does, and keeps what the person picked as it does. The phone kept a hand
+ *   copy, which fell behind each time the web's rule changed: it had neither the person's pick nor the order a
+ *   reopened chat remembers (2 Jan 2027).
  * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
  *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
@@ -192,6 +196,7 @@ export const COPIED = [
   "conversation-state.ts",
   "conversation-title.ts",
   "coordinator.ts",
+  "dock-order.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
   "home-recipient.ts",

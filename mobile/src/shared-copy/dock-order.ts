@@ -1,6 +1,12 @@
 /**
+ * Written by scripts/generate-mobile-shared.ts from shared/dock-order.ts, word for word. Do not edit: change shared/
+ * and run `bun run mobile:shared`.
+ */
+/**
  * What the decision dock above the message box shows, and in what order: the rules, kept apart from
- * drawing so they can be pinned against real inputs.
+ * drawing so they can be pinned against real inputs. The one rule the web app and OpenBot Mobile keep:
+ * the phone reads the copy scripts/generate-mobile-shared.ts writes of this file, never a hand copy.
+ * The phone kept one, and it fell behind the web app's each time the rule changed.
  *
  * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over
  * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.

@@ -1,21 +1,25 @@
 /**
- * What the decision dock above the message box shows, and in what order: the rules, kept apart from drawing so they
- * can be pinned against real inputs. The phone's copy of the web app's (app/src/lib/requests/dock-order.ts), which
- * tests/dock-order.test.ts holds to the same answers: the phone is its own package and does not import app/.
+ * What the decision dock above the message box shows, and in what order: the rules, kept apart from
+ * drawing so they can be pinned against real inputs. The one rule the web app and OpenBot Mobile keep:
+ * the phone reads the copy scripts/generate-mobile-shared.ts writes of this file, never a hand copy.
+ * The phone kept one, and it fell behind the web app's each time the rule changed.
  *
- * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over is (`botDriven`),
- * then the rest, each newest first; a request saved for Later goes to the end.
+ * ONE ORDER: what the chat the person is in asks (`here`), then work a Bot drives, where Take over
+ * is (`botDriven`), then the rest, each newest first; a request saved for Later goes to the end.
+ * Requests raised at one moment keep the order the server listed them in, which is the order the
+ * model made its calls in: the server raises a step's requests together and lists them so. The dock
+ * never orders them any other way of its own.
  *
  * A request that arrives never takes the selection (the orchestrator design's R46): it joins after
  * what is shown, before Later, and the count goes up once; what the person is on, and their words,
  * stay. Opening a conversation again restores what it last showed (R45); with nothing remembered it
- * starts on the newest of what the chat asks. Typing never reorders, and
- * while the person writes a reply its request stays selected whatever arrives: a reply always names the request it
- * answers, and one that changes or closes under it keeps the words and says so.
+ * starts on the newest of what the chat asks. Typing never reorders, and while the person writes a reply its
+ * request stays selected whatever arrives: a reply always names the request it answers, and one
+ * that changes or closes under it keeps the words and says so.
  *
- * Four views: one request at a time (`focus`), every request (`list`), folded to one line (`folded`), and a reply
- * being written to one request (`reply`). A reply in progress is never folded away, by the phone's keyboard or by a
- * short window.
+ * Four views: one request at a time (`focus`), every request (`list`), folded to one line
+ * (`folded`), and a reply being written to one request (`reply`). A reply in progress is never
+ * folded away, by the phone's keyboard or by a short window.
  */
 
 /** One waiting request, as the dock orders it. */
@@ -30,15 +34,15 @@ export type DockItem = {
   /** Raised in the chat the person is in: first when the dock fills, and named while a reply is written. */
   here?: boolean;
   /**
-   * Raised in work a Bot drives, where the dock offers Take over: after the chat's own, before the rest. A Bot's main
-   * chat lists its work's and the person's own subthreads' requests; the design's dock leads with the work the Bot
-   * drives.
+   * Raised in work a Bot drives, where the dock offers Take over: after the chat's own, before the
+   * rest. A Bot's main chat lists its work's and the person's own subthreads' requests; the design's
+   * dock leads with the work the Bot drives.
    */
   botDriven?: boolean;
   /**
-   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after another. Where the
-   * dock chose it itself, it gives way to the one raised with it that can take an answer now. The web app's rule; the
-   * phone draws no card that takes an answer, so it never sets it.
+   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after
+   * another, and this one's turn hasn't come. Where the dock chose it itself, it gives way to the one
+   * raised with it that can take an answer now.
    */
   waitsItsTurn?: boolean;
 };
@@ -49,8 +53,8 @@ const rank = (item: DockItem) => (item.here ? 0 : item.botDriven ? 1 : 2);
 export type DockView = "focus" | "list" | "folded" | "reply";
 
 /**
- * Why the dock is folded when the person didn't fold it: the phone's keyboard is up, or the window is too short to
- * show it open. Only a fold the dock made itself is undone by itself.
+ * Why the dock is folded when the person didn't fold it: the phone's keyboard is up, or the window is
+ * too short to show it open. Only a fold the dock made itself is undone by itself.
  */
 export type AutoFold = "none" | "keyboard" | "short";
 
@@ -66,7 +70,10 @@ export type DockState = {
   autoFold: AutoFold;
   /** The request a reply is being written to, while one is. */
   replyId: string | null;
-  /** What the chat the person is in asked while they wrote a reply to something else: named, one press away. */
+  /**
+   * What the chat the person is in asked while they wrote a reply to something else: named, one
+   * press away.
+   */
   heldHere?: string;
   /** The person chose what is shown (paged, picked from the list, brought back): nothing moves it. */
   picked?: boolean;
@@ -84,8 +91,8 @@ export const EMPTY_DOCK: DockState = {
 
 export type DockAction =
   /**
-   * The requests waiting now, as the server says. `remembered` is the request this conversation had selected last
-   * time; `short` whether the window is too short to show the dock open.
+   * The requests waiting now, as the server says. `remembered` is the request this conversation had
+   * selected last time; `short` whether the window is too short to show the dock open.
    */
   | {
       type: "sync";
@@ -93,6 +100,8 @@ export type DockAction =
       remembered?: string | null;
       /** When the newest request counted was raised, as the memory kept it (dock-memory.ts). */
       rememberedSeen?: number | null;
+      /** The ids already counted, in the order the person last saw them. */
+      rememberedOrder?: readonly string[] | null;
       short?: boolean;
     }
   | { type: "select"; id: string }
@@ -136,16 +145,23 @@ function sync(
   const later = new Set(
     action.items.filter((item) => item.later).map((item) => item.id),
   );
-  const shown = state.order.filter((id) => items.has(id));
-  const known = new Set(state.order);
+  const restored = state.order.length === 0 ? action.rememberedOrder : null;
+  const known = new Set(restored ?? state.order);
+  const shown = [...known].filter((id) => items.has(id));
+  // Stable: requests raised at one moment stay in the server's order, the model's.
   const arrivals = action.items
     .filter((item) => !known.has(item.id))
     .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
-  // Everything that arrives joins after what is shown, before Later: nothing moves ahead of it (R46).
-  const order = laterLast([...shown, ...arrived], later);
+  // New questions here lead on reopening. Once open, arrivals follow what is shown (R46).
+  const order = laterLast(
+    restored
+      ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
+      : [...shown, ...arrived],
+    later,
+  );
   const firstFill = state.order.length === 0 && order.length > 0;
 
   if (order.length === 0)
@@ -190,8 +206,9 @@ function sync(
   }
   /*
    * Opening the chat shows what it showed last (R45). What the chat asked while the person was away,
-   * after the newest request they had counted (`rememberedSeen`), comes first: a dock that opened on
-   * the remembered one took the reply typed for the chat's own question (seen in real use). A memory that
+   * absent from the saved order (or newer than an earlier build's `rememberedSeen`), comes first:
+   * a dock that opened on the remembered one took the reply typed for the chat's own question
+   * (seen in real use). A memory that
    * kept nothing of what was counted (an earlier build's) gives way to the chat's own, unless it is
    * the chat's own. Only on opening: a request that arrives later never takes the selection (R46).
    */
@@ -200,15 +217,17 @@ function sync(
     const seen = action.rememberedSeen ?? null;
     if (selectedId === action.remembered && seen !== null) {
       const askedSince = waitingHere.find(
-        (id) => (items.get(id)?.at ?? Number.NEGATIVE_INFINITY) > seen,
+        (id) =>
+          restored != null ||
+          (items.get(id)?.at ?? Number.NEGATIVE_INFINITY) > seen,
       );
       if (askedSince) selectedId = askedSince;
     } else if (items.get(selectedId)?.here !== true && waitingHere[0])
       selectedId = waitingHere[0];
   }
   /*
-   * What the dock chose itself, a card that waits its turn, gives way to the one raised with it that can take an answer
-   * now. Never what the person chose: a card they paged to stays.
+   * What the dock chose itself, a card that waits its turn, gives way to the one raised with it that
+   * can take an answer now. Never what the person chose: a card they paged to stays.
    */
   const shownItem = selectedId ? items.get(selectedId) : undefined;
   const picked = selectedId === state.selectedId && state.picked === true;
@@ -400,8 +419,8 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
 }
 
 /**
- * Where the selected request sits, as the pager says it: "2 / 3" among the requests waiting (or among those for
- * Later), with how many are in the other group.
+ * Where the selected request sits, as the pager says it: "2 / 3" among the requests waiting (or
+ * among those for Later), with how many are in the other group.
  */
 export function dockPaging(state: DockState): {
   position: number;
