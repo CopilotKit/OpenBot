@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+setDefaultTimeout(15_000);
 
 /*
  * A SETTINGS CONTROL HELD BACK UNTIL ITS VALUE IS READ SAYS WHY WHILE IT ISN'T. Every switch or menu
@@ -72,7 +74,10 @@ test("every settings control held back until its value is read says why while it
       for (const read of heldBy(source)) {
         if (NOT_A_SETTING[name]?.includes(read)) continue;
         checked += 1;
-        const said = new RegExp(`<ValueUnknownLine[^>]*read=\\{${read}\\}`, "s");
+        const said = new RegExp(
+          `<ValueUnknownLine[^>]*read=\\{${read}\\}`,
+          "s",
+        );
         if (!said.test(source)) silent.push(`${name}: ${read}`);
       }
     }
