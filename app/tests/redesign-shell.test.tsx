@@ -235,12 +235,15 @@ const HEADS: {
   {
     name: "subthread",
     path: "/channel/sub-speed",
-    ready: "[data-slot=subthread-heading]",
+    ready: "[data-slot=subthread-heading] >> text=Stock AG-UI speed test",
   },
   {
     name: "shared chat",
     path: "/group/group-parity",
-    ready: "[data-slot=conversation-header] >> text=Parity test G",
+    // The title arrives before members and messages. Measure it over
+    // the loaded conversation, never over a transcript error.
+    ready:
+      ".shell-main:has([data-slot=composer]) [data-slot=conversation-header] >> text=Parity test G",
   },
   {
     name: "new chat",
@@ -525,6 +528,8 @@ describe.skipIf(!asked)("the new design's frame", () => {
                     head: document
                       .querySelector(".shell-main")
                       ?.textContent?.slice(0, 300),
+                    unanswered: (window as unknown as { unanswered: string[] })
+                      .unanswered,
                     errors: (window as unknown as { appErrors: unknown[] })
                       .appErrors,
                   }));
