@@ -31,10 +31,13 @@ test("every recorded app answer reads as its kind, and none of a card's kind is 
   expect(answers.length).toBeGreaterThan(0);
   for (const entry of answers) {
     const read = connectorResultOf(entry.result);
-    expect({
+    const reads: Recorded["reads"] = read
+      ? { kind: read.kind, count: read.items.length }
+      : null;
+    expect({ tool: entry.tool, reads }).toEqual({
       tool: entry.tool,
-      reads: read ? { kind: read.kind, count: read.items.length } : null,
-    }).toEqual({ tool: entry.tool, reads: entry.reads });
+      reads: entry.reads,
+    });
     const tool = entry.tool.split("__").slice(2).join("__");
     expect({ tool, unread: unreadAppAnswer(tool, entry.result) }).toEqual({
       tool,
