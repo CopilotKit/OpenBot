@@ -5182,7 +5182,8 @@ export function ChannelChat({
     !agent.messages
       .slice(answeredAt + 1)
       .some((message) => message.role === "assistant");
-  const botName = botProfile?.name ?? channel.name;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const botName = listed.from(runtimeAgentId, botProfile?.name ?? channel.name);
   // No record of the Bot yet: the neutral orb, never a colour from its id.
   const botSeed = botProfile?.avatarSeed ?? null;
   const botFinishName = botProfile?.finish;
@@ -5979,7 +5980,7 @@ export function ChannelChat({
   const callBot = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
-  const callName = callBot?.name ?? channel.name;
+  const callName = listed.from(runtimeAgentId, callBot?.name ?? channel.name);
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
@@ -6091,7 +6092,7 @@ export function ChannelChat({
                       <SubthreadFirstView
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6132,7 +6133,7 @@ export function ChannelChat({
                       <FirstGreeting
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
