@@ -88,6 +88,8 @@
  *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - hand-back-words.ts: shared/hand-back-words.ts, word for word, so Hand back names the Bot and the work, and says
  *   what stays as it is, on the phone as on the web. Each app kept its own copy, and both named the Bot alone.
+ * - held-for.ts: shared/held-for.ts, word for word, so a send the server held for a request it waits on is read as
+ *   held on the phone exactly when the web app reads it so. Each app kept its own copy of the rule.
  * - job-end.ts: shared/job-end.ts, word for word, so a subthread's job is read on the phone by the web app's rule:
  *   whether it is under way (its Bot drives, with Stop), how it ended, whether that end still stands (the person
  *   writing there again clears it), and where each line it ended on sits in the history. The phone never read the
@@ -131,6 +133,8 @@
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - scroll-edges.ts: shared/scroll-edges.ts, word for word, so the phone's dock fades an edge with more beyond it
+ *   exactly where the web app's box does. The phone kept its own copy of the rule.
  * - search-covers.ts: shared/search-covers.ts, word for word, so the phone's Subthreads and Bots searches cover what
  *   every search in the web app covers (a Bot by name, its main chat, every subthread) in the same groups. The
  *   phone's Subthreads search dropped a Bot's main chat, which a search on the phone had always found (1 Jan 2027).
@@ -202,6 +206,7 @@ export const COPIED = [
   "coordinator.ts",
   "feature-gates.ts",
   "hand-back-words.ts",
+  "held-for.ts",
   "home-recipient.ts",
   "job-end.ts",
   "job-end-words.ts",
@@ -221,6 +226,7 @@ export const COPIED = [
   "plan-meter-words.ts",
   "reply-model.ts",
   "retry-wait.ts",
+  "scroll-edges.ts",
   "search-covers.ts",
   "search-words.ts",
   "sign-in-wait.ts",

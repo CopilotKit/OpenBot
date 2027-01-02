@@ -24,9 +24,10 @@
  */
 import type { AgentStateMutation } from "@ag-ui/client";
 import { isBareAffirmation } from "@openbot/shared/affirmation-words";
+import { type HeldFor, heldForSent } from "@openbot/shared/held-for";
 
-/** The request a message was held for: its id and its kind (BotRequestKind). */
-export type HeldFor = { requestId: string; kind: string };
+// The API's answer to a send, read as OpenBot Mobile reads it (shared/held-for.ts).
+export { type HeldFor, heldForSent };
 
 /**
  * Thrown by a send the server held, so everything upstream that keeps the words in the box does, and
@@ -39,19 +40,6 @@ export class HeldForRequestError extends Error {
     this.name = "HeldForRequestError";
     this.held = held;
   }
-}
-
-/** The request the API's answer to a send says the message was held for, or null when it went. */
-export function heldForSent(
-  answer: { heldFor?: { requestId?: unknown; kind?: unknown } | null } | null,
-): HeldFor | null {
-  const held = answer?.heldFor;
-  if (!held || typeof held.requestId !== "string" || !held.requestId)
-    return null;
-  return {
-    requestId: held.requestId,
-    kind: typeof held.kind === "string" ? held.kind : "question",
-  };
 }
 
 const REST_REQUEST_FAILED = /^REST \w+ request failed\b:?\s*/;
