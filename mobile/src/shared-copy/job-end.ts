@@ -178,6 +178,33 @@ export function jobKeepsItsBotDriving(
 }
 
 /**
+ * WHETHER A STOPPED RUN IN A JOB'S CONVERSATION IS SAID AS A STOP ("The Bot was stopped before it
+ * finished", shared/turn-stopped.ts), where nobody pressed Stop on this screen. A take over ends the
+ * run under way through the same stop as the person's Stop, so the thread's last run is kept as
+ * `cancelled` either way, and only the job's record says which it was. A job its person holds was
+ * never stopped; nor was one they took over and handed back, unless it reads stopped since. So the
+ * run's stop is said only for a conversation with no job, one nobody ever took over, or a job that
+ * reads stopped. Read the same live and after a reload, held or handed back, on every surface that
+ * says a turn stopped (the web app's conversation, the phone's).
+ *
+ * `takenOver`: the conversation was taken over since the job was handed out, as the server counts
+ * it (`run` above 0: it goes up on every take over and every hand back), or the person holds it now.
+ *
+ * SEEN ON STAGING (1.5): a job's thread, opened about four minutes after Take over, said "The Bot
+ * was stopped before it finished" under its Held card, though nobody had stopped anything.
+ */
+export function runStopSaid(
+  task: JobLike | null | undefined,
+  takenOver: boolean,
+): boolean {
+  if (!task) return true;
+  if (jobHeld(task)) return false;
+  if (!takenOver) return true;
+  const end = jobEnded(task);
+  return end === "stopped" || end === "stopped_short";
+}
+
+/**
  * HOW A JOB ENDED: done, stopped by the person, stopped by OpenBot (a reply carries it on), or
  * couldn't finish. Null while it is under way, and for no job.
  */

@@ -274,17 +274,21 @@ export function useMainChat(input: MainChatInput): MainChat {
    */
   const jobHere = place?.kind === "subthread";
   const tasks = useLoad(queries.tasks(), jobHere && Boolean(session)).data;
+  // Taken over since its job was handed out (the server's `run` goes up on every take over and hand back), or now.
+  const driven = conversation ? drivenChat(conversation) : null;
+  const takenOver = driven !== null && (driven.run > 0 || driven.tookOver);
   const job = useMemo<SubthreadJob | undefined>(
     () =>
       jobHere
         ? readSubthreadJob(
-            tasks ?? [],
+            tasks,
             input.channelId,
             input.messages,
             leadId ?? "",
+            takenOver,
           )
         : undefined,
-    [jobHere, tasks, input.channelId, input.messages, leadId],
+    [jobHere, tasks, input.channelId, input.messages, leadId, takenOver],
   );
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads

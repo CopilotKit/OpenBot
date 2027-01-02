@@ -17,6 +17,7 @@ import {
   jobEndings,
   jobEndStands,
   jobKeepsItsBotDriving,
+  runStopSaid,
   type SaidLine,
   stoppedByYou,
   subthreadJob,
@@ -41,6 +42,11 @@ export type SubthreadJob = {
   botId: string;
   /** Each line it ended on, oldest first, with the message it sits above (null: under the last thing said). */
   endings: readonly { text: string; at: string; before: string | null }[];
+  /**
+   * Whether a run stopped here, and not by the person's Stop on this screen, is said as stopped (`runStopSaid`): never
+   * for a run a take over ended, with the job held or handed back.
+   */
+  runStopSaid: boolean;
 };
 
 /**
@@ -64,15 +70,18 @@ export function jobEndWord(
 }
 
 /**
- * The job of the subthread `conversationId`, from the person's tasks and the messages read there (newest first, as the
- * API answers them). The same live and after a reload: read from the job's state and the messages' own times.
+ * The job of the subthread `conversationId`, from the person's tasks (undefined until read) and the messages read there
+ * (newest first, as the API answers them). The same live and after a reload: read from the job's state and the messages'
+ * own times. `takenOver`: the subthread was taken over since its job was handed out (its `run` above 0), or is now.
  */
 export function readSubthreadJob(
-  tasks: readonly Task[],
+  read: readonly Task[] | undefined,
   conversationId: string,
   messages: readonly ConversationMessage[],
   lead: string,
+  takenOver = false,
 ): SubthreadJob {
+  const tasks = read ?? [];
   const { latest } = subthreadJob(
     tasks.filter((task) => task.conversationId === conversationId),
   );
@@ -103,6 +112,9 @@ export function readSubthreadJob(
       at: endings[at]?.at ?? "",
       before,
     })),
+    // Until the job is read, a subthread that was taken over says no stop, so a held job never flashes one.
+    runStopSaid:
+      read === undefined ? !takenOver : runStopSaid(latest, takenOver),
   };
 }
 

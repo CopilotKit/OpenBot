@@ -33,6 +33,7 @@ import {
   quietRunPeriod,
   RUN_ENDED_UNHEARD,
   RUN_ENDING_RETRY_MS,
+  TURN_STOPPED,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
 import { clockAt } from "@/lib/copilot/reconnecting";
@@ -52,6 +53,7 @@ import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { TASKS_PATH, taskPath } from "./conversations-api";
 import { whenReady } from "./stop-when-ready";
 
 /**
@@ -236,6 +238,28 @@ let joinGoes: "replays" | "fails" | "hangs" = "replays";
 let keptRun:
   | { id: string; failure: { message: string; code: string | null } }
   | undefined;
+/** The thread's last run as the server keeps it, stopped (`cancelled`): its id. Null: not so. */
+let keptCancelled: string | null = null;
+/** How often the conversation asked whether a run is going (`run-status`). */
+let runStatusReads = 0;
+/** The job done in the job's thread (`jobChannel`), as its task reads now; null: no job. */
+let jobNow: {
+  status: string;
+  jobState: string;
+  stoppedAt: string | null;
+  updatedAt: string;
+} | null = null;
+/** How often the tasks were read. */
+let tasksRead = 0;
+const jobTask = () =>
+  jobNow && {
+    id: "task-venue",
+    title: "Find a venue in Lisbon",
+    ...jobNow,
+    botId: "failed-run-bot",
+    conversationId: "job-venue",
+    originConversationId: "main-venue",
+  };
 /** The open stream of a stalled run, for the stop that ends it. */
 let stalled: {
   input: RunAgentInput;
@@ -902,6 +926,44 @@ beforeAll(() => {
       )
         return NativeResponse.json({ sessions: [], nextCursor: null });
       // Whether the conversation has a run going, as a quiet run asks: none, here.
+      // The person's tasks, and each by id: the job done in the job's thread, where there is one.
+      if (url.pathname === TASKS_PATH) {
+        tasksRead += 1;
+        const task = jobTask();
+        return NativeResponse.json({
+          tasks: task ? [task] : [],
+          nextCursor: null,
+        });
+      }
+      if (url.pathname === taskPath("task-venue")) {
+        tasksRead += 1;
+        const task = jobTask();
+        return task
+          ? NativeResponse.json({ task })
+          : NativeResponse.json({}, { status: 404 });
+      }
+      if (
+        request().method === "GET" &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
+          url.pathname,
+        )
+      )
+        runStatusReads += 1;
+      if (
+        request().method === "GET" &&
+        keptCancelled !== null &&
+        /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
+          url.pathname,
+        )
+      )
+        return NativeResponse.json({
+          runId: null,
+          lastRun: {
+            id: keptCancelled,
+            outcome: "cancelled",
+            endedAt: "2027-01-02T10:00:00.000Z",
+          },
+        });
       if (
         request().method === "GET" &&
         /^\/api\/v2\/organizations\/default\/conversations\/[^/]+\/run-status$/.test(
@@ -1016,6 +1078,10 @@ afterEach(() => {
   transport = "sse";
   joinGoes = "replays";
   keptRun = undefined;
+  keptCancelled = null;
+  runStatusReads = 0;
+  jobNow = null;
+  tasksRead = 0;
   toolCantBeWritten = false;
 });
 /*
@@ -1383,6 +1449,98 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   expect(again.getAttribute("data-ending")).toBe("stopped");
   expect(within(again).queryByRole("alert")).toBeNull();
   expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
+});
+
+/*
+ * A RUN A TAKE OVER ENDED IS NEVER SAID AS STOPPED, WITH THE JOB HELD OR HANDED BACK. SEEN ON STAGING
+ * (1.5): a job's thread opened about four minutes after Take over said "The Bot was stopped before it
+ * finished. What it saved is shown here." under its Held card. A take over ends the job's run through
+ * the runtime's stop, as the person's Stop does, so its run is kept `cancelled` either way; the job's
+ * record says which it was (shared/job-end.ts `runStopSaid`). Opened from the replay of its runs, and
+ * from the server's record of its last run where the join never answers. A job the person stopped
+ * after taking it over still says it stopped.
+ */
+const JOB_THREAD = "job-venue-thread";
+const jobChannel = (run: number, tookOver: boolean): AgentChannel => ({
+  ...channel,
+  id: "job-venue",
+  name: "Find a venue in Lisbon",
+  threadId: JOB_THREAD,
+  originConversationId: "main-venue",
+  driver: tookOver ? "person" : "bot",
+  tookOver,
+  run,
+});
+const TAKEN_OVER_AT = "2027-01-02T10:00:00.000Z";
+function takenOverRun() {
+  const run = { threadId: JOB_THREAD, runId: "run-cut" };
+  remember(JOB_THREAD, [
+    { id: "brief", role: "user", content: "Find a venue in Lisbon for 200" },
+    { id: "looking", role: "assistant", content: "Checking the venue list" },
+  ]);
+  record(JOB_THREAD, [
+    { type: "RUN_STARTED", ...run },
+    { type: "TEXT_MESSAGE_START", messageId: "looking", role: "assistant" },
+    {
+      type: "TEXT_MESSAGE_CONTENT",
+      messageId: "looking",
+      delta: "Checking the venue list",
+    },
+    { type: "TEXT_MESSAGE_END", messageId: "looking" },
+    // The take over's stop, as the runtime ends a stopped run (`finalizeRunEvents`).
+    { type: "RUN_FINISHED", ...run, outcome: { type: "cancelled" } },
+  ]);
+}
+
+test.each([
+  ["held", 1, true, { status: "working", jobState: "held", stoppedAt: null }],
+  [
+    "handed back",
+    2,
+    false,
+    { status: "working", jobState: "accepted", stoppedAt: null },
+  ],
+] as const)(
+  "a job's run a take over ended is never said as stopped, with the job %s, from the replay and from the server's record",
+  async (_how, run, tookOver, job) => {
+    jobNow = { ...job, updatedAt: TAKEN_OVER_AT };
+    takenOverRun();
+    const opened = open(jobChannel(run, tookOver));
+    await settled(opened, "Checking the venue list");
+    // The job is read, and the replay's end is in, before its silence means anything.
+    await waitFor(() => expect(tasksRead).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(opened.queryByTestId("transcript-stopped")).toBeNull();
+    expect(opened.queryByText(TURN_STOPPED)).toBeNull();
+
+    // The join never answers: the server's record of the last run, `cancelled`, is all there is.
+    cleanup();
+    queryClient.clear();
+    joinGoes = "hangs";
+    keptCancelled = "run-cut";
+    const reloaded = open(jobChannel(run, tookOver));
+    await waitFor(() => expect(tasksRead).toBeGreaterThan(1));
+    await waitFor(() => expect(runStatusReads).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(reloaded.queryByTestId("transcript-stopped")).toBeNull();
+    expect(reloaded.queryByText(TURN_STOPPED)).toBeNull();
+  },
+);
+
+test("a job the person stopped after taking it over still says its run stopped, after a reload", async () => {
+  jobNow = {
+    status: "failed",
+    jobState: "stopped",
+    stoppedAt: TAKEN_OVER_AT,
+    updatedAt: TAKEN_OVER_AT,
+  };
+  takenOverRun();
+  const opened = open(jobChannel(2, false));
+  await settled(opened, "Checking the venue list");
+  const said = await opened.findByRole("group", {
+    name: "How the turn ended",
+  });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
 });
 
 /** Everything the transcript draws as still under way: a shimmering line, or one that says so. */

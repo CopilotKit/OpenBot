@@ -372,7 +372,12 @@ import {
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { useConversationJobs } from "@/lib/tasks/conversation-jobs";
 import { onTaskEnded } from "@/lib/tasks/finished";
-import { type BotTask, jobAtWork } from "@/lib/tasks/queries";
+import {
+  type BotTask,
+  jobAtWork,
+  runStopSaid,
+  subthreadJob,
+} from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -3299,13 +3304,23 @@ export function ChannelChat({
    * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
    */
   // Each job as its own read holds it, not as a row of the whole list (`useConversationJobs`).
+  const jobsHere = useConversationJobs(
+    { channelId: channel.id },
+    Boolean(channel.originConversationId),
+  );
+  /*
+   * A STOPPED RUN HERE IS SAID AS A STOP ONLY WHERE THE JOB'S RECORD SAYS IT WAS ONE (`runStopSaid`):
+   * a take over ends the run under way through the same stop as the person's Stop. Until the job is
+   * read, a subthread that was taken over says nothing of the kind, so a held job never flashes it.
+   */
+  const takenOverHere = (channel.run ?? 0) > 0 || channel.tookOver === true;
+  const runStopSaidHere =
+    !channel.originConversationId ||
+    (jobsHere === undefined
+      ? !takenOverHere
+      : runStopSaid(subthreadJob(jobsHere).latest, takenOverHere));
   const jobAtWorkHere = jobAtWork(
-    (
-      useConversationJobs(
-        { channelId: channel.id },
-        Boolean(channel.originConversationId),
-      ) ?? []
-    ).reduce<BotTask | undefined>(
+    (jobsHere ?? []).reduce<BotTask | undefined>(
       (last, task) =>
         last === undefined || task.updatedAt > last.updatedAt ? task : last,
       undefined,
@@ -5978,12 +5993,22 @@ export function ChannelChat({
    * notice said when it goes on, with Stop (`onStopResume`); once pressed, the turn is over.
    */
   const lostBot = channel.unavailableBot !== undefined;
-  const shownEnding = lostBot
-    ? null
-    : stoppedTurn?.resumesAt !== undefined &&
-        stoppedTurn.resumesAt === stoppedResume
-      ? stoppedAsSuch
-      : stoppedTurn;
+  /*
+   * A RUN A TAKE OVER ENDED IS NEVER SAID AS STOPPED (`runStopSaidHere`): it was kept as `cancelled`,
+   * as a Stop is, and heard as one live and read as one after a reload. Only a Stop pressed here is
+   * said whatever the job's record says.
+   */
+  const stopNotTheirs =
+    stoppedTurn?.message === TURN_STOPPED &&
+    !personStopped &&
+    !runStopSaidHere;
+  const shownEnding =
+    lostBot || stopNotTheirs
+      ? null
+      : stoppedTurn?.resumesAt !== undefined &&
+          stoppedTurn.resumesAt === stoppedResume
+        ? stoppedAsSuch
+        : stoppedTurn;
   const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
   const next = askAgain({
     messages: transcript,

@@ -519,6 +519,7 @@ export {
   jobUnderWay,
   type KnownJobState,
   notedOnArrival,
+  runStopSaid,
   type SaidLine,
   type SeenOnArrival,
   stoppedByOpenBot,

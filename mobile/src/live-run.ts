@@ -213,6 +213,25 @@ export function stoppedNote(message: Pick<ConversationMessage, "id">): boolean {
 }
 
 /**
+ * The quiet lines under stopped runs that are not said (../shared-copy/job-end.ts `runStopSaid`): in a job's
+ * conversation, a run a take over ended was kept as stopped, as a Stop is. A run the person stopped here
+ * (`stopsAsked`) is said whatever the job's record says.
+ */
+export function withoutStopsNotSaid<Message extends Pick<ConversationMessage, "id">>(
+  messages: Message[],
+  said: boolean,
+  stopsAsked: ReadonlySet<string>,
+): Message[] {
+  if (said) return messages;
+  const kept = messages.filter(
+    (message) =>
+      !stoppedNote(message) ||
+      stopsAsked.has(message.id.slice(STOPPED.length)),
+  );
+  return kept.length === messages.length ? messages : kept;
+}
+
+/**
  * The runs, with one to take this event where none would. The phone joins the thread a moment after it sends, when
  * the Bot's run is often under way already, and the gateway does not always replay that run's start: its words and
  * steps then arrive for a run the phone never saw begin. They were dropped, so nothing was drawn live and the reply

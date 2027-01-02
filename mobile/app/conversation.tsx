@@ -162,6 +162,7 @@ import {
   stopOffer,
   stoppedBefore,
   stoppedNote,
+  withoutStopsNotSaid,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
@@ -1772,6 +1773,7 @@ function PlainConversation({
                     side={side}
                     stopped={stopped}
                     job={mainChat.job}
+                    stopsAsked={stopAsked}
                   />
                 </ReplyModelLines.Provider>
               </MentionableContext.Provider>
@@ -2025,9 +2027,12 @@ const Transcript = memo(function Transcript({
   side,
   stopped,
   job,
+  stopsAsked,
 }: {
   /** In a subthread, its job: the lines it ended on and, while that end stands, the strip that closes it. */
   job?: SubthreadJob | undefined;
+  /** The runs the person pressed Stop on here: their stop is said whatever the job's record says. */
+  stopsAsked: ReadonlySet<string>;
   store: LiveStore;
   list: RefObject<FlatList<Item> | null>;
   /** The newest page as read: what a live run wrote that it already holds is drawn from it, not again. */
@@ -2087,11 +2092,25 @@ const Transcript = memo(function Transcript({
           (row) => !(row.kind === "message" && stale.has(row.message.id)),
         )
       : readRows;
-    const live = unlessRefused(asMessages(runs, newest), refusals);
+    // A run a take over ended is never said as stopped (../src/shared-copy/job-end.ts `runStopSaid`).
+    const live = withoutStopsNotSaid(
+      unlessRefused(asMessages(runs, newest), refusals),
+      job?.runStopSaid ?? true,
+      stopsAsked,
+    );
     // A run's steps join the newest steps read only when nothing of the person's comes between them.
     if (mineItems.length) return { live: liveRowsOf(live, []).live, read };
     return liveRowsOf(live, read);
-  }, [runs, newest, sending, readRows, mineItems.length, refusals]);
+  }, [
+    runs,
+    newest,
+    sending,
+    readRows,
+    mineItems.length,
+    refusals,
+    job?.runStopSaid,
+    stopsAsked,
+  ]);
   /*
    * What a Bot's computer here waits on the person for (../src/browser-wait.ts): read from the computer, so it is here
    * until the request is answered, the conversation opened again included. An open one is a card where the person is
