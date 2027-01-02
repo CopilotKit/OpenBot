@@ -135,6 +135,38 @@ function cardRequest(card: typeof COLOUR) {
 }
 type Shown = ReturnType<typeof cardRequest>;
 
+const CITY = {
+  id: "city",
+  title: "Which city?",
+  options: [
+    { id: "london", label: "London" },
+    { id: "paris", label: "Paris" },
+  ],
+};
+const DAY = {
+  id: "day",
+  title: "Which day?",
+  options: [
+    { id: "monday", label: "Monday" },
+    { id: "friday", label: "Friday" },
+  ],
+};
+
+/**
+ * A question the Bot asked with OpenBot's question tool, as the server lists it: answered here, in
+ * the dock, raised with its step. The server raises a step's requests at one moment and lists them
+ * in the order the model asked them; the id it gives says nothing the dock reads.
+ */
+function questionRequest(question: typeof CITY, id: string): Shown {
+  return {
+    ...cardRequest(question),
+    id,
+    answeredIn: "here",
+    toolCallId: `toolu_${question.id}`,
+    source: { kind: "question", id: `question-${question.id}` },
+  };
+}
+
 /** What waits now; what the server closed, with the receipt an older server wrote for a card. */
 let open: Shown[] = [];
 let closed: Shown[] = [];
@@ -373,11 +405,11 @@ const firstLive = (page: Page) =>
   }).toBe(true);
 
 /**
- * The server lists both, raised together, the later one first, as its order by id can put them, and
- * the dock reads them. Not awaited here, so a case can set it off beside something else.
+ * The server lists both, raised together, in the order the model asked them, and the dock reads
+ * them. Not awaited here, so a case can set it off beside something else.
  */
 function listed(page: Page) {
-  open = [cardRequest(SIZE), cardRequest(COLOUR)];
+  open = [cardRequest(COLOUR), cardRequest(SIZE)];
   return page.evaluate(() => window.readRequestsAgain?.());
 }
 
@@ -538,4 +570,46 @@ describe.skipIf(!asked)("cards a Bot asks in one step, in the dock", () => {
         await nothingReportedBack(page);
       });
     }
+});
+
+/*
+ * QUESTIONS A BOT ASKS IN ONE STEP, IN THE ORDER IT ASKED THEM. People saw the dock open on question 2
+ * reading "1 / 2" with question 2's words: the server listed a step's questions in no set order, and
+ * the dock kept whatever it was given. The server lists them in the model's order now, raised at one
+ * moment; the dock keeps that order, whatever their ids, and opens on question 1 with its own words and
+ * answers.
+ */
+describe.skipIf(!asked)("questions a Bot asks in one step, in the dock", () => {
+  for (const engine of engines)
+    for (const bot of Object.keys(BOTS) as Which[])
+      test(`opens on question 1, with its words and its answers, for a ${bot} Bot, in ${engine}`, async () => {
+        which = bot;
+        const page = await openConversation(engine);
+        // Ids that sort against the order asked: the dock reads the list's order, never the ids.
+        open = [
+          questionRequest(CITY, "rq_zz-city"),
+          questionRequest(DAY, "rq_aa-day"),
+        ];
+        await page.evaluate(() => window.readRequestsAgain?.());
+        await heading(page).waitFor({ timeout: 20_000 });
+        await styleConversation(page);
+        await expectSettled(() => heading(page).textContent()).toBe(CITY.title);
+        await pager(page, "1 / 2").waitFor();
+        for (const option of CITY.options)
+          await expectSettled(() =>
+            dock(page).getByRole("button", { name: option.label }).count(),
+          ).toBe(1);
+        await expectSettled(() =>
+          dock(page).getByRole("button", { name: "Monday" }).count(),
+        ).toBe(0);
+        await shoot(
+          page,
+          shots,
+          `questions-in-order-${engine}-${bot}`.replaceAll(" ", "-"),
+        );
+        // The next is question 2, second.
+        await dock(page).getByRole("button", { name: "Next request" }).click();
+        await expectSettled(() => heading(page).textContent()).toBe(DAY.title);
+        await pager(page, "2 / 2").waitFor();
+      });
 });

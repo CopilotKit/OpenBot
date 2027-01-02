@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { AccountHeading } from "../account/account-list";
-import { ApiError, ORGANIZATION_ID } from "../api";
+import { ORGANIZATION_ID } from "../api";
 import { startAssistantImport } from "../api/generated/imports/imports";
 import type { AssistantImport, ImportSummary } from "../api/generated/model";
 import { Notice, PrimaryButton, ScrollScreen, Text } from "../components";
@@ -20,6 +20,7 @@ import {
   type TablerIcon,
 } from "../icons";
 import { queryClient } from "../query-client";
+import { pressSaid } from "../unsent";
 import { shortDate } from "../when";
 import { ImportHint, ImportRow, ProgressBar } from "./parts";
 import {
@@ -69,11 +70,10 @@ export function ImportResultScreen({ importId }: { importId: string }) {
       ) : query.error ? (
         <View className="px-[21px] pt-4">
           <Notice
-            message={
-              query.error instanceof Error
-                ? query.error.message
-                : "Couldn't load this import. Try again in a moment."
-            }
+            message={pressSaid(
+              query.error,
+              "Couldn't load this import. Try again in a moment.",
+            )}
           />
         </View>
       ) : null}
@@ -187,9 +187,7 @@ function Stopped({ one }: { one: AssistantImport }) {
               )
               .catch((error: unknown) =>
                 setFailed(
-                  error instanceof ApiError
-                    ? error.message
-                    : "Couldn't start it again. Try again.",
+                  pressSaid(error, "Couldn't start it again. Try again."),
                 ),
               )
               .finally(() => setStarting(false));

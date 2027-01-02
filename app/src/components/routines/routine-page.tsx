@@ -1,4 +1,3 @@
-import { WorkRow } from "@/components/licence/work-button";
 import { scheduleZoneNamed } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
@@ -17,6 +16,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WorkRow } from "@/components/licence/work-button";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { routinesOf } from "@/components/routines/new-routine-page";
 import {
@@ -574,7 +574,10 @@ export function RoutinePage({
           {remove.error ? (
             <DialogBody className="mt-4">
               <p className="text-destructive text-sm" role="alert">
-                {failureSaid(remove.error)}
+                {failureSaid(
+                  remove.error,
+                  "Couldn't delete the routine. Try again.",
+                )}
               </p>
             </DialogBody>
           ) : null}

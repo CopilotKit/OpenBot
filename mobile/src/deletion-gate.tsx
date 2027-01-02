@@ -22,6 +22,7 @@ import { beingDeleted } from "./account-deletion";
 import { getAccountDeletion } from "./api/generated/people/people";
 import { authClient } from "./auth";
 import { Notice, Text } from "./components";
+import { pressSaid } from "./unsent";
 
 export type DeletionGateState = {
   /** Whether the account is being deleted. Nothing else in the app works then, setting up included. */
@@ -72,11 +73,7 @@ export function useDeletionGate(signedIn: boolean) {
     void authClient
       .signOut()
       .catch((failure) => {
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Couldn't sign out. Try again.",
-        );
+        setError(pressSaid(failure, "Couldn't sign out. Try again."));
       })
       .finally(() => setBusy(""));
   }, []);

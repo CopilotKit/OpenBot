@@ -15,6 +15,7 @@ import type { ChipBot } from "../components/composer-parts";
 import type { HeldFile } from "../hold-files";
 import { sendScope } from "../main-chat/send-scope";
 import { pickFiles } from "../pick-files";
+import { pressSaid } from "../unsent";
 import { homeBoxOffers, homeTags } from "./home-box";
 import { HomeBoxDraft, HomeBoxTools } from "./home-box-tools";
 
@@ -89,11 +90,7 @@ export function useHomeBox({
       const picks = await pickFiles(from, files.length);
       setFiles((now) => [...now, ...picks]);
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't open your files. Try again.",
-      );
+      setError(pressSaid(failure, "Couldn't open your files. Try again."));
     }
   }
 
