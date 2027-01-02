@@ -69,6 +69,7 @@ import {
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
 import { GalleryDock } from "../src/dock/gallery-dock";
+import { DockLookGallery } from "../src/dock/look-gallery";
 import {
   SAMPLE_APPROVAL,
   SAMPLE_PAUSED,
@@ -1055,6 +1056,7 @@ export default function Gallery() {
             <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
           </View>
         </Part>
+        <DockLookGallery only={params.only} Part={Part} />
 
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
