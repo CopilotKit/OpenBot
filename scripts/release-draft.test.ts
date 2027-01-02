@@ -42,6 +42,7 @@ const root = join(import.meta.dir, "..");
 const mac = join(root, "desktop/scripts/publish-signed-mac.sh");
 const windows = join(root, "desktop/scripts/publish-signed-windows.sh");
 const updateFeed = join(root, "scripts/release-update-feed.sh");
+const MAKE_LATEST = "scripts/release-make-latest.sh";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -315,6 +316,390 @@ describe("the attach scripts keep a stable release a draft until it is Latest", 
   });
 });
 
+/**
+ * A release that carries the native app for Apple silicon and Windows, and the regular one for
+ * Intel, in one latest.json (scripts/release-app.sh). The same attach scripts, handed the builds as
+ * Desktop macOS signing and Release signing's `attach-native` hand them.
+ */
+describe("a release that carries the native app", () => {
+  const COMMIT = "a".repeat(40);
+  const LIST = `${JSON.stringify({ version: "v0.3.0", commit: COMMIT, images: {} }, null, 2)}\n`;
+  const sha256 = (text: string) =>
+    new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
+  /** A signature as sign-update-archive.sh writes it: the version in the trusted comment. */
+  const regularSig = (file: string, version = "0.3.0") =>
+    Buffer.from(
+      `untrusted comment: signature from tauri secret key\nAA==\ntrusted comment: timestamp:1\tfile:${file}\tversion:${version}\nAA==\n`,
+    ).toString("base64");
+  const ARM = "OpenBot-darwin-aarch64.app.tar.gz";
+  const INTEL = "OpenBot-darwin-x86_64.app.tar.gz";
+  const SETUP = "OpenBot_0.3.0_x64-setup.exe";
+  const NSIS = "windows/src-tauri/target/release/bundle/nsis";
+  const REGULAR = [
+    "OpenBot-regular-darwin-aarch64.app.tar.gz",
+    "OpenBot-regular-darwin-aarch64.app.tar.gz.sig",
+    "OpenBot-regular_0.3.0_x64-setup.exe",
+    "OpenBot-regular_0.3.0_x64-setup.exe.sig",
+    "regular.json",
+  ];
+
+  function nativeRelease() {
+    const fake = draftRelease("v0.2.0");
+    fake.app("native");
+    fake.attachFile("container-images.json", LIST);
+    return fake;
+  }
+
+  /** `signed()`'s regular builds, and beside them the native ones, each artifact's files at its top. */
+  function builds(record: Record<string, unknown> = {}) {
+    const dir = signed("0.3.0");
+    for (const [path, file] of [
+      [`mac/${ARM}`, ARM],
+      [`mac/${INTEL}`, INTEL],
+      [`${NSIS}/${SETUP}`, SETUP],
+    ] as const)
+      writeFileSync(join(dir, `${path}.sig`), regularSig(file));
+    const native = JSON.stringify({
+      version: "0.3.0",
+      channel: "release",
+      sourceSha: COMMIT,
+      pinnedImages: "v0.3.0",
+      pinnedImagesSha256: sha256(LIST),
+      ...record,
+    });
+    for (const [folder, files] of Object.entries({
+      "native-mac": {
+        "OpenBot_0.3.0_aarch64.dmg": "native",
+        "OpenBot-darwin-aarch64.app.tar.gz": "native archive",
+        "OpenBot-darwin-aarch64.app.tar.gz.sig": "native-sig-mac",
+      },
+      "native-windows": {
+        "OpenBot_0.3.0_x64-setup.exe": "native",
+        "OpenBot_0.3.0_x64-setup.exe.sig": "native-sig-windows",
+      },
+    })) {
+      mkdirSync(join(dir, folder));
+      writeFileSync(join(dir, folder, "build-version.json"), native);
+      for (const [name, content] of Object.entries(files))
+        writeFileSync(join(dir, folder, name), content);
+    }
+    return dir;
+  }
+  const attachRegular = (
+    fake: FakeRepo,
+    dir: string,
+    platform: "mac" | "windows",
+  ) => attach(fake, dir, platform, "v0.3.0", "true");
+  const attachNative = (
+    fake: FakeRepo,
+    dir: string,
+    platform: "mac" | "windows",
+  ) =>
+    attach(fake, dir, platform, "v0.3.0", "", {
+      ARTIFACTS: `native-${platform}`,
+    });
+  const attachAll = (fake: FakeRepo, dir: string) => {
+    for (const platform of ["windows", "mac"] as const)
+      expect(attachRegular(fake, dir, platform).code).toBe(0);
+    for (const platform of ["windows", "mac"] as const)
+      expect(attachNative(fake, dir, platform).code).toBe(0);
+  };
+  /** What the tester saves before downloading, by scripts/release-sums.sh. */
+  const saveSums = (fake: FakeRepo, dir: string) => {
+    const sums = runScript(
+      join(root, "scripts/release-sums.sh"),
+      ["v0.3.0"],
+      fake,
+      {},
+      dir,
+    );
+    expect(sums.code).toBe(0);
+    writeFileSync(join(dir, "sums.txt"), sums.out);
+    return sums.out;
+  };
+  const publishByHand = (
+    fake: FakeRepo,
+    dir: string,
+    env: Record<string, string> = { RELEASE_SUMS: "sums.txt" },
+  ) =>
+    runScript(
+      join(root, MAKE_LATEST),
+      [],
+      fake,
+      {
+        RELEASE_TAG: "v0.3.0",
+        MAKE_LATEST: "true",
+        FEED_RETRY_DELAY: "0",
+        ...env,
+      },
+      dir,
+    );
+  const uploads = (fake: FakeRepo) =>
+    fake.calls().filter((call) => call.startsWith("gh release upload"));
+
+  test("the normal names and latest.json carry native for Apple silicon and Windows, and the regular app for Intel", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    attachAll(fake, dir);
+    expect(fake.file("OpenBot-mac-arm64.dmg")).toBe("native");
+    expect(fake.file("OpenBot_0.3.0_aarch64.dmg")).toBe("native");
+    expect(fake.file("OpenBot-windows-x64-setup.exe")).toBe("native");
+    expect(fake.file("OpenBot-mac-x64.dmg")).toBe("signed");
+    const base =
+      "https://github.com/CopilotKit/OpenBot/releases/download/v0.3.0";
+    const feed = JSON.parse(fake.file("latest.json"));
+    expect(feed.version).toBe("0.3.0");
+    expect(feed.platforms).toEqual({
+      "darwin-aarch64": {
+        url: `${base}/OpenBot-darwin-aarch64.app.tar.gz`,
+        signature: "native-sig-mac",
+      },
+      "darwin-x86_64": {
+        url: `${base}/OpenBot-darwin-x86_64.app.tar.gz`,
+        signature: regularSig(INTEL),
+      },
+      "windows-x86_64": {
+        url: `${base}/OpenBot_0.3.0_x64-setup.exe`,
+        signature: "native-sig-windows",
+      },
+    });
+    // What an installed native app puts the regular app back from: the same feed, naming the
+    // regular builds under names no download link has, and the one Intel archive.
+    const regular = JSON.parse(fake.file("regular.json"));
+    expect(regular.version).toBe("0.3.0");
+    expect(regular.platforms).toEqual({
+      "darwin-aarch64": {
+        url: `${base}/OpenBot-regular-darwin-aarch64.app.tar.gz`,
+        signature: regularSig(ARM),
+      },
+      "darwin-x86_64": {
+        url: `${base}/${INTEL}`,
+        signature: regularSig(INTEL),
+      },
+      "windows-x86_64": {
+        url: `${base}/OpenBot-regular_0.3.0_x64-setup.exe`,
+        signature: regularSig(SETUP),
+      },
+    });
+    expect(fake.file("OpenBot-regular-darwin-aarch64.app.tar.gz")).toBe(
+      "archive",
+    );
+    expect(fake.file("OpenBot-regular_0.3.0_x64-setup.exe")).toBe("signed");
+  });
+
+  test("the regular builds give the release its Intel files, and the rest only under regular.json's names", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    for (const platform of ["mac", "windows"] as const)
+      expect(attachRegular(fake, dir, platform).code).toBe(0);
+    expect(fake.assets()).toEqual([
+      "OpenBot-darwin-x86_64.app.tar.gz",
+      "OpenBot-darwin-x86_64.app.tar.gz.sig",
+      "OpenBot-mac-x64.dmg",
+      ...REGULAR.slice(0, 4),
+      "OpenBot_0.3.0_x64.dmg",
+      "container-images.json",
+      "latest.json",
+      "regular.json",
+    ]);
+    expect(Object.keys(JSON.parse(fake.file("latest.json")).platforms)).toEqual(
+      ["darwin-x86_64"],
+    );
+  });
+
+  test("whichever attach is last, the full release stays a draft until a person publishes the tested files", () => {
+    for (const regularLast of [false, true]) {
+      const fake = nativeRelease();
+      const dir = builds();
+      if (!regularLast) attachAll(fake, dir);
+      else
+        for (const attachOne of [attachNative, attachRegular])
+          for (const platform of ["windows", "mac"] as const)
+            expect(attachOne(fake, dir, platform).code).toBe(0);
+      // Nor by a run that says it becomes Latest, without the sums.
+      expect(publishByHand(fake, dir, {}).code).toBe(0);
+      expect(fake.isDraft()).toBe(true);
+      expect(fake.latest()).toBe("v0.2.0");
+      expect(fake.calls().some(publishing)).toBe(false);
+
+      const listed = saveSums(fake, dir);
+      expect(listed).toContain(`${sha256("native")}  OpenBot-mac-arm64.dmg\n`);
+      for (const name of REGULAR) expect(listed).toContain(`  ${name}\n`);
+      const before = uploads(fake).length;
+      expect(publishByHand(fake, dir).code).toBe(0);
+      expect(fake.isDraft()).toBe(false);
+      expect(fake.latest()).toBe("v0.3.0");
+      // The very files that were tested: nothing went up in between.
+      expect(uploads(fake)).toHaveLength(before);
+    }
+  });
+
+  test("a file changed after the test is not published", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    attachAll(fake, dir);
+    saveSums(fake, dir);
+    fake.attachFile("OpenBot-windows-x64-setup.exe", "signed again");
+    const result = publishByHand(fake, dir);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("are not the ones in sums.txt");
+    expect(fake.isDraft()).toBe(true);
+  });
+
+  test("the hold branch still holds the tested files back", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    attachAll(fake, dir);
+    saveSums(fake, dir);
+    fake.branch("release-hold-latest/v0.3.0");
+    expect(publishByHand(fake, dir).code).toBe(0);
+    expect(fake.isDraft()).toBe(true);
+  });
+
+  test("the tested files can go to a staged rollout first", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    attachAll(fake, dir);
+    saveSums(fake, dir);
+    expect(
+      publishByHand(fake, dir, {
+        RELEASE_SUMS: "sums.txt",
+        HOLD_LATEST: "v0.3.0",
+      }).code,
+    ).toBe(0);
+    expect(fake.isDraft()).toBe(false);
+    expect(fake.latest()).toBe("v0.2.0");
+    expect(
+      fake
+        .calls()
+        .some((call) => call.includes("-f tag=v0.3.0 -f rollout=true")),
+    ).toBe(true);
+  });
+
+  test("the release is not complete, so never published, without the regular builds and their feed", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    expect(attachRegular(fake, dir, "mac").code).toBe(0);
+    for (const platform of ["windows", "mac"] as const)
+      expect(attachNative(fake, dir, platform).code).toBe(0);
+    saveSums(fake, dir);
+    const result = publishByHand(fake, dir);
+    expect(result.out).toContain("OpenBot-regular_0.3.0_x64-setup.exe");
+    expect(fake.isDraft()).toBe(true);
+    // Its file there, and not in the feed: still not complete.
+    fake.attachFile("OpenBot-regular_0.3.0_x64-setup.exe", "signed");
+    fake.attachFile("OpenBot-regular_0.3.0_x64-setup.exe.sig", "sig");
+    saveSums(fake, dir);
+    expect(publishByHand(fake, dir).out).toContain(
+      "windows-x86_64 in regular.json",
+    );
+    expect(fake.isDraft()).toBe(true);
+    expect(fake.latest()).toBe("v0.2.0");
+  });
+
+  test("neither feed names the other app's build, and regular.json none the native app would refuse", () => {
+    const fake = nativeRelease();
+    const dir = builds();
+    const regular = "OpenBot-regular_0.3.0_x64-setup.exe";
+    writeFileSync(join(dir, regular), "signed");
+    writeFileSync(join(dir, `${regular}.sig`), regularSig(SETUP));
+    const write = (feed: string, file: string) =>
+      runScript(
+        updateFeed,
+        [`windows-x86_64=${file}`],
+        fake,
+        {
+          FEED: feed,
+          RELEASE_TAG: "v0.3.0",
+          VERSION: "0.3.0",
+          RUNNER_TEMP: dir,
+        },
+        dir,
+      );
+    expect(write("latest.json", regular).out).toContain(
+      "latest.json does not name it for windows-x86_64",
+    );
+    expect(write("regular.json", `${NSIS}/${SETUP}`).out).toContain(
+      "regular.json does not name it for windows-x86_64",
+    );
+    for (const sig of ["no-version", regularSig(SETUP, "0.2.0")]) {
+      writeFileSync(join(dir, `${regular}.sig`), sig);
+      const result = write("regular.json", regular);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("does not carry version 0.3.0");
+    }
+    expect(uploads(fake)).toEqual([]);
+  });
+
+  test("a release that carries the regular app has no regular.json and no second copy of anything", () => {
+    const fake = nativeRelease();
+    fake.app("regular");
+    const dir = builds();
+    for (const platform of ["windows", "mac"] as const)
+      expect(attachRegular(fake, dir, platform).code).toBe(0);
+    expect(fake.latest()).toBe("v0.3.0");
+    for (const name of REGULAR) expect(fake.assets()).not.toContain(name);
+  });
+
+  test("a native build that is not this release's own is not attached", () => {
+    for (const [record, words] of [
+      [{ pinnedImages: "v0.2.9" }, "carries the images of v0.2.9"],
+      [
+        { pinnedImagesSha256: sha256(`${LIST} `) },
+        "is not the container-images.json of v0.3.0",
+      ],
+      [{ pinnedImagesSha256: undefined }, "not recorded"],
+      [{ sourceSha: "b".repeat(40) }, `was built from ${"b".repeat(40)}`],
+    ] as const)
+      for (const platform of ["mac", "windows"] as const) {
+        const fake = nativeRelease();
+        const result = attachNative(fake, builds(record), platform);
+        expect(result.code, words).toBe(1);
+        expect(result.out).toContain(words);
+        expect(uploads(fake), words).toEqual([]);
+      }
+  });
+
+  test("the native files of a published release are not replaced", () => {
+    const fake = fakeRepo("v0.3.0");
+    cleanups.push(fake.cleanup);
+    fake.app("native");
+    fake.attachFile("container-images.json", LIST);
+    const result = attachNative(fake, builds(), "mac");
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("v0.3.0 is already published");
+    expect(uploads(fake)).toEqual([]);
+  });
+
+  // The way back: desktop/release-app.json says `regular`, and every platform gets the regular app.
+  test("a release that carries the regular app refuses a native build", () => {
+    const fake = nativeRelease();
+    fake.app("regular");
+    for (const platform of ["mac", "windows"] as const) {
+      const result = attachNative(fake, builds(), platform);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("v0.3.0 carries the regular app");
+    }
+    expect(uploads(fake)).toEqual([]);
+  });
+
+  test("which app a release carries is the committed file's, and a candidate's is always the regular one", () => {
+    const fake = nativeRelease();
+    const app = (tag: string, env: Record<string, string> = {}) =>
+      runScript(join(root, "scripts/release-app.sh"), [tag], fake, env, root);
+    expect(app("v0.3.0").out).toBe("native\n");
+    expect(app("v0.3.0-rc.1").out).toBe("regular\n");
+    expect(
+      app("v0.3.0", {
+        RELEASE_APP_FILE: join(root, "desktop/release-app.json"),
+      }).code,
+    ).toBe(0);
+    fake.app("nativ");
+    expect(app("v0.3.0").code).toBe(1);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // The guard: every workflow, composite action, script and doc that could publish a release.
 
@@ -360,8 +745,6 @@ function commands(path: string): { line: number; text: string }[] {
   }
   return out;
 }
-
-const MAKE_LATEST = "scripts/release-make-latest.sh";
 
 describe("only the make-Latest step publishes a stable release", () => {
   test("the guard reads the files it guards", () => {

@@ -49,6 +49,12 @@ on:
         type: boolean
         default: false
         required: false
+      # A native release build's container-images.json, in base64: its release is a draft, which this
+      # workflow's read-only token cannot see (scripts/release-images-input.ts).
+      images:
+        type: string
+        default: ""
+        required: false
     # The updater signature's key, a macos-signing environment secret. The Windows signature itself
     # signs in to Azure Key Vault with the run's OIDC token and reads no secret. A called workflow
     # gets only the secrets its caller passes, and one not passed is an empty string with no error;
@@ -423,9 +429,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: desktop/scripts/prefetch-tauri-tools.sh windows
       # A native Self-Contained build carries only the app and its compiled parts policy: the app
-      # downloads its backend runtime and its Computer at setup. A native build is never attached
-      # (`publish` skips it); on a release run `sign-update` signs it for the updater and keeps it for
-      # the native Desktop feed (native-part-publish.yml, part `desktop`). signed-build.ts checks the
+      # downloads its backend runtime and its Computer at setup. `publish` skips a native build; on a
+      # release run `sign-update` signs it for the updater and keeps it for Release signing's
+      # `attach-native`, which puts it on the release. signed-build.ts checks the
       # policy against its SHA-256 and its target. `release` says whether a release would ship this
       # build: a tag or a release PR's branch (scripts/release-build-kind.sh), or a run that attaches
       # to a release. A release build compiles in the committed stable policy, whose key a pull
@@ -485,13 +491,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WAIT_FOR_JOB_MINUTES: "5"
         run: bash scripts/wait-for-job.sh "Release guest against its server (amd64)"
+      # The images the native build compiles in: this release's, commit and digests checked
+      # before they are used.
+      - name: The release's image list
+        id: images
+        if: steps.native.outputs.release == 'true'
+        shell: bash
+        env:
+          RELEASE_IMAGES: ${{ inputs.images }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: bun scripts/release-images-input.ts "$RELEASE_TAG" "$GITHUB_SHA" "$RUNNER_TEMP/release-images"
       - name: Build and sign
         id: build
         env:
           WINDOWS_SIGNING: keyvault
-          # To read the release's container-images.json when this build is a candidate, or a native
-          # release build.
+          # To read the release's container-images.json when this build is a candidate. A native
+          # release build is handed it, checked above.
           GH_TOKEN: ${{ github.token }}
+          OPENBOT_RELEASE_IMAGES: ${{ steps.images.outputs.file }}
           OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID }}
           OPENBOT_NATIVE_PARTS_POLICY: ${{ steps.native.outputs.policy }}
           OPENBOT_NATIVE_PARTS_POLICY_SHA256: ${{ steps.native.outputs.pin }}
@@ -642,14 +659,6 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.updater.outputs.signed == 'true'
-        uses: $/.github/actions/setup-bun
-        with:
-          cache: "false"
-      # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
-      - if: steps.updater.outputs.signed == 'true'
-        run: bun install --frozen-lockfile
-        working-directory: desktop
-      - if: steps.updater.outputs.signed == 'true'
         name: Install minisign
         # The updater key goes to it: the pinned, hash-checked upstream release, not apt's.
         run: bash scripts/install-minisign.sh
@@ -657,8 +666,6 @@ jobs:
         name: Sign and verify against the app's public key
         env:
           ARTIFACTS: artifacts
-          # A native installer is signed with its version under the signature (requireSignedVersion).
-          NATIVE: ${{ inputs.native == true }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: desktop/scripts/sign-windows-update.sh

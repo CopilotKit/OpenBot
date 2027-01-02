@@ -17,13 +17,19 @@ name: Release signing
 # A release whose tree changed after the cut, or whose run here failed, is signed from its tag by
 # Publish release, as every release was before.
 #
-# `native` signs the release's native Self-Contained Desktop instead (Apple silicon and Windows x64):
-# a run of its own, on the release's tag, once the release is published. A native build compiles in
-# its release's container-images.json (signed-build.ts), which exists only once Publish release has
-# made the release, so it cannot be built at the cut. That run signs nothing stock, and a run at the
-# cut signs nothing native, so a native failure never holds back the stock installers. Its builds
-# are what Native part publish's desktop feed publishes (part `desktop`). Both native calls need
-# `guest`, the test of the pinned guest against this release's server, and sign nothing without it.
+# `native` signs the release's native Self-Contained Desktop instead (Apple silicon and Windows x64),
+# which is what the release carries for these two (scripts/release-app.sh): a run of its own, on the
+# release's tag, started by Publish release as soon as the draft release is there. A native build
+# compiles in its release's container-images.json (signed-build.ts), which names the images' digests
+# and the release's commit, so it cannot be built at the cut. Both native calls need `guest`, the
+# test of the pinned guest against this release's server, and sign nothing without it.
+# `attach-native` attaches both builds, or neither. The release stays a draft until a person tested
+# its files and publishes those very files (scripts/release-make-latest.sh, RELEASE_SUMS).
+#
+# A draft is hidden from the guest's and the signing jobs' read-only tokens, so the run is handed
+# the draft's container-images.json as `images`. It is checked before anything uses it
+# (scripts/release-images-input.ts), and against the draft's own before anything is attached
+# (scripts/release-native-build.sh).
 on:
   workflow_dispatch:
     inputs:
@@ -32,12 +38,22 @@ on:
         type: string
         required: true
       native:
-        description: Sign the native Self-Contained Desktop of this published release instead. Run on its tag.
+        description: Sign the native Self-Contained Desktop of this draft release instead, and attach it. Run on its tag.
         type: boolean
         default: false
         required: false
+      images:
+        description: With native, the draft release's container-images.json, in base64.
+        type: string
+        default: ""
+        required: false
 
 permissions: {}
+
+env:
+  # git gives up on a connection silent for 20 s, and tries again (scripts/ci-downloads.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
 
 # One signing run per release PR branch; a second waits rather than cancelling a signing run.
 concurrency:
@@ -135,8 +151,13 @@ jobs:
     steps:
       - env:
           VERSION: ${{ inputs.version }}
+          IMAGES: ${{ inputs.images }}
         run: |
           set -euo pipefail
+          if [ -z "$IMAGES" ]; then
+            echo "::error::Give the draft release's container-images.json as images, in base64 (docs/releasing.md, \"The native app\")."
+            exit 1
+          fi
           if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::'$VERSION' is not a stable version. Only a stable release ships the native Desktop."
             exit 1
@@ -160,12 +181,13 @@ jobs:
       contents: read
     with:
       version: ${{ inputs.version }}
+      images: ${{ inputs.images }}
 
   # The native Apple silicon build, from the release's tag, with the committed stable parts policy
   # and the release's own images (desktop-macos-signing.yml, signed-build.ts). `release-tag` makes it
-  # a release build, so the native parts release gate runs, and attaches nothing: the called
-  # workflow's attach job skips a native build. Its artifact, `openbot-native-macos-release-...`,
-  # is what the native Desktop feed takes. Permissions and secrets as for `mac`.
+  # a release build, so the native parts release gate runs. The called workflow's attach job skips a
+  # native build: `attach-native` attaches its artifact, `openbot-native-macos-release-...`.
+  # Permissions and secrets as for `mac`.
   mac-native:
     name: mac native
     needs: guest
@@ -180,6 +202,7 @@ jobs:
       signing-mode: developer-id
       native: true
       release-tag: ${{ inputs.version }}
+      images: ${{ inputs.images }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -207,6 +230,118 @@ jobs:
       signing-mode: keyvault
       native: true
       release-tag: ${{ inputs.version }}
+      images: ${{ inputs.images }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  # Both native builds onto the draft release, under the names and in the latest.json every release
+  # has, by the scripts every signed build is attached with. One job for both, so nothing is attached
+  # unless both are signed. The scripts refuse a build that is not this release's own
+  # (scripts/release-native-build.sh). It leaves the release a draft: a person publishes it
+  # (scripts/release-make-latest.sh).
+  attach-native:
+    name: attach native
+    needs: [mac-native, windows-native]
+    if: >-
+      inputs.native == true && needs.mac-native.result == 'success' &&
+      needs.windows-native.result == 'success'
+    # The group of every attach to this release, so they never overlap.
+    concurrency:
+      group: release-attach-${{ inputs.version }}
+      cancel-in-progress: false
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 19
+    permissions:
+      # To see the draft and attach to it.
+      contents: write
+      # To read CI's runs (main-green) and this run's artifacts.
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.version }}
+    steps:
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with: &attach-checkout
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository, and actions/checkout would
+      # reuse it: without its .git, the folder is emptied and the second try starts clean
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: |
+          # A step stopped at its limit leaves its git running: GitHub's runner signals the action, not the
+          # git it started, and that git would check out over the second try. So the first try's git, known
+          # by the folder it works in, is stopped before its .git goes.
+          [ -d "${FIRST_TRY:?}" ] || exit 0
+          folder="$(cd "$FIRST_TRY" && pwd -P)"
+          working_folders() {
+            if [ -d /proc/self ]; then
+              find /proc/[0-9]*/cwd -maxdepth 0 -printf '%h %l\n' 2>/dev/null | sed 's|^/proc/||'
+            else
+              lsof -a -u "$(id -u)" -d cwd -Fpn 2>/dev/null | sed -n 's/^p//p; s/^n//p' | paste -d ' ' - -
+            fi || true
+          }
+          first_git() {
+            working_folders | while read -r pid at; do
+              case "$at/" in "$folder"/*) ;; *) continue ;; esac
+              if ps -o args= -p "$pid" | grep -E '^([^ ]*/)?git(-[^ ]*)?( |$)|^[^ ]*sh [^ ]*/git-[^ ]*( |$)' >/dev/null; then
+                echo "$pid"
+              fi
+            done
+          }
+          for _ in $(seq 200); do
+            left="$(first_git)"
+            if [ -z "$left" ]; then break; fi
+            echo "Stopping the first try's git: $(tr '\n' ' ' <<<"$left")"
+            xargs kill -9 <<<"$left" 2>/dev/null || true
+          done
+          if [ -n "$left" ]; then echo "::error::The first try's git is still running: $left"; exit 1; fi
+          rm -rf "$FIRST_TRY/.git"
+      # actions/checkout retries a fetch that fails, not one that stalls past the step's limit: once
+      # more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with: *attach-checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbot-native-*-release-*
+          path: native
+      # A job run again leaves each attempt's artifact, named by its number: the last one counts.
+      - id: signed
+        name: The last attempt's build of each platform
+        run: |
+          set -euo pipefail
+          for platform in windows macos; do
+            build="$(find native -path "native/openbot-native-$platform-release-*/build-version.json" | sort -V | tail -n 1)"
+            if [ -z "$build" ]; then
+              echo "::error::This run kept no signed native $platform build."
+              exit 1
+            fi
+            echo "$platform=$(dirname "$build")" >> "$GITHUB_OUTPUT"
+          done
+      - name: Attach the native Windows installer
+        env:
+          ARTIFACTS: ${{ steps.signed.outputs.windows }}
+        run: desktop/scripts/publish-signed-windows.sh
+      - name: Attach the native Apple silicon app
+        env:
+          ARTIFACTS: ${{ steps.signed.outputs.macos }}
+        run: desktop/scripts/publish-signed-mac.sh
+      - name: The files to test, by their SHA-256
+        run: |
+          set -euo pipefail
+          sums="$(bash scripts/release-sums.sh "$RELEASE_TAG")"
+          printf '### Files on the draft %s\n\n```\n%s\n```\n' "$RELEASE_TAG" "$sums" | tee -a "$GITHUB_STEP_SUMMARY"
