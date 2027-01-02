@@ -1,7 +1,8 @@
 import { WorkButton } from "@/components/licence/work-button";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { IconEye } from "@/components/icons";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChatIcon, IconEye, IconSettings } from "@/components/icons";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { ProactivityOffNotice } from "./off-notice";
 import { useChiefOfStaffRead, useLookNow } from "./page-frame";
@@ -22,14 +23,22 @@ export function useIsChiefOfStaffConversation(channelId: string): boolean {
   );
 }
 
-/** All tasks, Made and Settings, beside the conversation's name; gone when it is narrow. */
-export function ChiefOfStaffLinks() {
+/**
+ * All tasks, Made and Settings, beside the conversation's name. Where the head folds (head-fold.tsx)
+ * they are the first to go into its options, as rows (`ChiefOfStaffFoldedRows`); where it can't, they
+ * are gone when it is narrow.
+ */
+export function ChiefOfStaffLinks({ folds = false }: { folds?: boolean }) {
   const link =
     "shrink-0 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
   return (
     <nav
       aria-label="Chief of Staff lists"
-      className="ml-2 flex min-w-0 items-center gap-1.5 text-sm @max-lg/conversation-header:hidden"
+      className={
+        folds
+          ? "ml-2 flex shrink-0 items-center gap-1.5 text-sm"
+          : "ml-2 flex min-w-0 items-center gap-1.5 text-sm @max-lg/conversation-header:hidden"
+      }
       data-chief-of-staff-links=""
     >
       <Link className={link} to="/chief-of-staff/tasks">
@@ -74,6 +83,66 @@ export function ChiefOfStaffActions() {
         {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
       </span>
     </WorkButton>
+  );
+}
+
+/**
+ * What of the Chief of Staff's the head folded, as rows of its Chat options: its lists (All tasks,
+ * Made, its settings) and Look now, each doing what it does in the head.
+ */
+export function ChiefOfStaffFoldedRows({
+  lists,
+  look: lookFolded,
+}: {
+  lists: boolean;
+  look: boolean;
+}) {
+  const navigate = useNavigate();
+  const chief = useQuery(chiefOfStaffQueryOptions()).data?.chiefOfStaff;
+  const look = useLookNow(chief);
+  const running = look.looking;
+  return (
+    <>
+      {lists ? (
+        <>
+          <DropdownMenuItem
+            data-action="all-tasks"
+            onClick={() => void navigate({ to: "/chief-of-staff/tasks" })}
+          >
+            <ChatIcon.tasks />
+            <span>All tasks</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-action="made"
+            onClick={() => void navigate({ to: "/chief-of-staff/made" })}
+          >
+            <ChatIcon.files />
+            <span>Made</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-action="chief-of-staff-settings"
+            onClick={() => void navigate({ to: "/chief-of-staff/settings" })}
+          >
+            <IconSettings />
+            <span>Chief of Staff settings</span>
+          </DropdownMenuItem>
+        </>
+      ) : null}
+      {lookFolded ? (
+        <DropdownMenuItem
+          aria-busy={look.isPending || running}
+          data-action="look-now"
+          data-look-now
+          disabled={!chief || look.isPending || running}
+          onClick={() => look.press()}
+        >
+          <IconEye />
+          <span>
+            {look.isPending ? "Starting…" : running ? "Looking…" : "Look now"}
+          </span>
+        </DropdownMenuItem>
+      ) : null}
+    </>
   );
 }
 

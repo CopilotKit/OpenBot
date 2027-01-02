@@ -966,6 +966,14 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   subthread row's options in the list have it too.
 - On a phone, **Files and links**, **Open canvas** and **Computer** are in the options rather than
   the bar, and on the narrowest phones **Start voice call** is too.
+- Wherever the bar is too narrow for everything in it, such as beside a side panel, what doesn't
+  fit moves into the options, never on top of anything else: first the Chief of Staff's **All
+  tasks**, **Made** and **Chief of Staff settings**, then **Files and links**, **Open canvas**,
+  **Computer**, **Start a group** (Add people), **Bot settings**, **Task details**, the Bot's
+  **Tasks**, **Routines** and **Goals** (Work), **Look now**, and **Start voice call** last. A
+  group conversation's bar does the same: its **Files and links** moves into its Subthread options.
+  The chat's name keeps room to be read. Widen the window or close the side panel and they come back
+  to the bar.
 
 ### Call a Bot from the top of a chat
 

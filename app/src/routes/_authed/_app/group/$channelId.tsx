@@ -38,6 +38,7 @@ import {
   BackFace,
   SubthreadHeading,
 } from "@/components/main-chat/main-chat-heading";
+import { HeadFold, useHeadFold } from "@/components/main-chat/head-fold";
 import { HeadSearchButton } from "@/components/navigation/head-search-button";
 import { useInNewFrame } from "@/components/redesign-shell/side-panel/side-panel";
 import { GroupOptions } from "@/components/shared-conversation/group-options";
@@ -191,6 +192,7 @@ function RouteComponent() {
           round={round}
           shared={shared}
           threadId={channel.data?.threadId}
+          openFiles={() => showFiles(true)}
           filesButton={
             <FilesAndLinksButton
               actions={filesActions}
@@ -214,6 +216,7 @@ function GroupBody({
   audience,
   notHere,
   filesButton,
+  openFiles,
   offered,
   out,
   round,
@@ -236,6 +239,8 @@ function GroupBody({
   round: number;
   /** Files and links, at the end of the header, as in a conversation with one Bot. */
   filesButton: ReactNode;
+  /** Opens Files and links, for its row in the options once the head has folded its button. */
+  openFiles: () => void;
   /** A shared conversation, offered to this person: its people, who's here, and live turns. */
   shared: boolean;
   /** The person's own thread in it. */
@@ -243,6 +248,9 @@ function GroupBody({
 }) {
   const redesign = useRedesign();
   const inNewFrame = useInNewFrame();
+  // Where Subthread options are drawn, what doesn't fit folds into them, as a chat's head does.
+  const optionsShown = redesign && inNewFrame && channel !== undefined && !out;
+  const fold = useHeadFold(optionsShown);
   return (
     // Every Bot in it drawn in its own colours, a colleague's included (group-known-bots.tsx).
     <GroupKnownBots channelId={channelId} shared={shared}>
@@ -250,6 +258,7 @@ function GroupBody({
         <div
           className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
           data-slot="conversation-header"
+          ref={fold.ref}
         >
           <SidebarToggle />
           {/*
@@ -286,11 +295,17 @@ function GroupBody({
               <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
                 {/* Who else has it open: a shared conversation's people only. */}
                 <HereNow channelId={channelId} enabled={shared} />
-                {filesButton}
+                {/* Folded into Subthread options where it doesn't fit, in HEAD_FOLD_ORDER (head-fold.tsx). */}
+                <HeadFold name="files">{filesButton}</HeadFold>
                 <HeadSearchButton />
                 {/* Subthread options, last in the head as the design puts them (its `#chatMore`). */}
-                {redesign && inNewFrame && channel ? (
-                  <GroupOptions channel={channel} shared={shared} />
+                {optionsShown && channel ? (
+                  <GroupOptions
+                    channel={channel}
+                    folded={fold.folded}
+                    openFiles={openFiles}
+                    shared={shared}
+                  />
                 ) : null}
               </div>
             </>
