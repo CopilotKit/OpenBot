@@ -557,6 +557,22 @@ export function supersededAcknowledgements(
       }
     }
   }
+  /*
+   * A TAKE OVER'S NOTE GIVES WAY TO WHAT ITS JOB SAYS NEXT. "You took over… Hand it back and I'll
+   * carry on" holds only while the person holds the job: once it carries on and says anything more
+   * there (what it came to, what it needs, its Stop, or a later take over's own note), the note is
+   * no longer true, so only the newer line is drawn. Its steer line is the person's own words, never
+   * the job's, and moves nothing. FOUND ON STAGING (1.5): the note still said the job was held, and
+   * that no step had finished, under the result of the job it had handed back.
+   */
+  const held = new Map<string, string[]>();
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report || report.kind === "steer") continue;
+    for (const said of held.get(report.taskId) ?? []) superseded.add(said);
+    held.delete(report.taskId);
+    if (readReportShape(id) === "held") held.set(report.taskId, [id]);
+  }
   return superseded;
 }
 

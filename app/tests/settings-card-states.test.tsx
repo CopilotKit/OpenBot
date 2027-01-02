@@ -30,6 +30,7 @@ import {
   UNREADABLE_ANSWER,
 } from "@/components/settings-tools/registry";
 import { UPDATE_KIND_TITLES } from "@/lib/bot-lifecycle/update-words";
+import { toolResultFailed } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { ranResult } from "./settings-tool-cards-bots.calls";
@@ -324,14 +325,24 @@ test("every way a call can end is read as its own state, with the server's reaso
   // said plainly as the server says it, or behind the refusal marker.
   for (const said of [
     "Nothing to change. Ops is already archived.",
+    "Error: Nothing to change. Ops is already archived.",
     "Refused. Nothing to change. Ops is already archived.",
     '{"error":true,"content":"Nothing to change. Ops is already archived."}',
-  ])
+  ]) {
     expect(settingsResult(said)).toEqual({
       state: "unchanged",
       output: null,
       reason: "Ops is already archived.",
     });
+    // Every other reader (a step's line, the turn's issues) reads it as no failure either.
+    expect(toolResultFailed(said)).toBe(false);
+  }
+  // An older server's no-op answer, saved before the change, reads as it always has: refused.
+  expect(
+    settingsResult(
+      "Refused. Nothing was stopped: none of those jobs is still running.",
+    ).state,
+  ).toBe("refused");
   expect(settingsResult("Refused. Ops can't be archived.").state).toBe(
     "refused",
   );

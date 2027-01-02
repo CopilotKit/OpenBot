@@ -269,9 +269,9 @@ for (const redesign of [false, true])
     // Refused in the server's own sentence, with no rows.
     expect(refused.getAttribute("data-state")).toBe("refused");
     expect(within(refused).getByRole("alert")).toBeTruthy();
-    expect(refused.querySelector("[data-badge]")?.getAttribute("data-badge")).toBe(
-      "negative",
-    );
+    expect(
+      refused.querySelector("[data-badge]")?.getAttribute("data-badge"),
+    ).toBe("negative");
     expect(refused.querySelector("[data-stop-job]")).toBeNull();
 
     /*

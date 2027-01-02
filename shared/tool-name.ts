@@ -2440,6 +2440,14 @@ type OwnTool = {
    * and limit), so its step in a folded group says what it did and does not open.
    */
   answersTheModel?: true;
+  /**
+   * Whether it only asks the person to do something, and answers with how their part went, never
+   * with anything a drawing could show: a component asked for beside it in one step is then drawn
+   * (`shared/tool-steps.ts`). Unsaid is false, so a tool is held to the same-step rule until its
+   * entry says otherwise, and `shared/tests/drawn-beside.test.ts` holds every tool that asks the
+   * person to say which it is.
+   */
+  asksThePersonOnly?: boolean;
 };
 
 /** A goal's tools, under the names they are offered as. */
@@ -2574,7 +2582,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
 
   // Bringing someone else in.
-  ask_person: { running: "Asking you", done: "Asked you" },
+  // Its answer is what the person said, which a drawing beside it could only have guessed.
+  ask_person: {
+    running: "Asking you",
+    done: "Asked you",
+    asksThePersonOnly: false,
+  },
   message_bot: { running: "Asking another Bot", done: "Asked another Bot" },
   [SUBAGENT_TOOL]: { running: "Working on a subtask", done: "Ran a subtask" },
   // What the person's other Bots found: their open items, last proactive run and routine results.
@@ -2600,9 +2613,11 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     running: "Checking open tasks",
     done: "Checked open tasks",
   },
+  // Its answer is the task the person picked, which a drawing beside it could only have guessed.
   [WHICH_JOB_TOOL]: {
     running: "Asking which task you mean",
     done: "Asked which task you mean",
+    asksThePersonOnly: false,
   },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
@@ -2837,6 +2852,8 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [RUN_PAUSED_TOOL]: {
     running: "Pausing to check with you",
     done: "Paused to check with you",
+    // A card the person answers, held to the rule as a card, as every approval and question is.
+    asksThePersonOnly: false,
   },
   // A look that raised something: its card, which OpenBot says in the Chief of Staff's conversation.
   openbot_look_raised: {
@@ -3056,18 +3073,23 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Run a command",
   },
 
-  // Asking the person, from the computer.
+  // Asking the person, from the computer. Each answers only whether the person's part went through
+  // (the value typed, the login used and the page they left are never in it), so a drawing beside one
+  // is drawn.
   computer_request_help: {
     running: "Asking you for help",
     done: "Asked you for help",
+    asksThePersonOnly: true,
   },
   computer_request_secret: {
     running: "Waiting for you to fill in a field",
     done: "Asked you to fill in a field",
+    asksThePersonOnly: true,
   },
   computer_request_sign_in: {
     running: "Waiting for you to sign in",
     done: "Asked you to sign in",
+    asksThePersonOnly: true,
   },
   report_refusal: {
     running: "Noting a declined request",
@@ -3143,6 +3165,29 @@ export function ownToolSubject(
   return typeof subject === "string" && subject.trim()
     ? subject.trim()
     : undefined;
+}
+
+/**
+ * Whether a tool only asks the person to do something, as its entry above says (`asksThePersonOnly`).
+ * False for every other name: a tool OpenBot does not know, a connected Bot's own included.
+ */
+export function asksThePersonOnly(name: string): boolean {
+  return (
+    Object.hasOwn(OWN_TOOLS, name) &&
+    OWN_TOOLS[name]?.asksThePersonOnly === true
+  );
+}
+
+/** What each of OpenBot's own tools says of `asksThePersonOnly`, undefined where its entry is silent. */
+export function asksThePersonOnlySaid(): Readonly<
+  Record<string, boolean | undefined>
+> {
+  return Object.fromEntries(
+    Object.entries(OWN_TOOLS).map(([name, tool]) => [
+      name,
+      tool.asksThePersonOnly,
+    ]),
+  );
 }
 
 /** Whether a step's arguments and answer were written for the model and are not shown to the person. */

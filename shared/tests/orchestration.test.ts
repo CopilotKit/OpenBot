@@ -444,3 +444,44 @@ describe("a Stop's receipt and its outcome", () => {
     ).toEqual(new Set());
   });
 });
+
+/*
+ * A TAKE OVER'S NOTE HOLDS ONLY WHILE THE PERSON HOLDS THE JOB. Found on staging (1.5): a job taken
+ * over in its subthread and handed back finished, and its "You took over… Hand it back and I'll
+ * carry on" note still showed above the result.
+ */
+describe("a take over's note, once its job says more", () => {
+  const tookOver = (task: string, key: string) =>
+    taskReportMessageId("failed", task, shapedReportOnce("held", key));
+  const A = "task-a";
+  const B = "task-b";
+  const note = tookOver(A, "6d2f0a9b8c7e6d5f4a3b2c1d");
+
+  test("is drawn while the job is held, and gives way to what the job says next", () => {
+    expect(supersededAcknowledgements(["m-1", note])).toEqual(new Set());
+    for (const next of [
+      taskReportMessageId("result", A, "run-2"),
+      taskReportMessageId("needs", A, "run-2"),
+      taskReportMessageId("failed", A, "run-2"),
+      taskReportMessageId(
+        "failed",
+        A,
+        shapedReportOnce("stop-received", "7e3a1b2c3d4e5f60718293a4"),
+      ),
+      tookOver(A, "8f4b2c3d4e5f607182930a1b"),
+    ])
+      expect(supersededAcknowledgements([note, "m-2", next])).toEqual(
+        new Set([note]),
+      );
+  });
+
+  test("another job's lines, and the person's own words to the job, leave it as it is", () => {
+    expect(
+      supersededAcknowledgements([
+        note,
+        taskReportMessageId("result", B, "run-3"),
+        taskReportMessageId("steer", A, "run-4"),
+      ]),
+    ).toEqual(new Set());
+  });
+});
