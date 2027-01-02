@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { CHECKS_FROM } from "@openbot/shared/coordinator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -13,6 +14,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
+import { FindingPage } from "@/components/inbox/finding-page";
 import { InboxRow } from "@/components/inbox/row";
 import {
   CommandMenu,
@@ -23,7 +25,10 @@ import { ShellProvider } from "@/components/redesign-shell/shell-state";
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
 import { ProactivityPointer } from "@/components/routines/proactivity-pointer";
-import type { TaskListEntry } from "@/lib/api/generated/model";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { CheckInItem, TaskListEntry } from "@/lib/api/generated/model";
+import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
+import { redesignQueryOptions } from "@/lib/deployment/queries";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -153,6 +158,28 @@ const routine = (id: string, botId: string, title: string) => ({
 /** Whether the server offers the new design; today's design keeps listing every Bot. */
 let redesign = true;
 
+/** getChiefOfStaff's answer, held back while a test says so, as a slow server answers. */
+let chiefHeld: Promise<void> | undefined;
+
+/** What the coordinator found, as getCheckInItem answers it: from what Sales found. */
+const FOUND: CheckInItem = {
+  id: "find_cos",
+  botId: COS,
+  checkInId: "chk_cos",
+  title: "Renewals slipped across two Bots",
+  detail: "Two renewals are past their dates.",
+  sourceApp: null,
+  sourceRef: null,
+  sourceLink: null,
+  status: "open",
+  pingId: null,
+  deliveredAt: null,
+  resolvedAt: null,
+  createdAt: ago(30),
+  openedAt: ago(10),
+  originBots: [{ id: SALES, name: "Sales" }],
+};
+
 function conversations(url: URL): Response {
   const botId = url.searchParams.get("botId");
   const q = url.searchParams.get("q")?.toLowerCase();
@@ -220,8 +247,13 @@ beforeAll(() => {
         return meResponse({
           user: { id: "riley", role: "user", email: "riley@example.test" },
         });
-      if (url.pathname === `${ME_PATH}/chief-of-staff`)
+      if (url.pathname === `${ME_PATH}/chief-of-staff`) {
+        // As a slow server answers, where a test holds it back.
+        await chiefHeld;
         return Response.json({ chiefOfStaff: CHIEF, off: null });
+      }
+      if (url.pathname === `${ORGANIZATION_PATH}/check-in-items/${FOUND.id}`)
+        return Response.json({ checkInItem: FOUND });
       const bots = answerBotsList(input, init, { visible: BOTS });
       if (bots) return bots;
       const counts = answerBotAttention(input, init, {
@@ -498,6 +530,50 @@ test("what the coordinator found is from Checks across Bots, and opens the findi
   expect(
     [...(row?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href")),
   ).toContain("/inbox/findings/find_cos");
+});
+
+/*
+ * E2E 357: a finding's page named the coordinator's Bot "Chief of Staff" until the rule's answer came,
+ * which is read after the page's first content. The page names no Bot until it has that answer.
+ */
+test("a finding the coordinator raised never says Chief of Staff, even while its state is on the way", async () => {
+  let release = () => {};
+  chiefHeld = new Promise<void>((done) => {
+    release = done;
+  });
+  try {
+    // The design is known before the page draws, as its route makes sure.
+    await queryClient.ensureQueryData(redesignQueryOptions());
+    drawAt("/", () => <FindingPage itemId={FOUND.id} />);
+    // The finding and the Bot list are in; the coordinator's state is not.
+    await waitFor(
+      () => {
+        expect(
+          queryClient.getQueryData(checkInItemQueryOptions(FOUND.id).queryKey),
+        ).toBeDefined();
+        expect(
+          queryClient.getQueryData(agentListQueryOptions().queryKey),
+        ).toBeDefined();
+      },
+      { timeout: 4000 },
+    );
+    await settleReactWork();
+    expect(document.body.textContent ?? "").not.toContain("Chief of Staff");
+    release();
+    await waitFor(
+      () =>
+        expect(document.body.textContent ?? "").toContain(
+          "Renewals slipped across two Bots",
+        ),
+      { timeout: 4000 },
+    );
+    const said = document.body.textContent ?? "";
+    expect(said).toContain(CHECKS_FROM);
+    expect(said).not.toContain("Chief of Staff");
+  } finally {
+    release();
+    chiefHeld = undefined;
+  }
 });
 
 /**
