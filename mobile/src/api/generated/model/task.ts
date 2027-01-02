@@ -79,6 +79,8 @@ export interface Task {
    */
   stoppedAt?: string | null;
   jobState?: TaskJobState;
+  /** The steps of the task's work that the person's take over cut off, by their tool call ids. Each reads as held in the task's own conversation, never as interrupted, whatever came after it. Empty when none was, and absent from a server that predates it. */
+  heldSteps?: string[];
   /**
    * Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
    * @minimum 1

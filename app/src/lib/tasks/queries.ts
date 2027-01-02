@@ -127,6 +127,11 @@ export type BotTask = {
    * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
    */
   ending?: TaskEnding | null;
+  /**
+   * The steps a take over by the person cut, by their call ids: they read "held" for good, and
+   * under way again once the job carries on, never "interrupted". Absent from a server that doesn't say.
+   */
+  heldSteps?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -441,11 +446,25 @@ export const JOB_STATES = [
   "accepted",
   "at_work",
   "waiting_for_you",
+  "held",
   "succeeded",
   "failed",
   "stopped",
 ] as const;
 export type KnownJobState = (typeof JOB_STATES)[number];
+
+/**
+ * WHETHER THE PERSON HOLDS THE JOB: they took its subthread over while it was under way, and haven't
+ * handed it back. Never an ending and never a Stop: nothing says it stopped, and the step the take over
+ * cut reads held, then under way again once it is handed back. FOUND ON STAGING (1.5, build 358): a
+ * job taken over read "Stopped", with the Stop mark, and the cut step "interrupted" after it finished.
+ */
+export function jobHeld(task: { jobState?: string } | null | undefined) {
+  return jobStateOf(task ?? undefined) === "held";
+}
+
+/** A held job, in a word or two, wherever it is listed: the person's own doing, never a stop. */
+export const JOB_HELD_LABEL = "You took over";
 
 /**
  * A task's job state, when its server says one this app knows. Undefined for an older server, and
@@ -491,6 +510,8 @@ export function jobUnderWay(
     case "accepted":
     case "at_work":
     case "waiting_for_you":
+    // Taken over by the person: theirs until they hand it back, and then it carries on.
+    case "held":
       return true;
     case undefined:
       return task?.status === "working" || task?.status === "needs_input";

@@ -358,6 +358,7 @@ import {
 } from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
+import { jobAtWork, taskListQueryOptions } from "@/lib/tasks/queries";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
 import {
   askChannelAgent,
@@ -3286,9 +3287,33 @@ export function ChannelChat({
    * the end-to-end test of the Chief of Staff: while the server ran a turn in an open conversation,
    * the page showed at most that it was working.
    */
-  const serverRuns = serverRunsHere(
-    work?.filter((entry) => entry.key !== stoppedCarried),
-  );
+  /*
+   * AND A JOB'S RUN, IN ITS SUBTHREAD, WHILE THE JOB IS AT WORK. The server runs a job's turns on its
+   * own queue, which the conversation's work doesn't list, so a subthread open as a turn of its job
+   * started never joined it: only one opened mid-turn streamed. FOUND ON STAGING (1.5, build 358):
+   * after Hand back, the Bot's next step appeared only once it was done. Read from the job's state,
+   * the same rule that reads a step cut off at its end as under way (`jobAtWork`).
+   */
+  const jobAtWorkHere =
+    useQuery({
+      ...taskListQueryOptions(),
+      enabled: Boolean(channel.originConversationId),
+      select: (tasks) =>
+        jobAtWork(
+          tasks
+            .filter((task) => task.channelId === channel.id)
+            .reduce<(typeof tasks)[number] | undefined>(
+              (last, task) =>
+                last === undefined || task.updatedAt > last.updatedAt
+                  ? task
+                  : last,
+              undefined,
+            ),
+        ),
+    }).data === true;
+  const serverRuns =
+    serverRunsHere(work?.filter((entry) => entry.key !== stoppedCarried)) ||
+    jobAtWorkHere;
   const serverRunsRef = useRef(serverRuns);
   serverRunsRef.current = serverRuns;
   useEffect(() => {

@@ -6,7 +6,15 @@ import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { apiTask, DONE, JOBS, PARTIAL, STOPPED } from "./job-reports.data";
+import {
+  apiTask,
+  DONE,
+  HELD,
+  heldTask,
+  JOBS,
+  PARTIAL,
+  STOPPED,
+} from "./job-reports.data";
 import { still } from "./page-still";
 import { measure, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -95,7 +103,12 @@ afterAll(async () => {
   await browser?.close();
 }, BROWSER_TEARDOWN_MS);
 
-async function open(theme: Theme, window: { width: number; height: number }) {
+async function open(
+  theme: Theme,
+  window: { width: number; height: number },
+  /** `held`: a job finished and another taken over (`heldHistory`); else the four jobs. */
+  scene: "jobs" | "held" = "jobs",
+) {
   const touch = window.width < 600;
   const page = await browser.newPage({
     viewport: window,
@@ -114,6 +127,8 @@ async function open(theme: Theme, window: { width: number; height: number }) {
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     const read = TASK_READ.exec(path);
+    if (read?.[1] === HELD.id && route.request().method() === "GET")
+      return route.fulfill({ json: { task: heldTask() } });
     const job = read ? JOBS.find((one) => one.id === read[1]) : undefined;
     if (job && route.request().method() === "GET")
       return route.fulfill({ json: { task: apiTask(job) } });
@@ -124,13 +139,17 @@ async function open(theme: Theme, window: { width: number; height: number }) {
       body: `<!doctype html><html lang="en" class="${theme}" data-redesign style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${scene === "held" ? "?scene=held" : ""}`);
   // A Stop's outcome replaces its receipt. Each job has one Inspect work link, in its own reply.
   await expectSettled(() =>
     page
       .locator("[data-slot=task-report] a[data-slot=quiet-thread]")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
-  ).toEqual(JOBS.map((job) => `/channel/${job.thread}`));
+  ).toEqual(
+    (scene === "held" ? [...JOBS, HELD] : JOBS).map(
+      (job) => `/channel/${job.thread}`,
+    ),
+  );
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -301,6 +320,68 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
           // at once: its tray is already shown, so its one bubble is drawn.
           expect(await partial.locator("[data-reply-bubble]").count()).toBe(1);
           await shootAround(page, partial, `job-reports-partial-${at}`);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+
+  /*
+   * FOUND ON STAGING (1.5, build 358), in the main chat: a job the person took over read "Stopped",
+   * its take-over word sat in a Stop's receipt, and a finished job's link, gone, left an empty item
+   * between the rows (a blank gap of two of the transcript's 24px gaps). Held is no Stop, and an item
+   * that draws nothing takes no room.
+   */
+  for (const theme of THEMES)
+    for (const window of WINDOWS)
+      test(`a job taken over reads held, never stopped, and a finished job's row leaves no gap, in ${theme}, at ${window.width}px`, async () => {
+        const page = await open(theme, window, "held");
+        const at = `${theme}-${window.width}`;
+        try {
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(shots, `job-reports-held-page-${at}.png`),
+              fullPage: true,
+            });
+          }
+          const reads = async () => ({
+            rows: await page
+              .locator("[data-slot=hand-row]")
+              .evaluateAll((rows) =>
+                rows.map((row) => ({
+                  held: row.hasAttribute("data-job-held"),
+                  state: row.getAttribute("data-state"),
+                })),
+              ),
+            // The stopped job's receipt only: none for the held one.
+            receipts: await page
+              .locator(
+                `[data-slot=task-report][data-task-id="${HELD.id}"] [data-slot=stop-receipt]`,
+              )
+              .count(),
+            shape: await report(page, HELD.id, "held").count(),
+            emptyItems: await page
+              .locator("[data-slot=message-scroller-item]")
+              .evaluateAll(
+                (items) =>
+                  items.filter(
+                    (item) =>
+                      getComputedStyle(item).display !== "none" &&
+                      item.getBoundingClientRect().height === 0,
+                  ).length,
+              ),
+          });
+          await expectSettled(reads).toEqual({
+            // The finished jobs' links are gone; the held one's says the person holds it.
+            rows: [
+              { held: false, state: "failed" },
+              { held: false, state: "stopped" },
+              { held: true, state: "working" },
+            ],
+            receipts: 0,
+            shape: 1,
+            emptyItems: 0,
+          });
         } finally {
           await page.close();
         }
