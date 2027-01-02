@@ -358,16 +358,16 @@ test("the scan tells a settled gate from one that reads isPending", () => {
       "return { pending: others.isPending };",
       // 15: a status that is not a read's.
       'const decided = person.status === "pending";',
-      // 16-17: a page's own, said beside it.
-      "// not a gate: the page shows its failure from `.error`.",
-      "const loaded = !read.isPending;",
-      // 18-20: a hook whose effect waits for the read says "not yet" from isPending.
+      // 16-18: a hook that says "not yet" from isPending.
       "function useOnce() {",
       "  if (read.isPending) return;",
       "}",
+      // 19-20: a page's own, said beside it.
+      "// not a gate: the page shows its failure from `.error`.",
+      "const loaded = !read.isPending;",
     ].join("\n"),
   );
   expect(findings.map((finding) => `${finding.line}: ${finding.rule}`)).toEqual(
-    ["2: pending", "6: pending", "9: effect", "13: pending", "19: pending"],
+    ["2: pending", "6: pending", "9: effect", "13: pending", "17: pending"],
   );
 });
