@@ -103,6 +103,10 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { MentionableContext } from "../src/components/mention-words";
+import {
+  TRANSCRIPT_CONTENT,
+  TranscriptCell,
+} from "../src/components/transcript-cell";
 import { formerIn, namedBots, namedPeople } from "../src/conversation-names";
 import { readConversation } from "../src/conversation-read";
 import {
@@ -2349,7 +2353,10 @@ const Transcript = memo(function Transcript({
             // rather than hanging at the bottom over an empty page. On the list itself, so the messages' own margins
             // stay inside the column.
             style={side ? { paddingHorizontal: side } : undefined}
-            contentContainerClassName="grow justify-end gap-5 px-4 py-5"
+            contentContainerClassName="grow justify-end px-4 py-5"
+            // The lines' gap, and a line that draws nothing gives it back (../src/transcript-rows.ts).
+            contentContainerStyle={TRANSCRIPT_CONTENT}
+            CellRendererComponent={TranscriptCell}
             ListHeaderComponent={header}
             // The top of an inverted list: room for the header, and the older messages are read once the person
             // scrolls near it.
