@@ -127,6 +127,31 @@ const SAME_NAME_ONLY: Readonly<Record<string, string>> = {
     "The phone's says where a message's questions stand; the web's runs a request in a lane.",
   "mobile/src/gallery/drawn.ts#isWebAddress@app/src/lib/web-resources.ts":
     "The phone's says whether a card's link may open; the web's says whether an address loads from another host.",
+  // Setup, sends, People, activity, Inbox and the rail.
+  "mobile/src/setup.ts#providerName@app/src/lib/auth/client.ts":
+    "The phone's names an AI provider by its id; the web's names a sign-in provider.",
+  "mobile/src/shared-conversation/people.ts#failureOf@shared/context-room.ts":
+    "shared/'s reads a tool result's failure note; the phone's says why a People press failed, held by people-failure-parity.",
+  "mobile/src/bot-activity.ts#kindLabel@app/src/lib/bot-routines/words.ts":
+    "The web's names a routine by its source; the phone's names an activity kind.",
+  "mobile/src/bot-activity.ts#kindLabel@app/src/lib/computers/sent-file.ts":
+    "The web's names a file's kind from its type and name; the phone's names an activity kind.",
+  "mobile/src/inbox/inbox-model.ts#clockTime@app/src/components/chief-of-staff/page-frame.tsx":
+    "The page frame's says the weekday and zone; the phone's row clock is held to the web's rowWhen by inbox-model-parity.",
+  "mobile/src/inbox/inbox-model.ts#clockTime@app/src/lib/routines/form.ts":
+    "The web's reads a routine form's hours and minutes; the phone's is an Inbox row's time.",
+  "mobile/src/inbox/inbox-model.ts#requestFor@app/src/lib/models/effort.ts":
+    "The web's builds a model request; the phone's finds an Inbox entry's request.",
+  "mobile/src/main-chat/api.ts#sendNewSubthread@app/src/lib/main-chat/new-subthread.ts":
+    "Each app's own network steps for a blank subthread's first message: the phone calls the generated client, the web starts the run in its chat so its tools travel.",
+  "mobile/src/main-chat/api.ts#readThroughOf@app/src/components/channels/opening-place.ts":
+    "The phone's looks up the stored last-read message; the web's reads the newest message in the transcript.",
+  "mobile/src/personal-order/rail-order.ts#groupOf@app/src/components/settings-tools/bot-app-request-cards.tsx":
+    "The web's groups a Bot's app request cards; the phone's is a Bot's group in the rail, held by rail-order-parity.",
+  "mobile/src/personal-order/rail-order.ts#groupOf@app/src/lib/tasks-list/groups.ts":
+    "The web's groups tasks by state; the phone's is a Bot's group in the rail, held by rail-order-parity.",
+  "mobile/src/personal-order/rail-order.ts#sectionOf@app/src/components/settings-frame/places.ts":
+    "The web's finds a settings section from a path; the phone's is a Bot's section of the rail, held by rail-order-parity.",
   // Shared chats and runs.
   "mobile/src/run-steps.ts#kindOf@app/src/lib/copilot/next-step-tool.tsx":
     "The phone's is the kind of a Bot's step as tool-activity.tsx sorts them, held by run-steps-parity; the web's is a Next Step's kind.",
@@ -187,6 +212,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "It draws the conversation state line from the generated copy of shared/conversation-state.ts.",
   "mobile/src/gallery/announce.ts":
     "It sends the phone's cards through the generated client; the cards it sends are held to the web's by gallery-parity.test.ts.",
+  // Imports.
+  "mobile/src/imports/import-result.tsx":
+    "It draws the web's import screen in the phone's own components; its one rule, the line under the title, is in import-line.ts, which import-line-parity holds to the web's.",
   // Shared chats and runs.
   "mobile/src/components/held-image.tsx":
     "It draws the web's held image tile in the phone's own components; its words come from held-images.ts, which held-images-parity holds to the web's.",
