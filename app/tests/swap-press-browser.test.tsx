@@ -56,9 +56,6 @@ const LIFECYCLE = `/api/v2/organizations/default/bots/${BOT}`;
 /** A stated moment for the page's clock (browser-clock-pinned.test.ts). */
 const AT = new Date("2027-01-04T10:00:00.000Z");
 const SINCE = AT.toISOString();
-/** The panel's main button: Hand back, or Take control where the status line offers it. */
-const PANEL_BUTTON =
-  "#computer-panel-primary, .computer-status .computer-button";
 /** The classes the busy state draws that the page has not drawn yet when it is styled. */
 const BUSY_CLASSES = ["motion-safe:animate-spin"];
 
