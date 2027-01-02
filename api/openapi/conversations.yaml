@@ -1142,9 +1142,10 @@ paths:
         takeovers never both win. On success the run goes up by one and
         tookOver is true; the Bot's turn under way there is stopped, keeping
         what it already did, and anything it reports from that turn afterwards
-        is not said. Taking over never answers anything: an approval or a
-        question the Bot asked stays open, as it was, and is answered only on
-        its own card. The Bot's computer is neither taken nor given back. A
+        is not said. Taking over a job's subthread closes the questions its
+        Bot asked there unanswered: each request reads withdrawn, with reason
+        taken_over. An approval it asked stays open, and is decided only on its
+        own card. The Bot's computer is neither taken nor given back. A
         subthread the caller already drives is answered as it stands. A
         conversation that is not a subthread (a main chat, or one with no
         originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it

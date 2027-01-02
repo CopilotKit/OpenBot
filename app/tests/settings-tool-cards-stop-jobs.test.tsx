@@ -38,6 +38,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   JOBS,
   LEAD,
+  NONE_RUNNING,
   STOP_ARGS,
   STOP_JOBS_CALLS,
   STOP_PREVIEW,
@@ -247,8 +248,8 @@ for (const redesign of [false, true])
       },
       { timeout: 4_000 },
     );
-    const [done, refused] = cardsOf(view.container);
-    if (!done || !refused) throw new Error("no cards");
+    const [done, refused, unchanged] = cardsOf(view.container);
+    if (!done || !refused || !unchanged) throw new Error("no cards");
     expect(done.getAttribute("data-state")).toBe("done");
     expect(rowsOf(done)).toEqual(
       JOBS.map((job, at) => ({
@@ -268,7 +269,26 @@ for (const redesign of [false, true])
     // Refused in the server's own sentence, with no rows.
     expect(refused.getAttribute("data-state")).toBe("refused");
     expect(within(refused).getByRole("alert")).toBeTruthy();
+    expect(
+      refused.querySelector("[data-badge]")?.getAttribute("data-badge"),
+    ).toBe("negative");
     expect(refused.querySelector("[data-stop-job]")).toBeNull();
+
+    /*
+     * FOUND ON STAGING: every job named had already ended, and the card read "Nothing was stopped"
+     * under a red "Not changed" badge, in the alert's colour. Nothing went wrong: it is already as
+     * asked. Told as a status in the neutral tone, never raised as an alert, with the server's
+     * sentence and never its marker.
+     */
+    expect(unchanged.getAttribute("data-state")).toBe("unchanged");
+    expect(within(unchanged).queryByRole("alert")).toBeNull();
+    expect(within(unchanged).getByRole("status").textContent).toBe(
+      NONE_RUNNING,
+    );
+    expect(
+      unchanged.querySelector("[data-badge]")?.getAttribute("data-badge"),
+    ).toBe("neutral");
+    expect(unchanged.querySelector("[data-stop-job]")).toBeNull();
   });
 
 /*

@@ -84,7 +84,9 @@ export function RequestReceipt({
   return (
     // biome-ignore lint/a11y/useSemanticElements: a receipt is a named group of facts, not a form's fieldset.
     <div
-      aria-label={`${words.headline}. ${words.outcome}`}
+      aria-label={
+        words.outcome ? `${words.headline}. ${words.outcome}` : words.headline
+      }
       className={cn(
         "flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs leading-normal",
         className,
@@ -112,10 +114,21 @@ export function RequestReceipt({
           <p className="flex min-w-0 flex-wrap gap-x-1.5 ps-5.5 [&>*+*]:before:me-1.5 [&>*+*]:before:content-['·']">
             {facts}
           </p>
-          <p className="min-w-0 break-words ps-5.5">
-            <span className="font-medium text-foreground">{words.outcome}</span>
-            {cameOf ? <span> · {cameOf}</span> : null}
-          </p>
+          {words.outcome || cameOf ? (
+            <p className="min-w-0 break-words ps-5.5">
+              {words.outcome ? (
+                <span className="font-medium text-foreground">
+                  {words.outcome}
+                </span>
+              ) : null}
+              {cameOf ? (
+                <span>
+                  {words.outcome ? " · " : ""}
+                  {cameOf}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
           {corrected ? <div className="ps-5.5">{corrected}</div> : null}
         </>
       ) : (
@@ -124,7 +137,9 @@ export function RequestReceipt({
             <Mark aria-hidden className="mt-0.5 size-3.5 shrink-0" />
             <span className="flex min-w-0 flex-wrap gap-x-1.5 break-words [&>*+*]:before:me-1.5 [&>*+*]:before:content-['·']">
               {facts}
-              <span className="text-foreground">{words.outcome}</span>
+              {words.outcome ? (
+                <span className="text-foreground">{words.outcome}</span>
+              ) : null}
               {cameOf ? <span>{cameOf}</span> : null}
             </span>
           </p>

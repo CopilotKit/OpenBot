@@ -83,6 +83,13 @@ test("a step that was refused or broke says so, as the web app's step does", () 
     "failed",
   );
   expect(stepOutcome("Sent.")).toBeUndefined();
+  // Nothing needed doing, as a server says it now: no block and no issue, plainly or flagged an error.
+  expect(
+    stepOutcome("Nothing to change. Ops is already archived."),
+  ).toBeUndefined();
+  expect(
+    stepOutcome("Error: Nothing to change. Ops is already archived."),
+  ).toBeUndefined();
   const lines = stepLines(
     [
       message("s1", "tool", "Refused. Sending email is off for this Bot."),

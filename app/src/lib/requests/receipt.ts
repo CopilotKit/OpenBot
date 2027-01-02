@@ -85,10 +85,17 @@ const RUN_CHOICE_WORDS: Record<string, string> = {
   stop: "Stopped",
 };
 
-/** Why a request stopped waiting unanswered, as its headline says it. */
+/**
+ * Why a request stopped waiting unanswered, as its headline says it. Every close OpenBot makes has
+ * its own reason; "Dismissed" is only the person's own put-down. A question a Take over closed read
+ * "Dismissed · Outcome unknown" before the server named the reason (2 Jan 2027).
+ */
 const REASON_WORDS: Record<string, string> = {
   stopped: "Closed when its work was stopped",
+  taken_over: "Closed when you took over",
+  run_ended: "Closed when its work ended",
   moved_on: "Closed when the conversation went on",
+  changed: "Closed when you changed its work",
   deleted: "Closed when it was deleted",
   dismissed: "Dismissed",
   access_lost: "Closed when you lost access",
@@ -113,7 +120,10 @@ export type ReceiptWords = {
   by: string;
   /** When it closed, for its `<time>`. */
   when: string;
-  /** What came of it: "Done", "Not done". */
+  /**
+   * What came of it: "Done", "Not done". Empty for one closed unanswered with nothing known to have
+   * come of it: nobody answered it, so there is no outcome to be unsure of.
+   */
   outcome: string;
   outcomeKind: ReceiptOutcome;
   via: ReceiptVia;
@@ -162,7 +172,10 @@ export function receiptWords(
     headline,
     by,
     when: receiptWhen(receipt.closedAt),
-    outcome: OUTCOME_WORDS[outcomeKind],
+    outcome:
+      request.state === "withdrawn" && outcomeKind === "unknown"
+        ? ""
+        : OUTCOME_WORDS[outcomeKind],
     outcomeKind,
     via,
     correctedWhen: receipt.correctedAt ? receiptWhen(receipt.correctedAt) : "",
