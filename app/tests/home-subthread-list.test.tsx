@@ -293,10 +293,8 @@ function home() {
 /** The rows of the Subthreads section, by the conversation each opens. */
 const shownIds = (root: HTMLElement) =>
   Array.from(
-    root.querySelectorAll<HTMLElement>(
-      '[data-group="rest"] button[data-topic]',
-    ),
-  ).map((button) => button.dataset.ref);
+    root.querySelectorAll<HTMLElement>('[data-group="rest"] a[data-topic]'),
+  ).map((row) => row.dataset.ref);
 
 const filterButton = (root: HTMLElement) =>
   root.querySelector<HTMLButtonElement>("button[data-driver-filter]");
@@ -459,16 +457,15 @@ test("a subthread the server says waits on the person is in For review, an appro
     const review = () =>
       Array.from(
         container.querySelectorAll<HTMLElement>(
-          '[data-group="review"] button[data-topic]',
+          '[data-group="review"] a[data-topic]',
         ),
-      ).map((button) => button.dataset.ref);
+      ).map((row) => row.dataset.ref);
     await waitFor(() => expect(review()).toEqual(["sub_5", "sub_3"]), {
       timeout: 3000,
     });
     expect(shownIds(container)).not.toContain("sub_3");
     expect(
-      container.querySelectorAll('button[data-topic][aria-current="page"]')
-        .length,
+      container.querySelectorAll('a[data-topic][aria-current="page"]').length,
     ).toBe(0);
   } finally {
     sendsMains = false;
@@ -573,8 +570,8 @@ test("a shared group chat opened from Home keeps Home chosen and Home's list", a
       </QueryClientProvider>,
     );
     const button = () =>
-      container.querySelector<HTMLButtonElement>(
-        'button[data-topic][data-ref="grp_shared"]',
+      container.querySelector<HTMLAnchorElement>(
+        'a[data-topic][data-ref="grp_shared"]',
       );
     await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
     act(() => button()?.click());

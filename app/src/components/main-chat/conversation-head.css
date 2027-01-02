@@ -365,7 +365,6 @@
   min-height: 38px;
   padding: 9px 12px;
   border-radius: var(--radius);
-  color: var(--foreground);
   font-size: 13.5px;
   font-weight: 510;
   line-height: 1.5;
@@ -377,17 +376,23 @@
   > svg {
   width: 17px;
   height: 17px;
-  color: var(--muted-foreground);
+}
+
+/*
+ * A plain row's words and icon; Delete keeps the menu row's own `alert` (components/ui/dropdown-menu).
+ * `:where` keeps the rule as strong as it was.
+ */
+:root[data-redesign]
+  .conversation-options
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"])) {
+  color: var(--foreground);
 }
 
 :root[data-redesign]
   .conversation-options
-  [data-slot="dropdown-menu-item"][data-variant="destructive"],
-:root[data-redesign]
-  .conversation-options
-  [data-slot="dropdown-menu-item"][data-variant="destructive"]
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"]))
   > svg {
-  color: var(--alert);
+  color: var(--muted-foreground);
 }
 
 :root[data-redesign]

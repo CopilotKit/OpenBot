@@ -1,4 +1,9 @@
 import { useMemo } from "react";
+import type { ProactivitySubpage } from "@/components/bot-proactivity/in-panel";
+import {
+  FOCUS_PAGE_TITLE,
+  PROACTIVITY_PAGE_WORDS,
+} from "@/components/bot-proactivity/page-words";
 import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
@@ -18,6 +23,10 @@ const PlanPanel = lazyPanelView(() => import("./plan-panel"), "PlanPanel");
 const ProactivityView = lazyPanelView(
   () => import("./proactivity-view"),
   "ProactivityView",
+);
+const ProactivityPageView = lazyPanelView(
+  () => import("./proactivity-pages"),
+  "ProactivityPageView",
 );
 const RecordDetail = lazyPanelView(
   () => import("./record-detail"),
@@ -77,6 +86,16 @@ export type PlanPanelOpeners = {
   ) => void;
   /** A Bot's Proactivity. */
   openProactivity: (bot: PlanBot, from?: PlanFrom) => void;
+  /**
+   * One of the pages a Bot's Proactivity opens (Reports to, Schedule, Add focus, Add event, What it
+   * has learned, a focus's page), over whatever is open, with Back to it. `arg` is the focus.
+   */
+  openProactivityPage: (
+    botId: string,
+    page: ProactivitySubpage,
+    from?: PlanFrom,
+    arg?: string,
+  ) => void;
 };
 
 /** The plan panel's openers. Inside the new design's frame only, as the side panel is. */
@@ -133,6 +152,27 @@ export function usePlanPanel(): PlanPanelOpeners {
           { name: PROACTIVITY_PANEL, view: null, chat, bot: bot.id },
           "Proactivity",
           <ProactivityView botId={bot.id} chat={chat} key={bot.id} />,
+        );
+      },
+      openProactivityPage: (botId, page, from = {}, arg) => {
+        const chat = from.chat ?? null;
+        panel.open(
+          {
+            name: PROACTIVITY_PANEL,
+            view: { screen: page, arg: arg ?? null },
+            chat,
+            bot: botId,
+          },
+          page === "focus"
+            ? FOCUS_PAGE_TITLE
+            : PROACTIVITY_PAGE_WORDS[page].title,
+          <ProactivityPageView
+            arg={arg}
+            botId={botId}
+            chat={chat}
+            key={`${botId}:${page}:${arg ?? ""}`}
+            page={page}
+          />,
         );
       },
     };

@@ -80,16 +80,20 @@ export function LinkRow({
 export function ButtonRow({
   onClick,
   disabled,
+  busy,
   tone,
   ...body
 }: RowProps & {
   onClick: () => void;
   disabled?: boolean;
+  /** What the row does is under way (lib/swap-press.ts): said to a screen reader as busy. */
+  busy?: boolean;
   /** "danger": a change that can't be undone, drawn in red as the design draws Delete skill. */
   tone?: "danger";
 }) {
   return (
     <button
+      aria-busy={busy || undefined}
       className="bot-settings-row"
       data-tone={tone}
       disabled={disabled}

@@ -14,6 +14,7 @@ import {
   ComputerControlButton,
 } from "@/components/computer/computer-controls";
 import type { ControlState } from "@/lib/computers/control";
+import { whenReady } from "./stop-when-ready";
 
 const originalFetch = globalThis.fetch;
 beforeAll(() => GlobalRegistrator.register());
@@ -146,7 +147,10 @@ test("chat and sidebar always show controls and update together using the exact 
     await view.sidebar.findByRole("button", { name: "Hand back" }),
   ).toBeTruthy();
   expect(view.chat.getByRole("button", { name: "Hand back" })).toBeTruthy();
-  fireEvent.click(view.sidebar.getByRole("button", { name: "Hand back" }));
+  // Hand back came from a press, so it takes one of its own once the double click is over.
+  fireEvent.click(
+    await whenReady(view.sidebar.getByRole("button", { name: "Hand back" })),
+  );
   expect(
     await view.chat.findByRole("button", { name: "Take control" }),
   ).toBeTruthy();
@@ -176,14 +180,19 @@ test("an in-flight takeover disables both controls and prevents duplicate reques
     ).toBe(false),
   );
   fireEvent.click(view.chat.getByRole("button", { name: "Take control" }));
-  await waitFor(() =>
-    expect(
-      view.sidebar
-        .getByRole("button", { name: "Take control" })
-        .hasAttribute("disabled"),
-    ).toBe(true),
-  );
-  fireEvent.click(view.sidebar.getByRole("button", { name: "Take control" }));
+  // Both read busy and off, keeping focus, until the answer (lib/swap-press.ts).
+  const busy = await view.sidebar.findByRole("button", {
+    name: "Taking control…",
+  });
+  for (const control of [
+    busy,
+    view.chat.getByRole("button", { name: "Taking control…" }),
+  ])
+    expect({
+      busy: control.getAttribute("aria-busy"),
+      off: control.getAttribute("aria-disabled"),
+    }).toEqual({ busy: "true", off: "true" });
+  fireEvent.click(busy);
   backend.finishTake();
   await view.chat.findByRole("button", { name: "Hand back" });
   expect(
@@ -261,7 +270,7 @@ test("a takeover stays shared when chat remounts before its response", async () 
   );
   first.unmount();
   const second = render(<ComputerControlButton computerId="remount-control" />);
-  expect(second.getByRole("button").hasAttribute("disabled")).toBe(true);
+  expect(second.getByRole("button").getAttribute("aria-disabled")).toBe("true");
   backend.finishTake();
   expect(await second.findByRole("button", { name: "Hand back" })).toBeTruthy();
 });

@@ -31,6 +31,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { useBotFinishes, useBotNames, useBotSeeds } from "./coverage-rows";
 import { HeldWhy } from "./held-why";
 
@@ -90,7 +91,15 @@ export function ClosedSection({ enabled }: { enabled: boolean }) {
       }
       title="What it closed"
     >
-      {!enabled || closed.isPending ? null : closed.error ? (
+      {!enabled ? null : closed.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what it closed"
+          read={closed}
+          rows={3}
+          said="Couldn't load what it closed. Try again in a moment."
+        />
+      ) : closed.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             closed.error,

@@ -40,11 +40,13 @@ import {
 } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { deleteSavedLoginMutationOptions } from "@/lib/passwords/mutations";
+import { useSwapPress } from "@/lib/swap-press";
 import {
   botSavedLoginsQueryOptions,
   type SavedLogin,
   signInSite,
 } from "@/lib/passwords/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { Confirm } from "./computer-settings-confirm";
 import {
@@ -160,6 +162,10 @@ export function ComputerSettingsPage({
     setAsking(next);
   };
   const pauseOrResume = paused ? resume : pause;
+  // Pause computer turns into Resume computer in the same row: the second press of a double click waits (lib/swap-press.ts).
+  const pauseGate = useSwapPress(paused ? "resume" : "pause", {
+    pending: pause.isPending || resume.isPending,
+  });
   const shownCopies = copies.data?.available ? copies.data.snapshots : [];
 
   return (
@@ -177,20 +183,23 @@ export function ComputerSettingsPage({
       ) : null}
       {computers && (paused || pausable) ? (
         <ButtonRow
+          busy={pauseGate.busy}
           chevron={false}
-          disabled={pauseOrResume.isPending}
+          disabled={pauseGate.inert}
           icon={paused ? IconPlayerPlay : IconPlayerPause}
-          onClick={() => {
-            pause.reset();
-            resume.reset();
-            pauseOrResume.mutate(bot.id, {
-              onSuccess: () =>
-                toast.add({
-                  title: paused ? "Computer resumed" : "Computer paused",
-                  type: "success",
-                }),
-            });
-          }}
+          onClick={() =>
+            pauseGate.press(() => {
+              pause.reset();
+              resume.reset();
+              pauseOrResume.mutate(bot.id, {
+                onSuccess: () =>
+                  toast.add({
+                    title: paused ? "Computer resumed" : "Computer paused",
+                    type: "success",
+                  }),
+              });
+            })
+          }
           sub={
             paused
               ? `${bot.name} does nothing on it for you until you resume it.`
@@ -229,7 +238,15 @@ export function ComputerSettingsPage({
             Signing out of a site doesn't sign the Bot out of Google or another
             account the site signed you in with.
           </p>
-          {sites.isPending ? null : sites.error ? (
+          {sites.isPending ? (
+            <NotReadYet
+              className="bot-settings-refused"
+              loading="Loading the sites signed in"
+              read={sites}
+              rows={2}
+              said="Couldn't load the sites signed in. Try again in a moment."
+            />
+          ) : sites.error ? (
             <p className="bot-settings-refused" role="alert">
               {failureSaid(sites.error)}
             </p>
