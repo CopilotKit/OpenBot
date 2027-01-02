@@ -115,7 +115,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "once, as a sign-in renews over unsent words",
   },
-  "app/src/lib/auth/renewal.ts": { calls: 2, when: "once per sign-in renewal" },
+  "app/src/lib/auth/renewal.ts": {
+    calls: 5,
+    when: "once per sign-in renewal: the refused write, when it was opened in the browser, who it was for, the note that another person signed in, and the write put back when OpenBot can't say who",
+  },
   "app/src/lib/auth/return-address.ts": {
     calls: 1,
     when: "once, before a trip to sign in (sessionStorage)",

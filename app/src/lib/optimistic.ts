@@ -3,7 +3,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { inBackground } from "@/lib/in-background";
+import { expectRefresh, refreshWhenSettled } from "@/lib/refresh-after-writes";
 
 /** One press drawn into one read: the change it makes to what the read holds. */
 type Press = { readonly apply: (data: unknown) => unknown };
@@ -153,11 +153,15 @@ export function drawAnswer(
  * again behind the screen, and the write does not wait for it: what the server decided always
  * replaces the guess.
  *
- * Two presses in a row are two writes in flight. The refetch waits for the last of them
- * (`isMutating` on the write's own `mutationKey`, as TkDodo's "Concurrent Optimistic Updates in
- * React Query" has it, https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query): read
- * after the first, it would draw the first answer over the second press. A refusal of one of them
- * puts back only what it pressed, and the other keeps its value.
+ * Two presses in a row are two writes. The refetch waits for the last of them in flight
+ * (`isMutating` on `among`, as TkDodo's "Concurrent Optimistic Updates in React Query" has it,
+ * https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query): read after the first, it
+ * would draw the first answer over the second press; a refusal among them waits too. One press
+ * alone is read again as it settles. A press that settles within a moment of the one before is
+ * read with the rest of that run, after the last (lib/refresh-after-writes.ts), so presses one after
+ * another read each list twice however many there are, and the server's hint for each press is
+ * answered by those reads. A refusal of one of them puts back only what it pressed, and the other
+ * keeps its value.
  *
  * Only for a value whose new state is the pressed state. A write whose outcome the server decides
  * (an approval, a sign-in) shows pending and then the server's answer, never a guess.
@@ -189,6 +193,7 @@ export function optimistically<Variables, Data>(
   return {
     mutationKey,
     onMutate: async (variables: Variables) => {
+      expectRefresh(queryClient, among, refresh);
       await queryClient.cancelQueries({ queryKey });
       const before = queryClient.getQueryData<Data>(queryKey);
       const drawn = drawPress(
@@ -213,13 +218,7 @@ export function optimistically<Variables, Data>(
       kept?: { drawn?: Drawn },
     ) => {
       if (kept?.drawn && !error) pressTaken(kept.drawn);
-      // This write is still counted while it settles, so 1 means no other is in flight.
-      if (queryClient.isMutating({ mutationKey: among }) === 1)
-        inBackground(
-          ...refresh.map((key) =>
-            queryClient.invalidateQueries({ queryKey: key }),
-          ),
-        );
+      refreshWhenSettled(queryClient, among, refresh, Boolean(error));
     },
   };
 }

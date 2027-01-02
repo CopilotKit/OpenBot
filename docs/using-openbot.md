@@ -887,8 +887,13 @@ latest message**) above the message box to return to the newest reply.
   can still answer what it asks: press **Write a reply** on its request above the box, and the box
   opens for that answer only. Send it, or press Escape to close it and keep what you wrote; the lock
   comes back, and the Bot keeps driving.
-- **Hand back.** In a subthread you took over, the message box's **+** menu has **Hand back to** the
-  Bot. The box that opens names the work and the Bot ("Hand back Pricing page draft to Ledger?").
+- **Hand back.** In a subthread or a job's thread you took over, the message box's **+** menu has
+  **Hand back to** the Bot (on a computer, pointing at the **+** says "Attach a file or hand back to"
+  the Bot).
+  It's there in every tab and on your phone, and after a reload, until you hand it back. If the Bot
+  asked you something before you took over, you can still answer it while you drive; once you hand
+  back, the Bot carries on with your answer. The box that opens names the work and the Bot ("Hand
+  back Pricing page draft to Ledger?").
   Say what it should do next if you want to (up to 2,000 characters), and the Bot carries on and
   reports back in your chat. Handing back decides nothing: an approval still waits for you, a
   question stays open, and if the work waits on you at the Bot's computer, who controls the computer
@@ -966,6 +971,13 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   subthread row's options in the list have it too.
 - On a phone, **Files and links**, **Open canvas** and **Computer** are in the options rather than
   the bar, and on the narrowest phones **Start voice call** is too.
+- Wherever the bar is too narrow for everything in it, such as beside a side panel, what doesn't
+  fit moves into the options, never on top of anything else: first the Chief of Staff's **All
+  tasks**, **Made** and **Chief of Staff settings**, then **Files and links**, **Open canvas**,
+  **Computer**, **Start a group** (Add people), **Bot settings**, **Task details**, the Bot's
+  **Tasks**, **Routines**
+  and **Goals** (Work), **Look now**, and **Start voice call** last. The chat's name keeps room to
+  be read. Widen the window or close the side panel and they come back to the bar.
 
 ### Call a Bot from the top of a chat
 
@@ -2420,7 +2432,9 @@ stays where it is, with what you typed. Press **Continue**: your CopilotKit sign
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
 sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
-goes to the sign-in and comes back, and your change goes through then.
+goes to the sign-in and comes back, and your change goes through then. If you sign in there as a
+different account, your change isn't made, what you typed is cleared, and OpenBot says a different
+account is signed in.
 
 ## Report a bug
 
