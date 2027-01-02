@@ -35,6 +35,7 @@ import {
 } from "../renewal";
 import { frameUri } from "../screenshot-ask";
 import { reportSessionRefused } from "../session-refused";
+import { openBotAnswered } from "../shared-copy/unsent-words";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
 import {
@@ -57,6 +58,11 @@ export class ApiError extends Error {
     readonly security = false,
     readonly retryAfterMs?: number,
     readonly said?: string,
+    /**
+     * Whether OpenBot itself answered: false for a server error only something in front of it
+     * answered, with a page or a bare status (shared/unsent-words.ts `openBotAnswered`).
+     */
+    readonly fromOpenBot = true,
   ) {
     super(message);
     this.name = "ApiError";
@@ -485,6 +491,7 @@ export async function apiRequest<T>(
       false,
       retryAfterMs,
       said,
+      openBotAnswered(response.status, body),
     );
   }
   return body as T;

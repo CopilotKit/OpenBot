@@ -38,7 +38,7 @@ import {
   pausedOutcomeOf,
   pausedOutcomeSaid,
 } from "./run-paused";
-import { pressSaid } from "./unsent";
+import { answerSaid } from "./unsent";
 
 /**
  * The cards a person answers what waits on them with: an approval, a question, and a run paused at its limit, and
@@ -80,7 +80,8 @@ export function useAnswering({
       await decideApproval(ORGANIZATION_ID, ME, id, { decision });
       await refreshApprovals();
     } catch (failure) {
-      setError(pressSaid(failure, "Could not save your decision."));
+      // An answer to a Bot's request, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }
@@ -105,8 +106,9 @@ export function useAnswering({
     if (outcome) {
       setPausedSaid((said) => ({ ...said, [id]: pausedOutcomeSaid(outcome) }));
       await refreshList();
-    } else
-      setError(pressSaid(failure, "Couldn't send your answer. Try again."));
+    }
+    // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+    else setError(answerSaid(failure));
     setBusy("");
   }
   async function respond(id: string) {
@@ -118,7 +120,8 @@ export function useAnswering({
       });
       await refreshApprovals();
     } catch (failure) {
-      setError(pressSaid(failure, "Could not send your answer."));
+      // An answer to a Bot's question, said as every answer says it (src/unsent.ts).
+      setError(answerSaid(failure));
     } finally {
       setBusy("");
     }

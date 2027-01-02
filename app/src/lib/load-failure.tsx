@@ -27,11 +27,7 @@
  * itself, quietly, and keeps what it showed (query-client.ts). Should a screen still have to say
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
-import {
-  NOT_DONE,
-  pressSaysServerSentence,
-  pressSentence,
-} from "@openbot/shared/unsent-words";
+import { NOT_DONE, pressSentence } from "@openbot/shared/unsent-words";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
@@ -41,6 +37,9 @@ import { pageSurface } from "@/lib/desktop/shell";
 import { cn } from "@/lib/utils";
 
 export { NOT_DONE };
+
+/** A press's own sentence for a refusal `failureOf` kept whole, for {@link pressWords} to say. */
+const PRESS_OWN = new WeakMap<ClientError, string>();
 
 /**
  * THE WORDS A FAILED PRESS SAYS, by the rule every send and every press shares
@@ -66,8 +65,10 @@ export function pressWords(error: unknown, own?: string): string {
         ...(error.said ? { said: error.said } : {}),
       },
       pageSurface(),
-      // The screen's sentence, else the request's own (its `fallback`), which are the app's words.
+      // The screen's sentence (given here, or kept by `failureOf`), else the request's own (its
+      // `fallback`), which are the app's words.
       own ??
+        PRESS_OWN.get(error) ??
         error.fallback ??
         (error.said === undefined ? error.message : undefined),
     );
@@ -336,18 +337,17 @@ export type Failure = { readonly message: string };
 
 /**
  * What a press keeps when it fails: the error itself, so `failureSaid` can tell a hold from a
- * failure and draw the press rule's words for it ({@link pressWords}), or `otherwise` when what was
- * thrown isn't an error with words of its own, or is OpenBot failing the press itself (a 500), whose
- * text is never said: `otherwise` is the press's own sentence for that.
+ * failure and draw the press rule's words for it ({@link pressWords}), with `otherwise` kept as the
+ * press's own sentence for OpenBot failing the press itself (a 500), whose text is never said; or
+ * `otherwise` alone when what was thrown isn't an error with words of its own.
  */
 export function failureOf(thrown: unknown, otherwise: string): Failure {
-  // A server error only: a 401 is kept whole for what tells a sign-in's refusal by its status.
-  if (
-    thrown instanceof ClientError &&
-    thrown.status >= 500 &&
-    !pressSaysServerSentence(thrown.status)
-  )
-    return { message: pressWords(thrown, otherwise) };
+  // Kept whole, so what reads its status still can (an approval's answer line), with the press's
+  // own sentence beside it for the words.
+  if (thrown instanceof ClientError) {
+    PRESS_OWN.set(thrown, otherwise);
+    return thrown;
+  }
   return thrown instanceof Error && thrown.message
     ? thrown
     : { message: otherwise };

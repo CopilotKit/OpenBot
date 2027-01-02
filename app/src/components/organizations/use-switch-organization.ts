@@ -3,14 +3,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { useRedesign } from "@/lib/deployment/queries";
-import { failureToastType, failureWords } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
+import {
+  forgetSwitchUnfinished,
+  SWITCH_TOAST,
+  saySwitchUnfinished,
+} from "@/lib/organizations/switch-unfinished";
 import { queryClient } from "@/query-client";
 import { switchRefusal } from "./switch-guard";
-
-/** The one toast a switch that did not finish says itself in. */
-const SWITCH_TOAST = "organization-switch-unfinished";
 
 /**
  * Work in another organization, from home.
@@ -53,16 +54,10 @@ export function useSwitchOrganization({
         return;
       }
       switching.mutate(organizationId, {
-        onSuccess: () => toast.close(SWITCH_TOAST),
-        onError: (error) =>
-          toast.add({
-            // One at a time: a second refusal replaces the first. A move or a brief outage of the
-            // organization is said calmly, as news, and only a failure as an error.
-            id: SWITCH_TOAST,
-            title: failureWords(error),
-            type: failureToastType(error),
-            priority: "high",
-          }),
+        onSuccess: forgetSwitchUnfinished,
+        // By the rule every press says its failure by, one at a time, a hold said calmly
+        // (switch-unfinished.ts).
+        onError: saySwitchUnfinished,
       });
     },
   };

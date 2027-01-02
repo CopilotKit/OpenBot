@@ -442,7 +442,7 @@ async def answer(state: MessagesState):
     try:
         model = await _plan_model()
         if progress_updates.asks_for_updates(model):
-            current_tools().progress.asked = True
+            current_tools().working.asked = True
         # Whose reasoning this step's model writes and reads back (reasoning.py).
         reasoning.for_model(current_tools().reasoning, model)
         messages = model_messages(state["messages"])

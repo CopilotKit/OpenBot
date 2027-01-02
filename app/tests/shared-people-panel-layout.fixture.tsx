@@ -50,6 +50,14 @@ queryClient.setQueryData(sharedConversationsQueryOptions().queryKey, {
 });
 
 const CHANNEL = "conv-launch";
+/** `?kind=group`: a plain group's People in this group, which takes a Bot from Add a Bot. */
+const GROUP = new URLSearchParams(location.search).get("kind") === "group";
+const NAMES: Record<string, string> = {
+  atlas: "Atlas",
+  scout: "Scout",
+  quill: "Quill",
+};
+let botIds = ["atlas", "scout"];
 let people = [
   {
     userId: "priya",
@@ -89,6 +97,12 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }));
     return Response.json({ personId });
   }
+  // Adding a Bot, as the server answers addConversationBot: 201 with its id.
+  if (init?.method === "POST" && url.pathname.endsWith("/bots")) {
+    const { botId } = JSON.parse(String(init.body)) as { botId: string };
+    if (!botIds.includes(botId)) botIds = [...botIds, botId];
+    return Response.json({ botId }, { status: 201 });
+  }
   if (url.pathname === ME_PATH)
     return meResponse({
       user: { id: "priya", role: "user", email: "priya@acme.test" },
@@ -114,11 +128,9 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   });
   if (bots) return bots;
   const read = answerGroupRead(url, init, CHANNEL, {
-    bots: [
-      { id: "atlas", name: "Atlas" },
-      { id: "scout", name: "Scout" },
-    ],
-    people,
+    bots: botIds.map((id) => ({ id, name: NAMES[id] ?? id })),
+    // A plain group has nobody pending: only people of the organization are added to one.
+    people: GROUP ? people.filter((one) => !("status" in one)) : people,
     messages: [],
   });
   if (read) return read;
@@ -177,7 +189,11 @@ const router = createRouter({
           aria-label="People in this conversation"
           className="h-svh w-[360px] overflow-auto border-border border-l px-2 phone:w-full phone:border-l-0"
         >
-          <SharedPeoplePanel channelId={CHANNEL} onMention={() => undefined} />
+          <SharedPeoplePanel
+            channelId={CHANNEL}
+            onMention={() => undefined}
+            shared={!GROUP}
+          />
           <Openers />
         </aside>
       </div>

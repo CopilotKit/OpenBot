@@ -89,6 +89,8 @@ import {
   reorderShown,
   subthreadSections,
 } from "@/lib/sidebar-layout/subthread-sections";
+import { useConversationView } from "@/lib/settings/conversation-view";
+import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
 import { FROM_HOME, type ShellScope, useShell } from "../shell-state";
@@ -105,6 +107,7 @@ import {
   stopRow,
 } from "./pin-drag";
 import {
+  drawsBotLine,
   type Group,
   type RowActions,
   type RowOption,
@@ -354,6 +357,9 @@ export function ScopedList({
   const draftBot = bots?.find((one) => one.id === draftBotId);
   const delegating =
     useQuery(delegatingConversationsQueryOptions()).data ?? NONE_DELEGATING;
+  // How the person chose the list reads (Settings > General > Conversation list).
+  const [conversationView] = useConversationView();
+  const emphasis = useMessageListEmphasis();
   const list = useRef<HTMLDivElement>(null);
   /*
    * The frame's one Undo, which a subthread's own options share. A phone's full-screen list keeps
@@ -654,16 +660,18 @@ export function ScopedList({
   const seedOf = (row: ListRow) => botOf(row)?.avatarSeed;
   const finishOf = (row: ListRow) => botOf(row)?.finish;
 
-  // On a phone, All Bots shows a second line. The list measures each row once drawn.
-  const estimate = phone ? (home ? 56 : 44) : ROW;
+  // A second line under each title: on a phone's All Bots, and at Home under Detailed
+  // (`drawsBotLine`). The list measures each row once drawn.
+  const botLine = drawsBotLine({ home, phone, view: conversationView });
+  const estimate = phone ? (home ? 56 : 44) : botLine ? 56 : ROW;
   const rowFor = (row: ListRow, group: Group, index: number) => {
     const view = (
       <SubthreadRowView
         actions={actions}
         archive={personalOrder}
         botName={botName(row)}
-        // The phone's All Bots draws each row's Bot under its title, as the design's does.
-        botLine={phone && home}
+        botLine={botLine}
+        emphasis={emphasis}
         canMove={group === "pinned" && canMove}
         current={row.id === openId}
         draft={hasDraft(row.id)}
