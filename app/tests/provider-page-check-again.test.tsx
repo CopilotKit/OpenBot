@@ -35,9 +35,12 @@ import type {
 import {
   CheckAiConnectionResponse,
   GetAiConnectionResponse,
+  GetModelCatalogueResponse,
   ListAiConnectionsResponse,
 } from "@/lib/api/generated/models/models.zod";
+import { connectionImagesWords } from "@/lib/models/images";
 import { queryClient } from "@/query-client";
+import { catalogueView, providerCatalogue } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -102,6 +105,13 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
     "http://127.0.0.1:3010",
   );
   const method = (init?.method ?? "GET").toUpperCase();
+  if (method === "GET" && catalogueView(url) === "offered")
+    return json(
+      200,
+      GetModelCatalogueResponse.parse(
+        providerCatalogue("gateway", { id: "qwen3:32b", label: "qwen3:32b" }),
+      ),
+    );
   if (method === "GET" && url.pathname === `${ORG}/ai-connection`)
     return json(200, GetAiConnectionResponse.parse(ORG_CONNECTION));
   if (method === "GET" && url.pathname === `${ORG}/ai-connections`)
@@ -229,6 +239,8 @@ test("Check again: still broken says so, a failed check says why, and once it wo
   await view.findByText("OpenBot couldn't check just now.");
   await press();
   await view.findByText("Working again. Your next message runs on it.");
+  // Wait for the gateway’s catalogue to report no image model.
+  await view.findByText(connectionImagesWords({ kind: "none" }));
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
   expect(checked).toBe(3);
