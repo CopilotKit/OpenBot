@@ -13,7 +13,12 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chatExtraPlace } from "../src/main-chat/chat-extras";
-import { chatMenuLabel, chatMenuRows } from "../src/main-chat/chat-menu";
+import {
+  barMenuKind,
+  chatMenuLabel,
+  chatMenuRows,
+  peopleRowScreen,
+} from "../src/main-chat/chat-menu";
 import { newSubthreadHref } from "../src/main-chat/new-subthread";
 
 // It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
@@ -149,6 +154,157 @@ test("New subthread opens a blank subthread with the Bot, or the sheet to pick o
     pathname: "/new-conversation",
     params: { subthread: "1" },
   });
+});
+
+/*
+ * EVERY KIND OF CONVERSATION HAS ITS OPTIONS. What main's conversation options did (Pin, Rename, Delete, and in a
+ * group or a shared conversation its people and Leave) is on the bar of every conversation that isn't a Bot's main
+ * chat, whatever kind it is.
+ *
+ * FOUND (1.5 restore, Jan 2027): the bar's menu was drawn only for a main chat or a subthread. A shared conversation
+ * started from New chat, an older chat and an older group had no Leave group, Pin, Rename or Archive on the phone, and
+ * "All subthread options" on such a row opened a sheet without them.
+ */
+const KINDS = {
+  subthread: { botIds: ["b1"], originConversationId: "main-1" },
+  "older chat": { botIds: ["b1"] },
+  "older group": { botIds: ["b1", "b2"] },
+  "shared, from New chat": { botIds: ["b1"], shared: true },
+  "shared subthread": {
+    botIds: ["b1", "b2"],
+    originConversationId: "main-1",
+    shared: true,
+  },
+} as const;
+
+/** A subthread's own rows' input, as the lists the phone holds say it. */
+const own = (owner: boolean, group: boolean) => ({
+  owner,
+  pinned: false,
+  archived: false,
+  botChange: true,
+  botCount: group ? 2 : 1,
+  task: false,
+  botDrives: false,
+  routine: false,
+  archive: true,
+  group,
+});
+
+test("every conversation that isn't a main chat has options with Pin, Rename, Archive, and Leave group or Delete", () => {
+  expect(barMenuKind({ botIds: ["b1"], main: true })).toBe("main");
+  for (const [name, conversation] of Object.entries(KINDS)) {
+    const kind = barMenuKind(conversation);
+    expect({ name, kind }).not.toEqual({ name, kind: "main" });
+    expect(chatMenuLabel(kind)).toBe("Subthread options");
+    const group =
+      conversation.botIds.length > 1 ||
+      ("shared" in conversation && conversation.shared === true);
+    for (const owner of [true, false]) {
+      const rows = ids(
+        chatMenuRows({
+          kind,
+          botName: "Research",
+          addPeople: true,
+          group,
+          shared: "shared" in conversation,
+          subthread: own(owner, group),
+        }),
+      );
+      expect({ name, owner, pin: rows.includes("pin") }).toEqual({
+        name,
+        owner,
+        pin: true,
+      });
+      expect({ name, owner, archive: rows.includes("archive") }).toEqual({
+        name,
+        owner,
+        archive: true,
+      });
+      // The one who owns it renames and deletes it; anyone else leaves it (the server's own rule).
+      expect({ name, owner, end: rows.at(-1) }).toEqual({
+        name,
+        owner,
+        end: owner ? "remove" : "leave",
+      });
+      expect({ name, owner, rename: rows.includes("rename") }).toEqual({
+        name,
+        owner,
+        rename: owner,
+      });
+      // A group or a shared conversation: its people, never Add people, Move to… or a routine.
+      expect({ name, people: rows.includes("people-in-group") }).toEqual({
+        name,
+        people: group,
+      });
+      if (group) {
+        expect(rows).not.toContain("add-people");
+        expect(rows).not.toContain("move");
+        expect(rows).not.toContain("schedule");
+      } else expect(rows).toContain("add-people");
+    }
+  }
+});
+
+test("only a subthread leads back to its Bot and lists its Participants, and never a shared one's", () => {
+  const rows = (
+    conversation: (typeof KINDS)[keyof typeof KINDS],
+    shared: boolean,
+  ) =>
+    ids(
+      chatMenuRows({
+        kind: barMenuKind(conversation),
+        botName: "Research",
+        addPeople: false,
+        shared,
+      }),
+    );
+  expect(rows(KINDS.subthread, false).slice(0, 2)).toEqual([
+    "back-to-bot",
+    "participants",
+  ]);
+  expect(rows(KINDS["shared subthread"], true)).toContain("back-to-bot");
+  expect(rows(KINDS["shared subthread"], true)).not.toContain("participants");
+  for (const name of [
+    "older chat",
+    "older group",
+    "shared, from New chat",
+  ] as const) {
+    expect(rows(KINDS[name], name.startsWith("shared"))).not.toContain(
+      "back-to-bot",
+    );
+    expect(rows(KINDS[name], name.startsWith("shared"))).not.toContain(
+      "participants",
+    );
+  }
+});
+
+test("People in this group opens a shared conversation's people, and a plain group's details", () => {
+  expect(peopleRowScreen(true)).toBe("/conversation-people");
+  expect(peopleRowScreen(false)).toBe("/conversation-info");
+  const app = join(import.meta.dir, "..", "app");
+  expect(statSync(join(app, "conversation-people.tsx")).isFile()).toBe(true);
+  expect(statSync(join(app, "conversation-info.tsx")).isFile()).toBe(true);
+});
+
+test("every screen a conversation opens on draws its bar's options in the new design", () => {
+  // The one-Bot and group screen, and a shared conversation's: each mounts the options for what the main chat's bar
+  // doesn't cover, so no kind is left without them.
+  const root = join(import.meta.dir, "..");
+  for (const file of [
+    "app/conversation.tsx",
+    "src/shared-conversation/shared-conversation.tsx",
+  ]) {
+    const source = readFileSync(join(root, file), "utf8");
+    expect({ file, mounts: /<ConversationMenu\b/.test(source) }).toEqual({
+      file,
+      mounts: true,
+    });
+    expect({
+      file,
+      asked: /drawsConversationMenu\(/.test(source),
+    }).toEqual({ file, asked: true });
+  }
 });
 
 /** Every source file of the phone's, outside what the API generated. */

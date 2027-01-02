@@ -38,7 +38,7 @@ When an interface is useful, draw native A2UI in this conversation with render_u
  *
  * USED WHEN ASKED, NOT BY DEFAULT (12 Dec 2026, decision D-3, Claude's rule). It used to say "Every
  * data analysis goes here", and after D-3 moved research and analysis into the conversation this
- * still sent them to the canvas: on staging candidate 5, PX-53 ("is anything behind on the roadmap?")
+ * still sent them to the canvas: in real use, PX-53 ("is anything behind on the roadmap?")
  * went to a canvas nobody asked for, on GPT and on Claude, where drawing it took about four of the
  * Claude run's seven minutes; Claude.ai answered the same task in the chat in 41 seconds. Claude
  * draws its visuals in the chat and makes an artifact only for content that is "significant and
@@ -119,7 +119,7 @@ export const GENERATIVE_UI_GUIDANCE_DESCRIPTIONS: ReadonlySet<string> = new Set(
  * sender: a run the server started (a turn carried on, a queued turn, a routine) or a chat begun
  * from the phone was sent none, so the Bot was offered `render_ui` with nothing saying when to draw,
  * and the engine's system text, which renders every context entry, changed between a person's run
- * and the server's next one (staging 1.5 build 347: the cache read 31,389 tokens of 156,232). The
+ * and the server's next one (seen in real use: the cache read 31,389 tokens of 156,232). The
  * server writes these from here on every request (`@openbot/toolkit/tool-list-kept`), so every Bot,
  * built-in or connected over AG-UI, is told the same words whoever starts the run.
  */

@@ -26,7 +26,7 @@ import { settleReactWork } from "./settle-react-work";
  * A MINUTE OF AN OPEN PAGE, COUNTED: how many requests it sends, and how many it has in flight at
  * once, against what the server takes from one person at a time.
  *
- * FOUND ON STAGING (builds 332 and 333, 1 Jan 2027): one person was refused ("You're sending more
+ * SEEN IN REAL USE (1 Jan 2027): one person was refused ("You're sending more
  * requests than OpenBot can take at once. Try again in a second.") on their tasks, their requests,
  * their conversations, a Bot's computer and Routines, with two tabs open and then with one. Measured
  * there, one tab opening a conversation had 16 to 18 requests in flight at once: the conversation

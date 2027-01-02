@@ -256,7 +256,7 @@ test("a flag that was never set draws no frame of either design", async () => {
 });
 
 /*
- * FOUND ON STAGING BUILD 305, 1 JAN 2027: a returning person in the new design saw today's skeleton
+ * SEEN IN REAL USE, 1 JAN 2027: a returning person in the new design saw today's skeleton
  * (its strip and Conversations panel) for as long as the checks ran. The skeleton is drawn in the
  * design the person gets, and not knowing it draws neither design's.
  */

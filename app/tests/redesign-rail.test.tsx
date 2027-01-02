@@ -726,7 +726,7 @@ describe.skipIf(!asked)("the Bot rail", () => {
       }, 120_000);
 
     /*
-     * An invitation's link, opened cold in a new tab. FOUND ON STAGING (261): signed in, the page
+     * An invitation's link, opened cold in a new tab. SEEN IN REAL USE: signed in, the page
      * still said "or sign in to see your invitations", as it only ever drew the signed-out answer.
      * Signed in, it offers only what applies to the person signed in, and never a way to sign in.
      */

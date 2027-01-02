@@ -24,6 +24,12 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { MemorySources } from "@/components/memory/sources";
+import {
+  OFFER_TITLE,
+  offerFailure,
+  offerSaid,
+} from "@/components/notifications/notifications-offer-row";
+import { useNotificationsOffer } from "@/components/notifications/use-notifications-offer";
 import { Button } from "@/components/ui/button";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -51,6 +57,7 @@ import { InstructionsFilePage } from "./instructions-files";
 import { BOT_PAGE_TITLES, type BotPageScreen } from "./page-titles";
 import {
   ButtonRow,
+  InfoRow,
   LinkRow,
   type RowChoice,
   SelectRow,
@@ -231,6 +238,7 @@ function PageContent({
         <>
           <NotifyLevel bot={bot} />
           <p className="bot-settings-copy">Badges always show in OpenBot.</p>
+          <BrowserNotificationsOffer />
           <After>
             <LinkRow
               icon={IconBell}
@@ -334,6 +342,41 @@ function NotifyLevel({ bot }: { bot: AgentProfile }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Browser notifications, until they are on: today's Bot page offers them beside its Notifications
+ * level, and the design leaves the offer out, so it stays, drawn as the panel's row. Turn on is the
+ * same one press as the offer in a conversation and Settings' switch (`useNotificationsOffer`), so a
+ * yes anywhere takes it away here. On an iPhone or iPad, the sentence that says what to do first
+ * instead of a button that can't work yet; nothing where they are on, blocked or can't show.
+ */
+function BrowserNotificationsOffer() {
+  const { offer, turnOn, pending, error } = useNotificationsOffer();
+  if (offer === null) return null;
+  const failed = offerFailure(error);
+  return (
+    <div className="bot-settings-group" data-notifications-offer="">
+      <InfoRow icon={IconBell} sub={offerSaid(offer)} title={OFFER_TITLE}>
+        {offer === "button" ? (
+          <Button
+            className="bot-settings-act"
+            disabled={pending}
+            onClick={() => turnOn()}
+            size="sm"
+            variant="outline"
+          >
+            Turn on
+          </Button>
+        ) : null}
+      </InfoRow>
+      {failed ? (
+        <p className="bot-settings-refused" role="alert">
+          {failureSaid(failed)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

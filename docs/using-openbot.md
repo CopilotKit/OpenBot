@@ -311,6 +311,9 @@ work your Bots are driving, open **Filter subthreads** and choose **Bots are dri
 down to see older work. When using the keyboard, press **Load older subthreads** at the end of
 the list to continue from the first new row.
 
+- The list holds every conversation you have besides your chats with your Bots: the subthreads,
+  the work your Bots handed out, older conversations from before chats with a Bot, and the chats
+  you imported from ChatGPT, Claude or Grok. Home lists them all; a Bot's list holds its own.
 - Pinned subthreads stay at the top of the list. Drag a pin to change its place among your pins.
 - **Archive** takes a subthread out of the list without deleting it. **Undo** brings it straight
   back. Find it later in Search, under **Archived**, and unarchive it there. A routine that posts to
@@ -348,8 +351,9 @@ the list to continue from the first new row.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
-  **Subthread options**: **Back to** its Bot, **People in this group**, **Pin**, **Bot settings**,
-  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete subthread**,
+  **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
+  Bots you can use when that one isn't yours), **People in this group**, **Pin**, **Bot settings**,
+  **Global settings** and **Archive**. If you own it you also get **Rename** and **Delete group**,
   which takes it off your list only, as Delete does. If someone else owns it you get **Leave group**
   instead, which asks first, as Leave conversation does. It works the same on a phone.
 
@@ -458,8 +462,11 @@ At the top are the Bot's orb, its name and what it does. Under them:
   artifact you can open, in the panel: **Pinned**, then **Other artifacts**. Each says its kind and
   who can open it.
 - **Notifications** sets how much of the Bot's work reaches you: everything, only when it needs
-  you, or nothing but badges. Under it are where updates go for every Bot, and the places outside
-  OpenBot where you can continue a conversation with the Bot.
+  you, or nothing but badges. While this browser's notifications are off, **Browser notifications**
+  comes next, with **Turn on**: the same as turning them on in a conversation or in Settings, so
+  you hear when a Bot needs you (on an iPhone or iPad, it says what to do first). Under it are where
+  updates go for every Bot, and the places outside OpenBot where you can continue a conversation
+  with the Bot.
 - **Approvals** has your rules for this Bot, **Approval mode** for every Bot, and **Connector
   actions**, which opens Plugins.
 - **Hide from my list** takes the Bot off your list of Bots, and **Show in my list** brings it back.
@@ -863,7 +870,10 @@ latest message**) above the message box to return to the newest reply.
   says the Bot **is driving**, and there's no **Take over** or **Stop**: the message box is yours.
   The subthread ends the same way however the work ended: the Bot's last line (for example
   "Stopped, as you asked"), then a line with the Bot and where the work stands: **Done**,
-  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. Where
+  **Stopped** or **Couldn't finish**, in the subthread, after a reload and on a phone alike. When
+  you write in the subthread again, or the work carries on (you hand it back, answer what it asked,
+  or use **Try again**), that line about where the work stood goes, and the subthread shows the new
+  work as it goes. The Bot's last line stays where it was said, above what came after it. Where
   the work stands also shows on its line in your chat. A step your **Stop** cut off says
   **Stopped**, and so does a question or a request for you that it cut off, which then has nothing
   to answer; a step cut off for any other reason, that nothing carries on, says **interrupted**.
@@ -992,6 +1002,13 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   subthread you started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit
   routine** when one posts there), **Bot settings**, **Global settings**, **Archive** and **Delete
   subthread**. **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- Every other conversation in your list has **Subthread options** too: an older conversation from
+  before chats with a Bot, and one you imported from ChatGPT, Claude or Grok. They have the same
+  rows, without **Back to** and **Participants**, since they didn't start from your chat with a
+  Bot. **All subthread options** on any row of the list opens the conversation with its options
+  open. If a conversation's Bot was deleted or is no longer shared with you, its options keep
+  **Pin**, **Rename**, **Move to…**, **Archive** and **Delete subthread**, and leave out what
+  would open that Bot.
 - **Participants** opens the Bots in the subthread beside it. In a subthread you're driving, each
   Bot's row says **Mention in this subthread**: press it and the Bot is put in your message box, to
   write to it. **Mention a Bot** at the bottom opens the box's @ list, to bring in another of your
@@ -1014,8 +1031,8 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   group conversation's bar does the same: its **Keep private** or **Share again**, then its **Files
   and links**, move into its Subthread options. Who it reaches (**Private**, or **Shared with people
   who use** its Bot) stays, as its icon alone.
-  The chat's name keeps room to be read. Widen the window or close the side panel and they come back
-  to the bar.
+  The chat's name keeps room to be read on one line, on a phone too. Widen the window or close the
+  side panel and they come back to the bar.
 
 ### Call a Bot from the top of a chat
 
@@ -1128,9 +1145,14 @@ message, and a message in a group or a shared conversation. OpenBot Mobile says 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it, wherever you sent the message. When nothing answered, every screen says
-  "Couldn't reach OpenBot, so your message wasn't sent." When OpenBot is busy, it says so calmly and
-  when to try again.
+  reason, the notice says it, wherever you sent the message. When OpenBot itself failed, it says "Your
+  message wasn't sent. Try again." When nothing answered, every screen says "Couldn't reach OpenBot,
+  so your message wasn't sent." and then what to do: in a browser or OpenBot Mobile, check your
+  connection and try again; in OpenBot Desktop, try again, or quit and reopen OpenBot. When OpenBot
+  is busy, it says so calmly and when to try again.
+- An answer to a Bot's request or question (approve or deny, a choice, a file, a reply) that didn't
+  send says so under it: OpenBot's reason when it gave one, otherwise "Your answer wasn't sent. Try
+  again."
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -1613,6 +1635,16 @@ Every Bot, the ones you connect included, picks one of three ways to answer:
 
 Every drawn answer has a **Make this an artifact** button under it. Press it to keep that answer as
 an artifact you can edit and share.
+
+### What a Bot read from your apps
+
+When a Bot reads your apps, the conversation shows what it read as a card of its own, whichever Bot
+asked and whichever model it runs on: a calendar's events by day and time, emails, chat messages,
+files and folders, pages, tasks and issues, or contacts. The card sits above the Bot's answer,
+under the app's name and logo, and each row opens the item in its app. A card made from a change
+(an event the Bot added, say) is marked **Updated**. The Bot's own words then give you the takeaway,
+without listing the same things again. The card is there again when you come back to the
+conversation. In Slack and Teams, where no card is shown, the Bot answers in words.
 
 ### Turn drawings off
 
@@ -2334,8 +2366,17 @@ Choose **Light**, **Dark** or **System** under **Appearance** in **General**. **
 your device. In the new design, the Bot rail and the subthread list have their own controls.
 See [Your Bots and their subthreads](#your-bots-and-their-subthreads-the-new-design).
 
-In the earlier design, **Skin** changes the layout and **Conversation list** chooses between
-**Compact** and **Detailed**. Your saved choices are kept.
+Under Appearance, still in General's Preferences:
+
+- **Skin** changes how OpenBot looks for you, on every device you sign in from: OpenBot's own look,
+  OpenDuet, OpenDots or OpenFuse. Every skin keeps everything OpenBot does.
+- **Conversation list** chooses **Compact** or **Detailed** for this browser. Compact lists each
+  subthread on one line. Detailed adds each subthread's Bot under its title wherever the list shows
+  every Bot's subthreads together, as Home does. On a phone, Home always shows both lines.
+- **Message list emphasis**, shown with Detailed, chooses which of the two lines stands out: the
+  **Conversation title** or the **Bot name**. It's kept on your account.
+
+You can also ask any Bot to change your skin or the emphasis for you.
 
 **Account access**, under General's Preferences, holds your **Vault** (with how many logins it
 keeps), **Sessions** (where you're signed in) and **API keys**.
@@ -3735,13 +3776,19 @@ without sending, nothing is left behind. From the **Subthreads** tab, pick the B
   from there. It can't move while a Bot is still answering; it says so, and you try again when it's done.
 - **Schedule a routine**, which opens a new routine for the subthread's Bot that reports in this subthread; where one
   already does, **Edit routine** opens it.
-- **Archive**, below a line, and then **Delete subthread** if you started it, or **Leave group** if someone else did.
-  Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
+- **Archive**, below a line, and then **Delete subthread** if you started it (**Delete group** in a group or a shared
+  conversation), or **Leave group** if someone else did. Both are in red and ask first. Deleting takes it and its messages off your phone at once, and can't be undone; if
   other people are in it, only you leave, and they keep it. The Bot stays.
 
 Hold a row in **Subthreads** for the same **Rename** and **Delete** on a subthread you started; **All subthread
 options** opens the subthread with its whole menu over it. In a group, **People in this group** on that menu opens
-the group's details: its Bots, and starting a shared conversation with them.
+the group's details: its Bots, and starting a shared conversation with them. In a shared conversation it opens its
+people, where you add someone, take someone out, make someone else the owner, or leave.
+
+Every other conversation has the same **...** at the end of its bar: a shared conversation, a group, an older chat
+and a task's own conversation, with **Pin**, **Rename**, **Archive** and **Delete** or **Leave group** as above. A
+shared conversation or a group has **People in this group** in place of **Add people**, and no **Move to…** or
+**Schedule a routine**. Only a subthread has **Back to** the Bot and **Participants**.
 
 ## Suspend a member, or sign them out of their devices
 

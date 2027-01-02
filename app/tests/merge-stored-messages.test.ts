@@ -260,7 +260,7 @@ describe("mergeStoredMessages", () => {
   });
 
   /*
-   * FOUND ON STAGING (1.5, candidate 237): no day label over any message. The screen's copy of each
+   * SEEN IN REAL USE: no day label over any message. The screen's copy of each
    * message came from the join's snapshot, with no time, and won over the store's timed copy.
    */
   test("the store's time for a message is kept on the screen's copy of it, whoever's words are kept", () => {

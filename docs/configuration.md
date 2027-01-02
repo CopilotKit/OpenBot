@@ -1506,9 +1506,12 @@ Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them
-(an admin's allowed models apply). A model that isn't connected starts nothing, and the Bot is told
-which ones are. A Bot at its own address given a model runs that subagent on OpenBot's own runner,
-as that Bot, since the model at its address isn't OpenBot's to choose. Nothing here needs setting.
+(an admin's allowed models apply). A job a Bot's main chat or subthread hands out can be given one the
+same way, and its conversation then runs on that model, as if the person had picked it there. The list
+is read as each one starts, so a connection added or removed while a conversation goes counts at
+once. A model that isn't connected starts nothing, and the Bot is told which ones are. A Bot at its
+own address given a model runs that subagent on OpenBot's own runner, as that Bot, since the model at
+its address isn't OpenBot's to choose. Nothing here needs setting.
 
 ## Slack and Microsoft Teams (OpenTag pairing)
 

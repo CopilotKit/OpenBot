@@ -112,7 +112,7 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  * HOW BIG THE CONVERSATION WAS, AS ONE READING OF IT BY THE MODEL: the count the host's room keeps a
  * thread by, never what the call was billed.
  *
- * FOUND ON STAGING (candidate-20261213-123, Claude plan): a call on which Anthropic's tool search ran
+ * SEEN IN REAL USE (Claude plan): a call on which Anthropic's tool search ran
  * was sampled once per search, and its usage summed the samplings ("The top-level `input_tokens` ...
  * reflect the sum of all non-compaction iterations", platform.claude.com/docs/en/build-with-claude/
  * compaction-threshold, read 12 Dec 2026): calls of about 100,000 tokens were counted at 250,000 to

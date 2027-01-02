@@ -36,9 +36,37 @@ export type LiveCard = {
 
 const cards = new Map<string, LiveCard>();
 const listeners = new Set<() => void>();
+let version = 0;
 const changed = () => {
+  version += 1;
   for (const listener of listeners) listener();
 };
+
+/** Whether a card waits under this key now, answerable. */
+export function isCardLive(key: string | null | undefined): boolean {
+  return key ? cards.has(key) : false;
+}
+
+/**
+ * Whether any card drawn on this screen can take an answer now. Cards asked in one step are answered
+ * one after another, so while one can, the others of its conversation wait their turn.
+ */
+export function useAnyCardLive(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => cards.size > 0,
+    () => false,
+  );
+}
+
+/** A number that changes whenever a card is offered or withdrawn: a render that reads `isCardLive` follows it. */
+export function useLiveCardsVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => 0,
+  );
+}
 
 /** Say a card waits, drawn and answerable; the returned function says it no longer does. */
 export function offerCard(toolCallId: string, card: LiveCard): () => void {

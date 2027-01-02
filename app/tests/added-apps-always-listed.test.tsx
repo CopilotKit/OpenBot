@@ -516,7 +516,7 @@ test("in the new design Add connector lists the directory as rows, chosen from i
     const menu = view.getByRole("combobox", { name: "Browse connectors" });
     expect(menu.textContent).toBe("Suggested");
     /*
-     * FOUND ON STAGING (1.5, E2E 324): the design's filter menu is its words and a plain down chevron,
+     * SEEN IN REAL USE: the design's filter menu is its words and a plain down chevron,
      * where this one drew shadcn's up-and-down chevron in a box. The chevron is the compact filter
      * Select's own, so search's Bot filter has it too.
      */

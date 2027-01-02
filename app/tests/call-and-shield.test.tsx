@@ -254,8 +254,12 @@ for (const available of [true, false, undefined])
           null,
       ).toBe(available === true),
     );
-    // The mode the Bots work in is always there; Skip approvals is a choice only where it can be on.
-    expect(choices).toHaveLength(available === true ? 2 : 1);
+    // The mode the Bots work in and Skip approvals are always there; Skip approvals can be chosen
+    // only where it can be on (approvals-menu.test.tsx).
+    expect(choices).toHaveLength(2);
+    expect(choices[1]?.getAttribute("aria-disabled") === "true").toBe(
+      available !== true,
+    );
     expect(
       within(menu).getByRole("menuitem", { name: "Change your approval mode" }),
     ).toBeDefined();

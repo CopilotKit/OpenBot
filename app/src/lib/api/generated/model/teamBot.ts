@@ -10,6 +10,7 @@ export interface TeamBot {
   botId: string;
   name: string;
   title: string;
+  /** What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says. */
   roleDescription: string;
   /** Whether the caller published it. */
   mine: boolean;

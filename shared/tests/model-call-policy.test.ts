@@ -315,7 +315,7 @@ describe("what every route says, once its extends are merged", () => {
   });
 
   /*
-   * A STEP WITH TOOLS OFF KEEPS THE TOOL LIST. Candidate 2 on staging (12 Dec 2026): every last
+   * A STEP WITH TOOLS OFF KEEPS THE TOOL LIST. Seen in real use (12 Dec 2026): every last
    * step with tools off dropped the tool list, 15% of all uncached input and 131 of the 167
    * follow-on calls that read nothing from cache. OpenAI turns tools off with tool_choice "none";
    * Anthropic's cache breaks on a tool or tool_choice change, so both stay and a call is refused;

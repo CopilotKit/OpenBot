@@ -53,13 +53,20 @@ import {
 } from "@/lib/main-chat/unread-divider";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
+  endedAt,
+  endingPlaces,
   jobAtWork,
   jobEnded,
   jobEndedLabel,
+  jobEndings,
+  jobEndStands,
   jobHeld,
   jobKeepsItsBotDriving,
-  jobUnderWay,
+  notedOnArrival,
+  type SaidLine,
+  type SeenOnArrival,
   stoppedByYou,
+  subthreadJob,
   taskListQueryOptions,
 } from "@/lib/tasks/queries";
 import { DriverBar } from "./driver-bar";
@@ -229,16 +236,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
   const jobs = useQuery({
     ...taskListQueryOptions(),
     enabled: place?.kind === "subthread",
-    select: (tasks) => {
-      const here = tasks.filter((task) => task.channelId === input.channel.id);
-      const live = here.find(jobUnderWay) ?? null;
-      const latest = here.reduce<(typeof here)[number] | null>(
-        (last, task) =>
-          last === null || task.updatedAt > last.updatedAt ? task : last,
-        null,
-      );
-      return { live, latest: live ?? latest };
-    },
+    select: (tasks) =>
+      subthreadJob(tasks.filter((task) => task.channelId === input.channel.id)),
   }).data;
   const job = jobs?.live ?? null;
   const latestJob = jobs?.latest ?? null;
@@ -258,9 +257,67 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
         : null,
     [heldNow, heldKey],
   );
-  // How the subthread's job ended, by the one rule (`jobEnded`); nothing while it is under way.
-  const ended = jobEnded(latestJob);
-  const endedLabel = jobEndedLabel(latestJob);
+  /*
+   * How the subthread's job ended, by the one rule (`jobEnded`), while that end is where the
+   * conversation stands (`jobEndStands`): once the person writes there again, or the job carries on,
+   * the strip goes and the live state shows. Each line it ended on stays in the history, in its
+   * place (`endingPlaces`). Read from the job's state and the newest messages, live and after a
+   * reload; what was already on screen when each end arrived (`notedOnArrival`) places what has no
+   * time yet.
+   */
+  const said = useMemo<SaidLine[]>(
+    () =>
+      input.messages
+        .filter(
+          (message) => message.role === "user" || message.role === "assistant",
+        )
+        .map((message) => {
+          const at: unknown = (message as { createdAt?: unknown }).createdAt;
+          return {
+            id: message.id,
+            person: message.role === "user",
+            ...(typeof at === "string" && Number.isFinite(Date.parse(at))
+              ? { at }
+              : {}),
+          };
+        }),
+    [input.messages],
+  );
+  const endings = jobEndings(latestJob);
+  const arrivals = useRef<{ channel: string; held: SeenOnArrival }>({
+    channel: input.channel.id,
+    held: new Map(),
+  });
+  if (arrivals.current.channel !== input.channel.id)
+    arrivals.current = { channel: input.channel.id, held: new Map() };
+  const moment = endedAt(latestJob);
+  arrivals.current.held = notedOnArrival(
+    arrivals.current.held,
+    [...endings.map((ending) => ending.at), ...(moment ? [moment] : [])],
+    said,
+  );
+  const ended = jobEndStands(latestJob, said, arrivals.current.held)
+    ? jobEnded(latestJob)
+    : null;
+  const endedLabel = ended ? jobEndedLabel(latestJob) : null;
+  const endingsPlaced = endingPlaces(endings, said, arrivals.current.held).map(
+    (before, at) => ({
+      text: endings[at]?.text ?? "",
+      at: endings[at]?.at ?? "",
+      before:
+        before === null
+          ? null
+          : {
+              id: before,
+              rows:
+                (
+                  input.messages.find((message) => message.id === before) as
+                    | { toolCalls?: readonly { id: string }[] }
+                    | undefined
+                )?.toolCalls?.map((call) => call.id) ?? [],
+            },
+    }),
+  );
   const queryClient = useQueryClient();
   const stopJob = useMutation(stopTaskMutationOptions(queryClient));
   const [handingBack, setHandingBack] = useState(false);
@@ -462,12 +519,12 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     ...(chat.driver === "bot" && jobAtWork(latestJob ?? undefined)
       ? { jobCarriesOn: true }
       : {}),
-    ...(ended && endedLabel && latestJob
+    ...(latestJob && ((ended && endedLabel) || endingsPlaced.length > 0)
       ? {
           jobEnded: {
             end: ended,
             label: endedLabel,
-            ending: latestJob.ending ?? null,
+            endings: endingsPlaced,
             botId: latestJob.agentId,
           },
         }
