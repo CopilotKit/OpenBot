@@ -19,6 +19,7 @@ import {
   withoutPictureNames,
 } from "@/components/approvals/approval-pictures";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import {
   IconDots,
   IconHandStop,
@@ -524,12 +525,25 @@ export function AnswerDialog({
               <span>asked {relativeTime(question.createdAt)}</span>
             </MetaLine>
           </div>
-          <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
-            {question.question}
+          {/* The question and its reason are what the Bot wrote, drawn as the chat draws its reply: a
+              list stays a list. The question still heads and names the box for a screen reader; a
+              heading by role, so the list and paragraphs it may hold sit in it as HTML allows. */}
+          <DialogTitle
+            className="text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]"
+            render={<div aria-level={2} role="heading" />}
+          >
+            <GalleryMarkdown className="card-words">
+              {question.question}
+            </GalleryMarkdown>
           </DialogTitle>
           {question.why ? (
-            <DialogDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {question.why}
+            <DialogDescription
+              className="[overflow-wrap:anywhere]"
+              render={<div />}
+            >
+              <GalleryMarkdown className="card-words">
+                {question.why}
+              </GalleryMarkdown>
             </DialogDescription>
           ) : (
             <DialogDescription className="sr-only">
