@@ -232,18 +232,17 @@ const dock = (page: Page) =>
 /** The card's words, as drawn: its list items and its bold, by role and element. */
 async function drawnIn(page: Page, scope: "dock" | "chat") {
   return page.evaluate((where) => {
-    const inDock = (element: Element) => !!element.closest(".request-dock");
+    // The dock, or the Bot's reply in the conversation (set by typeset), never the page's navigation.
     const mine = (element: Element) =>
-      where === "dock" ? inDock(element) : !inDock(element);
+      where === "dock"
+        ? !!element.closest(".request-dock")
+        : !!element.closest(".typeset-reply") &&
+          !element.closest(".request-dock");
     const text = (element: Element) =>
       (element.textContent ?? "").replace(/\s+/g, " ").trim();
     return {
-      items: [...document.querySelectorAll("li")]
-        .filter(mine)
-        .map(text),
-      bold: [...document.querySelectorAll("strong, b")]
-        .filter(mine)
-        .map(text),
+      items: [...document.querySelectorAll("li")].filter(mine).map(text),
+      bold: [...document.querySelectorAll("strong, b")].filter(mine).map(text),
     };
   }, scope);
 }
@@ -302,7 +301,7 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
           kind: "approval",
           subject: "Send the invite to Sam",
           message:
-            'I\'ll send the invite to Sam.\nThen I\'ll book the room for Friday. <script>window.raw = 1</script><b onclick="window.raw = 2">now</b>',
+            "I'll send the invite to Sam.\nThen I'll book the room for Friday. <script>window.raw = 1</script><b onclick=\"window.raw = 2\">now</b>",
           allowedDecisions: ["allow_once", "deny"],
           source: { kind: "approval", id: "invite" },
         }),

@@ -133,7 +133,9 @@ function AskPerson({
     >
       <div className="space-y-1 text-sm">
         {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
-        <GalleryMarkdown className="card-words">{given?.question}</GalleryMarkdown>
+        <GalleryMarkdown className="card-words">
+          {given?.question}
+        </GalleryMarkdown>
         {/*
          * Why it stopped, which is the half a person is owed. "I need a decision only you can
          * make" and "I could not find the answer" look the same from the outside and are not.

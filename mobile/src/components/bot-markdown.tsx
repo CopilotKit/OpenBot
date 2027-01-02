@@ -120,7 +120,9 @@ function messageStyle(theme: keyof typeof scheme): MarkdownStyle {
 function cardStyle(theme: keyof typeof scheme, tone: "default" | "muted") {
   const reply = messageStyle(theme);
   const color =
-    tone === "muted" ? scheme[theme]["muted-foreground"] : scheme[theme].foreground;
+    tone === "muted"
+      ? scheme[theme]["muted-foreground"]
+      : scheme[theme].foreground;
   const body = {
     color,
     fontFamily: "Inter_400Regular",
