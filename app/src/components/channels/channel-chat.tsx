@@ -83,6 +83,7 @@ import {
 } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useHeldHint } from "@/components/channels/requests/held-hint";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { useRunStatus } from "@/components/channels/run-status";
 import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
@@ -5467,7 +5468,9 @@ export function ChannelChat({
         description: loadFailureText(error, error.message),
       }),
   });
-  const requestDock = useRequestDock({
+  // Every held message reaches the dock through here, and the box says why (`useHeldHint`).
+  const requestDock = useHeldHint(
+    useRequestDock({
     ...dockTakeOver,
     conversationId: channel.id,
     botId: runtimeAgentId,
@@ -5507,7 +5510,9 @@ export function ChannelChat({
       if (taskId) stopWork.mutate(taskId);
       else stopTask();
     },
-  });
+  }),
+    channel.id,
+  );
   const dockReply = requestDock.reply;
   // Redirect on a work item: the box tells that work more, once (lib/tasks/redirect.ts).
   const redirecting = useRedirectScope();
@@ -6505,6 +6510,8 @@ export function ChannelChat({
               queueWhileBusy
               // Except "yes" while a request waits here: held, never sent or queued (`holdsForRequest`).
               holdsForRequest={holdsForRequest}
+              // Why a held "yes" didn't go, in the box, for whoever can't hear the dock say so.
+              composerHint={requestDock.hint}
               // And kept by the conversation, so it outlives a switch to another one and a reload.
               queueKey={conversationQueueKey(channel.id)}
               // Where the server takes one, a queued message also reaches the Bot at its next step.
