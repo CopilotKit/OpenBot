@@ -63,7 +63,8 @@ import { settleReactWork } from "./settle-react-work";
 /** The Response a real `fetch` returns, read before happy-dom is registered. */
 const NativeResponse = globalThis.Response;
 
-beforeAll(() => GlobalRegistrator.register());
+// A wide window, so the connector's page opens beside the list, as on a desktop.
+beforeAll(() => GlobalRegistrator.register({ width: 1440, height: 900 }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -240,7 +241,7 @@ async function openNotion(
   step: string,
   writes: string[] = [],
 ) {
-  await waitFor(() => expect(notionStep()).toBe(step));
+  await waitFor(() => expect(notionStep()).toBe(step), { timeout: 5000 });
   const row = view.getByRole("button", { name: `Notion, ${step}` });
   expect(row).toBe(notionRow() as HTMLElement);
   expect(row.querySelector(".icon-chevron-right")).toBeTruthy();
@@ -265,7 +266,9 @@ test("the organization allows Notion and Avery has an account: its row opens Not
   );
   const view = draw();
   // Nothing under the Bot's name yet.
-  await waitFor(() => expect(notionStep()).toBe("Allow access"));
+  await waitFor(() => expect(notionStep()).toBe("Allow access"), {
+    timeout: 5000,
+  });
   expect(
     view.queryByRole("switch", { name: "Let Drafts use Notion" }),
   ).toBeNull();

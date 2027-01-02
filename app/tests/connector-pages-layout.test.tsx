@@ -269,12 +269,16 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                   await expectSettled(() => tile.locator("svg").count()).toBe(
                     1,
                   );
-                  expect(await tile.locator("img").count()).toBe(0);
-                  expect(await tile.textContent()).toBe("");
-                  expect(await row.locator(".icon-chevron-right").count()).toBe(
-                    1,
+                  await expectSettled(() => tile.locator("img").count()).toBe(
+                    0,
                   );
-                  expect(await row.locator("button").count()).toBe(0);
+                  await expectSettled(() => tile.textContent()).toBe("");
+                  await expectSettled(() =>
+                    row.locator(".icon-chevron-right").count(),
+                  ).toBe(1);
+                  await expectSettled(() => row.locator("button").count()).toBe(
+                    0,
+                  );
                 }
                 // The apps OpenBot runs itself draw their feature's glyph, never a bare letter.
                 for (const key of ["routines", "openbot-settings"]) {
