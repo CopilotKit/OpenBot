@@ -13,7 +13,12 @@
  * screenshots in the dock) never reached it.
  */
 import { expect, test } from "bun:test";
-import { approvalItemOf, actionSummary, approvalDetails, isAppToolAction } from "../../shared/tool-name";
+import {
+  approvalItemOf,
+  actionSummary,
+  approvalDetails,
+  isAppToolAction,
+} from "../../shared/tool-name";
 import { commandOf } from "../../app/src/components/approvals/action-details";
 import { withoutPictureNames } from "../../app/src/components/approvals/approval-pictures";
 import { shareOf } from "../../app/src/components/approvals/share-details";
@@ -115,7 +120,8 @@ const KINDS: Record<string, ApprovalAction> = {
       audience: "Sam Rivera's Bot “Pipeline”",
       recipients: 1,
       contentDigest: "c0de",
-      preview: "Compare EMEA pipeline against Q3 and list the renewals under $5k.",
+      preview:
+        "Compare EMEA pipeline against Q3 and list the renewals under $5k.",
       handOff: "Pipeline comparison",
     },
     target: { kind: "handoff", id: "1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si" },
@@ -163,7 +169,7 @@ const KINDS: Record<string, ApprovalAction> = {
     },
   }),
   // Paying: an app's action that moves money.
-  "paying": action({
+  paying: action({
     toolRef: "composio-stripe/STRIPE_CREATE_PAYMENT_LINK",
     scope: "composio-stripe",
     args: {
@@ -171,13 +177,20 @@ const KINDS: Record<string, ApprovalAction> = {
       quantity: 3,
       customer_email: "billing@acme.example",
     },
-    target: { serverId: "composio-stripe", toolName: "STRIPE_CREATE_PAYMENT_LINK" },
+    target: {
+      serverId: "composio-stripe",
+      toolName: "STRIPE_CREATE_PAYMENT_LINK",
+    },
   }),
   // Sending a screenshot (app/tests/approval-answered-layout.test.tsx): the picture, never a line naming its id.
   "uploading a screenshot": action({
     toolRef: "composio-slack/SLACK_UPLOAD_OR_CREATE_A_FILE_IN_SLACK",
     scope: "composio-slack",
-    args: { channels: "#design", initial_comment: "The new header.", file: SHOT },
+    args: {
+      channels: "#design",
+      initial_comment: "The new header.",
+      file: SHOT,
+    },
     target: {},
     pictures: [
       {
@@ -213,12 +226,21 @@ const KINDS: Record<string, ApprovalAction> = {
             after: "Up to 22 check-ins a day per Bot for each person",
           },
         ],
-        summary: "Daily limit: Up to 22 check-ins a day per Bot for each person",
+        summary:
+          "Daily limit: Up to 22 check-ins a day per Bot for each person",
         affected: {
           count: 14,
           people: [
-            { name: "Priya Raman", email: "priya@northwind.test", effect: "changes" },
-            { name: "Marcus Bell", email: "marcus@northwind.test", effect: "changes" },
+            {
+              name: "Priya Raman",
+              email: "priya@northwind.test",
+              effect: "changes",
+            },
+            {
+              name: "Marcus Bell",
+              email: "marcus@northwind.test",
+              effect: "changes",
+            },
           ],
           summary: "Everyone in OpenBot (14 people)",
         },
@@ -253,7 +275,11 @@ const KINDS: Record<string, ApprovalAction> = {
       change: {
         summary: "Run “Morning pipeline” now, for real",
         changes: [
-          { label: "What it does", before: null, after: "Sums the pipeline by stage" },
+          {
+            label: "What it does",
+            before: null,
+            after: "Sums the pipeline by stage",
+          },
           { label: "Where it posts", before: null, after: "#sales-leads" },
         ],
       },
@@ -272,7 +298,11 @@ function webShows(given: ApprovalAction): string[] {
     words.push(change.summary);
     const values = given.toolRef === "routines/run_routine";
     for (const row of changeRows(change))
-      words.push(row.label, ...(values ? [] : [row.before ?? ""]), row.after ?? "");
+      words.push(
+        row.label,
+        ...(values ? [] : [row.before ?? ""]),
+        row.after ?? "",
+      );
     const affected = change.affected;
     if (typeof affected === "string") words.push(affected);
     else if (affected)
@@ -323,7 +353,8 @@ function phoneShows(given: ApprovalAction): string[] {
   const walk = (value: unknown) => {
     if (typeof value === "string") words.push(value);
     else if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === "object") Object.values(value).forEach(walk);
+    else if (value && typeof value === "object")
+      Object.values(value).forEach(walk);
   };
   walk(approvalCard(given));
   return words;

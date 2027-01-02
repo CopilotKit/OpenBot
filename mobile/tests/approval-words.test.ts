@@ -792,7 +792,9 @@ test("a card that draws the screenshots it sends never lists the Bot's handle fo
   if (card.body.kind !== "action") return;
   expect(card.body.lines.map((line) => line.value)).toEqual(["#ops"]);
   // Its words are kept whole, as the web's card quotes them.
-  expect(card.body.message).toBe(`Two of the status page (${pictures[1]?.id}).`);
+  expect(card.body.message).toBe(
+    `Two of the status page (${pictures[1]?.id}).`,
+  );
   // The screenshots themselves are drawn first.
   expect(card.pictures).toEqual(pictures);
 });

@@ -11795,7 +11795,15 @@ function shareFilesOf(args) {
     return [];
   return value.flatMap((file) => {
     const { id, name, mimeType, sizeBytes } = file ?? {};
-    return typeof id === "string" && id && typeof name === "string" && typeof mimeType === "string" && typeof sizeBytes === "number" ? [{ id, name, mimeType, sizeBytes, said: fileWords({ name, mimeType, sizeBytes }) }] : [];
+    return typeof id === "string" && id && typeof name === "string" && typeof mimeType === "string" && typeof sizeBytes === "number" ? [
+      {
+        id,
+        name,
+        mimeType,
+        sizeBytes,
+        said: fileWords({ name, mimeType, sizeBytes })
+      }
+    ] : [];
   });
 }
 function withoutPictureNames(lines, pictures) {

@@ -60,7 +60,7 @@ function Picture({
   }, [approvalId, picture.id]);
   if (failed)
     return (
-      <View className="flex-row items-center gap-2 rounded-lg bg-muted px-3 py-2">
+      <View className="flex-row items-center gap-2 rounded-lg bg-fill px-3 py-2">
         <Icon icon={IconPhoto} size={16} color="accent-muted" />
         <Text tone="muted" className="flex-1 text-sm leading-5">
           {`Couldn't load ${picture.name}. Try again in a moment.`}

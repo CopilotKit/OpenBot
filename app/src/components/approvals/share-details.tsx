@@ -1,7 +1,4 @@
-import {
-  type ApprovalFile,
-  shareFilesOf,
-} from "@openbot/shared/approval-body";
+import { type ApprovalFile, shareFilesOf } from "@openbot/shared/approval-body";
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { shareWords } from "@openbot/shared/tool-name";
 import { useState } from "react";

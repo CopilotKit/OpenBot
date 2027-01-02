@@ -290,7 +290,15 @@ export function shareFilesOf(args: unknown): ApprovalFile[] {
       typeof name === "string" &&
       typeof mimeType === "string" &&
       typeof sizeBytes === "number"
-      ? [{ id, name, mimeType, sizeBytes, said: fileWords({ name, mimeType, sizeBytes }) }]
+      ? [
+          {
+            id,
+            name,
+            mimeType,
+            sizeBytes,
+            said: fileWords({ name, mimeType, sizeBytes }),
+          },
+        ]
       : [];
   });
 }

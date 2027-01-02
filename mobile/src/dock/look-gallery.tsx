@@ -1,7 +1,8 @@
 /**
  * The dock's hard cases, one gallery part each, for a headless screenshot of the real card: a question written as a
  * list with bold (beside the chat's reply of the same words, and the question card's "why"), a long Keep going? whose
- * words scroll under pinned answers, an approval with a line break, two questions at once, one question in parts
+ * words scroll under pinned answers, an approval with a line break, a share that carries files, an organization
+ * change with its rows and who it reaches, two questions at once, one question in parts
  * (asked a part at a time, one whose first part is its field, and one whose controls need more than a short phone's
  * room), and the dock in place on the message box.
  */
@@ -68,6 +69,104 @@ const BREAK_APPROVAL = {
   id: "look-break",
   message:
     "Direct traffic had the strongest activation rate at 46%.\nReferrals followed at 42% and paid search at 31%.",
+} as unknown as BotRequest;
+
+/** A group reply that carries a file, waiting on its owner's share: the card draws its words and the file. */
+const FILE_SHARE = {
+  ...SAMPLE_APPROVAL,
+  id: "look-share-file",
+  subject: "Reply in Launch planning",
+  message: null,
+  approval: {
+    id: "look-share-file",
+    action: {
+      botId: "gallery-bot",
+      toolRef: "openbot/share_private_information",
+      effect: "share_private",
+      scope: "group:channel_group:members:6f0c",
+      threadId: "gallery-launch",
+      args: {
+        audience: "this group conversation",
+        recipients: 2,
+        contentDigest: "5b1e",
+        preview:
+          "Here's the budget for the launch, split by team. Marketing is the only line over plan.",
+        files: [
+          {
+            id: "6888e790-0e95-409b-8116-90bd3aa0d8b6",
+            name: "group-budget.csv",
+            mimeType: "text/csv",
+            sizeBytes: 96,
+          },
+          {
+            id: "0b5c2f7e-3a61-4c0f-9d7e-1f2a8b4c6d90",
+            name: "launch-plan-q1.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 2_411_724,
+          },
+        ],
+      },
+      target: { kind: "group", id: "channel_group" },
+    },
+  },
+} as unknown as BotRequest;
+
+/** An organization change in the dock: why it asks, the summary, the row before and after, and who it reaches. */
+const SETTINGS_CHANGE = {
+  ...SAMPLE_APPROVAL,
+  id: "look-settings",
+  subject: "Change your organization's settings",
+  message: null,
+  approval: {
+    id: "look-settings",
+    action: {
+      botId: "gallery-bot",
+      toolRef: "openbot-settings/update_organization_settings",
+      effect: "write",
+      scope: "openbot-settings",
+      threadId: "gallery-launch",
+      args: { settings: { proactiveDailyRuns: 22 } },
+      target: {
+        url: "builtin://openbot-settings",
+        change: {
+          before: { proactiveDailyRuns: 81 },
+          after: { proactiveDailyRuns: 22 },
+          changes: [
+            {
+              label: "Daily limit",
+              before: "Up to 81 check-ins a day per Bot for each person",
+              after: "Up to 22 check-ins a day per Bot for each person",
+            },
+          ],
+          summary:
+            "Daily limit: Up to 22 check-ins a day per Bot for each person",
+          affected: {
+            count: 14,
+            people: [
+              {
+                name: "Priya Raman",
+                email: "priya@northwind.test",
+                effect: "changes",
+              },
+              {
+                name: "Marcus Bell",
+                email: "marcus@northwind.test",
+                effect: "changes",
+              },
+            ],
+            summary: "Everyone in OpenBot (14 people)",
+          },
+        },
+      },
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        reason: "Changes to your organization ask you every time.",
+        closed: true,
+      },
+    },
+  },
+  allowedDecisions: ["allow_once", "deny"],
 } as unknown as BotRequest;
 
 const PARTS_QUESTION = {
@@ -227,6 +326,16 @@ export function DockLookGallery({
       <Part only={only} title="Dock look: approval break" redesign>
         <View className="-mx-4">
           <GalleryDock sample="look-break" requests={[BREAK_APPROVAL]} />
+        </View>
+      </Part>
+      <Part only={only} title="Dock look: share with files" redesign>
+        <View className="-mx-4">
+          <GalleryDock sample="look-share-file" requests={[FILE_SHARE]} />
+        </View>
+      </Part>
+      <Part only={only} title="Dock look: settings change" redesign>
+        <View className="-mx-4">
+          <GalleryDock sample="look-settings" requests={[SETTINGS_CHANGE]} />
         </View>
       </Part>
       <Part only={only} title="Dock look: two questions" redesign>

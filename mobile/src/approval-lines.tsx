@@ -47,7 +47,8 @@ export function ShareText({
     );
   return (
     <View className="gap-1">
-      <View className="rounded-lg bg-muted px-3 py-2">
+      {/* The phone's soft fill: `muted` is its grey for words, so a box in it drew dark grey under dark words. */}
+      <View className="rounded-lg bg-fill px-3 py-2">
         <Text
           accessibilityLabel={label}
           className="text-sm leading-5"
@@ -89,10 +90,14 @@ function SharedFiles({ files }: { files: readonly ApprovalFile[] }) {
           key={file.id}
           accessible
           accessibilityLabel={`File it would send: ${file.name}, ${file.said}`}
-          className="flex-row items-center gap-3 rounded-xl border border-border bg-muted/40 p-3"
+          className="flex-row items-center gap-3 rounded-xl border border-border bg-surface p-3"
         >
-          <View className="size-10 items-center justify-center rounded-lg border border-border bg-background">
-            <Icon icon={fileMark(file.mimeType)} size={20} color="accent-muted" />
+          <View className="size-10 items-center justify-center rounded-lg bg-fill">
+            <Icon
+              icon={fileMark(file.mimeType)}
+              size={20}
+              color="accent-muted"
+            />
           </View>
           <View className="min-w-0 flex-1">
             <Text numberOfLines={1} className="font-medium text-sm leading-5">
@@ -112,7 +117,8 @@ function SharedFiles({ files }: { files: readonly ApprovalFile[] }) {
 function fileMark(mimeType: string) {
   const type = mimeType.toLowerCase();
   if (type.startsWith("image/")) return IconPhoto;
-  if (type.startsWith("text/") || type === "application/json") return IconFileText;
+  if (type.startsWith("text/") || type === "application/json")
+    return IconFileText;
   return IconFile;
 }
 
@@ -168,11 +174,17 @@ export function ApprovalLines({
     <View className="gap-2">
       <ApprovalPictures approvalId={approvalId} pictures={card.pictures} />
       {body.kind === "change" ? (
-        <ChangeRows change={body.change} rows={body.rows} values={body.values} />
+        <ChangeRows
+          change={body.change}
+          rows={body.rows}
+          values={body.values}
+        />
       ) : body.kind === "share" ? (
         <>
           <DetailRows lines={body.item} />
-          {body.text ? <ShareText text={body.text} forBot={body.forBot} /> : null}
+          {body.text ? (
+            <ShareText text={body.text} forBot={body.forBot} />
+          ) : null}
           <SharedFiles files={body.files} />
         </>
       ) : body.kind === "command" ? (
