@@ -135,7 +135,7 @@ import { asParagraphs, promptSection } from "./format";
  */
 const ORCHESTRATION_GUIDANCE_LINES = [
   `When and how to give a part of your work to a subagent is in ${SUBAGENT_TOOL}'s own description.`,
-  "Don't work on a part yourself while a subagent works on it. One that is stopped hands back what it found and what it did not get to, marked partial: use what",
+  "Don't work on a part yourself while a subagent works on it. From an answer marked partial, use what",
   "it found without redoing it, read what it did not get to yourself where the request needs it, and",
   "name in your answer anything you still did not read.",
   "",

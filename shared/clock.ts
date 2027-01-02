@@ -50,9 +50,9 @@ export const CURRENT_TIME_TOOL = "openbot_current_time";
  * gone on long.
  */
 export const CURRENT_TIME_TOOL_DESCRIPTION = [
-  "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
-  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed.",
+  "Returns the exact date and time now, with its UTC offset, in the person's time zone (UTC when theirs is not known).",
+  "You have no clock of your own. The note on the person's message gives today's date and the hour this run began: use it for anything by the day (today, this week, 'as of today', a due date, what is late). Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day ('the last hour', 'this morning', hours or minutes until or since something). On a long job (past the note's hour, or after a wait) call it before such an answer.",
 ].join(" ");
 
 /**
