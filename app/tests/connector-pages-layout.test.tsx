@@ -261,15 +261,21 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                       .locator(`[data-add-connector="${key}"] [data-next-step]`)
                       .textContent(),
                   ).toBe(step);
-                // A service whose mark ships in the app shows it, though the server sent no logo.
-                for (const key of ["composio-gmail", "linear"])
-                  await expectSettled(() =>
-                    page
-                      .locator(
-                        `[data-add-connector="${key}"] [data-connector-tile] img`,
-                      )
-                      .count(),
-                  ).toBe(1);
+                // The design's line glyph for each service it draws, never a vendor's picture or a
+                // bare letter; each row one press with a chevron and nothing to press inside it.
+                for (const key of ["composio-gmail", "linear", "salesforce"]) {
+                  const row = page.locator(`[data-add-connector="${key}"]`);
+                  const tile = row.locator("[data-connector-tile]");
+                  await expectSettled(() => tile.locator("svg").count()).toBe(
+                    1,
+                  );
+                  expect(await tile.locator("img").count()).toBe(0);
+                  expect(await tile.textContent()).toBe("");
+                  expect(await row.locator(".icon-chevron-right").count()).toBe(
+                    1,
+                  );
+                  expect(await row.locator("button").count()).toBe(0);
+                }
                 // The apps OpenBot runs itself draw their feature's glyph, never a bare letter.
                 for (const key of ["routines", "openbot-settings"]) {
                   const tile = page.locator(
@@ -415,12 +421,24 @@ describe.skipIf(!asked)("A Bot's Plugins page", () => {
         );
 
         // The Plugins page opened again offers it under Add connector, as the design lists one of
-        // yours the Bot doesn't use; Allow access puts it back under Research's name, switched on.
+        // yours the Bot doesn't use; its row opens Notion's page for Research, whose Allow puts it
+        // back, and Back shows it under Research's name, switched on.
         await visit(page, "plugins");
         const offered = page.locator('[data-add-connector="notion"]');
-        await offered
+        await page
+          .getByRole("button", { name: "Notion, Allow access" })
+          .click();
+        await page
+          .getByRole("complementary", { name: "Notion" })
           .getByRole("button", { name: "Let Research use Notion" })
           .click();
+        await expectSettled(() =>
+          page
+            .getByRole("complementary", { name: "Notion" })
+            .getByRole("button", { name: "Let Research use Notion" })
+            .count(),
+        ).toBe(0);
+        await page.locator("[data-panel-back]").click();
         await expectSettled(() => research().getAttribute("aria-checked")).toBe(
           "true",
         );
