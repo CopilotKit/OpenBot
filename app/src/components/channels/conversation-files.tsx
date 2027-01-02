@@ -509,16 +509,25 @@ function CopyLink({ title, url }: { title: string; url: string }) {
   );
 }
 
+/**
+ * What the button is called in each design, written out whole: the new design's words (`'Show
+ * '+name+' in conversation'`), and today's. The screen guide names it to a person, and its check reads
+ * the words only where they are written whole.
+ */
+const SHOW_IN = {
+  redesign: "Show in conversation",
+  today: "Show in chat",
+} as const;
+
 function ShowInChat({ title, show }: { title: string; show: () => void }) {
-  // The new design's words (`'Show '+name+' in conversation'`).
-  const where = useRedesign() ? "conversation" : "chat";
+  const said = SHOW_IN[useRedesign() ? "redesign" : "today"];
   return (
     <Button
-      aria-label={`Show ${title} in ${where}`}
+      aria-label={said.replace(/^Show /, `Show ${title} `)}
       className="shrink-0 text-muted-foreground hover:text-foreground"
       onClick={show}
       size="icon-sm"
-      title={`Show in ${where}`}
+      title={said}
       variant="ghost"
     >
       <IconMessage />
