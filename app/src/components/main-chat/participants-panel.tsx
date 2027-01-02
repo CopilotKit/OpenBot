@@ -10,9 +10,10 @@ import {
   ROW_TEXT,
 } from "@/components/shared-conversation/people-look";
 import { toast } from "@/components/ui/toast";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import type { AgentProfile } from "@/lib/agents/queries";
 import { mentionLabel } from "@/lib/channels/message-box-words";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import {
   mentionInMessageBox,
   useMessageBoxTakesMentions,
@@ -95,7 +96,8 @@ function ParticipantsPanel({
   close: () => void;
 }) {
   const channel = useQuery(channelQueryOptions(channelId)).data;
-  const mine = useQuery(agentListQueryOptions()).data;
+  // Each Bot named by the one rule: the coordinator's is the checks across Bots, never "Chief of Staff".
+  const mine = useNamedBotList().data;
   const composes = useMessageBoxTakesMentions();
   const takeOver = useTakeOver(channelId);
   const openMainChat = useOpenMainChat();
