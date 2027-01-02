@@ -2026,6 +2026,39 @@ for (const [refusalKind, message, offered] of [
     expect(noticeWays(said)).toEqual(offered);
   });
 
+/*
+ * A SENTENCE THAT ASKS FOR A NEW CONVERSATION HAS NEW CONVERSATION, WHATEVER THE REFUSAL'S KIND.
+ * SEEN IN REAL USE: OpenBot's own Bot's provider refused its first model call, the server said "Start a
+ * new conversation to keep going.", and the notice drew Try again where New conversation belonged.
+ * The way on follows what the sentence asks, not a list of kinds beside it.
+ */
+test("a refusal whose sentence asks for a new conversation offers New conversation, never Try again, live and after a reload", async () => {
+  plans = [
+    {
+      kind: "fails",
+      message:
+        "OpenBot hit an error while sending this conversation to Anthropic. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.",
+      refusalKind: "malformed_request",
+    },
+  ];
+  const offered = { tryAgain: false, newConversation: true };
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await waitFor(() =>
+    expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  expect(noticeWays(stopped)).toEqual(offered);
+
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, "Summarise my inbox");
+  expect(noticeWays(await back.findByTestId("transcript-stopped"))).toEqual(
+    offered,
+  );
+});
+
 test("a turn that did some work and then failed is never run again from the start", async () => {
   plans = [
     {

@@ -66,6 +66,16 @@ export function signInAgainHref(from: string, organization?: string): string {
 const ASKS_FOR_NEW_CONVERSATION = /\bstart a new conversation\b/i;
 
 /**
+ * Whether a notice's sentence asks for a new conversation. Its way on is then New conversation alone,
+ * on every surface that draws the notice: never a Try again in its place, which sends the same
+ * conversation to be turned down again. SEEN IN REAL USE: a conversation opened on a slow link said
+ * "Start a new conversation to keep going." with Try again where New conversation belonged.
+ */
+export function asksForNewConversation(said: string): boolean {
+  return ASKS_FOR_NEW_CONVERSATION.test(said);
+}
+
+/**
  * Add a model key, beside the sentence that says there is none: where the admin already is when
  * they find out. Only for an admin of the organization; a member reads the sentence, which tells
  * them who to ask. Named query client, as everything drawn inside a conversation.
@@ -101,7 +111,7 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
         Connect your AI
       </a>
     );
-  if (ASKS_FOR_NEW_CONVERSATION.test(reason))
+  if (asksForNewConversation(reason))
     return (
       <a
         className={cn(buttonVariants({ size: "sm", variant: "outline" }))}

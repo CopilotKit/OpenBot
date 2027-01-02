@@ -12,6 +12,7 @@ import {
   detailFitsBeside,
 } from "@/components/layout/detail-panel";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Button } from "@/components/ui/button";
@@ -333,6 +334,13 @@ function BotConversation({ agentId, name }: { agentId: string; name: string }) {
             </p>
             {/* A run refused because the organization needs a card is answered here. */}
             <AddCardButton />
+            {/*
+             * And the way on the sentence asks for, as a conversation's notice draws it: New
+             * conversation, Sign in again, Connect your AI, or an admin's Add a model key.
+             */}
+            {isHeld(stopped) ? null : (
+              <AddModelKeyLink reason={stopped.message} />
+            )}
           </div>
         ) : null}
         {/*

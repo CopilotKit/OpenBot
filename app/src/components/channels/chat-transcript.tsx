@@ -63,7 +63,10 @@ import {
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
-import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import {
+  AddModelKeyLink,
+  asksForNewConversation,
+} from "@/components/channels/add-model-key-link";
 import {
   askStoppedByYou,
   CutOffWordContext,
@@ -990,9 +993,15 @@ function Stopped({
       </p>
     </details>
   ) : null;
-  // The turn's own way on, which the card that takes the row's place draws too.
+  /*
+   * The turn's own way on, which the card that takes the row's place draws too. A sentence that asks
+   * for a new conversation has New conversation as its one way on (`asksForNewConversation`), drawn
+   * below: never a Try again or Continue in its place, on any surface that draws this notice.
+   */
   const ways =
-    held || history ? null : resumes ? (
+    held ||
+    history ||
+    asksForNewConversation(reason.message) ? null : resumes ? (
       onStopResume && resumesAt !== undefined ? (
         <Button
           onClick={() => onStopResume(resumesAt)}
