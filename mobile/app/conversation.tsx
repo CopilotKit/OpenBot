@@ -186,8 +186,8 @@ import {
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
 import { savedCards } from "../src/shared-conversation/line-draws";
-import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { MessageFiles } from "../src/shared-conversation/message-files";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
 import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { filesOn } from "../src/shared-conversation/shared-files";
 import { senderSaid } from "../src/shared-copy/conversation-names";
@@ -200,6 +200,7 @@ import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
+import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
@@ -1978,6 +1979,8 @@ const Transcript = memo(function Transcript({
   stopped: { busy: boolean; canSend: boolean; onContinue: () => void };
 }) {
   const runs = useLive(store, everyRun);
+  // Actions' whole names and own titles, so a step says what its approval card says; drawn again once learned.
+  const toolNames = useToolNames();
   // The calls these runs carry, added to those kept: the read steps are named from them too.
   const known = useMemo(() => {
     calls.held = knownCalls(calls.held, runs);
@@ -2042,6 +2045,7 @@ const Transcript = memo(function Transcript({
   const { cancel, cancelling, problem } = browser;
   // A run of steps is said in the words of the calls the socket carried, which can come after its messages; a step
   // still under way, as what the Bot is doing now.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: toolNames says when a step's words change, once learned
   const drawRow = useCallback<ListRenderItem<Item>>(
     (info) => {
       const item = info.item;
@@ -2107,11 +2111,12 @@ const Transcript = memo(function Transcript({
       cancelling,
       problem,
       endedWaits,
+      toolNames,
     ],
   );
   const drawnFrom = useMemo(
-    () => ({ known, endedWaits, cancelling, problem }),
-    [known, endedWaits, cancelling, problem],
+    () => ({ known, endedWaits, cancelling, problem, toolNames }),
+    [known, endedWaits, cancelling, problem, toolNames],
   );
   // The cards' setting changes only when what it says does, so a card is drawn again only when it changes.
   const arrivingNow = useLive(store, arriving, sameSet);

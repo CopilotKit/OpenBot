@@ -126,6 +126,7 @@ import { mentionLabel } from "../shared-copy/mention-words";
 import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
+import { useToolNames } from "../tool-names";
 import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -1131,6 +1132,8 @@ export const BotLine = memo(function BotLine({
   // The tools its turn used, drawn as a conversation of one draws each call (./line-draws.ts).
   const draws = useMemo(() => lineDraws(line, reply), [line, reply]);
   const { steps, components, cards } = draws;
+  // Its steps say an action's own title, as its approval card does: drawn again once the names are learned.
+  useToolNames();
   const outer = useContext(DrawnContext);
   const setting = useMemo<DrawnSetting>(
     () => ({ ...outer, arriving: draws.arriving, answers: draws.answers }),
