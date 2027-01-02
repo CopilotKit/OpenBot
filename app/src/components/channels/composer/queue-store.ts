@@ -149,12 +149,94 @@ export function showingQueue(key: string): () => void {
 }
 
 /**
+ * WHAT LEFT THE QUEUE BECAUSE A STEP OF THE BOT'S READ IT, UNTIL THE CONVERSATION'S MESSAGES HOLD IT.
+ *
+ * A message handed to the Bot mid-turn (lib/channels/mid-turn.ts) leaves the queue once the server
+ * says a step read it: it is in the conversation then, under `mid-turn-<id>`. The run streams it in
+ * as the person's message, when this tab hears the run that read it. FOUND IN REAL USE (1 Jan 2027):
+ * a person sent the same words twice at once in a conversation just started, the Bot read the second
+ * at its next step, and the run this tab heard never carried it. It left the queue and was nowhere on
+ * screen, with nothing said, until the conversation was opened again. So what the Bot read is drawn
+ * as sent from here, by its id, until the conversation's messages hold that id, as Claude Code shows
+ * a message typed while it works in the transcript where it was taken in. Never by its words: the
+ * same words sent twice are two messages.
+ *
+ * WHERE IT WAS READ, NOT AT THE BOTTOM. It is drawn after the message that was last on screen when
+ * it was read (`after`), so what is said after it stays after it. The conversation is read again
+ * for it (`ConversationView`'s `onReadAgain`), which brings its true place. It is kept only while
+ * the view that saw it read is open: a conversation opened again reads it from the conversation,
+ * on the page that holds it, and never draws it at the bottom of another.
+ */
+export type ReadByTheBot = {
+  readonly message: QueuedMessage;
+  /** The message it is drawn after: undefined until a view places it, null at the very start. */
+  readonly after?: string | null;
+};
+
+const NONE_READ: readonly ReadByTheBot[] = [];
+const readByTheBot = new Map<string, readonly ReadByTheBot[]>();
+
+function changedReadByTheBot(key: string, next: readonly ReadByTheBot[]): void {
+  if (next.length === 0) readByTheBot.delete(key);
+  else readByTheBot.set(key, next);
+  for (const listener of [...(listeners.get(key) ?? [])]) listener();
+}
+
+/** These messages a step of the Bot's read: drawn as sent until the conversation's messages hold them. */
+export function keepReadByTheBot(
+  key: string,
+  messages: readonly QueuedMessage[],
+): void {
+  if (messages.length === 0) return;
+  const ids = new Set(messages.map((message) => message.id));
+  const kept = readByTheBotIn(key).filter((read) => !ids.has(read.message.id));
+  changedReadByTheBot(key, [
+    ...kept,
+    ...messages.map((message) => ({ message })),
+  ]);
+}
+
+/** What the Bot read of this conversation's queue that its messages may not hold yet. The same array until it changes. */
+export function readByTheBotIn(key: string): readonly ReadByTheBot[] {
+  return readByTheBot.get(key) ?? NONE_READ;
+}
+
+/** Every one not placed yet is drawn after `after`, the message last on screen as it was read. */
+export function placeReadByTheBot(key: string, after: string | null): void {
+  const kept = readByTheBotIn(key);
+  if (!kept.some((read) => read.after === undefined)) return;
+  changedReadByTheBot(
+    key,
+    kept.map((read) =>
+      read.after === undefined ? { message: read.message, after } : read,
+    ),
+  );
+}
+
+/** The conversation's messages hold these now: they are drawn from there. */
+export function letGoReadByTheBot(key: string, ids: ReadonlySet<string>): void {
+  const kept = readByTheBotIn(key);
+  if (!kept.some((read) => ids.has(read.message.id))) return;
+  changedReadByTheBot(
+    key,
+    kept.filter((read) => !ids.has(read.message.id)),
+  );
+}
+
+/** The view that saw them read is closed: the conversation, read as it opens again, holds them. */
+export function forgetReadByTheBot(key: string): void {
+  if (readByTheBotIn(key).length === 0) return;
+  changedReadByTheBot(key, NONE_READ);
+}
+
+/**
  * Every queue gone, as in a tab just opened. For tests that open the same conversation again and
  * mean a fresh start, since a queue now outlives the view that held it.
  */
 export function forgetQueuedMessages(): void {
-  const keys = [...queues.keys()];
+  const keys = [...new Set([...queues.keys(), ...readByTheBot.keys()])];
   queues.clear();
+  readByTheBot.clear();
   read.clear();
   try {
     for (let index = sessionStore().length - 1; index >= 0; index -= 1) {
