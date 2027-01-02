@@ -223,7 +223,15 @@ export function settingsSidebarItems(
   );
 }
 
-export function SettingsSidebar() {
+/**
+ * The entries this person sees, and how many setup rows wait on them (counted beside Setup). The
+ * sidebar draws them, and General lists them inside the phone app's native shell, which has no
+ * sidebar (`settings-pages.tsx`).
+ */
+export function useSettingsItems(): {
+  items: SettingsSidebarItem[];
+  toFix: number;
+} {
   const user = useQuery(currentUserQueryOptions()).data;
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const canSetUp = mayOpenSetup(user, capabilities);
@@ -250,6 +258,11 @@ export function SettingsSidebar() {
       (!option.organization || hasOrganization) &&
       (!option.tokenUsage || capabilities?.tokenUsage === true),
   );
+  return { items, toFix };
+}
+
+export function SettingsSidebar() {
+  const { items, toFix } = useSettingsItems();
   return (
     <RailSidebar rail={<SectionStrip area="settings" />}>
       <SectionPanel title="Settings">

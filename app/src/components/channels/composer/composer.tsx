@@ -54,6 +54,7 @@ import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
 import { useReadOnly } from "@/lib/licence/read-only";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { onAppleMobile } from "@/lib/web-push/browser";
@@ -2784,7 +2785,8 @@ function MessageBox({
       : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
-    compact ? "size-8 self-end" : "size-7",
+    // The phone app draws Home's at the conversation's 32px, the easier size to hit.
+    compact ? "size-8 self-end" : nativeShell() ? "size-8" : "size-7",
   );
   const primaryAction = canStop ? (
     <Button
@@ -3152,7 +3154,10 @@ function MessageBox({
               {attachmentsEnabled ? (
                 <Button
                   aria-label="Attach a file"
-                  className="size-7 rounded-full p-0"
+                  className={cn(
+                    "rounded-full p-0",
+                    nativeShell() ? "size-8" : "size-7",
+                  )}
                   data-slot="composer-attach"
                   disabled={disabled}
                   onClick={() => fileInputRef.current?.click()}
