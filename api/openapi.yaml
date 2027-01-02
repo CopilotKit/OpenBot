@@ -75426,6 +75426,9 @@ components:
             - 'null'
           format: date-time
           description: On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.
+        jobState:
+          $ref: '#/components/schemas/TaskJobState'
+          description: 'On a task''s entry in Needs you or Being handled, where its job stands, as the task''s own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.'
     TaskListCounts:
       type: object
       description: How many entries the whole list has, whatever the page and the filters.

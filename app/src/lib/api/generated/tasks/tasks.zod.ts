@@ -2612,6 +2612,12 @@ export const ListTaskListEntriesResponse = zod.object({
             .describe(
               "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
             ),
+          jobState: zod
+            .string()
+            .optional()
+            .describe(
+              "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -3053,6 +3059,12 @@ export const KeepTaskOpenResponse = zod
       .nullish()
       .describe(
         "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+      ),
+    jobState: zod
+      .string()
+      .optional()
+      .describe(
+        "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -3856,6 +3868,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
                       ),
+                    jobState: zod
+                      .string()
+                      .optional()
+                      .describe(
+                        "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -4266,6 +4284,12 @@ export const GetMorningBriefResponse = zod
                       .describe(
                         "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
                       ),
+                    jobState: zod
+                      .string()
+                      .optional()
+                      .describe(
+                        "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
+                      ),
                   })
                   .describe("One entry on a person's Tasks list."),
                 zod.null(),
@@ -4663,6 +4687,12 @@ export const RestoreTaskListEntryResponse = zod
       .nullish()
       .describe(
         "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+      ),
+    jobState: zod
+      .string()
+      .optional()
+      .describe(
+        "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
@@ -5087,6 +5117,12 @@ export const ListTaskListHistoryResponse = zod.object({
             .describe(
               "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
             ),
+          jobState: zod
+            .string()
+            .optional()
+            .describe(
+              "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
+            ),
         })
         .describe("One entry on a person's Tasks list."),
     )
@@ -5502,6 +5538,12 @@ export const DismissTaskListEntryResponse = zod
       .nullish()
       .describe(
         "On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.",
+      ),
+    jobState: zod
+      .string()
+      .optional()
+      .describe(
+        "On a task's entry in Needs you or Being handled, where its job stands, as the task's own jobState says it: a job the person took over reads held here, while its state, ask and waitingOn say what they say of any task at work. Absent on every other entry, and from a server that predates it; an app then reads the entry as before.",
       ),
   })
   .describe("One entry on a person's Tasks list.");
