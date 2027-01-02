@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import type { Attachment } from "@copilotkit/react-core/v2";
+import { midTurnMessageId } from "@openbot/shared/mid-turn-message";
 import { equalJitter } from "@openbot/shared/retry-wait";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
@@ -7,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,7 +20,6 @@ import {
   type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
-import { BotMentionable } from "@/components/shared-chat/mention-text";
 import {
   type AgentOption,
   type CommandOption,
@@ -36,9 +37,12 @@ import {
   StillWorkingError,
 } from "@/components/channels/composer/queue";
 import {
+  keepReadByTheBot,
+  letGoReadByTheBot,
   onQueuedInChanged,
   queuedIn,
   queueShown,
+  readByTheBotIn,
   setQueuedIn,
   showingQueue,
 } from "@/components/channels/composer/queue-store";
@@ -48,6 +52,7 @@ import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
@@ -419,6 +424,31 @@ export function ConversationView({
     ),
     () => queuedIn(key),
   );
+  /*
+   * WHAT THE BOT READ OF THE QUEUE IS ON SCREEN AS SENT, under the id the conversation keeps it by
+   * (`mid-turn-<id>`), until the conversation's messages hold that id (`keepReadByTheBot`).
+   */
+  const readHere = useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => onQueuedInChanged(key, changed),
+      [key],
+    ),
+    () => readByTheBotIn(key),
+  );
+  const drawn = useMemo(
+    () => withReadByTheBot(messages, readHere),
+    [messages, readHere],
+  );
+  useEffect(() => {
+    if (readHere.length === 0) return;
+    const held = new Set(messages.map((message) => message.id));
+    const arrived = new Set(
+      readHere
+        .filter((message) => held.has(midTurnMessageId(message.id)))
+        .map((message) => message.id),
+    );
+    if (arrived.size > 0) letGoReadByTheBot(key, arrived);
+  }, [key, messages, readHere]);
 
   /**
    * Files the queue left behind AND the reason it did, forwarded to the composer so it can say so
@@ -1165,7 +1195,7 @@ export function ConversationView({
                 : orbs && intro
                   ? { intro }
                   : {})}
-              messages={messages}
+              messages={drawn}
               onRemoveQueued={removeQueued}
               onSendQueuedNow={disabled ? undefined : sendQueuedNow}
               queued={queued}
@@ -1376,6 +1406,34 @@ export function queueBehindTurn(key: string, text: string): void {
 }
 
 /**
+ * The conversation's messages, and after them every message the Bot read out of the queue that they
+ * don't hold yet, as the person's message under its id in the conversation (`mid-turn-<id>`). Matched
+ * by that id alone: the same words already on screen are another message. The same array when there
+ * is nothing to add.
+ */
+function withReadByTheBot(
+  messages: readonly Message[],
+  read: readonly QueuedMessage[],
+): readonly Message[] {
+  if (read.length === 0) return messages;
+  const held = new Set(messages.map((message) => message.id));
+  const missing = read.filter(
+    (message) => !held.has(midTurnMessageId(message.id)),
+  );
+  if (missing.length === 0) return messages;
+  return [
+    ...messages,
+    ...missing.map(
+      (message): Message => ({
+        id: midTurnMessageId(message.id),
+        role: "user",
+        content: message.text,
+      }),
+    ),
+  ];
+}
+
+/**
  * One change to a conversation's queue: the store written, and whatever it let go of released.
  * `keep` writes the queue where a reload finds it (`queue-store.ts`).
  */
@@ -1384,6 +1442,13 @@ function applyToQueue(
   action: QueueAction,
   keep: boolean,
 ): QueueTransition {
+  // What a step of the Bot's read leaves the queue for the conversation, drawn as sent until the
+  // conversation's messages hold it (`keepReadByTheBot`): never gone from the screen in between.
+  if (action.type === "read")
+    keepReadByTheBot(
+      key,
+      queuedIn(key).filter((message) => action.ids.has(message.id)),
+    );
   const next = reduceQueue(queuedIn(key), action);
   setQueuedIn(key, next.queue, { keep });
   for (const attachment of next.droppedAttachments) {

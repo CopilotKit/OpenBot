@@ -169,12 +169,58 @@ export function showingQueue(key: string): () => void {
 }
 
 /**
+ * WHAT LEFT THE QUEUE BECAUSE A STEP OF THE BOT'S READ IT, UNTIL THE CONVERSATION'S MESSAGES HOLD IT.
+ *
+ * A message handed to the Bot mid-turn (lib/channels/mid-turn.ts) leaves the queue once the server
+ * says a step read it: it is in the conversation then, under `mid-turn-<id>`. The run streams it in
+ * as the person's message, when this tab hears the run that read it. FOUND ON STAGING (1 Jan 2027):
+ * the same words sent twice at once in a conversation just started, the Bot read the second at its
+ * next step, and the run this tab heard never carried it. It left the queue and was nowhere on screen,
+ * with nothing said, until the conversation was opened again. So what the Bot read is drawn as sent
+ * from here, by its id, until the conversation's messages hold that id, as Claude Code shows a
+ * message typed while it works in the transcript where it was taken in. Never by its words: the same
+ * words sent twice are two messages. Kept in memory only: a reload reads the conversation, which
+ * holds it.
+ */
+const readByTheBot = new Map<string, readonly QueuedMessage[]>();
+
+/** These messages a step of the Bot's read: drawn as sent until the conversation's messages hold them. */
+export function keepReadByTheBot(
+  key: string,
+  messages: readonly QueuedMessage[],
+): void {
+  if (messages.length === 0) return;
+  const ids = new Set(messages.map((message) => message.id));
+  const kept = (readByTheBot.get(key) ?? EMPTY).filter(
+    (message) => !ids.has(message.id),
+  );
+  readByTheBot.set(key, [...kept, ...messages]);
+  for (const listener of [...(listeners.get(key) ?? [])]) listener();
+}
+
+/** What the Bot read of this conversation's queue that its messages may not hold yet. The same array until it changes. */
+export function readByTheBotIn(key: string): readonly QueuedMessage[] {
+  return readByTheBot.get(key) ?? EMPTY;
+}
+
+/** The conversation's messages hold these now: they are drawn from there. */
+export function letGoReadByTheBot(key: string, ids: ReadonlySet<string>): void {
+  const kept = readByTheBot.get(key);
+  if (!kept?.some((message) => ids.has(message.id))) return;
+  const left = kept.filter((message) => !ids.has(message.id));
+  if (left.length === 0) readByTheBot.delete(key);
+  else readByTheBot.set(key, left);
+  for (const listener of [...(listeners.get(key) ?? [])]) listener();
+}
+
+/**
  * Every queue gone, as in a tab just opened. For tests that open the same conversation again and
  * mean a fresh start, since a queue now outlives the view that held it.
  */
 export function forgetQueuedMessages(): void {
-  const keys = [...queues.keys()];
+  const keys = [...new Set([...queues.keys(), ...readByTheBot.keys()])];
   queues.clear();
+  readByTheBot.clear();
   read.clear();
   try {
     for (let index = sessionStore().length - 1; index >= 0; index -= 1) {
