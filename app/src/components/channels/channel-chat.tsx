@@ -252,6 +252,7 @@ import {
   askRunEnding,
   askRunGoing,
   askRunLiveness,
+  asksHowLastRunEnded,
   askTimes,
   endedWhole,
   finishedRunId,
@@ -355,7 +356,7 @@ import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
-import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import { answerSurface, useWorkDockValue } from "@/lib/requests/drawn-once";
 import {
   HELD_QUIETLY,
   type HeldFor,
@@ -2160,20 +2161,16 @@ export function ChannelChat({
        * server keeps how the run ended either way, so it is asked here too, and the notice is the same
        * live and after a reload.
        */
-      const endUnheard =
-        joined === "connected" &&
-        lastRun.running() &&
-        ended === null &&
-        keptEnded === null &&
-        saidStopped === null;
-      /*
-       * NOR WHEN THE JOIN FAILED. A connect that fails settles the join as over, the same as one that
-       * replayed the whole thread, and nothing was said of how the last run ended. FOUND ON STAGING
-       * 361, WEBKIT: a reload whose join the browser turned away ("access control checks").
-       */
-      const joinBroke = joined === "connected" && lastRun.broke();
+      // And when the join failed, or brought no run at all: one rule (`asksHowLastRunEnded`).
       if (
-        (joined !== "connected" || endUnheard || joinBroke) &&
+        asksHowLastRunEnded({
+          joined: joined === "connected",
+          broke: lastRun.broke(),
+          running: lastRun.running(),
+          heardRun: lastRun.runId(),
+          saidFromReplay: ended !== null,
+          saidFromKept: keptEnded !== null || saidStopped !== null,
+        }) &&
         current &&
         turnsRef.current === 0
       ) {
@@ -5614,10 +5611,17 @@ export function ChannelChat({
     redirect: channel.active ? redirecting.start : undefined,
   });
   const cardsElsewhere = useContext(PendingCardsElsewhere);
+  /*
+   * OpenBot's own questions and approvals are server records, so the dock lists every one while it is
+   * on: by the one rule (`answerSurface`), it alone answers them, and the transcript's question notice
+   * and approval cards draw no answers of their own.
+   */
+  const ownRequestsInDock =
+    answerSurface({ closed: false, dockInCharge: requestDock.on }) === "dock";
   const inlineQuestion =
-    !requestDock.on && question && questionUsesComposer(question);
+    !ownRequestsInDock && question && questionUsesComposer(question);
   const questionNotice =
-    question && channel.active && !requestDock.on ? (
+    question && channel.active && !ownRequestsInDock ? (
       <QuestionNotice
         key={question.id}
         avatarSeed={botSeed}
@@ -6191,7 +6195,7 @@ export function ChannelChat({
           ) : null}
           {/* With the dock in charge, a waiting approval is answered there: its step keeps its line. */}
           <PendingCardsElsewhere.Provider
-            value={requestDock.on || cardsElsewhere}
+            value={ownRequestsInDock || cardsElsewhere}
           >
             <ConversationView
               mainChat={channel.main === true}
