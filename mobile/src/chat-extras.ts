@@ -15,6 +15,7 @@ import type { AttachFrom, ComposerFile, ComposerModels } from "./components";
 import type { HeldFile, LocalFile } from "./hold-files";
 import { pickFiles } from "./pick-files";
 import { queries } from "./queries";
+import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
 /**
@@ -38,11 +39,7 @@ export function useChatFiles(channelId: string) {
     try {
       picked = await pickFiles(from, files.length);
     } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't open your files. Try again.",
-      );
+      setError(pressSaid(failure, "Couldn't open your files. Try again."));
       return;
     }
     for (const file of picked) {
@@ -75,9 +72,7 @@ export function useChatFiles(channelId: string) {
       } catch (failure) {
         setFiles((now) => now.filter((item) => item.key !== key));
         setError(
-          failure instanceof Error
-            ? failure.message
-            : `Couldn't attach ${file.name}. Try again.`,
+          pressSaid(failure, `Couldn't attach ${file.name}. Try again.`),
         );
       }
     }
@@ -161,7 +156,9 @@ export function useChatModel(
     disabled: !choice.data || save.isPending,
     saving: save.isPending,
     // A save that failed is the conversation's news until the person picks again, opens the picker or sends.
-    error: save.error?.message,
+    error: save.error
+      ? pressSaid(save.error, "Couldn't change the model. Try again.")
+      : undefined,
     // A choice that couldn't be read is the picker's own: it says so there, and opening it reads again.
     readError: choice.data ? undefined : choice.error,
     onOpen: () => {

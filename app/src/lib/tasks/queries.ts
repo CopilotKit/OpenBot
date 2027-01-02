@@ -23,11 +23,16 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import {
+  HISTORY_PAGE,
   HISTORY_READ_CEILING_MS,
   readShare,
   readThreadMessages,
   type StoredThread,
 } from "@/lib/copilot/thread-messages";
+import {
+  deploymentAnswerOnce,
+  deploymentCapabilitiesQueryOptions,
+} from "@/lib/deployment/queries";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
 import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
@@ -330,11 +335,26 @@ export const taskThreadQueryOptions = (
 ) =>
   queryOptions({
     queryKey: [...taskKeys.thread(task.id), task.updatedAt] as const,
-    queryFn: (): Promise<StoredThread> =>
-      readThreadMessages(task.threadId ?? "", task.agentId, {
+    // signal not taken: the read is shared by every result of the task on screen (`threadReads`),
+    // and is let run until it answers, as a conversation's history read is.
+    queryFn: async ({ client }): Promise<StoredThread> => {
+      /*
+       * ONLY THE TASK'S NEWEST MESSAGES, WHERE THE SERVER PAGES: the calls its newest result came
+       * from are there. A long task's whole thread, read for its cards, is what ran OpenBot Cloud out
+       * of memory when subagents' threads were read whole. A server that doesn't page answers the
+       * whole thread, as before.
+       */
+      const capabilities = await deploymentAnswerOnce(
+        client,
+        deploymentCapabilitiesQueryOptions(),
+      );
+      const paged = capabilities?.runHistoryByReference === true;
+      return readThreadMessages(task.threadId ?? "", task.agentId, {
         share: threadReads,
         deadlineMs: HISTORY_READ_CEILING_MS,
-      }),
+        ...(paged ? { pageSize: HISTORY_PAGE } : {}),
+      });
+    },
     enabled: Boolean(task.threadId),
     staleTime: Number.POSITIVE_INFINITY,
     // The cards already drawn stay while the read after a move arrives, so they never blink out.
@@ -487,12 +507,14 @@ export {
   JOB_STATES,
   type JobEnd,
   type JobEnding,
+  type JobStanding,
   jobAtWork,
   jobEnded,
   jobEndings,
   jobEndStands,
   jobHeld,
   jobKeepsItsBotDriving,
+  jobStanding,
   jobStateOf,
   jobUnderWay,
   type KnownJobState,

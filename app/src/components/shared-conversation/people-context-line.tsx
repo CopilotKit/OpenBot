@@ -11,7 +11,7 @@ export function peopleAndBotsSaid(people: number, bots: number): string {
 /**
  * The line at the top of a shared transcript, in the new design: how many people and Bots are in
  * it, everyone added before they signed in counted, as the server counts them toward the 50 a
- * conversation holds. Pressing it opens People in this conversation (`onOpen`: the side panel with
+ * conversation holds. Pressing it opens People in this group (`onOpen`: the side panel with
  * `SharedPeoplePanel` in it). Nothing until the conversation's members are read.
  */
 export function PeopleContextLine({

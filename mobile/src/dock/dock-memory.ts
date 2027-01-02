@@ -26,7 +26,7 @@ export const isReplyDraftKey = (draftKey: string) => draftKey.startsWith(REPLY);
 
 /**
  * What a conversation showed the last time it was open, and when the newest request it had counted then was raised:
- * opening it again, one the chat asked after that comes first (./dock-order.ts), as on the web.
+ * opening it again, one the chat asked after that comes first (../shared-copy/dock-order.ts), as on the web.
  */
 export type Remembered = { id: string; seen: number | null };
 

@@ -399,7 +399,8 @@ test("a read that fails says so, and a save that fails says why", async () => {
   const view = draw();
   await view.findByText("Only my Bots");
   fireEvent.click(choice(view, "Everyone's Bots"));
-  await view.findByText("Your Learning settings could not be saved.");
+  // A server error's own text is never shown: the save says its own sentence.
+  await view.findByText("Couldn't save your Learning settings. Try again.");
 });
 
 test("each of Your skills opens its SKILL.md", async () => {

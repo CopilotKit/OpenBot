@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,14 +27,14 @@ import {
 } from "@/components/manage/added-server-rows";
 import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
+import { EveryBotOffDialog } from "@/components/manage/every-bot-off-dialog";
+import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-dialog";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
 import {
   PagedBots,
   reachWords,
   useRosterGlance,
 } from "@/components/manage/paged-bots";
-import { EveryBotOffDialog } from "@/components/manage/every-bot-off-dialog";
-import { KeepAppToAdminsDialog } from "@/components/manage/keep-app-to-admins-dialog";
 import { TurnAppOffDialog } from "@/components/manage/turn-app-off-dialog";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
 import { AccountModeDialog } from "@/components/plugins/account-mode-dialog";
@@ -155,6 +154,7 @@ import {
   listsToolsOnceConnected,
   toolsListError,
 } from "@/lib/plugins/tools-error";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /**
  * One vendor: what it needs from this deployment, and which Bots hold its tools.
@@ -804,7 +804,7 @@ export function PluginPage({
       onAdded?.();
       return true;
     } catch (thrown) {
-      setError(failureOf(thrown, String(thrown)));
+      setError(failureOf(thrown, "Couldn't add the app. Try again."));
       return false;
     }
   };
@@ -884,7 +884,9 @@ export function PluginPage({
         onProgress: setGranting,
       });
     } catch (thrown) {
-      setError(failureOf(thrown, String(thrown)));
+      setError(
+        failureOf(thrown, "Couldn't give the tools to those Bots. Try again."),
+      );
       return;
     } finally {
       setGranting(null);
