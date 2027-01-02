@@ -1,3 +1,4 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -12,9 +13,10 @@ import {
 } from "@/components/icons";
 import { useSidePanelIfAny } from "@/components/redesign-shell/side-panel/side-panel";
 import { subthreadTitle } from "@/lib/channels/label";
-import { useTitledChannel } from "@/lib/channels/use-titled-channel";
 import type { AgentChannel } from "@/lib/channels/queries";
+import { useTitledChannel } from "@/lib/channels/use-titled-channel";
 import { useMainChats } from "@/lib/deployment/queries";
+import { COORDINATOR_WORDS } from "@/lib/inbox/design-words";
 import { BACK_TYPE, BOT_DETAILS_TYPE, HEADING_TYPE } from "./type";
 import { chatPlaceOf } from "./use-main-chat-view";
 
@@ -35,9 +37,19 @@ export function MainChatHeading({
   bot,
 }: {
   channel: AgentChannel;
-  /** `finish`: the one the Bot saved, so its orb here is the one it has everywhere. */
+  /**
+   * The Bot as `Listed.shown` names it. `finish`: the one the Bot saved, so its orb here is the one
+   * it has everywhere. `checks`: the coordinator's Bot in the new design, headed as the checks across
+   * Bots, whose settings are Checks across Bots and whose subthreads go back to the Inbox.
+   */
   bot:
-    | { id: string; name: string; seed: string | null; finish: string | null }
+    | {
+        id: string;
+        name: string;
+        seed: string | null;
+        finish: string | null;
+        checks?: boolean;
+      }
     | undefined;
 }) {
   const on = useMainChats();
@@ -46,6 +58,7 @@ export function MainChatHeading({
   const titled = useTitledChannel(channel) ?? channel;
   const place = on ? chatPlaceOf(channel) : null;
   if (!place || !bot) return null;
+  if (bot.checks) return <ChecksHeading channel={channel} title={titled} />;
   if (place.kind === "main") {
     const look = `flex h-[34px] max-w-full items-center justify-start gap-[7px] rounded-md px-[7px] hover:bg-muted phone:min-h-11 phone:min-w-11 phone:gap-2 phone:px-[5px] ${BOT_DETAILS_TYPE}`;
     const face = (
@@ -125,6 +138,56 @@ export function MainChatHeading({
         ) : null
       }
       title={subthreadTitle(titled)}
+    />
+  );
+}
+
+/**
+ * A conversation the checks across Bots run, in the new design: no Bot heads it. Its main chat (an
+ * old link to it) is headed "Checks across Bots", going to their settings; a subthread, a finding they
+ * work on, goes Back to the Inbox, where what they found is. Never the Bot's own name or settings.
+ */
+function ChecksHeading({
+  channel,
+  title,
+}: {
+  channel: AgentChannel;
+  title: AgentChannel;
+}) {
+  if (channel.main === true)
+    return (
+      <h1
+        className={HEADING}
+        data-slot="main-chat-heading"
+        id="pageHeading"
+        tabIndex={-1}
+      >
+        <Link
+          className={`flex h-[34px] max-w-full items-center rounded-md px-[7px] hover:bg-muted phone:min-h-11 ${BOT_DETAILS_TYPE}`}
+          to={COORDINATOR_WORDS.openPath}
+        >
+          <span className="min-w-0 truncate">{CHECKS_SAID.from}</span>
+        </Link>
+      </h1>
+    );
+  return (
+    <SubthreadHeading
+      back={
+        <Link
+          aria-label={CHECKS_SAID.back}
+          className={BACK}
+          data-phone-back=""
+          title={CHECKS_SAID.back}
+          to={CHECKS_SAID.backPath}
+        >
+          <IconArrowLeft
+            aria-hidden
+            className="size-4 text-muted-foreground phone:size-5"
+          />
+          <span className="min-w-0 truncate phone:hidden">Inbox</span>
+        </Link>
+      }
+      title={subthreadTitle(title)}
     />
   );
 }

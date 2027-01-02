@@ -1,6 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { IconRobot } from "@/components/icons";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { type CardBot, cardBotOf, listedBot } from "./card-bot";
 import {
   FinishChange,
@@ -43,7 +42,8 @@ export function UpdateMyBotCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const answered = botOf(output);
   const askedFor = typeof args.botId === "string" ? args.botId : undefined;
   const listed = askedFor
