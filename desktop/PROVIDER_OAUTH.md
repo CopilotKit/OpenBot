@@ -1,9 +1,11 @@
 # Model provider OAuth
 
-OpenBot Desktop's xAI and Cloudflare connections can sign in to the provider.
-This is separate from signing in to OpenBot or CopilotKit. An API key remains
-available for xAI; Cloudflare's row is its sign-in alone. Either sign-in leaves
-a refreshable session in a private credential file.
+OpenBot Desktop's xAI, Cloudflare and TrustedRouter connections can sign in to
+the provider. This is separate from signing in to OpenBot or CopilotKit. An API
+key remains available for xAI and TrustedRouter; Cloudflare's row is its sign-in
+alone. xAI's and Cloudflare's sign-ins leave a refreshable session in a private
+credential file; TrustedRouter's mints an inference API key, which is kept like
+a typed endpoint key.
 
 ## Google Gemini
 
@@ -151,6 +153,35 @@ References: [Cloudflare OAuth clients](https://developers.cloudflare.com/fundame
 [OAuth endpoints](https://developers.cloudflare.com/fundamentals/oauth/integrate-with-cloudflare/)
 and [Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unified-billing/).
 
+## TrustedRouter
+
+TrustedRouter sign-in uses loopback OAuth with PKCE S256 (RFC 8252 section 7.3):
+OpenBot binds an ephemeral loopback listener on `127.0.0.1`, opens
+`https://trustedrouter.com/v1/auth` with a random `state` embedded in
+`callback_url` and the S256 `code_challenge`, and waits for the browser redirect.
+The person can sign in or create a TrustedRouter account, fund credits, and
+choose a spend cap on TrustedRouter's consent screen before approving.
+
+Once approved, OpenBot exchanges the single-use authorization code and PKCE
+`code_verifier` at `POST https://trustedrouter.com/v1/auth/keys` (no client
+secret) for an inference-only API key (`sk-tr-v1-…`). Because the minted key is
+long-lived until revoked in TrustedRouter's console and has no refresh token, it
+is not kept in `.openbot/model-oauth.json`; it travels into OpenBot exactly as a
+typed endpoint key does against `https://api.trustedrouter.com/v1`.
+
+Nothing is registered with TrustedRouter and no client ID is carried: the
+flow has no client, only the loopback callback and the PKCE challenge. Because
+the key is sent to OpenBot as any endpoint key is, the row needs nothing from
+the OpenBot that Desktop started and is not held to `desktopSignIns`.
+
+In a debug build only, `OPENBOT_TRUSTEDROUTER_OAUTH_BASE_URL` points the flow at
+another address for testing against a local mock (`https://`, or `http://` on
+loopback only). A released build ignores it: whatever stands at that address
+receives the authorization code and answers the key.
+
+References: [Sign in with TrustedRouter](https://github.com/Lore-Hex/quill-router/blob/main/docs/sign-in-with-trustedrouter.md)
+and [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252).
+
 ## Other build-time settings
 
 `VITE_OPENBOT_SUPPORT_URL` replaces the support link a startup failure offers. Unset, it points at
@@ -193,6 +224,10 @@ not receive access or refresh tokens. The local server refreshes credentials
 before model calls and saves rotated tokens. Agent processes receive a local
 proxy credential instead of the provider's refresh token. Provider revocation
 requires signing in again.
+
+TrustedRouter's sign-in is the exception: it yields an API key, not a session,
+and the key passes through the window once, on its way to OpenBot as the
+endpoint's key. It is never drawn or stored by the window.
 
 Do not commit deployment credential files or include their contents in support
 reports. OAuth validation must include a real model call, refresh and restart,
