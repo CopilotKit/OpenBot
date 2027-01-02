@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { lazyPanelView } from "@/components/redesign-shell/side-panel/lazy-view";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import type { NewRoutineRequest } from "@/components/routines/new-routine-here";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { type PlanTab, setPlanTab } from "@/lib/planning/plan-tab";
 
 // Each view loads when the panel may be opened, not with everything that can open it (lazy-view.ts).
@@ -81,13 +82,15 @@ export type PlanPanelOpeners = {
 /** The plan panel's openers. Inside the new design's frame only, as the side panel is. */
 export function usePlanPanel(): PlanPanelOpeners {
   const panel = useSidePanel();
+  const listed = useListedBot();
   return useMemo(() => {
     const openTab = (bot: PlanBot, tab: PlanTab, from: PlanFrom = {}) => {
       setPlanTab(bot.id, tab);
       const chat = from.chat ?? null;
       panel.open(
         { name: PLAN_PANEL, view: null, chat, bot: bot.id },
-        bot.name,
+        // The panel's title, named by the one rule: never the server's name for the coordinator's Bot.
+        listed.from(bot.id, bot.name),
         <PlanPanel bot={bot} chat={chat} key={bot.id} />,
         { actions: <PlanHeadActions bot={bot} key={bot.id} /> },
       );
@@ -133,5 +136,5 @@ export function usePlanPanel(): PlanPanelOpeners {
         );
       },
     };
-  }, [panel]);
+  }, [panel, listed]);
 }

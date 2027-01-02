@@ -583,7 +583,8 @@ and **Cancel** keeps it.
   your routines with it, and the like) and keeps conversations shared with other people.
   **Delete and reset** deletes them, for you only. Anybody who can use the Bot can reset it.
 - **Delete Bot** is there for whoever may manage the Bot. **Delete** deletes it, for everybody it
-  is shared with, and closes the panel.
+  is shared with, and closes the panel. Its routines, check-ins and goals go with it: none of them
+  runs again, and none is listed any more, on Check-ins or anywhere else.
 
 **Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
 at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
@@ -796,9 +797,20 @@ latest message**) above the message box to return to the newest reply.
   On Home, **New Subthread** asks which Bot first, and the draft opens with that Bot in the box
   while Home stays chosen with its list; the subthread stays in Home's list once you send. A
   subthread you open from Home's list keeps Home chosen too, and one you open from a link opens in
-  its Bot's list. In a subthread, tagging a Bot that isn't there yet says **Add to this subthread**,
-  and Send adds it. A subthread stays where you started it, whoever you add: in the list of the Bot
+  its Bot's list. A subthread stays where you started it, whoever you add: in the list of the Bot
   whose chat you started it from, with **Back** to that chat.
+- **Mention a Bot in a subthread.** In a subthread you're driving (one you started, or one you took
+  over from its Bot), press **@** beside **+** (**Mention a Bot**) and choose another of your Bots, or
+  type **@** and its name. **Subthread options** → **Participants** → **Mention a Bot** opens the same
+  list, and a Bot's own row there (**Mention in this subthread**) puts a Bot already in it in the
+  box. The line at the top of the box says **Add to this subthread** and the
+  Bot's name; a Bot already in the subthread says **Message** and its name. Send adds the Bot, and it
+  answers you in the subthread, which now holds both Bots. Only this subthread is shared with it:
+  your chat with its own Bot stays between the two of you. A Bot you connected yourself joins and
+  answers the same way as one made in OpenBot. If the Bot can't be added (one you can't use, or a
+  subthread that already holds 20 Bots), your message isn't sent: its words stay in the box, and the
+  reason is said under the conversation (see "When your message wasn't sent"). If you type a name two of your Bots share, nobody is added: pick the one you mean
+  from the `@` list.
 - **Working with another Bot.** In your chat with a Bot, tag another Bot with `@` (the list's
   heading reads **Work with another Bot**), as in "Work with @Knowledge to check the pipeline", and
   the top line of the message box says **Work with** that Bot. Send, and you stay in your chat: the
@@ -976,10 +988,18 @@ chat** on its card. This works the same for every Bot, yours or one you connecte
   the conversation, the Bot's **Tasks**,
   **Routines** and **Goals**, **Bot settings**, **Global settings** and **OpenBot home**. Your chat
   with a Bot can't be deleted or moved to another Bot: it is your one chat with it.
-- **Subthread options**, in a subthread: **Back to** the Bot, **Rename** (for a subthread you
-  started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit routine** when one
-  posts there), **Bot settings**, **Global settings**, **Archive** and **Delete subthread**.
-  **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Subthread options**, in a subthread: **Back to** the Bot, **Participants**, **Rename** (for a
+  subthread you started), **Pin** or **Unpin**, **Move to…**, **Schedule a routine** (or **Edit
+  routine** when one posts there), **Bot settings**, **Global settings**, **Archive** and **Delete
+  subthread**. **Archive** says "Subthread archived" with **Undo** for a moment, as the list does.
+- **Participants** opens the Bots in the subthread beside it. In a subthread you're driving, each
+  Bot's row says **Mention in this subthread**: press it and the Bot is put in your message box, to
+  write to it. **Mention a Bot** at the bottom opens the box's @ list, to bring in another of your
+  Bots (see "Mention a Bot in a subthread"): only this subthread is shared with it. In a subthread a
+  Bot is driving, the rows say which Bot is leading it and open each Bot's chat, and **Take over** at
+  the bottom lets you write in it yourself, keeping every message, file and Bot. A Bot you can no
+  longer use isn't listed. A subthread that holds several Bots has **Participants** too; a shared
+  conversation has **People in this group** instead.
 - **Move to…** moves a subthread to another Bot, with everything said in it. It is offered for a
   subthread you're driving, with its one Bot, while no Bot is working in it and no call is on. A
   subthread row's options in the list have it too.
@@ -1097,13 +1117,16 @@ The task asks again if it still needs your approval.
 ## When your message wasn't sent
 
 A message that didn't send says so under the conversation, and its words go back in the message box.
-This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a new
-conversation's or a new subthread's first message, and a message in a group or a shared conversation.
+This includes a suggestion you pressed, a button a Bot drew, a first message from Home, a message in a
+Bot's main chat or a subthread, a reply in the dock, a new conversation's or a new subthread's first
+message, and a message in a group or a shared conversation. OpenBot Mobile says it the same way.
 
 - If sending it again may work (OpenBot couldn't be reached, or was busy), press **Try again**. It
   sends the message once, even if the first try got further than it seemed: a first message that
   already made its conversation opens that conversation, never a second one. When OpenBot gave a
-  reason, the notice says it; when OpenBot is busy, it says so calmly and when to try again.
+  reason, the notice says it, wherever you sent the message. When nothing answered, every screen says
+  "Couldn't reach OpenBot, so your message wasn't sent." When OpenBot is busy, it says so calmly and
+  when to try again.
 - If it can't be sent in this conversation, the notice says why and there is no **Try again**. Where
   it helps, it offers **Start a new conversation with** the Bot, which opens a new conversation with
   your message as its first: when the conversation can't take another Bot, when it's gone, or when
@@ -3686,8 +3709,12 @@ and **Files and links**; then **Tasks** (opens Inbox), **Routines** and **Goals*
 settings** (opens Account) and **OpenBot home**. Files and links and Goals open the page in OpenBot in your browser,
 since the phone has no screen for them; Files and links shows only where your OpenBot lists a conversation's files. In
 a subthread the bar shows the way back to the Bot, the subthread's name on up to two lines, then **...**: **Back to**
-the Bot, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot settings** and
-**Global settings**. On a decision waiting on you, **...** at the end of
+the Bot, **Participants**, **Add people** and **Files and links**, then the subthread's own choices (below), **Bot
+settings** and **Global settings**. **Participants** opens a sheet with the Bots in the subthread, as on a computer: in
+one you're driving, tap a Bot (**Mention in this subthread**) and it is tagged in your message box, and **Mention a
+Bot** lists your other Bots, to tag one and bring it into this subthread only. In one a Bot is driving, tap a Bot to
+open its chat, or **Take over** to write in it yourself, keeping every message, file and Bot. A Bot you can no longer
+use isn't listed. On a decision waiting on you, **...** at the end of
 its row has more choices; a question has a pencil after its answers, to write your own reply in the message box; and
 **Take over**, under the card beside **Later**, appears when the request comes from a subthread its Bot is running.
 

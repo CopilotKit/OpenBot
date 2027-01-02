@@ -1,3 +1,4 @@
+import { useNamedAnswer } from "@/lib/chief-of-staff/coordinator";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { ROUTINES_REF_PREFIX, SETTINGS_REF_PREFIX } from "./carded-names";
 import {
@@ -286,9 +287,18 @@ export function OwnApprovalBody({
   args: Record<string, unknown>;
   change: Parameters<SettingsApprovalBody>[0]["change"];
 }) {
+  // Every Bot the change names is said by the one rule, never the server's name for the coordinator's.
+  const named = useNamedAnswer();
   const own = settingsApprovalBodyFor(toolRef);
   if (!own) return null;
-  return <own.Body args={args} change={change} tool={own.tool} />;
+  const namedChange = {
+    ...change,
+    before: named.value(change.before),
+    after: named.value(change.after),
+  };
+  return (
+    <own.Body args={named.record(args)} change={namedChange} tool={own.tool} />
+  );
 }
 
 /**
@@ -307,14 +317,17 @@ export function SettingsToolCall({
   /** Where this call sits in the conversation, for a card that may carry the task on. */
   place?: CardPlace;
 }) {
+  // Every Bot the answer names is said by the one rule, never the server's name for the coordinator's.
+  const named = useNamedAnswer();
   const tool = settingsToolOf(name) ?? routinesToolOf(name);
   const Card = settingsToolCardFor(name);
   if (!tool || !Card) return null;
   const read = settingsResult(result);
+  const namedOutput = read.output ? named.record(read.output) : null;
   return (
     <Card
-      args={settingsArgs(args)}
-      output={read.output}
+      args={named.record(settingsArgs(args))}
+      output={namedOutput}
       state={read.state}
       tool={tool}
       {...(read.reason ? { reason: read.reason } : {})}

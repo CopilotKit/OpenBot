@@ -3,7 +3,8 @@ import type { PanelPlace } from "./panel-path";
 /*
  * THE SIDE PANEL LIVES IN THE ADDRESS. Whatever the new design's frame opens beside the page (Bot
  * settings and each of its pages, a Bot's plan and its tabs, Workspace, Files and links, the canvas,
- * the computer, Explore Bots, artifacts, People in a shared conversation, the phone's lists) is named
+ * the computer, Explore Bots, artifacts, People in a shared conversation, a subthread's Participants,
+ * the phone's lists) is named
  * in the page's query, so a reload, a copied link and the browser's Back and Forward all show what
  * the person saw. One rule for every panel: the provider writes the address as a panel opens, moves
  * or closes (side-panel.tsx), and reopens the panel an address names through its entry in
@@ -37,6 +38,7 @@ export const PANEL_NAMES = [
   "artifacts",
   "artifact",
   "shared-people",
+  "participants",
   "computer",
   "canvas",
   "files",

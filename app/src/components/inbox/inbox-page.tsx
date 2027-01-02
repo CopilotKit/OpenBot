@@ -17,6 +17,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { openBotMaker } from "@/lib/bot-maker";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { HISTORY_VIEWS, type HistoryView } from "@/lib/inbox/history";
 import {
   dismissable,
@@ -35,6 +36,7 @@ import {
   restoreEntryMutationOptions,
 } from "@/lib/inbox/mutations";
 import { useInbox } from "@/lib/inbox/queries";
+import { keepsPlace } from "@/lib/list-place";
 import { failureSaid } from "@/lib/load-failure";
 import { entryPlace } from "@/lib/tasks-list/place";
 import { queryClient } from "@/query-client";
@@ -76,6 +78,8 @@ export function InboxPage({
   const navigate = useNavigate();
   const inbox = useInbox({ receipts: true });
   const off = useProactivityOff();
+  // A Bot the server names, said by the one rule: the coordinator's is the checks across Bots.
+  const listed = useListedBot();
   // Whether the person has a Bot at all: the rail reads the same list.
   const noBots = useQuery({
     ...agentListQueryOptions(),
@@ -340,7 +344,7 @@ export function InboxPage({
         <CheckNow zone={inbox.list.data?.day?.timeZone} />
         <InboxOptions />
       </header>
-      <div className="inbox-body" {...SCROLL_ROOT}>
+      <div className="inbox-body" {...SCROLL_ROOT} {...keepsPlace("inbox")}>
         {/* biome-ignore lint/a11y/useSemanticElements: pressed buttons that pick a view, as the design names them; a fieldset is a form's. */}
         <div aria-label="Inbox status" className="inbox-tabs" role="group">
           {INBOX_TABS.map((one) => (
@@ -390,7 +394,9 @@ export function InboxPage({
                 data-slot="unavailable-bot"
                 key={bot.botId}
               >
-                <strong>{offYourList(bot.items, bot.botName)}</strong>{" "}
+                <strong>
+                  {offYourList(bot.items, listed.from(bot.botId, bot.botName))}
+                </strong>{" "}
                 {bot.sentence}
               </li>
             ))}

@@ -238,6 +238,7 @@ test("a subthread's options lead back to its Bot, and offer Move to… and Delet
   await waitFor(() =>
     expect(items(menu)).toEqual([
       "back",
+      "participants",
       "rename",
       "pin",
       "move",

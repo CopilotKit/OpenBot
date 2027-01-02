@@ -158,10 +158,11 @@ import {
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
+import { HandRows } from "../src/main-chat/hand-row-view";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { SentLine, SentLook } from "../src/main-chat/sent-bubble";
 import { BelowUnreadLine } from "../src/main-chat/unread-line";
-import { useMainChat } from "../src/main-chat/use-main-chat";
+import { type MainChat, useMainChat } from "../src/main-chat/use-main-chat";
 import { joined, moved, type Seam } from "../src/message-pages";
 import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
@@ -200,6 +201,7 @@ import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
 import { shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
+import { unsentSaid } from "../src/unsent";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
@@ -1353,6 +1355,7 @@ function PlainConversation({
   const decidingHere = waitingHere.length > 0;
   const dividerAt = mainChat.divider?.at;
   const dividerLabel = mainChat.divider?.label;
+  const handRows = mainChat.handRows;
   // Each row of the list. It stays the same function while what the rows show of the conversation does.
   const renderItem = useCallback<ListRenderItem<Item>>(
     ({ item }) =>
@@ -1388,6 +1391,7 @@ function PlainConversation({
               named={isGroup && !item.live}
               decidingHere={decidingHere}
               onReview={onReview}
+              handRows={handRows}
             />
           </WithRefusal>
         </BelowUnreadLine>
@@ -1403,6 +1407,7 @@ function PlainConversation({
       onReview,
       dividerAt,
       dividerLabel,
+      handRows,
     ],
   );
   const header = useMemo(
@@ -1527,11 +1532,8 @@ function PlainConversation({
     try {
       await replying.send(dockReply.draft);
     } catch (failure) {
-      setError(
-        failure instanceof Error && failure.message
-          ? failure.message
-          : "Couldn't send your answer. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure, "Couldn't send your answer. Try again."));
     } finally {
       setReplySending(false);
     }
@@ -1643,11 +1645,8 @@ function PlainConversation({
       // conversation as it was, its Bot in the middle of the page.
       if (given === undefined) setText(pendingText);
       if (!drawnAnything) setRevealed(false);
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't send your message. Try again.",
-      );
+      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
+      setError(unsentSaid(failure));
     } finally {
       setSending(null);
     }
@@ -2286,9 +2285,12 @@ const MessageLine = memo(function MessageLine({
   named,
   decidingHere,
   onReview,
+  handRows,
 }: {
   message: ConversationMessage;
   bot: Speaker;
+  /** In a main chat or a subthread: the rows for the work this reply handed out (src/main-chat/hand-row.ts). */
+  handRows?: MainChat["handRows"];
   /** In a group, each Bot's reply carries its orb and name, as the web app's group conversation does. */
   named?: boolean;
   /** What it waits on is decided in this chat, on its card: the reply only says it is waiting. */
@@ -2347,6 +2349,7 @@ const MessageLine = memo(function MessageLine({
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;
   if (message.role === "bot") {
+    const hand = handRows?.(message);
     const unfinished =
       message.status === "queued" || message.status === "running";
     // The cards the Bot drew in this message, under what it said, in the order it drew them. A group's reply saves its
@@ -2398,9 +2401,11 @@ const MessageLine = memo(function MessageLine({
       ) : (
         content
       )
-    ) : message.toolCalls ? (
+    ) : message.toolCalls && !hand?.noCount ? (
       <ToolLine count={message.toolCalls} />
     ) : null;
+    // The work it handed out, as the design's row under its reply, in place of a count of its calls.
+    const rows = hand?.jobs.length ? <HandRows jobs={hand.jobs} /> : null;
     // Waiting on the person: one quiet line, as the web app says it; the decision's card is below it in this
     // chat, or, when it isn't one this chat can answer, a link to where it is.
     // A Team Bot asking to use the person's own account (a group's reply): their card, or for anybody else, the ask.
@@ -2483,13 +2488,23 @@ const MessageLine = memo(function MessageLine({
         </View>
       );
     // A finished reply in a Bot's chat: a long press says which model wrote it (../src/reply-menu.tsx).
-    if (said && !named && !unfinished && message.text)
-      return (
+    const shown =
+      said && !named && !unfinished && message.text ? (
         <ReplyMenu id={message.id} text={message.text}>
           {said}
         </ReplyMenu>
+      ) : (
+        said
       );
-    return said ?? <ToolLine count={0} />;
+    if (rows)
+      return (
+        <View className="gap-1">
+          {shown}
+          {rows}
+        </View>
+      );
+    if (hand?.noCount) return shown;
+    return shown ?? <ToolLine count={0} />;
   }
   if (message.role === "tool") {
     if (cardOf(message.text))
