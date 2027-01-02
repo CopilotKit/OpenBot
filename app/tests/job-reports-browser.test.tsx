@@ -371,7 +371,7 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
                   ).length,
               ),
           });
-          await expectSettled(reads).toEqual({
+          const held = {
             // The finished jobs' links are gone; the held one's says the person holds it.
             rows: [
               { held: false, state: "failed" },
@@ -381,7 +381,11 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
             receipts: 0,
             shape: 1,
             emptyItems: 0,
-          });
+          };
+          await expectSettled(reads).toEqual(held);
+          // After a reload, the same: held, never Stopped.
+          await page.reload();
+          await expectSettled(reads).toEqual(held);
         } finally {
           await page.close();
         }

@@ -100,6 +100,15 @@ const stepEvents = (step: typeof FIRST, message: string) => [
   { type: "TOOL_CALL_END", toolCallId: step.id },
 ];
 const RAN = JSON.stringify({ ok: true, exitCode: 0, stdout: "/home/sam" });
+/** What a command answers when the run it was under way in is stopped (the computer's gateway). */
+const STOPPED = JSON.stringify({ ok: false, stopped: true });
+
+/** The cut run's stream ends, and its turn is finished with the calls the take over cut. */
+function windDown() {
+  going?.finish();
+  going = null;
+  heldSteps = [FIRST.id];
+}
 
 /**
  * The server's state: who drives the job's thread, its run counter, the job's state, and what the
@@ -231,19 +240,29 @@ async function jobServer(incoming: Request): Promise<Response | undefined> {
     const body = (await incoming.json()) as { expectedRun?: number };
     takeOvers.push(body);
     if (body.expectedRun !== run || driver !== "bot") return conflict();
-    // The take over cuts the run under way: the job is held, and so is the step it cut.
+    /*
+     * The take over cuts the run under way: the job is held at once, and its command answers that it
+     * was stopped. The run's stream winds down a moment later (`windDown`), and only then is the turn
+     * finished with the calls it cut (`heldSteps`), as the server's runner does.
+     */
     driver = "person";
     tookOver = true;
     run += 1;
     jobState = "held";
-    heldSteps = [FIRST.id];
     thread = [
       BRIEF,
       called(FIRST, "a-ls"),
-      { id: "r-ls", role: "tool", toolCallId: FIRST.id, content: CUT_OFF },
+      { id: "r-ls", role: "tool", toolCallId: FIRST.id, content: STOPPED },
     ];
-    going?.finish();
-    going = null;
+    going?.send([
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: "r-ls",
+        toolCallId: FIRST.id,
+        content: STOPPED,
+        role: "tool",
+      },
+    ]);
     return json({ conversationId: CONVERSATION, driver, tookOver, run });
   }
   if (
@@ -334,10 +353,11 @@ async function openJobThread(
  */
 async function steps(page: Page) {
   return page.evaluate(() => {
+    // Opened by its summary, as a person clicks it: a row that keeps its own open state hears it.
     for (const fold of document.querySelectorAll(
-      '[data-slot="message-scroller-content"] details',
+      '[data-slot="message-scroller-content"] details:not([open]) > summary',
     ))
-      if (fold instanceof HTMLDetailsElement && !fold.open) fold.open = true;
+      if (fold instanceof HTMLElement) fold.click();
     const commands: Record<string, string> = {};
     for (const status of document.querySelectorAll(
       '[data-slot="terminal-status"]',
@@ -351,8 +371,24 @@ async function steps(page: Page) {
       commands[command] =
         `${status.getAttribute("data-state")}${cut ? `:${cut}` : ""}`;
     }
+    /*
+     * The word each cut-off step reads, by its command, wherever it is drawn: on its terminal, or on
+     * its line where its answer is the stand-in for one nobody gave (no terminal to draw).
+     */
+    const cutOff: Record<string, string> = {};
+    for (const word of document.querySelectorAll("[data-cut-off]")) {
+      const command =
+        word.getAttribute("data-slot") === "terminal-status"
+          ? word
+              .closest("section")
+              ?.querySelector("span.whitespace-pre-wrap")
+              ?.textContent?.trim()
+          : word.previousElementSibling?.textContent?.trim();
+      if (command) cutOff[command] = word.getAttribute("data-cut-off") ?? "";
+    }
     return {
       commands,
+      cutOff,
       running: document.querySelectorAll(
         '[data-slot="worked-for"][data-running]',
       ).length,
@@ -385,17 +421,39 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           const bar = page.locator('[data-slot="driver-bar"]');
           const takeOver = bar.getByRole("button", { name: "Take over" });
           await takeOver.waitFor({ timeout: 20_000 });
+          /*
+           * The step the take over cuts reads by its cut-off word (held), the next by its terminal's
+           * state, and whether a turn reads as under way.
+           */
+          const both = () =>
+            steps(page).then((now) => ({
+              cut: now.cutOff[FIRST.command] ?? now.commands[FIRST.command],
+              next: now.commands[NEXT.command],
+              running: now.running,
+            }));
           // The first step under way, streamed from the run the thread joined as it opened.
-          await expectSettled(() => steps(page)).toEqual({
-            commands: { [FIRST.command]: "running" },
+          await expectSettled(both).toEqual({
+            cut: "running",
+            next: undefined,
             running: 1,
           });
 
-          // Taken over mid-step: the step is held, and nothing runs.
+          /*
+           * Taken over mid-step: the step is held LIVE, while the cut run's stream still winds down
+           * and before the server has finished its turn with the calls it cut.
+           */
           await takeOver.click();
           await expectSettled(() => takeOvers.length).toBe(1);
-          await expectSettled(() => steps(page)).toEqual({
-            commands: { [FIRST.command]: "stopped:held" },
+          await expectSettled(() =>
+            both().then((now) => now.cut),
+          ).toBe("held");
+          await styleConversation(page);
+          await shoot(page, shots, `job-held-live-${size}-${theme}-${engine}`);
+          // The run has wound down: still held, and nothing runs.
+          windDown();
+          await expectSettled(both).toEqual({
+            cut: "held",
+            next: undefined,
             running: 0,
           });
 
@@ -414,13 +472,15 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
             page.getByRole("dialog", { name: /^Hand back / }).count(),
           ).toBe(0);
 
-          // LIVE: the Bot's next step appears as it runs, from the server's own run, with no reload.
-          await expectSettled(() =>
-            steps(page).then((now) => ({
-              next: now.commands[NEXT.command],
-              running: now.running,
-            })),
-          ).toEqual({ next: "running", running: 1 });
+          /*
+           * LIVE: the Bot's next step appears as it runs, from the server's own run, with no reload,
+           * and the step the take over cut still reads held, never interrupted.
+           */
+          await expectSettled(both).toEqual({
+            cut: "held",
+            next: "running",
+            running: 1,
+          });
           await styleConversation(page);
           await shoot(
             page,
@@ -461,17 +521,32 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           going = null;
           status = "ready_for_review";
           jobState = "succeeded";
-          await expectSettled(() =>
-            steps(page).then((now) => ({
-              next: now.commands[NEXT.command],
-              running: now.running,
-            })),
-          ).toEqual({ next: "exited", running: 0 });
+          await expectSettled(both).toEqual({
+            cut: "held",
+            next: "exited",
+            running: 0,
+          });
           await styleConversation(page);
           await shoot(
             page,
             shots,
             `job-live-step-done-${size}-${theme}-${engine}`,
+          );
+          // After a reload, the same: the cut step held for good, the next one done.
+          await page.reload();
+          await page.evaluate(() =>
+            document.documentElement.setAttribute("data-redesign", ""),
+          );
+          await expectSettled(both).toEqual({
+            cut: "held",
+            next: "exited",
+            running: 0,
+          });
+          await styleConversation(page);
+          await shoot(
+            page,
+            shots,
+            `job-held-after-reload-${size}-${theme}-${engine}`,
           );
           // The server carried the job on; the page never started a run of its own.
           expect(server.scene().posted).toEqual([]);

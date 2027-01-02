@@ -105,6 +105,8 @@ export type ConversationServer = {
    * ends it.
    */
   serverRun: (events: Record<string, unknown>[]) => {
+    /** More of the run, as it streams, without ending it. */
+    send: (more: Record<string, unknown>[]) => void;
     finish: (last?: Record<string, unknown>[]) => void;
   };
   /**
@@ -588,6 +590,9 @@ export async function startConversationServer({
       emit(run, { type: "RUN_STARTED" });
       for (const event of events) emit(run, event);
       return {
+        send: (more) => {
+          if (!run.over) for (const event of more) emit(run, event);
+        },
         finish: (last = []) => {
           if (run.over) return;
           for (const event of last) emit(run, event);
