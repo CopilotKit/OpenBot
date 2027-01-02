@@ -38,7 +38,7 @@ export const STOP_PREVIEW = {
     "task-notes": "stopped",
   },
   pins: { tasks: ["task-billing", "task-notes", "task-signup"] },
-  summary: "Stop 3 jobs in this conversation. What each finished stays done",
+  summary: "Stop 3 jobs in this conversation. Work they already finished stays done",
   count: 3,
   changes: [
     { label: JOBS[0].title, before: "Working", after: "Stopped" },
@@ -84,7 +84,7 @@ export const STOP_OUTPUT = {
     "task-notes": "succeeded",
   },
   pins: STOP_PREVIEW.pins,
-  summary: "Stopped 2 jobs in this conversation. What each finished stays done",
+  summary: "Stopped 2 jobs in this conversation. Work they already finished stays done",
   changes: [
     { label: JOBS[0].title, before: "Working", after: "Stopped" },
     { label: JOBS[1].title, before: "Waiting for you", after: "Stopped" },

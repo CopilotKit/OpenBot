@@ -114,7 +114,7 @@ const STOP_ALL = waiting(
     before: { "task-signup": "at_work", "task-billing": "waiting_for_you" },
     after: { "task-signup": "stopped", "task-billing": "stopped" },
     pins: { tasks: ["task-billing", "task-signup"] },
-    summary: "Stop 2 jobs in this conversation. What each finished stays done",
+    summary: "Stop 2 jobs in this conversation. Work they already finished stays done",
     changes: [
       { label: "Review the signup flow", before: "Working", after: "Stopped" },
       {
@@ -148,7 +148,7 @@ const CHECKS_SET_UP = waiting(
 
 /** What each kind adds once its title is left out. */
 const ADDS: Record<string, string> = {
-  [STOP_ALL.id]: "What each finished stays done",
+  [STOP_ALL.id]: "Work they already finished stays done",
   [CHECKS_SET_UP.id]: "A new Bot of yours that hears from 2 of your Bots",
 };
 

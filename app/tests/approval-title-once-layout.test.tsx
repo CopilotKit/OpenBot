@@ -96,7 +96,7 @@ const KINDS = [
     kind: "stop-all",
     at: "/channel/conv-stop",
     title: "Stop 2 jobs in this conversation",
-    adds: "What each finished stays done",
+    adds: "Work they already finished stays done",
   },
   {
     kind: "checks-set-up",

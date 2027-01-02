@@ -924,7 +924,7 @@ test("an approval's summary never says its title again, for every kind", () => {
     target: {
       change: {
         summary:
-          "Stop 2 jobs in this conversation. What each finished stays done",
+          "Stop 2 jobs in this conversation. Work they already finished stays done",
         changes: [
           {
             label: "Review the signup flow",
@@ -949,7 +949,7 @@ test("an approval's summary never says its title again, for every kind", () => {
     },
   };
   const adds = new Map([
-    [stopAll, "What each finished stays done"],
+    [stopAll, "Work they already finished stays done"],
     [
       checksSetUp,
       "A new Bot of yours that hears from 2 of your Bots and can ask each of them what they found.",

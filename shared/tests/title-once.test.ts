@@ -6,7 +6,7 @@ import { approvalTitle } from "../tool-name";
  * THE LINE UNDER AN APPROVAL'S TITLE NEVER SAYS THE TITLE AGAIN, held against the server's own
  * summaries for two kinds of approval and the title every surface heads them with (`approvalTitle`).
  * The stop-all card read "Stop 2 jobs in this conversation" over "Stop 2 jobs in this conversation.
- * What each finished stays done".
+ * Work they already finished stays done".
  */
 
 const stopAll = {
@@ -26,9 +26,9 @@ test("a summary that opens with its approval's title keeps only what it adds", (
   expect(
     withoutTitle(
       approvalTitle(stopAll),
-      "Stop 2 jobs in this conversation. What each finished stays done",
+      "Stop 2 jobs in this conversation. Work they already finished stays done",
     ),
-  ).toBe("What each finished stays done");
+  ).toBe("Work they already finished stays done");
 
   expect(approvalTitle(checksSetUp)).toBe("Set up your checks across Bots");
   expect(
@@ -53,9 +53,9 @@ test("the stop-all title counts the jobs the server says it stops, not every id 
   expect(
     withoutTitle(
       approvalTitle(action),
-      "Stop 4 jobs in this conversation. What each finished stays done",
+      "Stop 4 jobs in this conversation. Work they already finished stays done",
     ),
-  ).toBe("What each finished stays done");
+  ).toBe("Work they already finished stays done");
   expect(approvalTitle({ ...action, target: { change: { count: 1 } } })).toBe(
     "Stop a job in this conversation",
   );
