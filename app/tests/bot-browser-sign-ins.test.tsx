@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -35,7 +42,14 @@ import { settleReactWork } from "./settle-react-work";
 beforeAll(() => {
   GlobalRegistrator.register();
   setCurrentOrganization("default");
-  queryClient.setDefaultOptions({ queries: { retry: false } });
+});
+// The app's own settings, with no retry; the preload puts them back after each test.
+beforeEach(() => {
+  const defaults = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retry: false },
+  });
 });
 afterEach(() => {
   cleanup();
