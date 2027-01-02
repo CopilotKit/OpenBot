@@ -137,12 +137,8 @@ export type ApprovalRule = Pick<
    */
   moveHold?: boolean;
 };
-export const BEHAVIOUR_LABELS: Record<RuleBehaviour, string> = {
-  allow: "Take action without asking",
-  pre_approved: "Take action if pre-approved",
-  ask: "Ask before taking action",
-  hand_off: "Hand off to you",
-};
+/** What each way a rule behaves says, in the web app's words (shared/approval-rule-words.ts, through its copy). */
+export { BEHAVIOUR_LABELS } from "../shared-copy/approval-rule-words";
 export type ApprovalSettings = {
   enabled: boolean;
   rules: ApprovalRule[];

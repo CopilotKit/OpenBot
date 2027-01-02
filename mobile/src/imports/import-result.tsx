@@ -21,7 +21,7 @@ import {
 } from "../icons";
 import { queryClient } from "../query-client";
 import { pressSaid } from "../unsent";
-import { shortDate } from "../when";
+import { importDescription } from "./import-line";
 import { ImportHint, ImportRow, ProgressBar } from "./parts";
 import {
   importFinished,
@@ -31,7 +31,6 @@ import {
 } from "./queries";
 import {
   countSaid,
-  fileSize,
   importTitle,
   isRunning,
   KIND_TITLES,
@@ -83,10 +82,7 @@ export function ImportResultScreen({ importId }: { importId: string }) {
 
 /** An import, drawn from what the server says of it. */
 export function ImportResult({ one }: { one: AssistantImport }) {
-  const date = shortDate(one.createdAt);
-  const said = one.fileName
-    ? `You added ${one.fileName} (${fileSize(one.sizeBytes)}) on ${date}.`
-    : `You added this file on ${date}.`;
+  const said = importDescription(one);
   return (
     <View>
       <View className="gap-1 px-[21px] pt-2">

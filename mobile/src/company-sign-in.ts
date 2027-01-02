@@ -3,8 +3,7 @@
  * offers: Link your company account, through a provider that counts for it. The server says which, even while it holds
  * them out (`getCompanySignIn`). It imports nothing that needs a phone, so it can be tested.
  */
-
-export const LINK_COMPANY_ACCOUNT = "Link your company account";
+import { linkButtonTitle } from "./shared-copy/company-sign-in-words";
 
 /** What the phone says when the server's own sentence is not to hand. */
 export const HELD_OUT =
@@ -18,17 +17,14 @@ export function heldOut(
 }
 
 /**
- * A button for each provider the person can link through: one, Link your company account; several (a company mid-merger),
- * one each, by the email domain it signs in, since an id means nothing to the person.
+ * A button for each provider the person can link through, in the web app's words (shared/company-sign-in-words.ts):
+ * one, Link your company account; several (a company mid-merger), one each, by the email domain it signs in.
  */
 export function linkButtons(
   providers: { id: string; domain: string }[],
 ): { providerId: string; title: string }[] {
   return providers.map((provider) => ({
     providerId: provider.id,
-    title:
-      providers.length === 1
-        ? LINK_COMPANY_ACCOUNT
-        : `Link through ${provider.domain}`,
+    title: linkButtonTitle(provider.domain, providers.length),
   }));
 }
