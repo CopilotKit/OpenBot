@@ -24,6 +24,7 @@ import {
   threadToJoin,
 } from "./shared-copy/live-join";
 import { fullJitter } from "./shared-copy/retry-wait";
+import { lastRunStopped } from "./shared-copy/turn-stopped";
 
 /** One AG-UI event as the gateway sends it: a type, and whatever members that type has. */
 export type LiveEvent = {
@@ -45,6 +46,11 @@ export type LiveHandlers = {
    * a run its provider refused. Never called once the person has sent again or another run has started.
    */
   onLastRunFailed?(runId: string, message: string): void;
+  /**
+   * The conversation's last run was stopped before it finished (the server keeps it as `cancelled`), by the person's
+   * Stop or on the server. Said before the socket joins, so it is never said once another run has started.
+   */
+  onLastRunStopped?(runId: string): void;
 };
 
 /** The socket answered nothing for this long: it is dead, and opened again. The gateway's own timeout. */
@@ -172,11 +178,23 @@ export function watchConversation(
   let turns = 0;
   // The runs already asked about: a socket opened again asks nothing more of them.
   const explained = new Set<string>();
+  /*
+   * How the thread's last run ended, as the server keeps it: a run that failed says why, and one that was stopped says
+   * so quietly, as a stop heard live does (shared/turn-stopped.ts). A conversation opened again after its run was
+   * stopped said nothing here, where the web app said the turn was stopped. Only for the run the conversation was
+   * opened on: once the person has sent again or a run has started (`turns`), the server's last run is one their message
+   * has put away, or one this socket heard itself.
+   */
   const explain = async ({ runId, lastRun }: ConversationJoinToken) => {
-    if (runId || lastRun?.outcome !== "failed" || explained.has(lastRun.id))
-      return;
-    explained.add(lastRun.id);
+    if (runId || !lastRun || explained.has(lastRun.id) || turns > 0) return;
     const at = turns;
+    if (lastRunStopped(lastRun)) {
+      explained.add(lastRun.id);
+      handlers.onLastRunStopped?.(lastRun.id);
+      return;
+    }
+    if (lastRun.outcome !== "failed") return;
+    explained.add(lastRun.id);
     const said = await deps
       .whyFailed?.(conversationId, lastRun.id)
       .catch(() => null);

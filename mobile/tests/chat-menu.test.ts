@@ -12,6 +12,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { backBotOf } from "../src/main-chat/back-bot";
 import { chatExtraPlace } from "../src/main-chat/chat-extras";
 import {
   barMenuKind,
@@ -79,6 +80,62 @@ test("a subthread's menu leads back to its Bot by name, and has no New subthread
   ]);
   expect(rows[0]?.title).toBe("Back to Research");
   expect(chatMenuLabel("subthread")).toBe("Subthread options");
+});
+
+/*
+ * SEEN IN REAL USE: a member of a shared subthread whose Bots were all the owner's (the owner's private Bot, then the
+ * owner's own General Assistant) was offered Back to the owner's Bot, into a main chat only the owner can open. Back
+ * only ever leads somewhere this person can open (../src/shared-copy/way-back.ts, the web app's rule too): the Bot it
+ * was started with for its owner, the first of its Bots a member can use, and where none is theirs no row names a Bot
+ * (the bar's own back goes where they came from).
+ */
+test("a shared subthread's Back names only a Bot this person can use: owner, member with one, member with none", () => {
+  const PRIVATE = { id: "agent_private", name: "Atlas" };
+  const OWNERS_GENERAL = {
+    id: "agent_general_owner",
+    name: "General Assistant",
+  };
+  const KNOWLEDGE = { id: "agent_knowledge", name: "Knowledge" };
+  const MEMBERS_GENERAL = {
+    id: "agent_general_member",
+    name: "General Assistant",
+  };
+  const menuFor = (botIds: string[], mine: { id: string; name: string }[]) => {
+    const back = backBotOf({ botIds }, mine);
+    const rows = chatMenuRows({
+      kind: "subthread",
+      botName: back?.name ?? null,
+      addPeople: false,
+      shared: true,
+      group: true,
+    });
+    return {
+      back: back?.id ?? null,
+      rows: rows
+        .filter((row) => row.id === "back-to-bot" || row.id === "bot-settings")
+        .map((row) => row.title),
+    };
+  };
+  // Its owner: the Bot they started it with.
+  expect(
+    menuFor([PRIVATE.id, OWNERS_GENERAL.id], [PRIVATE, OWNERS_GENERAL]),
+  ).toEqual({
+    back: PRIVATE.id,
+    rows: ["Back to Atlas", "Bot settings"],
+  });
+  // A member who can use one of its Bots: that one, never the owner's private Bot.
+  expect(
+    menuFor([PRIVATE.id, KNOWLEDGE.id], [MEMBERS_GENERAL, KNOWLEDGE]),
+  ).toEqual({
+    back: KNOWLEDGE.id,
+    rows: ["Back to Knowledge", "Bot settings"],
+  });
+  // A member who can use none of them: no row names a Bot.
+  expect(
+    menuFor([PRIVATE.id, OWNERS_GENERAL.id], [MEMBERS_GENERAL, KNOWLEDGE]),
+  ).toEqual({ back: null, rows: [] });
+  // While their Bots are read, nothing is named on a guess.
+  expect(backBotOf({ botIds: [PRIVATE.id] }, undefined)).toBeUndefined();
 });
 
 test("every row has words and a system symbol, and none is a job the phone can't do", () => {

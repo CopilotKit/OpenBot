@@ -2,6 +2,7 @@ import { PEOPLE_IN_GROUP } from "@openbot/shared/people-actions";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useRef } from "react";
 import { useArtifactsPanel } from "@/components/artifacts/panel/artifacts-panel";
+import { isProactivitySubpage } from "@/components/bot-proactivity/in-panel";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { openExploreBots } from "@/components/bot-settings/open-bot-settings";
 import { openCanvasPanel } from "@/components/channels/canvas-side-panel";
@@ -112,18 +113,28 @@ const Plan: PanelRestorer = (props) => {
   return null;
 };
 
-/** A Bot's Proactivity. */
+/**
+ * A Bot's Proactivity, and the page of it its address names (Reports to, Schedule, Add focus, Add
+ * event, What it has learned, a focus's page) over it, so Back goes to Proactivity.
+ */
 const Proactivity: PanelRestorer = (props) => {
   const plan = usePlanPanel();
-  const { bot } = props.address;
+  const { bot, view, item } = props.address;
   const name = useBotName(bot);
+  const page = isProactivitySubpage(view) ? view : null;
   useOpenWhen(
     props,
     !bot || name === false
       ? false
       : name === null
         ? null
-        : () => plan.openProactivity({ id: bot, name }, { chat: props.chat }),
+        : () => {
+            const from = { chat: props.chat };
+            plan.openProactivity({ id: bot, name }, from);
+            // A focus's page names its focus; without one it opens Proactivity, which lists them.
+            if (page && (page !== "focus" || item))
+              plan.openProactivityPage(bot, page, from, item ?? undefined);
+          },
   );
   return null;
 };
@@ -203,8 +214,9 @@ function useCheckInBot(
 
 /**
  * Routines for all Bots. Today's Routines addresses (bots-address.tsx) also open here: `new`, with
- * New routine over it for the Bot and conversation named; `check-in`, the check's Bot's Proactivity,
- * where a proactive check lives now (Routines for all Bots where the check is gone).
+ * New routine over it for the Bot and conversation named; `check-in`, the check's own page over its
+ * Bot's Proactivity, where a proactive check lives now (Routines for all Bots where the check is
+ * gone).
  */
 const AllRoutines: PanelRestorer = (props) => {
   const plan = usePlanPanel();
@@ -216,8 +228,11 @@ const AllRoutines: PanelRestorer = (props) => {
     view === "check-in"
       ? checkIn === null
         ? null
-        : checkIn
-          ? () => plan.openProactivity(checkIn, from)
+        : checkIn && item
+          ? () => {
+              plan.openProactivity(checkIn, from);
+              plan.openProactivityPage(checkIn.id, "focus", from, item);
+            }
           : () => plan.openAllRoutines(from)
       : view === "new"
         ? () =>

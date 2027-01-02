@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { useProactivityInPanel } from "@/components/bot-proactivity/in-panel";
 import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconRadar } from "@/components/icons";
 import {
@@ -208,15 +209,12 @@ export function CheckInPage({
   const status = checkInStatus(setting, blocked);
   // Its Bot's Proactivity paused: said with why, and Turn back on, in place of a next time.
   const paused = status === PAUSED_LABEL;
+  // In the new design, a page of the Bot's Proactivity in the side panel, with the panel's Back.
+  const inPanel = useProactivityInPanel();
+  const title = subject || `${botName}'s proactivity`;
 
-  return (
-    <PageShell
-      backButton={{ label: "Proactivity", linkProps: back }}
-      description={[subject ? botName : null, setting.focus]
-        .filter(Boolean)
-        .join(" · ")}
-      title={subject || `${botName}'s proactivity`}
-    >
+  const body = (
+    <>
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
@@ -458,8 +456,13 @@ export function CheckInPage({
                 change.mutate(
                   { setting, change: { kind: "remove" } },
                   // Usually the route has gone back already, on the list without it. This is
-                  // for a list that couldn't be read again.
-                  { onSuccess: () => navigate({ ...back, replace: true }) },
+                  // for a list that couldn't be read again. In the panel, its Back.
+                  {
+                    onSuccess: () =>
+                      inPanel
+                        ? inPanel.back()
+                        : navigate({ ...back, replace: true }),
+                  },
                 )
               }
               size="sm"
@@ -471,6 +474,30 @@ export function CheckInPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  // The design's focus page (`focusPage`): what it watches, its Bot, then what it looks for.
+  if (inPanel)
+    return (
+      <div className="plan-page" data-plan-view="proactivity-focus">
+        <h2 className="plan-title">{title}</h2>
+        <p className="plan-intro">{botName}</p>
+        <p className="plan-instruction">
+          {setting.focus || "Anything that needs you"}
+        </p>
+        {body}
+      </div>
+    );
+  return (
+    <PageShell
+      backButton={{ label: "Proactivity", linkProps: back }}
+      description={[subject ? botName : null, setting.focus]
+        .filter(Boolean)
+        .join(" · ")}
+      title={title}
+    >
+      {body}
     </PageShell>
   );
 }

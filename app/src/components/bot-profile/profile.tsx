@@ -37,8 +37,13 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { BotActivityRow } from "./activity";
+
+const LIFECYCLE_UNREAD =
+  "Couldn't load this Bot's settings. Try again in a moment.";
+
 import { BotFindings } from "./bot-findings";
 import { BotPausedBanner } from "./pause-banner";
 import { BotRoutinesSummary } from "./routines-summary";
@@ -150,12 +155,17 @@ export function BotProfile({
         {agent.canManage ? (
           <SharedAppNotice botId={agent.id} reason="publish" />
         ) : null}
-        {lifecycle.isPending ? null : lifecycle.error ? (
+        {lifecycle.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading this Bot's settings"
+            read={lifecycle}
+            rows={2}
+            said={LIFECYCLE_UNREAD}
+          />
+        ) : lifecycle.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              lifecycle.error,
-              "Couldn't load this Bot's settings. Try again in a moment.",
-            )}
+            {loadFailure(lifecycle.error, LIFECYCLE_UNREAD)}
           </p>
         ) : (
           <>

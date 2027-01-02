@@ -6,7 +6,7 @@ import { join } from "node:path";
  * NOTHING NEW WAITS IN FRONT OF A MESSAGE'S RUN.
  *
  * A message's run waited for the join, then the voice chats, then the stored thread, one after
- * another, and a send from Home took 1.8 to 2 s to leave on staging (see
+ * another, and a send from Home took 1.8 to 2 s to leave, measured in real browsers (see
  * send-leaves-at-once.test.tsx, which meets it as a person does). Each wait had been added on its
  * own, for a good reason, with nothing to say it went in front of every message.
  *

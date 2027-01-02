@@ -91,7 +91,12 @@ export function chatMenuRows({
   /** A shared conversation: no Participants, as the web app's group options leave it out. */
   shared?: boolean;
   kind: ChatPlaceKind;
-  botName: string;
+  /**
+   * The Bot Back goes to (../shared-copy/way-back.ts), by name. Null where none of its Bots is the person's: no
+   * Back to {Bot} and no Bot settings, so no row names or opens a Bot they can't use. The bar's own back goes where
+   * they came from.
+   */
+  botName: string | null;
   /** The server offers this person shared conversations, and this one can start one (not a group, not a task's). */
   addPeople: boolean;
   /** The server lists a conversation's files and links (`conversationFiles`). */
@@ -106,7 +111,7 @@ export function chatMenuRows({
       title: "New subthread",
       image: "plus.bubble",
     });
-  else if (kind === "subthread")
+  else if (kind === "subthread" && botName !== null)
     rows.push({
       id: "back-to-bot",
       title: `Back to ${botName}`,
@@ -135,20 +140,22 @@ export function chatMenuRows({
     });
   if (files)
     rows.push({ id: "files", title: "Files and links", image: "folder" });
-  const settings = (group: number): ChatMenuRow[] => [
-    {
+  const settings = (group: number): ChatMenuRow[] => {
+    const botSettings: ChatMenuRow = {
       id: "bot-settings",
       title: "Bot settings",
       image: "slider.horizontal.3",
       group,
-    },
-    {
+    };
+    const globalSettings: ChatMenuRow = {
       id: "global-settings",
       title: "Global settings",
       image: "gearshape",
       group,
-    },
-  ];
+    };
+    // No Bot of theirs in it: no Bot settings, so none opens a Bot they can't use.
+    return botName === null ? [globalSettings] : [botSettings, globalSettings];
+  };
   if (kind === "main")
     return [
       ...rows,

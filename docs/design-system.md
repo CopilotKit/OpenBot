@@ -276,7 +276,9 @@ A destructive or warning fill, the tint under an alert, a destructive button, a 
 item, an invalid field and a toast's status tile, is the status's color at **10% in light and 20% in
 dark** (25% under the pointer in dark, where light goes to 20%). It is the one color a primitive
 sets under `dark:`, and only its strength: `dark:bg-destructive/20`, `dark:bg-warning/20`. Agreed
-with David on 2026-12-10.
+with David on 2026-12-10. A destructive menu row's color is `alert` (its words, its icon and this
+fill under the pointer), set once on the dropdown and context menus' row, so a menu's own stylesheet
+colors only its plain rows.
 
 - **Why.** At 10% over the old dark blue-gray surfaces, the surface's blue wins: a red came out a violet
   gray and a warning a flat gray-brown, so every delete confirmation and destructive card lost its
@@ -429,6 +431,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/checkbox-contrast.test.tsx`](../app/tests/checkbox-contrast.test.tsx) | A checkbox's edge can be seen. |
 | [`tokens/tests/status-fill.test.ts`](../tokens/tests/status-fill.test.ts), [`app/tests/status-fill-paint.test.tsx`](../app/tests/status-fill-paint.test.tsx) | A destructive or warning fill reads as its color in light and dark, and its words read on it ([Status fills](#status-fills)). |
 | [`app/tests/status-tint-guard.test.ts`](../app/tests/status-tint-guard.test.ts) | No screen draws a destructive or warning tint of its own, in the web app, OpenBot Mobile or OpenBot Desktop. |
+| [`app/tests/menu-alert-browser.test.ts`](../app/tests/menu-alert-browser.test.ts) | In Chromium and WebKit, light and dark, a destructive row in the dropdown and the context menu is `alert` in the new design and `destructive` outside it, at rest and under the pointer. |
 | [`app/tests/page-style-guard.test.ts`](../app/tests/page-style-guard.test.ts) | A browser test styles its page with the app's whole stylesheet from [`app/tests/page-style.ts`](../app/tests/page-style.ts), never one built from the classes on the page or a list of its own, and reads a box with `drawnBox`, which throws on an empty one. |
 
 ## Before you ask for a review

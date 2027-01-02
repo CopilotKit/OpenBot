@@ -345,7 +345,7 @@ function view(path: string, page = () => <SubthreadList />) {
 const ui = () => within(document.body);
 
 const rowButton = (root: HTMLElement, id: string) =>
-  root.querySelector<HTMLButtonElement>(`button[data-topic][data-ref="${id}"]`);
+  root.querySelector<HTMLAnchorElement>(`a[data-topic][data-ref="${id}"]`);
 
 /** Opens a row's menu as a right-click does, and answers the options it offers, by name. */
 async function menuOf(root: HTMLElement, id: string): Promise<string[]> {

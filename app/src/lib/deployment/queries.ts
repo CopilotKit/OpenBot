@@ -427,6 +427,12 @@ export type DeploymentCapabilities = {
    */
   skillsNarrowingPreview?: boolean;
   /**
+   * Whether giving a connector its first teams says first how many Bots lose it
+   * (`appsNarrowingPreviewFirstTeams`): open to every owner before, it is kept to those teams' people
+   * after. False from a server that doesn't say: there that save asks for no count.
+   */
+  appsNarrowingPreviewFirstTeams?: boolean;
+  /**
    * The event sources whose events this OpenBot matches to a goal's subscriptions
    * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
    * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
@@ -1569,6 +1575,8 @@ export function deploymentCapabilitiesQueryOptions() {
         appsNarrowingPreviewAllChanges:
           body.appsNarrowingPreviewAllChanges === true,
         skillsNarrowingPreview: body.skillsNarrowingPreview === true,
+        appsNarrowingPreviewFirstTeams:
+          body.appsNarrowingPreviewFirstTeams === true,
         goalEventSources: Array.isArray(body.goalEventSources)
           ? body.goalEventSources.filter(
               (source): source is string => typeof source === "string",
@@ -1790,6 +1798,17 @@ export function useOffersSkillsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.skillsNarrowingPreview === true;
+}
+
+/**
+ * Whether giving a connector its first teams says first how many Bots lose it
+ * (`appsNarrowingPreviewFirstTeams`): true once the server has said so, false from a server that
+ * doesn't, and `undefined` while the answer is on its way.
+ */
+export function useOffersAppsNarrowingPreviewFirstTeams(): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.appsNarrowingPreviewFirstTeams === true;
 }
 
 export function useConversationSearchWords(): boolean {

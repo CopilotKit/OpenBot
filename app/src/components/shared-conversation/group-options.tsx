@@ -19,7 +19,7 @@ import {
   openParticipantsPanel,
   PARTICIPANTS_WORDS,
 } from "@/components/main-chat/participants-panel";
-import { leadBotOf, useShell } from "@/components/redesign-shell/shell-state";
+import { useShell } from "@/components/redesign-shell/shell-state";
 import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import {
   useArchive,
@@ -33,13 +33,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { setConversationAudienceMutationOptions } from "@/lib/bot-sharing/mutations";
 import { conversationEndingsOf } from "@/lib/channels/delete";
 import { subthreadTitle } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import type { AgentChannel } from "@/lib/channels/queries";
+import { BACK_HOME, useWayBack } from "@/lib/channels/way-back";
 import { groupQueryOptions } from "@/lib/groups";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { queryClient } from "@/query-client";
@@ -72,8 +72,9 @@ type Row = {
  *   (`conversationEndingsOf`).
  * - Leave and Delete go through the one Leave dialog and the one Delete dialog, which end what the
  *   conversation was waiting on the person for on the server, as leaving from the People panel does.
- * - Back to its lead Bot and Bot settings: the Bot whose list it opens in (`leadBotOf`), the first of
- *   its Bots the person can use, so never one they can't. With none of its Bots theirs, neither row.
+ * - Back, by the one rule (`useWayBack`, shared/way-back.ts): to the Bot it was started with for whoever
+ *   started it, else the first of its Bots the person can use, never one they can't; with none of its
+ *   Bots theirs, Back to Home, where its list is. Bot settings only for a Bot of theirs.
  * - A subthread a Bot was added to (a plain group with an origin) has Participants, as any subthread
  *   does: its Bots, each to mention there, and Mention a Bot. A shared conversation has People in
  *   this group instead.
@@ -103,13 +104,9 @@ export function GroupOptions({
   const shell = useShell();
   const undo = useSharedUndo();
   const summary = useListedSummary(channel.id);
-  // The Bot it sits under, as its list reads it (`leadBotOf`): never one the person can't use.
-  const bots = useQuery(agentListQueryOptions()).data;
-  const leadId = leadBotOf(
-    channel.agentIds,
-    bots?.map((bot) => bot.id),
-  );
-  const lead = bots?.find((bot) => bot.id === leadId);
+  // Where its Back goes for this reader (`useWayBack`, the one rule the head reads too).
+  const back = useWayBack(channel.agentIds);
+  const lead = back?.kind === "bot" ? back.bot : undefined;
   const openMainChat = useOpenMainChat();
   const people = useQuery({
     ...groupQueryOptions(channel.id, { shared }),
@@ -155,6 +152,13 @@ export function GroupOptions({
       label: `Back to ${lead.name}`,
       icon: <ChatIcon.back />,
       run: () => void openMainChat.open(lead.id),
+    },
+    // None of its Bots is theirs: back where its list is, never a Bot they can't open.
+    back?.kind === "came-from" && {
+      key: "back",
+      label: BACK_HOME.label,
+      icon: <ChatIcon.back />,
+      run: () => void navigate({ to: BACK_HOME.to }),
     },
     // A subthread that grew a Bot: who is in it, and Mention a Bot. Never in a shared one (P:9560).
     !shared &&

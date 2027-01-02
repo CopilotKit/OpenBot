@@ -26,16 +26,25 @@ import {
   Text,
 } from "../components";
 import { searchable, searchText } from "../conversation-search";
+import { FoundRow } from "../found-row";
 import { IconCheck, IconMessages, IconSearch } from "../icons";
 import { newSubthreadHref } from "../main-chat/new-subthread";
 import { openConversationWith } from "../open-conversation";
 import { KINDS, queries } from "../queries";
 import { readAgain, writePinned } from "../query-client";
 import type { RedesignOffer } from "../redesign";
+import {
+  botsFound,
+  type FoundLine,
+  foundDetail,
+  foundLines,
+  foundTitle,
+  type SearchBot,
+} from "../search-found";
 import { deleteKindOf } from "../shared-copy/conversation-actions";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
-import { useListedConversation } from "../use-listed-bots";
+import { useListedBots, useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
@@ -67,11 +76,15 @@ import {
   subthreadsOf,
 } from "./sections";
 
-/** One line of the list: a section's heading, a row, or what a section says with nothing in it. */
+/**
+ * One line of the list: a section's heading, a row, or what a section says with nothing in it; and, in a search, a
+ * group's heading (Bots, Conversations), a Bot found by name, or a Bot's main chat (../search-found.ts).
+ */
 type Line =
   | { kind: "heading"; group: Group }
   | { kind: "row"; group: Group; row: ListRow; index: number }
-  | { kind: "none"; text: string };
+  | { kind: "none"; text: string }
+  | Exclude<FoundLine<SearchBot>, { kind: "subthread" }>;
 
 const TITLES: Record<Group, string> = {
   pinned: "Pinned",
@@ -102,8 +115,9 @@ type Undo = { message: string; id: string; archived: boolean };
  *
  * Each part the server must serve shows only where it says it serves it (`offer`): the person's pin order, archive
  * and the driver filter with `personalOrder`; a Bot's main chat left out and unread as the server decides it with
- * `mainConversations`; For review with `requests`. Search finds subthreads across every Bot; Archived, in search,
- * lists the archived ones, where each can be unarchived.
+ * `mainConversations`; For review with `requests`. Search covers what every search covers (../search-found.ts): the
+ * Bots by name, then every conversation across every Bot, a Bot's main chat included, under Bots and Conversations.
+ * Archived, in search, lists the archived subthreads, where each can be unarchived.
  */
 export function SubthreadList({
   offer,
@@ -222,14 +236,35 @@ export function SubthreadList({
     null;
   useEffect(() => onFirst(first), [first, onFirst]);
 
+  /*
+   * WHAT A SEARCH FINDS, by the one rule every search keeps (../search-found.ts, shared/search-covers.ts): the Bots
+   * whose name holds the words, then every conversation the server found, a Bot's main chat as well as a subthread.
+   * The list's own rule leaves main chats out of the Subthreads; a search never does, or a Bot's one-to-one chat could
+   * be found nowhere on the phone.
+   */
+  const listedBots = useListedBots(bots.data, true, working);
+  const searchFound = useMemo(
+    () =>
+      !lookArchived && searching && search.data && shows
+        ? foundLines(
+            searchable(query) ? botsFound(listedBots ?? [], query) : [],
+            search.data.filter(shows),
+          )
+        : undefined,
+    [lookArchived, searching, search.data, shows, query, listedBots],
+  );
   const found = useMemo(
     () =>
       lookArchived
         ? rowsOf(archived.data, waits, main, shows)
-        : searching && search.data
-          ? rowsOf(search.data, waits, main, shows)
+        : searchFound
+          ? searchFound.flatMap((line) =>
+              line.kind === "subthread"
+                ? [listRow(line.conversation, waits.get(line.conversation.id))]
+                : [],
+            )
           : undefined,
-    [lookArchived, archived.data, searching, search.data, waits, main, shows],
+    [lookArchived, archived.data, searchFound, waits, main, shows],
   );
 
   const failed = (failure: unknown, fallback: string) =>
@@ -442,8 +477,17 @@ export function SubthreadList({
     );
   };
 
-  // The lines drawn: each section's heading and rows, or the search's matches alone.
+  // The lines drawn: each section's heading and rows, or the search's matches alone, in the search's groups.
   const lines: Line[] = useMemo(() => {
+    if (found && searchFound) {
+      const rowOf = new Map(found.map((row) => [row.id, row]));
+      let index = 0;
+      return searchFound.flatMap((line): Line[] => {
+        if (line.kind !== "subthread") return [line];
+        const row = rowOf.get(line.conversation.id);
+        return row ? [{ kind: "row", group: "rest", row, index: index++ }] : [];
+      });
+    }
     if (found)
       return found.map((row, index) => ({
         kind: "row",
@@ -467,7 +511,15 @@ export function SubthreadList({
         out.push({ kind: "none", text: DRIVER_FILTER_EMPTY[shownFilter] });
     }
     return out;
-  }, [found, sections, folded, subthreads.data, rows.length, shownFilter]);
+  }, [
+    found,
+    searchFound,
+    sections,
+    folded,
+    subthreads.data,
+    rows.length,
+    shownFilter,
+  ]);
 
   const sectionSize = (group: Group) =>
     group === "pinned"
@@ -554,13 +606,13 @@ export function SubthreadList({
       <EmptyState
         icon={IconSearch}
         title="Keep typing"
-        description="Type at least 2 characters to search all your subthreads."
+        description="Type at least 2 characters to search your Bots and all your chats."
       />
     ) : search.data ? (
       <EmptyState
         icon={IconSearch}
         title="No matches"
-        description={`No subthread has “${searchText(query)}” in its name or recent messages.`}
+        description={`No Bot or chat has “${searchText(query)}” in its name or recent messages.`}
       />
     ) : (
       <EmptyState icon={IconSearch} title="Searching…" />
@@ -595,7 +647,13 @@ export function SubthreadList({
             ? `${line.group}:${line.row.id}`
             : line.kind === "heading"
               ? `heading:${line.group}`
-              : "none"
+              : line.kind === "group"
+                ? `group:${line.title}`
+                : line.kind === "bot"
+                  ? `bot:${line.bot.id}`
+                  : line.kind === "main"
+                    ? `main:${line.conversation.id}`
+                    : "none"
         }
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName={wide ? "px-2 pt-1 pb-6" : "px-2 pt-3 pb-24"}
@@ -618,8 +676,43 @@ export function SubthreadList({
             </View>
           ) : undefined
         }
-        renderItem={({ item: line }) => {
+        renderItem={({ item: line, index: at }) => {
           if (line.kind === "none") return <NoHits>{line.text}</NoHits>;
+          // A search's groups, as the design's search draws them: Bots, then Conversations.
+          if (line.kind === "group")
+            return (
+              <View className={at === 0 ? undefined : "mt-2.5"}>
+                <SectionHeading title={line.title} />
+              </View>
+            );
+          if (line.kind === "bot")
+            return (
+              <FoundRow
+                title={line.bot.name}
+                detail="Open chat"
+                bot={line.bot}
+                onPress={() => {
+                  setError("");
+                  openConversationWith(line.bot.id).catch((failure: unknown) =>
+                    failed(
+                      failure,
+                      `Couldn't open the chat with ${line.bot.name}.`,
+                    ),
+                  );
+                }}
+              />
+            );
+          if (line.kind === "main") {
+            const bot = byId.get(line.conversation.botIds[0] ?? "");
+            return (
+              <FoundRow
+                title={foundTitle(line.conversation, bot?.name)}
+                detail={foundDetail(line.conversation, bot?.name)}
+                bot={bot ?? { name: "" }}
+                onPress={() => onOpen(line.conversation.id)}
+              />
+            );
+          }
           if (line.kind === "heading") {
             const size = sectionSize(line.group);
             const rest = line.group === "rest";

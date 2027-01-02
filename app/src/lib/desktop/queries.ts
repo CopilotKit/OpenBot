@@ -1,5 +1,5 @@
 import type { UpdateReadiness } from "@openbot/shared/desktop-updates";
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { desktopShell } from "./shell";
 
 /**
@@ -316,6 +316,24 @@ export function desktopConnectionQueryOptions() {
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
+}
+
+/**
+ * Whether an account menu offers "Connect to an OpenBot": OpenBot Desktop showing the OpenBot on
+ * this computer, in a desktop app that can connect elsewhere (OpenBot Cloud or a company's own), with
+ * nobody signed in here. Where there is a Sign out, it sits in that place instead. One rule for
+ * every account menu, the new design's and today's.
+ */
+export function useConnectElsewhereOffered(signOutOffered: boolean): boolean {
+  const connection = useQuery({
+    ...desktopConnectionQueryOptions(),
+    enabled: desktopShell() !== null,
+  }).data;
+  return (
+    !signOutOffered &&
+    connection?.mode === "local" &&
+    connection.canConnect === true
+  );
 }
 
 /**

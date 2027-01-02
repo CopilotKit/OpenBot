@@ -161,6 +161,12 @@ test("the rule finds a send said another way, and lets one said the one way thro
       'try { await startGroup(ids, text) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the group.")) }',
     ),
   ).toEqual(["sends, says not"]);
+  // What Home had before: a one-Bot start's failure as red text under the box.
+  expect(
+    around(
+      'const typedStart = useStartChannel(draftKey);\ntry { await typedStart.startPicked(x) } catch (caught) { setError(failureOf(caught, "Couldn\'t start the conversation.")) }',
+    ),
+  ).toEqual(["sends, says not"]);
   // What Home's notice had before (found on staging): the screen's words in the rule's place.
   expect(
     around(
