@@ -3612,21 +3612,21 @@ export function ChannelChat({
       voiceRead === null
         ? []
         : await Promise.race([
-          voiceRead,
-          new Promise<never>((_resolve, reject) => {
-            voiceHistoryTimer = setTimeout(
-              () => reject(new Error("Voice history timed out")),
-              2000,
-            );
-          }),
-        ])
-          .catch(() => {
-            setVoiceContextNotice(
-              "Couldn’t bring in what was said on the call. You may need to repeat it.",
-            );
-            return cachedVoiceArchive(channel.id);
-          })
-          .finally(() => clearTimeout(voiceHistoryTimer));
+            voiceRead,
+            new Promise<never>((_resolve, reject) => {
+              voiceHistoryTimer = setTimeout(
+                () => reject(new Error("Voice history timed out")),
+                2000,
+              );
+            }),
+          ])
+            .catch(() => {
+              setVoiceContextNotice(
+                "Couldn’t bring in what was said on the call. You may need to repeat it.",
+              );
+              return cachedVoiceArchive(channel.id);
+            })
+            .finally(() => clearTimeout(voiceHistoryTimer));
     const target = agentRef.current;
     /*
      * A call this screen holds no answer for is answered from the stored thread first, so the repair

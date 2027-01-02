@@ -239,20 +239,36 @@ async function sendAsItOpens(): Promise<{ body: string; readsBefore: number }> {
   await waitFor(() =>
     expect(view.getAllByText(QUESTION, { exact: true })).toHaveLength(1),
   );
-  expect(joins).toBeGreaterThan(0);
+  /*
+   * The history came from the store, read once with the join: a join the send ends before its
+   * request has gone (Home's Send, as the conversation opens) asks nothing of the server, as one
+   * ended at its deadline asks nothing more.
+   */
+  expect(storeReads).toBeGreaterThan(0);
   const [run] = runs;
   if (!run) throw new Error("No run left");
   return run;
 }
 
-/** The run's body with what is made new for every run (its id, the message's id) named alike. */
+/**
+ * The run's body with what is made new for every run named alike: its id, its request's id, the
+ * person's message's id and the id of each answer the repair writes for a call nothing answered.
+ * Everything the model reads (the words, the order, the calls, the voice chats) is compared as sent.
+ */
 function comparable(body: string): string {
   const input = JSON.parse(body) as RunAgentInput;
-  const asked = input.messages.find(
-    (message) => message.role === "user" && textOf(message) === QUESTION,
-  );
-  let text = body.split(input.runId).join("<run>");
-  if (asked) text = text.split(asked.id).join("<message>");
+  const made = new Map<string, string>([[input.runId, "<run>"]]);
+  for (const message of input.messages) {
+    if (message.role === "user" && textOf(message) === QUESTION)
+      made.set(message.id, "<message>");
+    if (message.role === "tool")
+      made.set(message.id, `<repair ${message.toolCallId}>`);
+  }
+  const props = input.forwardedProps as Record<string, unknown> | undefined;
+  const requestId = props?.__copilotkitRequestId;
+  if (typeof requestId === "string") made.set(requestId, "<request>");
+  let text = body;
+  for (const [id, name] of made) text = text.split(id).join(name);
   return text;
 }
 
