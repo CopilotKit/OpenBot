@@ -1369,7 +1369,8 @@ async function stopInTheGap() {
   );
   stops = [];
   const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.click(stop);
+  // Stop drew in the send spot right after Send: it waits out the rest of that double click first.
+  await user.click(await whenReady(stop));
   // The server is asked to stop the turn in this thread.
   await waitFor(() => expect(stops.length).toBeGreaterThan(0), {
     timeout: 5_000,

@@ -7,6 +7,7 @@ import {
   MessageBoxStop,
 } from "@/components/message-box/message-box";
 import { reviewLabel, type Waiting } from "@/lib/main-chat/driver";
+import { SEND_SPOT, useSwapPress } from "@/lib/swap-press";
 import { cn } from "@/lib/utils";
 import {
   DRIVER_INFO_NARROW_TYPE,
@@ -67,6 +68,15 @@ export function DriverBar({
   stop?: { name: string; pending: boolean; onStop: () => void };
 }) {
   const labelId = useId();
+  /*
+   * The bar takes the box's place once the Bot starts on what was sent, so Take over and Stop appear
+   * under the press of Send: each settles for the rest of that double click (lib/swap-press.ts).
+   */
+  const takeOver = useSwapPress("take-over", { pending, place: SEND_SPOT });
+  const stopGate = useSwapPress(stop ? "stop" : undefined, {
+    disabled: stop?.pending,
+    place: SEND_SPOT,
+  });
   const review = onReview && !computerStep ? reviewLabel(waiting) : null;
   const question = waiting.kind === "question";
   const asksUser = Boolean(review) || question;
@@ -162,9 +172,12 @@ export function DriverBar({
                 ? "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
                 : "bg-bot-choice text-bot-choice-ink hover:bg-bot-choice-hover active:bg-bot-choice-hover",
             )}
+            // Settling keeps the pill's look: only its own reason to be off dims it.
+            aria-busy={takeOver.busy || undefined}
+            aria-disabled={takeOver.inert || undefined}
             data-slot="driver-take-over"
             disabled={pending}
-            onClick={onTakeOver}
+            onClick={() => takeOver.press(onTakeOver)}
             type="button"
           >
             {computerStep ? "Take over subthread" : "Take over"}
@@ -175,8 +188,8 @@ export function DriverBar({
               aria-label={`Stop ${stop.name}`}
               className="shrink-0"
               data-slot="driver-stop"
-              disabled={stop.pending}
-              onClick={stop.onStop}
+              {...stopGate.button}
+              onClick={() => stopGate.press(stop.onStop)}
               title={`Stop ${stop.name}`}
             />
           ) : null}
