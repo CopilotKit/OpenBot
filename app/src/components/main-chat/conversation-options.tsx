@@ -55,6 +55,7 @@ import {
 import { COORDINATOR_WORDS } from "@/lib/inbox/design-words";
 import { failureToastType, failureWords } from "@/lib/load-failure";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { readSettled } from "@/lib/settled-read";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
 import type { HeadFoldKey } from "./head-fold";
@@ -290,7 +291,8 @@ export function ConversationOptions({
     enabled: open && place?.kind === "subthread" && botOpens,
   });
   const routine = routineRead.data;
-  const routineKnown = !routineRead.isPending;
+  // Known once answered, or failed: a failed read offers Schedule a routine, as before.
+  const routineKnown = readSettled(routineRead);
   // The sidebar omits main chats, and a conversation opened from a link may be in no list read yet.
   // As in ConversationActions, the first roster page holds every pin. Only ask for it when opening
   // the menu of a conversation the roster lists without a known row.

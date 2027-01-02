@@ -107,6 +107,30 @@ export function noteNoAnswer(error: unknown): void {
     });
 }
 
+/** The signals OpenBot's own check is sent with (`checkSignal`). */
+const checkSignals = new WeakSet<AbortSignal>();
+
+/**
+ * A signal to send OpenBot's own check with, so it is known for one. THE CHECK IS NOT A FAILED
+ * REQUEST: it is how the app asks whether OpenBot answers, and its getting no answer is already the
+ * connection line. So it is never kept for the troubleshooting logs or a bug report's recent failures
+ * (`isReachabilityCheck`, lib/client.ts), as Slack's help on connection trouble lists the person's
+ * own failed actions, never its own connection probes. SEEN IN TESTS: every request with no answer
+ * left a second line in the logs, the check's, that said nothing the first did not.
+ */
+export function checkSignal(): AbortSignal {
+  const signal = new AbortController().signal;
+  checkSignals.add(signal);
+  return signal;
+}
+
+/** Whether a request is OpenBot's own check (`checkSignal`). */
+export function isReachabilityCheck(
+  signal: AbortSignal | null | undefined,
+): boolean {
+  return signal != null && checkSignals.has(signal);
+}
+
 /** Settles once the check a request with no answer started has its verdict; at once if none runs. */
 export function reachabilityChecked(): Promise<void> {
   return checking ?? Promise.resolve();
