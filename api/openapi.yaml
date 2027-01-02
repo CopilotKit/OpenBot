@@ -46450,6 +46450,9 @@ components:
         windowsComputerSelfService:
           type: boolean
           description: 'Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn''t ask.'
+        windowsComputers:
+          type: boolean
+          description: 'Whether this OpenBot has Windows computers at all: a person''s own Windows computer (getWindowsComputer and the operations beside it), and a Bot set to work on one (Bot.computer windows). The same as getWindowsAllowlist''s available, which only an administrator reads. Not managedWindowsComputers, which says whether OpenBot also makes and keeps them. False, getWindowsComputer answers 404, so an app shows nothing about a person''s Windows computer and doesn''t ask. Absent from a server older than it, where an app reads getWindowsComputer and takes its 404 as none.'
         sharedConversations:
           type: boolean
           description: 'Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven''t switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.'

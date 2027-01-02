@@ -393,6 +393,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask.",
       ),
+    windowsComputers: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot has Windows computers at all: a person's own Windows computer (getWindowsComputer and the operations beside it), and a Bot set to work on one (Bot.computer windows). The same as getWindowsAllowlist's available, which only an administrator reads. Not managedWindowsComputers, which says whether OpenBot also makes and keeps them. False, getWindowsComputer answers 404, so an app shows nothing about a person's Windows computer and doesn't ask. Absent from a server older than it, where an app reads getWindowsComputer and takes its 404 as none.",
+      ),
     sharedConversations: zod
       .boolean()
       .optional()
