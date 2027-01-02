@@ -134,7 +134,7 @@ const SAME_NAME_ONLY: Readonly<Record<string, string>> = {
     "shared/'s reads a tool result's failure note; the phone's says why a People press failed, held by people-failure-parity.",
   "mobile/src/bot-activity.ts#kindLabel@app/src/lib/bot-routines/words.ts":
     "The web's names a routine by its source; the phone's names an activity kind.",
-  "mobile/src/bot-activity.ts#kindLabel@app/src/lib/computers/sent-file.ts":
+  "mobile/src/bot-activity.ts#kindLabel@shared/file-words.ts":
     "The web's names a file's kind from its type and name; the phone's names an activity kind.",
   "mobile/src/inbox/inbox-model.ts#clockTime@app/src/components/chief-of-staff/page-frame.tsx":
     "The page frame's says the weekday and zone; the phone's row clock is held to the web's rowWhen by inbox-model-parity.",

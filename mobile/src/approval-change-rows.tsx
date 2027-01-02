@@ -10,11 +10,11 @@ import {
 } from "./shared-copy/tool-name";
 
 /**
- * A settings change while it waits, as the web's approval card draws it (app/src/components/settings-tools/
- * settings-change-card.tsx `SettingsChangeRows`): its summary, each setting before over after (stacked, so a long
- * value wraps), and who it reaches, each person with what happens to them. The after is what would be, not yet what
- * is. A routine's Run now changes nothing, so its rows are drawn as values: what the run does and where it posts.
- * The rows and who it reaches are the web's (shared/approval-body.ts), read by ./approval-words.ts `approvalCard`.
+ * A settings change while it waits, as the web's approval card draws it: its summary, each setting before over after
+ * (stacked, so a long value wraps), and who it reaches, each person with what happens to them. The after is what would
+ * be, not yet what is. A routine's Run now changes nothing, so its rows are drawn as values: what the run does and
+ * where it posts. The rows and who it reaches are the web's own (shared/approval-body.ts, generated into
+ * ./shared-copy/tool-name.js), read by ./approval-words.ts `approvalCard`; this only draws them.
  */
 export function ChangeRows({
   change,
