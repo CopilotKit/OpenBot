@@ -24,6 +24,7 @@ import type {
   ConversationAudience,
   ConversationImportedFrom,
   ConversationMatchedMessage,
+  ConversationOthers,
   ConversationSummary,
   ListConversationsMatch,
   LostBot,
@@ -80,6 +81,11 @@ export type AgentChannel = {
   importedFrom?: ConversationImportedFrom;
   /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
   shared?: boolean;
+  /**
+   * In a shared conversation: who else is in it, by name, which call it until it has a name or first
+   * words (`othersTitle`). Absent from any other conversation and from a server that predates it.
+   */
+  others?: ConversationOthers;
   /**
    * The conversation's Bot, when the person can no longer use it: which, why (unshared or deleted)
    * and who to ask, said in the conversation in place of the box to write in. Absent while they can,

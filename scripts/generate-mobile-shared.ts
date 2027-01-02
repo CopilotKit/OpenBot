@@ -179,6 +179,7 @@ export const COPIED = [
   "conversation-actions.ts",
   "conversation-names.ts",
   "conversation-state.ts",
+  "conversation-title.ts",
   "coordinator.ts",
   "feature-gates.ts",
   "hand-back-words.ts",

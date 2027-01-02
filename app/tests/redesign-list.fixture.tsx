@@ -52,6 +52,8 @@ type Wire = {
   task: boolean;
   state?: "approval" | "input";
   work: never[];
+  shared?: true;
+  others?: { names: string[]; more: number };
 };
 
 const bots = [
@@ -137,6 +139,28 @@ if (new URLSearchParams(location.search).has("botsonly"))
     each.pinned = false;
     each.pinRank = null;
   }
+/*
+ * `shared=1`: a colleague started a shared conversation with their own Bot first and Juno second and
+ * added the person, and nobody has written in it yet: no name, no first words. The server names who
+ * else is in it (`others`), and the list calls it by them.
+ */
+if (new URLSearchParams(location.search).has("shared")) {
+  add("bot_juno", 5, null);
+  const row = conversations.at(-1);
+  if (row)
+    Object.assign(row, {
+      id: "shared_unnamed",
+      name: "Their Bot, Juno",
+      botIds: ["bot_theirs", "bot_juno"],
+      summary: null,
+      lastMessage: null,
+      lastMessageBotId: null,
+      lastMessageAt: new Date(now - 30_000).toISOString(),
+      driver: "person",
+      shared: true,
+      others: { names: ["Jordan Rivera", "Juno"], more: 0 },
+    });
+}
 // `long=1`: a person and an organization with long names, as the account menu meets them.
 const longNames = new URLSearchParams(location.search).has("long");
 

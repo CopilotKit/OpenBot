@@ -41,6 +41,7 @@ describe("the new design's switch on the phone", () => {
       personalOrder: false,
       requests: false,
       inbox: false,
+      listFilters: false,
     });
     expect(
       redesignOffer({
@@ -50,6 +51,7 @@ describe("the new design's switch on the phone", () => {
         personalOrder: true,
         requests: true,
         inbox: true,
+        listFilters: true,
       }),
     ).toEqual({
       on: true,
@@ -57,6 +59,7 @@ describe("the new design's switch on the phone", () => {
       personalOrder: true,
       requests: true,
       inbox: true,
+      listFilters: true,
     });
   });
 });
