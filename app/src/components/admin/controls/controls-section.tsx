@@ -18,7 +18,10 @@ import {
   enterpriseOverviewQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+const COULD_NOT_LOAD = "Couldn't load these settings. Try again in a moment.";
 
 /** What a section of the admin's controls reads and changes. */
 export type Controls = {
@@ -120,7 +123,17 @@ export function ControlsSection({
     ) : (
       <ForATeam />
     );
-  if (overview.isPending) return null;
+  if (overview.isPending)
+    return (
+      <PageSection title={title}>
+        <NotReadYet
+          className="mt-4"
+          loading="Loading these settings"
+          read={overview}
+          said={COULD_NOT_LOAD}
+        />
+      </PageSection>
+    );
   /*
    * These sections sit on pages with work of their own (Plugins, Audit, Computers), so one that
    * cannot read its settings says so in place. An answer without settings is treated the same,
@@ -130,10 +143,7 @@ export function ControlsSection({
     return (
       <PageSection title={title}>
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            overview.error,
-            "Couldn't load these settings. Try again in a moment.",
-          )}
+          {loadFailure(overview.error, COULD_NOT_LOAD)}
         </p>
       </PageSection>
     );

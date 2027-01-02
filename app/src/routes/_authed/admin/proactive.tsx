@@ -62,6 +62,7 @@ import {
   enterpriseOverviewQueryOptions,
 } from "@/lib/enterprise/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/proactive")({
@@ -163,7 +164,14 @@ export function CheckInsPage() {
         <PageSection title="For everybody">
           <ForATeam />
         </PageSection>
-      ) : overview.isPending ? null : overview.error ? (
+      ) : overview.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading proactivity settings"
+          read={overview}
+          said="Couldn't load proactivity settings. Try again in a moment."
+        />
+      ) : overview.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             overview.error,
@@ -337,7 +345,15 @@ function Activity({
       description="Acceptance is how many items people started or said were useful, out of all they answered."
       title="How proactivity went"
     >
-      {metrics.isPending ? null : metrics.error ? (
+      {metrics.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading how proactivity went"
+          read={metrics}
+          rows={2}
+          said="Couldn't load how proactivity went. Try again in a moment."
+        />
+      ) : metrics.error ? (
         heldAbove && isHeld(metrics.error) ? null : (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(

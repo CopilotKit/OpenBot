@@ -71,6 +71,7 @@ import {
   sidebarNavigation,
   useNavigationItems,
 } from "@/lib/navigation";
+import { useSwapPress } from "@/lib/swap-press";
 import { cn } from "@/lib/utils";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { queryClient } from "@/query-client";
@@ -313,25 +314,33 @@ function Rail({
 export function PauseControl({ botId, name }: { botId: string; name: string }) {
   const lifecycle = useQuery(botLifecycleQueryOptions(botId));
   const setPaused = useMutation(setBotPausedMutationOptions(queryClient));
+  // Pause turns into Resume in the same place: the second press of a double click waits (lib/swap-press.ts).
+  const gate = useSwapPress(
+    lifecycle.data ? (lifecycle.data.paused ? "resume" : "pause") : undefined,
+    { pending: setPaused.isPending },
+  );
   if (!lifecycle.data) return null;
   const paused = lifecycle.data.paused;
   return (
     <button
+      aria-busy={gate.busy || undefined}
       aria-label={paused ? `Resume ${name}` : `Pause ${name}`}
       className="inline-flex items-center gap-[5px] rounded-md p-1 text-[12px] text-(--opendots-pause-ink) outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-3.5"
-      disabled={setPaused.isPending}
+      disabled={gate.inert}
       onClick={() =>
-        setPaused.mutate(
-          { agentId: botId, paused: !paused },
-          {
-            onError: (error) =>
-              toast.add({
-                title: failureSaid(error),
-                // A move or a brief outage is said calmly, as news, and only a failure as an error.
-                type: failureToastType(error),
-                priority: "high",
-              }),
-          },
+        gate.press(() =>
+          setPaused.mutate(
+            { agentId: botId, paused: !paused },
+            {
+              onError: (error) =>
+                toast.add({
+                  title: failureSaid(error),
+                  // A move or a brief outage is said calmly, as news, and only a failure as an error.
+                  type: failureToastType(error),
+                  priority: "high",
+                }),
+            },
+          ),
         )
       }
       title={

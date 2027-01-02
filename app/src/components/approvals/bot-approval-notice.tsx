@@ -23,6 +23,11 @@ import {
   forgetAnsweredHere,
   noteAnsweredHere,
 } from "@/lib/requests/answered-here";
+import {
+  answerSurface,
+  dockRequestFor,
+  useWorkDock,
+} from "@/lib/requests/drawn-once";
 import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
@@ -138,7 +143,10 @@ export function BotApprovalNotice({
 }) {
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(false);
+  // Held from the press itself, not the next render: two presses in one moment send one answer.
+  const sending = useRef(false);
   const [problem, setProblem] = useState<Failure | null>(null);
+  const dock = useWorkDock();
   // The agent's interrupts change when a run ends or starts, which is not a render of its own.
   useEffect(() => {
     const again = () => redraw((count) => count + 1);
@@ -162,6 +170,20 @@ export function BotApprovalNotice({
     open.length === 0
       ? pending
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
+  /*
+   * ONE SURFACE (`answerSurface`, drawn-once.ts). Where the dock is in charge and lists what the Bot
+   * asks, the dock alone offers Allow and Don't allow, and this card draws none: it was drawn twice,
+   * each with live buttons. One answer covers every wait of the step, so one wait the dock lists puts
+   * them all there.
+   */
+  const inDock = open.some(
+    (asked) =>
+      answerSurface({
+        closed: false,
+        dockInCharge:
+          dockRequestFor(dock, asked.toolCallId ?? asked.id) !== undefined,
+      }) === "dock",
+  );
 
   /*
    * What the card says of one wait beyond the Bot's question: the call itself when the conversation
@@ -239,9 +261,11 @@ export function BotApprovalNotice({
   /**
    * Send the answer as the next run's `resume`. Nothing goes when what waits is no longer what was
    * shown (a displayed approval ran out of time, or the Bot asks something the card didn't show): the
-   * card draws again, and the person answers what they see. Throws when the run failed on the way.
+   * card draws again, and the person answers what they see. Nothing goes while an answer is on its
+   * way, from the card or the dock. Throws when the run failed on the way.
    */
   const send = async (approved: boolean) => {
+    if (sending.current) return;
     const now = new Date();
     // If a displayed approval expired, redraw the card before taking the decision.
     if (approved && open.some((asked) => expired(asked, now))) {
@@ -265,6 +289,7 @@ export function BotApprovalNotice({
         one.toolCallId ? `call:${one.toolCallId}` : null,
       ),
     ];
+    sending.current = true;
     noteAnsweredHere(...names);
     try {
       await run(input);
@@ -272,12 +297,14 @@ export function BotApprovalNotice({
       // Never sent: whatever closes the wait later, it wasn't this answer.
       forgetAnsweredHere(...names);
       throw error;
+    } finally {
+      sending.current = false;
     }
   };
   sendRef.current = send;
 
   const answer = async (approved: boolean) => {
-    if (busy) return;
+    if (busy || sending.current) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -291,7 +318,8 @@ export function BotApprovalNotice({
     }
   };
 
-  if (docked || pending.length === 0) return null;
+  // Nothing to answer here: the dock offers the answers.
+  if (docked || inDock || pending.length === 0) return null;
 
   return (
     <div

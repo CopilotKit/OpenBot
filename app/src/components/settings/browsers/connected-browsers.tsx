@@ -28,6 +28,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** When a browser connected, to the minute: two copies with the same name (two Chrome profiles) stay told apart. */
@@ -48,7 +49,13 @@ export function ConnectedBrowsers({
   );
   return (
     <PageSection title="Connected browsers">
-      {connections.isPending ? null : connections.error ? (
+      {connections.isPending ? (
+        <NotReadYet
+          loading="Loading your connected browsers"
+          read={connections}
+          said="Couldn't load your connected browsers. Try again in a moment."
+        />
+      ) : connections.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             connections.error,

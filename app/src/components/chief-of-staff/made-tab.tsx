@@ -26,6 +26,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { useBotFinishes, useBotNames, useBotSeeds } from "./coverage-rows";
 import { ChiefOfStaffFrame, RoutineRunsAreOnRoutines } from "./page-frame";
 
@@ -51,12 +52,16 @@ export function ChiefOfStaffMadeTab() {
       }
       title="Made"
     >
-      {() => <Made />}
+      {() => <MadeList />}
     </ChiefOfStaffFrame>
   );
 }
 
-function Made() {
+/**
+ * The list itself, newest first, with Show more: the Made tab's, and in the new design the Made page
+ * of Checks across Bots (checks-across-bots/made-page.tsx).
+ */
+export function MadeList() {
   const made = useInfiniteQuery(chiefOfStaffMadeQueryOptions());
   const names = useBotNames();
   const seeds = useBotSeeds();
@@ -69,7 +74,15 @@ function Made() {
       // No heading of its own: the page's title says what the list is.
       className="mt-0"
     >
-      {made.isPending ? null : made.error && !older ? (
+      {made.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what was made"
+          read={made}
+          rows={3}
+          said="Couldn't load what was made. Try again in a moment."
+        />
+      ) : made.error && !older ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             made.error,

@@ -49,11 +49,6 @@ import {
 import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import {
-  changesAnything,
-  type ListChange,
-  listChange,
-} from "@/lib/list-change";
 import { describeConnection } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
 import {
@@ -69,6 +64,11 @@ import {
   enterpriseOverviewQueryOptions,
   modelUsageQueryOptions,
 } from "@/lib/enterprise/queries";
+import {
+  changesAnything,
+  type ListChange,
+  listChange,
+} from "@/lib/list-change";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
 import { effortLabel } from "@/lib/models/effort";
@@ -83,6 +83,7 @@ import {
   teamListQueryOptions,
   teamModelsQueryOptions,
 } from "@/lib/teams/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { ControlsSection } from "./controls-section";
 
 /** Who serves the models, by the name an admin knows it by. */
@@ -329,7 +330,15 @@ function ViewerAiRow({ personal }: { personal: PersonalAiConnection }) {
 /** From an OpenBot older than the AI connection: what serves the models, by the model listing. */
 function CatalogueProviderRow() {
   const available = useQuery(availableModelsQueryOptions());
-  if (available.isPending) return null;
+  if (available.isPending)
+    return (
+      <NotReadYet
+        className="mt-4"
+        loading="Loading the provider"
+        read={available}
+        said="Couldn't load the provider. Try again in a moment."
+      />
+    );
   if (available.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
@@ -811,7 +820,13 @@ export function AllowedModelsDialog({
               Your organization has no AI yet, so no models are listed. Add each
               model by its full name.
             </p>
-          ) : available.isPending ? null : available.error ? (
+          ) : available.isPending ? (
+            <NotReadYet
+              loading="Loading the provider's models"
+              read={available}
+              said="Couldn't load the provider's models. Try again in a moment."
+            />
+          ) : available.error ? (
             <p className="text-destructive text-sm" role="alert">
               {failureSaid(available.error)}
             </p>
@@ -987,7 +1002,14 @@ export function ModelUsageSection({ team }: { team: boolean }) {
       }
       title="Usage"
     >
-      {usage.isPending ? null : usage.error ? (
+      {usage.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading model usage"
+          read={usage}
+          said="Couldn't load model usage. Try again in a moment."
+        />
+      ) : usage.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             usage.error,
