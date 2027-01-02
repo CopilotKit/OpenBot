@@ -416,7 +416,7 @@ describe.skipIf(!asked)("Everything in Needs you has an answer", () => {
           await expectSettled(() => deadRows(page)).toEqual([]);
 
           // The stalled hand-off opens its Bot's Activity, where it is picked up.
-          const open = sheet(page).getByRole("button", {
+          const open = sheet(page).getByRole("link", {
             name: `Open: ${STALLED.title}`,
           });
           await expectSettled(() => open.getAttribute("href")).toBe(

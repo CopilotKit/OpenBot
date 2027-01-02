@@ -559,8 +559,8 @@ describe.skipIf(!asked)("Bot admin's screens", () => {
               );
               const close = await steadyBox(
                 page
-                  // A router link drawn as a Button, which says it is a button (ui/button.tsx).
-                  .getByRole("button", {
+                  // A router link drawn as a Button, which says it is a link (ui/button.tsx).
+                  .getByRole("link", {
                     name: "Close this Bot and go back to Bot admin",
                   }),
               );

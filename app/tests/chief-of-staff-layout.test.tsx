@@ -183,14 +183,14 @@ const SCREENS: Record<string, Screen> = {
       // Answer for any other.
       await expectSettled(() =>
         page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Review: Post the launch note to #general",
           })
           .getAttribute("href"),
       ).toBe("/channel/c-launch");
       await expectSettled(() =>
         page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Answer: Keep going with the competitor pricing scan?",
           })
           .getAttribute("href"),
@@ -393,7 +393,7 @@ const SCREENS: Record<string, Screen> = {
   "check-in-follows": {
     ready: "Remove proactive check",
     check: async (page) => {
-      await visible(page, "button", "Change");
+      await visible(page, "link", "Change");
       await expectSettled(() =>
         page.getByRole("link", { name: "Change" }).getAttribute("href"),
       ).toBe("/chief-of-staff/settings/schedule");
@@ -428,14 +428,14 @@ const SCREENS: Record<string, Screen> = {
     ready: "Create routine",
     check: async (page) => {
       await visible(page, "combobox", "How often");
-      await absent(page, "button", "Change");
+      await absent(page, "link", "Change");
     },
   },
   "check-in-own": {
     ready: "Remove proactive check",
     check: async (page) => {
       await visible(page, "combobox", "How often");
-      await absent(page, "button", "Change");
+      await absent(page, "link", "Change");
     },
   },
 };

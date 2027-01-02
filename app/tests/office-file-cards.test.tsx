@@ -91,7 +91,7 @@ for (const file of OFFICE) {
     ).toBeTruthy();
     expect(getByText(file.label)).toBeTruthy();
     expect(container.querySelector(`svg.${file.icon}`)).not.toBeNull();
-    const download = getByRole("button", { name: `Download ${file.name}` });
+    const download = getByRole("link", { name: `Download ${file.name}` });
     expect(download.getAttribute("href")).toBe(attachmentPath(attachmentId));
     expect(download.getAttribute("download")).toBe(file.name);
     // An Office file is never drawn in the page: no picture, only the card.
@@ -136,7 +136,7 @@ test("a file OpenBot doesn't read reads as its extension, with the plain file ic
   ).toBeTruthy();
   expect(getByText("ZIP file · 2.3 MB")).toBeTruthy();
   expect(container.querySelector("svg.icon-file")).not.toBeNull();
-  const download = getByRole("button", { name: "Download results.zip" });
+  const download = getByRole("link", { name: "Download results.zip" });
   expect(download.getAttribute("href")).toBe(attachmentPath(attachmentId));
   // Saved under its own name, never opened in the page: the one thing the card offers.
   expect(download.getAttribute("download")).toBe("results.zip");

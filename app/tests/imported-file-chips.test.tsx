@@ -92,7 +92,7 @@ test("a file from an imported conversation is a card, and no raw line is shown",
   // The file whose text came: a document card with its name and a download.
   expect(view.getByText("soil-report.txt")).toBeDefined();
   expect(
-    view.getByRole("button", { name: "Download soil-report.txt" }),
+    view.getByRole("link", { name: "Download soil-report.txt" }),
   ).toBeDefined();
 
   // The files that came with nothing: cards naming them and where they stayed, with nothing to

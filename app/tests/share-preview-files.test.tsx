@@ -132,7 +132,7 @@ async function readsAsTheReply(scope: HTMLElement) {
   });
   expect(card.textContent).toContain("CSV · 96 bytes");
   expect(
-    within(card).getByRole("button", { name: "Download group-budget.csv" }),
+    within(card).getByRole("link", { name: "Download group-budget.csv" }),
   ).toBeTruthy();
 }
 

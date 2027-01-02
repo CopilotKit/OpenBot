@@ -243,7 +243,7 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                 ).toBe("true");
                 await expectSettled(() =>
                   notion
-                    .getByRole("button", { name: "Open Notion" })
+                    .getByRole("link", { name: "Open Notion" })
                     .getAttribute("href"),
                 ).toBe("/connections/notion");
                 const drawn = await drawnBox(

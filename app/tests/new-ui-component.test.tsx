@@ -149,7 +149,7 @@ const selected = () =>
 
 test("the add button on UI components opens a new one from the keyboard, with UI components still selected and a way back", async () => {
   const { main, router, user } = await open("/admin/components");
-  const add = await main.findByRole("button", { name: "New UI component" });
+  const add = await main.findByRole("link", { name: "New UI component" });
   add.focus();
   await user.keyboard("{Enter}");
   await waitFor(() =>

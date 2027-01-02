@@ -929,8 +929,8 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
           await inAdmin("/admin/teams/team_sales");
           await shoot(page, `flow-admin-team-${tag}`);
 
-          await page.getByRole("button", { name: "Teams" }).click();
-          await page.getByRole("button", { name: "New team" }).first().click();
+          await page.getByRole("link", { name: "Teams" }).click();
+          await page.getByRole("link", { name: "New team" }).first().click();
           await page.getByLabel("Parent team").waitFor();
           await restyle(page);
           await inAdmin("/admin/teams/new");

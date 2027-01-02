@@ -134,7 +134,7 @@ test("a CSV the Bot sent is a card with its name, kind, size and a download of t
   expect(card.getByText("revenue.csv")).toBeTruthy();
   expect(card.getByText("CSV · 31 KB")).toBeTruthy();
   // A link drawn as the app's own outline button, so it is announced as one.
-  const download = card.getByRole("button", { name: "Download revenue.csv" });
+  const download = card.getByRole("link", { name: "Download revenue.csv" });
   const address = attachmentAddress(`/api/attachments/${THERE}`);
   expect(download.getAttribute("href")).toBe(address);
   expect(download.getAttribute("download")).toBe("revenue.csv");

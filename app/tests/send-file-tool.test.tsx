@@ -125,7 +125,7 @@ test("a file a Bot sent with its contents is a card that downloads the stored fi
       }),
     );
     expect(card.getByText("Markdown · 54 bytes")).toBeTruthy();
-    const download = card.getByRole("button", {
+    const download = card.getByRole("link", {
       name: "Download offsite-notes.md",
     });
     expect(download.getAttribute("href")).toBe(

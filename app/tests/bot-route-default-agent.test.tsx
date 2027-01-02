@@ -270,7 +270,7 @@ test("/bot preserves an explicit unknown agent as a clear missing-bot state", as
   ).toBeTruthy();
   // A way on, to the Bots the person does have.
   expect(
-    view.getByRole("button", { name: "Open Bots" }).getAttribute("href"),
+    view.getByRole("link", { name: "Open Bots" }).getAttribute("href"),
   ).toBe("/bots");
   expect(view.queryByTestId("copilot-chat")).toBeNull();
 });

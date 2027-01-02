@@ -240,7 +240,7 @@ async function showing(page: Page, expected: string[]) {
 async function createFromTemplate(page: Page, id: string) {
   const template = botTemplate(id);
   if (!template) throw new Error(`no template ${id}`);
-  await page.getByRole("button", { name: "Use template" }).click();
+  await page.getByRole("link", { name: "Use template" }).click();
   const name = page.getByRole("textbox", { name: "Name" });
   await name.waitFor();
   await style(page);
@@ -357,7 +357,7 @@ for (const engine of engines)
               ]),
             ])
               await page.getByText(text, { exact: true }).first().waitFor();
-            await page.getByRole("button", { name: "Templates" }).click();
+            await page.getByRole("link", { name: "Templates" }).click();
             await showing(page, ids(BOT_TEMPLATES));
           }
 
@@ -388,7 +388,7 @@ for (const engine of engines)
 
           // Back to the library, and a second template: Plan My Day, with its two skills.
           await page.goBack();
-          await page.getByRole("button", { name: "Templates" }).click();
+          await page.getByRole("link", { name: "Templates" }).click();
           await showing(page, ids(BOT_TEMPLATES));
           await page.getByTestId("template-plan-my-day").click();
           const second = await createFromTemplate(page, PLAN.id);
@@ -453,7 +453,7 @@ for (const engine of engines)
           await showing(page, ids(BOT_TEMPLATES));
 
           await page.getByTestId("template-deep-research").click();
-          await page.getByRole("button", { name: "Use template" }).click();
+          await page.getByRole("link", { name: "Use template" }).click();
           // Waited for, not read: the note names the free slug once the skills are read.
           await page
             .getByTestId("new-bot-template")
@@ -587,7 +587,7 @@ for (const engine of engines)
                 file: "template-details",
                 path: `/bots/templates/${BI.id}`,
                 ready: (page) =>
-                  page.getByRole("button", { name: "Use template" }).waitFor(),
+                  page.getByRole("link", { name: "Use template" }).waitFor(),
               },
               {
                 file: "new-bot-filled",

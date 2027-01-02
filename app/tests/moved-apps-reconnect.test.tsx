@@ -1021,7 +1021,7 @@ async function reconnectThrough(
   appId: string,
   cloudId: string,
 ) {
-  await row(page, appId).getByRole("button", { name: "Reconnect" }).click();
+  await row(page, appId).getByRole("link", { name: "Reconnect" }).click();
   await page.waitForURL(`${ORIGIN}/connections/${cloudId}`);
   await signInThrough(page, server, cloudId);
   await page.waitForURL(`${ORIGIN}/reconnect`);
@@ -1043,7 +1043,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           "2 connectors from your move still need reconnecting.",
         );
         await shoot(page, "home-bar", engine, "light", WIDE);
-        await bar.getByRole("button", { name: "Reconnect" }).click();
+        await bar.getByRole("link", { name: "Reconnect" }).click();
         await heading(page, "Connectors to reconnect");
         expect(path(page)).toBe("/reconnect");
         await row(page, "googlecalendar").waitFor();
@@ -1052,7 +1052,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         );
         for (const app of ["gmail", "googlecalendar"])
           await row(page, app)
-            .getByRole("button", { name: "Reconnect" })
+            .getByRole("link", { name: "Reconnect" })
             .waitFor();
         // No bar over the list that already says it.
         await expectSettled(() => bar.count()).toBe(0);
@@ -1060,7 +1060,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
 
         // Gmail: its page, with the way back to the list, and its sign-in started by the same press.
         await row(page, "gmail")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         // The move named it `gmail`; here it is the app added from `directory:gmail`.
         await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
@@ -1086,23 +1086,23 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "gmail").getByText("Reconnected").waitFor();
         await expectSettled(() =>
-          row(page, "gmail").getByRole("button", { name: "Reconnect" }).count(),
+          row(page, "gmail").getByRole("link", { name: "Reconnect" }).count(),
         ).toBe(0);
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
 
         // A reload shows the same.
         await page.reload();
         await row(page, "gmail").getByText("Reconnected").waitFor();
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
         await page.getByRole("button", { name: "Go to OpenBot" }).waitFor();
 
         // Google Calendar, whose sign-in comes back to its own page: the last one, so home.
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/connections/composio-googlecalendar`);
         await page.goto("https://accounts.google.test/signin");
@@ -1151,16 +1151,16 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await reconnectThrough(page, server, "gmail", "composio-gmail");
         await row(page, "gmail").getByText("Reconnected").waitFor();
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
         await page.reload();
         await row(page, "gmail").getByText("Reconnected").waitFor();
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
 
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/connections/composio-googlecalendar`);
         await signInThrough(page, server, "composio-googlecalendar");
@@ -1184,7 +1184,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
          * (focused), and nothing added or started until it is pressed.
          */
         await page.waitForURL(`${ORIGIN}/reconnect/gmail`);
-        const ready = row(page, "gmail").getByRole("button", {
+        const ready = row(page, "gmail").getByRole("link", {
           name: "Reconnect",
         });
         await ready.waitFor();
@@ -1213,7 +1213,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "gmail").getByText("Reconnected").waitFor();
         await row(page, "googlecalendar")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
       } finally {
         await page.close();
@@ -1249,7 +1249,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             );
           try {
             await row(page, "gmail")
-              .getByRole("button", { name: "Reconnect" })
+              .getByRole("link", { name: "Reconnect" })
               .waitFor();
 
             // OpenBot Desktop's Reconnect on Gmail: its page, and Gmail's sign-in started, once.
@@ -1267,7 +1267,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
 
             // The same address on its own: Reconnect ready (focused), nothing started.
             await page.goto(`${ORIGIN}/reconnect/gmail`);
-            const ready = row(page, "gmail").getByRole("button", {
+            const ready = row(page, "gmail").getByRole("link", {
               name: "Reconnect",
             });
             await ready.waitFor();
@@ -1320,7 +1320,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           await page.setViewportSize(WIDE);
         }
         await expectSettled(() =>
-          row(page, "slack").getByRole("button", { name: "Reconnect" }).count(),
+          row(page, "slack").getByRole("link", { name: "Reconnect" }).count(),
         ).toBe(0);
         /*
          * Opened straight from OpenBot Desktop: the list, never a page that isn't there, and nothing
@@ -1351,14 +1351,14 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         // A sign-in that failed: nothing connected, so the person stays where the failure is said.
         await page.goto(`${ORIGIN}/reconnect/gmail`);
         await row(page, "gmail")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/connections/composio-gmail`);
         await page.goto(`${ORIGIN}/connections?connected=failed`);
         await page.getByText("Couldn't connect that account.").waitFor();
         await page.waitForTimeout(500);
         expect(path(page)).toBe("/connections");
-        await notice.getByRole("button", { name: "Reconnect" }).click();
+        await notice.getByRole("link", { name: "Reconnect" }).click();
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "gmail").waitFor();
       } finally {
@@ -1441,7 +1441,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "s4-orders")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL((url) => url.pathname === "/connections/new");
         const name = page.getByLabel("Name");
@@ -1465,7 +1465,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         // Added just for the admin, as the form offers by default: never everyone unasked.
         expect(server.addedFor).toEqual(["private"]);
         await row(page, "gmail")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
       } finally {
         await page.close();
@@ -1482,7 +1482,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           .waitFor();
         await expectSettled(() =>
           row(asMember, "s4-orders")
-            .getByRole("button", { name: "Reconnect" })
+            .getByRole("link", { name: "Reconnect" })
             .count(),
         ).toBe(0);
       } finally {
@@ -1508,7 +1508,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         // Signed in to as each person: added from the catalogue, then straight to its sign-in.
         await row(page, "gdrive")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${SIGN_IN}/gdrive`);
         expect(server.added).toEqual(["catalogue:gdrive"]);
@@ -1516,9 +1516,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
 
         // Reached with a key an admin gives: its own page, with that form open on arrival.
         await page.goto(`${ORIGIN}/reconnect`);
-        await row(page, "exa")
-          .getByRole("button", { name: "Reconnect" })
-          .click();
+        await row(page, "exa").getByRole("link", { name: "Reconnect" }).click();
         await page.waitForURL((url) => url.pathname === "/admin/plugins/exa");
         const form = page.getByRole("dialog", { name: "Access token for Exa" });
         await form.getByLabel("Access token").fill("exa-key");
@@ -1565,7 +1563,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         // A server that signs each person in, and a person's own sign-in, still wait for them.
         for (const app of ["docs-search", "gmail"])
           await row(page, app)
-            .getByRole("button", { name: "Reconnect" })
+            .getByRole("link", { name: "Reconnect" })
             .waitFor();
         await page.goto(`${ORIGIN}/`);
         const bar = page.getByRole("complementary", {
@@ -1586,7 +1584,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "slack")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         // Added from its directory entry, then its own page, with the way back, and the same press
         // starts its sign-in.
@@ -1612,11 +1610,11 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           .click();
         await page.waitForURL(`${ORIGIN}/reconnect`);
         await row(page, "slack")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
         // The directory refuses Linear: back on the list, the row says so.
         await row(page, "linear")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await row(page, "linear")
           .getByText("Couldn't turn Linear on here. Try again in a moment.")
@@ -1645,7 +1643,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         // Nothing waits for an admin: the row offers Reconnect, and names nobody.
         await row(page, "slack")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${ORIGIN}/connections/composio-slack`);
         await page.getByRole("dialog", { name: "Connecting Slack" }).waitFor();
@@ -1670,7 +1668,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "gmail")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         // OpenBot's step before a sign-in through Composio, which goes on by itself.
         const step = page.getByRole("dialog", { name: "Connecting Gmail" });
@@ -1708,7 +1706,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "fireflies")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         const form = page.getByRole("dialog", { name: "Connect your account" });
         await form.getByLabel("API key").waitFor();
@@ -1722,7 +1720,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
 
         // PostHog's listing can't say how it connects. It takes a key, so the press opens the form.
         await row(page, "posthog")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await form.getByLabel("API key").waitFor();
         expect(path(page)).toBe("/connections/composio-posthog");
@@ -1751,7 +1749,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "docs-search")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         // OpenBot signs in to it itself: no step, straight to the sign-in.
         await page.waitForURL(`${SIGN_IN}/docs-search`);
@@ -1762,7 +1760,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await row(page, "docs-search").getByText("Reconnected").waitFor();
 
         await row(page, "gdrive")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${SIGN_IN}/gdrive`);
         expect(server.connects).toEqual([
@@ -1801,7 +1799,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       try {
         // The server's own id for it: found here, so nothing is added again.
         await row(page, "fireflies")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.waitForURL(`${SIGN_IN}/fireflies-mcp`);
         expect(server.added).toEqual([]);
@@ -1833,7 +1831,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       let release: () => void = () => {};
       const second = await open("/reconnect", again, engine);
       try {
-        const reconnect = row(second, "fireflies").getByRole("button", {
+        const reconnect = row(second, "fireflies").getByRole("link", {
           name: "Reconnect",
         });
         await reconnect.waitFor();
@@ -1847,7 +1845,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
           .waitFor();
         await heading(second, "Connectors to reconnect");
         await row(second, "gmail")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
         expect(await measured(second)).toEqual(FINE);
         await shoot(second, "reconnect-working", engine, "light", WIDE);
@@ -1870,7 +1868,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
       const page = await open("/reconnect", server, engine);
       try {
         await row(page, "slack")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .click();
         await page.getByRole("dialog", { name: "Connecting Slack" }).waitFor();
         expect(server.added).toEqual(["directory:slack"]);
@@ -1974,7 +1972,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await expectSettled(() => bar.textContent()).toContain(
           "3 connectors still need reconnecting.",
         );
-        await bar.getByRole("button", { name: "Reconnect" }).click();
+        await bar.getByRole("link", { name: "Reconnect" }).click();
         await heading(page, "Connectors to reconnect");
         await page
           .getByText(
@@ -1986,7 +1984,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             "From ChatGPT",
           );
           await row(page, app)
-            .getByRole("button", { name: "Reconnect" })
+            .getByRole("link", { name: "Reconnect" })
             .waitFor();
         }
         // Slack, which only an admin can turn on here, says so and who to ask.
@@ -2016,7 +2014,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         );
         await row(page, "composio-gmail").getByText("Reconnected").waitFor();
         await row(page, "composio-notion")
-          .getByRole("button", { name: "Reconnect" })
+          .getByRole("link", { name: "Reconnect" })
           .waitFor();
         expect(server.added).toEqual([]);
         await shoot(page, "imported-list-one-done", engine, "light", WIDE);
@@ -2063,7 +2061,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
         await shoot(page, "imported-unreachable", engine, "light", WIDE);
 
         // Reconnect: added at its address, and still nothing answers there.
-        await books.getByRole("button", { name: "Reconnect" }).click();
+        await books.getByRole("link", { name: "Reconnect" }).click();
         await page.waitForURL(`${ORIGIN}/reconnect?notAdded=example-books`);
         await books.getByText(BOOKS_UNREACHABLE).waitFor();
         await books.getByRole("button", { name: "Try again" }).waitFor();
@@ -2129,7 +2127,7 @@ describe.concurrent.skipIf(!asked)("apps to reconnect after a move", () => {
             await shoot(page, "list", engine, theme, window);
             // A link to one app (OpenBot Desktop's): the same list, that app's Reconnect focused.
             await page.goto(`${ORIGIN}/reconnect/googlecalendar`);
-            const ready = row(page, "googlecalendar").getByRole("button", {
+            const ready = row(page, "googlecalendar").getByRole("link", {
               name: "Reconnect",
             });
             await expectSettled(() =>

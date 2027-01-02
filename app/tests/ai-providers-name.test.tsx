@@ -102,8 +102,8 @@ test("a provider's page and Connect another AI go back to AI providers", async (
     () => <ConnectProviderPage scope="organization" />,
   ]) {
     const view = await draw(Page);
-    // Drawn as a button (Button's own role) that is a link to the list.
-    const back = await view.findByRole("button", { name: NAME });
+    // Drawn as a button, and a link to the list: so it is a link.
+    const back = await view.findByRole("link", { name: NAME });
     expect(back.getAttribute("href")).toBe("/settings/providers");
     view.unmount();
   }

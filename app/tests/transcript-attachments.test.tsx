@@ -228,7 +228,7 @@ test("a picture the browser cannot draw is drawn as its file, with a download, w
   expect(await findByText("PNG image · 95 MB")).toBeTruthy();
   expect(getByText("big-photo.png")).toBeTruthy();
   // The app's own Button over a link, as the Bot's file card draws its Download.
-  const download = getByRole("button", { name: "Download big-photo.png" });
+  const download = getByRole("link", { name: "Download big-photo.png" });
   expect(download.getAttribute("href")).toBe(attachmentPath("att-image"));
   expect(queryByText(/unavailable/i)).toBeNull();
   // Past the browser's cache: answered from the picture's own failed load, the size was lost.
@@ -265,7 +265,7 @@ test("a picture over 8MB is drawn as its file, with Open and Download, and nothi
   expect(getByText("site-survey.png")).toBeTruthy();
   expect(getByText("PNG image · 95 MB")).toBeTruthy();
   expect(getByRole("button", { name: "Open site-survey.png" })).toBeTruthy();
-  const download = getByRole("button", { name: "Download site-survey.png" });
+  const download = getByRole("link", { name: "Download site-survey.png" });
   expect(download.getAttribute("href")).toBe(attachmentPath("att-big"));
   // Not asked about either: the size is on the message, and a probe is a request.
   expect(probes).toEqual([]);
@@ -566,7 +566,7 @@ test("an Office file a person sent is drawn as its kind, with its size and a dow
   for (const [index, { filename, label, icon }] of cases.entries()) {
     expect(getByText(filename)).toBeTruthy();
     expect(getByText(label)).toBeTruthy();
-    const download = getByRole("button", { name: `Download ${filename}` });
+    const download = getByRole("link", { name: `Download ${filename}` });
     expect(download.getAttribute("href")).toBe(
       attachmentPath(`att-office-${index}`),
     );

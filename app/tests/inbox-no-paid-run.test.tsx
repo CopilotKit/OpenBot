@@ -273,7 +273,7 @@ test("Check now starts the check across Bots on its press alone, and says why wh
     });
     within(told).getByRole("heading", { name: title });
     expect(
-      within(told).getByRole("button", { name: link }).getAttribute("href"),
+      within(told).getByRole("link", { name: link }).getAttribute("href"),
     ).toBe(to);
     await settled();
     expect(writesIn(asked)).toEqual([]);

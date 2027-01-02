@@ -378,7 +378,7 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
 
 test("New conversation is a header action, and the panel holds conversations only", async () => {
   const view = renderSidebar();
-  const action = await view.findByRole("button", { name: "New conversation" });
+  const action = await view.findByRole("link", { name: "New conversation" });
   expect(action.getAttribute("href")).toBe("/channel/new");
   // A browser keeps ⌘N for itself, and Shift+N is a capital N: no keys here, ⌘N in OpenBot Desktop.
   expect(action.getAttribute("aria-keyshortcuts")).toBeNull();

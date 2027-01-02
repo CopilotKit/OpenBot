@@ -97,7 +97,7 @@ test("on OpenBot Desktop's host, a browser is told the artifact is in OpenBot an
       "This artifact is in OpenBot on this computer. Open it in OpenBot to see it.",
     );
     // The design system's Button drawn as a link: role button, and an address to open.
-    const open = view.getByRole("button", { name: "Open in OpenBot" });
+    const open = view.getByRole("link", { name: "Open in OpenBot" });
     expect(open.getAttribute("href")).toBe(
       `openbot://open?path=%2Fartifacts%2F${ARTIFACT}`,
     );

@@ -453,7 +453,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
               .getByLabel("Server address", { exact: true })
               .fill("https://mcp.figma.com/mcp");
             await page
-              .getByRole("link", {
+              .getByRole("button", {
                 name: "Add custom MCP connector",
                 exact: true,
               })

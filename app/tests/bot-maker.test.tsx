@@ -782,12 +782,12 @@ test("New Bot opens over the page it is pressed on, and closing returns focus to
     const user = userEvent.setup({ document: view.container.ownerDocument });
     if (!redesign) {
       // Today's button is a link to the Bots page with New Bot open.
-      const link = await view.findByRole("button", { name: "New Bot" });
+      const link = await view.findByRole("link", { name: "New Bot" });
       expect(link.getAttribute("href")).toBe("/bots?new=true");
       cleanup();
       continue;
     }
-    const button = await view.findByRole("button", { name: "New Bot" });
+    const button = await view.findByRole("link", { name: "New Bot" });
     await user.click(button);
     await view.findByRole("dialog");
     expect(router.state.location.pathname).toBe("/planning");

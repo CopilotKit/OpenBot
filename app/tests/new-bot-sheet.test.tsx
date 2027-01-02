@@ -1247,7 +1247,7 @@ test("New Bot opens blank, with no templates in it and one link to the library",
   );
   expect(view.queryByTestId("new-bot-template")).toBeNull();
   // A link drawn as a button, as every Button that leads to a page is (`Button`'s `nativeButton`).
-  const browse = view.getByRole("button", { name: "Browse templates" });
+  const browse = view.getByRole("link", { name: "Browse templates" });
   expect(browse.tagName).toBe("A");
   expect(browse.getAttribute("href")).toBe("/bots/templates");
 });

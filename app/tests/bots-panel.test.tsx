@@ -774,7 +774,7 @@ test("a Bot with an unread conversation is bold, orb and name, with no count", a
 test("New Bot is in the panel's header", async () => {
   const { view } = renderPanel();
   // A link drawn as the header's icon button.
-  const add = await view.findByRole("button", { name: "New Bot" });
+  const add = await view.findByRole("link", { name: "New Bot" });
   expect(add.getAttribute("href")).toBe("/bots?new=true");
 });
 

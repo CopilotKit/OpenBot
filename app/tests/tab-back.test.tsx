@@ -136,9 +136,9 @@ async function said(page: Page, waiting: Promise<void>) {
   });
 }
 
-/** The in-page Back at the top of a screen, named by where it goes. */
+/** The in-page Back at the top of a screen, named by where it goes: a link, as it goes there. */
 const back = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true }).click();
+  page.getByRole("link", { name, exact: true }).click();
 
 const BOT_TABS = "Bot pages";
 

@@ -542,7 +542,7 @@ describe("when Connections can't list apps", () => {
     expect(alert.textContent).not.toMatch(/admin/i);
     expect(
       within(alert)
-        .getByRole("button", { name: "Open Setup" })
+        .getByRole("link", { name: "Open Setup" })
         .getAttribute("href"),
     ).toBe("/settings/setup");
 
@@ -560,7 +560,7 @@ describe("when Connections can't list apps", () => {
       "Couldn't load your connectors. Try again, or ask an admin if it keeps happening.Retry",
     );
     expect(
-      within(alert).queryByRole("button", { name: "Open Setup" }),
+      within(alert).queryByRole("link", { name: "Open Setup" }),
     ).toBeNull();
     // Nothing is listed as not connected while the connections are unknown.
     expect(view.queryByTestId("account-notion")).toBeNull();
@@ -585,7 +585,7 @@ describe("when Connections can't list apps", () => {
       view.getByText("Open Setup to configure connectors for this OpenBot."),
     ).toBeTruthy();
     expect(
-      view.getByRole("button", { name: "Open Setup" }).getAttribute("href"),
+      view.getByRole("link", { name: "Open Setup" }).getAttribute("href"),
     ).toBe("/settings/setup");
     expect(view.queryByText(/admin/i)).toBeNull();
   });
@@ -599,7 +599,7 @@ describe("when Connections can't list apps", () => {
         "Connectors show up here once an admin turns them on.",
       ),
     ).toBeTruthy();
-    expect(view.queryByRole("button", { name: "Open Setup" })).toBeNull();
+    expect(view.queryByRole("link", { name: "Open Setup" })).toBeNull();
   });
 });
 

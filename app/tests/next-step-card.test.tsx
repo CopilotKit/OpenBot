@@ -273,8 +273,8 @@ test("started in a conversation of its own, Open goes back to that conversation"
       return original(input, init);
     }) as typeof fetch)(global.fetch);
   const { view, router } = inConversation(card(SUGGESTED));
-  // The app's link drawn as a button (Button with `render`): role button, and the address it opens.
-  const open = await view.findByRole("button", {
+  // The app's link drawn as a button (Button with `render`): role link, and the address it opens.
+  const open = await view.findByRole("link", {
     name: "Open: Send Acme the signed renewal",
   });
   expect(open.getAttribute("href")).toBe("/channel/conv_item_1");

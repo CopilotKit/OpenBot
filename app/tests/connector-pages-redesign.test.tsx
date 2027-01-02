@@ -292,9 +292,7 @@ test("a Bot's Plugins page lists its connectors under its name, and the rest wit
   const row = notion.closest("[data-app]") as HTMLElement;
   expect(row.textContent).toContain("avery@northstar.example");
   expect(
-    within(row)
-      .getByRole("button", { name: "Open Notion" })
-      .getAttribute("href"),
+    within(row).getByRole("link", { name: "Open Notion" }).getAttribute("href"),
   ).toBe("/connections/notion");
   expect(view.getByText("Research")).toBeTruthy();
   expect(await view.findByText("Add connector")).toBeTruthy();

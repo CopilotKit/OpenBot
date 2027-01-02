@@ -271,7 +271,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
           [
             () =>
               page
-                .getByRole("button", {
+                .getByRole("link", {
                   name: "Download a-clean-linkedin-infographic-in.png",
                 })
                 .click(),
@@ -281,7 +281,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
           [
             () =>
               page
-                .getByRole("button", { name: "Download Quarterly report.pdf" })
+                .getByRole("link", { name: "Download Quarterly report.pdf" })
                 .click(),
             "Quarterly report.pdf",
             bytesOf(PDF),
@@ -374,7 +374,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
       });
       try {
         await page
-          .getByRole("button", {
+          .getByRole("link", {
             name: "Download a-clean-linkedin-infographic-in.png",
           })
           .click();
@@ -397,7 +397,7 @@ describe.skipIf(!asked)("Download in OpenBot Desktop", () => {
       });
       try {
         await page
-          .getByRole("button", { name: "Download Quarterly report.pdf" })
+          .getByRole("link", { name: "Download Quarterly report.pdf" })
           .click();
         await expectSettled(
           () => asked.filter((one) => one.command === "save_download").length,

@@ -155,7 +155,7 @@ test("while the picture is being made, the card is there at its shape, with the 
   expect(box.style.aspectRatio).toBe("2 / 3");
   expect(card.style.maxWidth).toBe("min(24rem, max(18rem, 298.7px))");
   // Nothing to download yet, and no picture.
-  expect(within(card).queryByRole("button", { name: /Download/ })).toBeNull();
+  expect(within(card).queryByRole("link", { name: /Download/ })).toBeNull();
   expect(card.querySelector("img")).toBeNull();
 });
 
@@ -176,7 +176,7 @@ test("a made picture shows itself, opens full size, names its model and download
     expect(card.getByRole("button", { name: `Open ${NAME}` })).toBeTruthy();
     const caption = card.getByText("GPT Image 2 · 1024 × 1024");
     expect(caption.getAttribute("title")).toBe("Made with GPT Image 2");
-    const download = card.getByRole("button", { name: `Download ${NAME}` });
+    const download = card.getByRole("link", { name: `Download ${NAME}` });
     expect(download.getAttribute("href")).toBe(ADDRESS());
     expect(download.getAttribute("download")).toBe(NAME);
     // Not a first picture with others to name, so no line about them.
@@ -248,7 +248,7 @@ test("a provider that wants the organization verified says so, with the page to 
     }),
   );
   expect(note.getByText(message)).toBeTruthy();
-  const fix = note.getByRole("button", { name: /Verify your organization/ });
+  const fix = note.getByRole("link", { name: /Verify your organization/ });
   expect(fix.getAttribute("href")).toBe(
     "https://platform.openai.com/settings/organization/general",
   );
@@ -289,9 +289,7 @@ test("a used-up image limit says when it resets, in the person's own time, with 
   expect(note.getByText(message)).toBeTruthy();
   expect(note.getByText(`It resets tomorrow at ${clock}.`)).toBeTruthy();
   expect(
-    note
-      .getByRole("button", { name: /Upgrade your plan/ })
-      .getAttribute("href"),
+    note.getByRole("link", { name: /Upgrade your plan/ }).getAttribute("href"),
   ).toBe("https://chatgpt.com/#pricing");
   cleanup();
 
@@ -386,7 +384,7 @@ test("no image model offers to connect one, on OpenBot's own page, opened in pla
   const note = within(
     await view.findByRole("note", { name: "No image model to use" }),
   );
-  const fix = note.getByRole("button", { name: "Connect an image model" });
+  const fix = note.getByRole("link", { name: "Connect an image model" });
   expect(fix.textContent).not.toContain("Open");
   expect(fix.getAttribute("href")).toBe("/settings/ai-providers");
   expect(fix.getAttribute("target")).toBeNull();
@@ -413,7 +411,7 @@ for (const [reason, label] of [
         },
       ),
     );
-    const fix = await view.findByRole("button", { name: label });
+    const fix = await view.findByRole("link", { name: label });
     expect(fix.textContent).not.toContain("platform.openai.com");
     expect(fix.getAttribute("href")).toBe(
       "https://platform.openai.com/settings/organization/general",

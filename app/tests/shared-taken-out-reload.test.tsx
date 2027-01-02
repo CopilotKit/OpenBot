@@ -132,7 +132,7 @@ test("opened again after she was taken out, it says she no longer has access", a
   );
   expect(
     view
-      .getByRole("button", { name: "Go to your conversations" })
+      .getByRole("link", { name: "Go to your conversations" })
       .getAttribute("href"),
   ).toBe("/");
   // No box to write in.

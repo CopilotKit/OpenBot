@@ -161,7 +161,7 @@ async function replaceText(
 /** Edit, on the routine's page, opens Edit routine: a screen of its own, not a dialog. */
 async function openEdit(view: ReturnType<typeof draw>) {
   const user = userEvent.setup({ document });
-  await user.click(await view.findByRole("button", { name: /^Edit routine/ }));
+  await user.click(await view.findByRole("link", { name: /^Edit routine/ }));
   await view.findByRole("heading", { level: 1, name: "Edit routine" });
   expect(view.queryByRole("dialog")).toBeNull();
   return { user, page: within(view.container) };
@@ -174,7 +174,7 @@ async function backOnRoutine(view: ReturnType<typeof draw>) {
       view.queryByRole("heading", { level: 1, name: "Edit routine" }),
     ).toBeNull(),
   );
-  await view.findByRole("button", { name: /^Edit routine/ });
+  await view.findByRole("link", { name: /^Edit routine/ });
 }
 
 test("the picker reads back exactly the schedules it writes, and no others", () => {
@@ -381,7 +381,7 @@ test("Cancel goes back to the routine's page and sends nothing", async () => {
 test("Edit is the page's one action, and the switch and Delete are rows of its actions", async () => {
   serving();
   const view = draw();
-  const edit = await view.findByRole("button", { name: /^Edit routine/ });
+  const edit = await view.findByRole("link", { name: /^Edit routine/ });
   expect(edit.getAttribute("href")).toBe("/routines/schedules/routine-1/edit");
   const header = view.getByRole("heading", { level: 1 }).closest("header");
   expect(header?.contains(edit)).toBe(true);

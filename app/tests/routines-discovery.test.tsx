@@ -103,7 +103,7 @@ test("Connections > Routines says what Routines is and leads to the Routines pag
   expect(row.getAttribute("href")).toBe("/routines");
   expect(await within(row).findByText("2 routines, 1 on.")).toBeTruthy();
   expect(
-    view.getByRole("button", { name: "New routine" }).getAttribute("href"),
+    view.getByRole("link", { name: "New routine" }).getAttribute("href"),
   ).toBe("/routines/new");
   // No tools listing: nothing here is a tool to grant.
   expect(view.queryByText(/create_routine/)).toBeNull();
@@ -111,9 +111,9 @@ test("Connections > Routines says what Routines is and leads to the Routines pag
 
 /** The empty list's New routine button, and where it leads. */
 async function newRoutineHref(view: ReturnType<typeof draw>) {
-  return (
-    await view.findByRole("button", { name: "New routine" })
-  ).getAttribute("href");
+  return (await view.findByRole("link", { name: "New routine" })).getAttribute(
+    "href",
+  );
 }
 
 test("an empty Routines page offers New routine, and a Bot's own page starts it for that Bot", async () => {

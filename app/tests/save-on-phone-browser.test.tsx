@@ -231,7 +231,7 @@ async function shoot(page: Page, step: string) {
 }
 
 const download = (page: Page) =>
-  page.getByRole("button", { name: "Download Quarterly report.pdf" });
+  page.getByRole("link", { name: "Download Quarterly report.pdf" });
 
 describe.skipIf(!asked)("Download on a phone and on a computer", () => {
   for (const name of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {

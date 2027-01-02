@@ -200,7 +200,7 @@ test("Help opened from a link, with no page of the app before it, names no page,
     await view.findByRole("heading", { name: "Report a bug" }),
   ).toBeTruthy();
   expect(router.state.location.search).toEqual({ back: "/settings/help" });
-  await user.click(view.getByRole("button", { name: "Cancel" }));
+  await user.click(view.getByRole("link", { name: "Cancel" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/settings/help"),
   );

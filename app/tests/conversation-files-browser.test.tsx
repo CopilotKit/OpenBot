@@ -780,7 +780,7 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
               timeout: 15_000,
             });
             await expectSettled(() =>
-              viewer.getByRole("button", { name: `Download ${NOTES}` }).count(),
+              viewer.getByRole("link", { name: `Download ${NOTES}` }).count(),
             ).toBe(1);
             await shoot(page, `files-viewer-${engine}-${theme}-${width}`);
             await viewer.getByRole("button", { name: "Close" }).click();

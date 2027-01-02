@@ -785,7 +785,7 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
           });
           try {
             await still(page);
-            const fix = page.locator(NOTE).getByRole("button");
+            const fix = page.locator(NOTE).getByRole("link");
             await expectSettled(() => fix.textContent()).toBe(
               "Connect an image model",
             );

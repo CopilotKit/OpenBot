@@ -554,7 +554,7 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                   // Its one way out: the X back to Bot admin.
                   await expectSettled(() =>
                     page
-                      .getByRole("button", {
+                      .getByRole("link", {
                         name: "Close this Bot and go back to Bot admin",
                       })
                       .getAttribute("href"),

@@ -1126,7 +1126,7 @@ test("in the personal edition, Set it up for an app with no broker key opens the
     undefined,
     { admin: true, personal: true },
   );
-  const link = await view.findByRole("button", { name: "Set up Gmail" });
+  const link = await view.findByRole("link", { name: "Set up Gmail" });
   expect(link.getAttribute("href")).toBe("/connections/browse/composio");
 });
 
@@ -1389,7 +1389,7 @@ test.each([
   "an admin gets the page that fixes what one press cannot, in a new tab",
   async (overrides, name, href) => {
     const { view } = mounted(appAccess(overrides), undefined, { admin: true });
-    const link = await view.findByRole("button", { name });
+    const link = await view.findByRole("link", { name });
     expect(link.getAttribute("href")).toBe(href);
     expect(link.getAttribute("target")).toBe("_blank");
   },
@@ -1402,7 +1402,7 @@ test("Connect the shared account leaves its press for the tab it opens, for that
     undefined,
     { admin: true },
   );
-  const link = await view.findByRole("button", {
+  const link = await view.findByRole("link", {
     name: "Connect the shared Gmail account",
   });
   // Nothing is left before the press.
@@ -1427,7 +1427,7 @@ test("an admin on an OpenBot whose directory is Arcade's is sent to Arcade's pag
   );
   await waitFor(async () =>
     expect(
-      (await view.findByRole("button", { name: "Set up Gmail" })).getAttribute(
+      (await view.findByRole("link", { name: "Set up Gmail" })).getAttribute(
         "href",
       ),
     ).toBe("/admin/plugins/arcade"),

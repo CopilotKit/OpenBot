@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -45,27 +45,58 @@ test("a button with no `render` is still a native button", () => {
   expect(element.getAttribute("role")).toBeNull();
 });
 
-test("a button drawn as a link takes button semantics rather than `type`", () => {
+/**
+ * A BUTTON DRAWN AS A LINK IS A LINK. It goes to another address, so it says so: no
+ * `role="button"` over the anchor, and Space doesn't press it, as Space never follows a link. It
+ * keeps the button's look. Links navigate and buttons act (WAI-ARIA APG, the Link and Button
+ * patterns). It said role button, which a screen reader announced and these tests pinned.
+ */
+function expectALink(element: HTMLElement, pressed: () => number) {
+  expect(element.tagName).toBe("A");
+  expect(element.getAttribute("role")).toBeNull();
+  expect(element.getAttribute("type")).toBeNull();
+  expect(element.getAttribute("data-slot")).toBe("button");
+  // Space is the page's to scroll with: nothing holds it back, and it presses nothing.
+  expect(fireEvent.keyDown(element, { key: " " })).toBe(true);
+  fireEvent.keyUp(element, { key: " " });
+  expect(pressed()).toBe(0);
+}
+
+test("a button drawn as a link is a link, with the button's look", () => {
+  let presses = 0;
   const { complaints, element } = drawing(
-    <Button render={<a href="/settings" />}>Settings</Button>,
+    <Button onClick={() => presses++} render={<a href="/settings" />}>
+      Settings
+    </Button>,
   );
 
   expect(complaints).toEqual([]);
-  expect(element.tagName).toBe("A");
-  expect(element.getAttribute("role")).toBe("button");
-  expect(element.getAttribute("type")).toBeNull();
+  expectALink(element, () => presses);
 });
 
 /**
  * The shape `PageShell`'s back button and the sidebar's links use: a function, because a router
  * `Link` takes its own props alongside the ones Base UI merges in.
  */
-test("a button drawn as a link through the function form does the same", () => {
+test("a button drawn as a link through the function form is a link too", () => {
+  let presses = 0;
   const { complaints, element } = drawing(
-    <Button render={(props) => <a href="/agents" {...props} />}>Agents</Button>,
+    <Button
+      onClick={() => presses++}
+      render={(props) => <a href="/agents" {...props} />}
+    >
+      Agents
+    </Button>,
   );
 
   expect(complaints).toEqual([]);
+  expectALink(element, () => presses);
+});
+
+/** An anchor with no address goes nowhere: it acts, so it stays a button. */
+test("an anchor with no address stays a button", () => {
+  const { element } = drawing(<Button render={<a />}>Menu</Button>);
+
   expect(element.tagName).toBe("A");
   expect(element.getAttribute("role")).toBe("button");
 });

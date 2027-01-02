@@ -747,7 +747,7 @@ test("with task threads on, Work on it opens the task's own conversation, and th
     .closest("[data-slot=item]") as HTMLElement;
   expect(
     within(row)
-      .getByRole("button", { name: /^Open / })
+      .getByRole("link", { name: /^Open / })
       .getAttribute("href"),
   ).toBe("/channel/c-task-s1");
   // The Bot's own page lists it too.
@@ -943,9 +943,9 @@ test("a task refused for good reads Couldn't finish, as its card does, and is of
     // What can still be done with it: read it, or put it away.
     expect(row.queryByRole("button", { name: /^Try again / })).toBeNull();
     expect(row.getByRole("button", { name: /^Mark done / })).toBeTruthy();
-    expect(
-      row.getByRole("button", { name: /^Open / }).getAttribute("href"),
-    ).toBe("/channel/c-h");
+    expect(row.getByRole("link", { name: /^Open / }).getAttribute("href")).toBe(
+      "/channel/c-h",
+    );
   }
 });
 

@@ -210,7 +210,7 @@ test("a Bot's page in Bot admin opened from a conversation has its close and no 
   expect(await aboveTitle(view, "Expenses")).toEqual([]);
   const main = view.container.querySelector("main") as HTMLElement;
   await user.click(
-    within(main).getByRole("button", {
+    within(main).getByRole("link", {
       name: "Close this Bot and go back to Bot admin",
     }),
   );
@@ -229,7 +229,7 @@ test("the Bot's own pages still go back up to it by name", async () => {
   expect(await aboveTitle(view, "Activity")).toEqual(["Expenses"]);
   const main = view.container.querySelector("main") as HTMLElement;
   // A Button drawn as a link, as every page's Back is.
-  await user.click(within(main).getByRole("button", { name: "Expenses" }));
+  await user.click(within(main).getByRole("link", { name: "Expenses" }));
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/bots/expenses"),
   );

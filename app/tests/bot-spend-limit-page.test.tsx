@@ -216,7 +216,7 @@ test("an admin opens a Bot from Monthly spend, raises its limit, and is back on 
   expect(field().type).toBe("number");
   // Back leads to Monthly spend (the app's Back is a link drawn as a button).
   expect(
-    page().getByRole("button", { name: "Monthly spend" }).getAttribute("href"),
+    page().getByRole("link", { name: "Monthly spend" }).getAttribute("href"),
   ).toBe("/admin/spend");
 
   // Under $1 is refused here, before anything is sent.
@@ -261,7 +261,7 @@ test("Remove limit takes it away and goes back; with no limit there is Cancel an
   expect(field().placeholder).toBe("No limit");
   expect(page().queryByRole("progressbar")).toBeNull();
   expect(page().queryByRole("button", { name: "Remove limit" })).toBeNull();
-  const cancel = page().getByRole("button", { name: "Cancel" });
+  const cancel = page().getByRole("link", { name: "Cancel" });
   expect(cancel.getAttribute("href")).toBe("/admin/spend");
   await user.click(cancel);
   await waitFor(() =>

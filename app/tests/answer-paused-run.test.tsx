@@ -223,7 +223,7 @@ test("a paused check with no conversation is answered from its row: Keep going i
   const server = serving([pausedCard()], () => taken("keep_going"));
   const { row, card } = await openRow();
   // No conversation to look at.
-  expect(within(row).queryByRole("button", { name: "Look at it" })).toBeNull();
+  expect(within(row).queryByRole("link", { name: "Look at it" })).toBeNull();
   // Still getting somewhere: Keep going is picked to start with, Stop here offered beside it.
   const keep = within(card).getByRole("radio", { name: "Keep going" });
   const stop = within(card).getByRole("radio", { name: "Stop here" });
@@ -313,7 +313,7 @@ test("a paused routine with a conversation also has Look at it, to its conversat
     taken("keep_going"),
   );
   const { card } = await openRow();
-  const look = within(card).getByRole("button", { name: "Look at it" });
+  const look = within(card).getByRole("link", { name: "Look at it" });
   expect(look.getAttribute("href")).toBe("/channel/conv_renewals");
 });
 
@@ -344,7 +344,7 @@ test("a card from a server before pausedRun still opens its conversation to answ
     () => taken("keep_going"),
   );
   const view = await draw();
-  const link = await view.findByRole("button", { name: /^Answer/ });
+  const link = await view.findByRole("link", { name: /^Answer/ });
   expect(link.getAttribute("href")).toBe("/channel/conv_scan");
   expect(view.container.querySelector("[data-paused-run]")).toBeNull();
 });

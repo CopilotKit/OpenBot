@@ -302,7 +302,7 @@ test("a sentence that names Atlas with @ is read for Atlas, without the name, an
       sentence: "brief me every weekday at 9",
     }),
   ]);
-  const open = view.getByRole("button", { name: "Open" });
+  const open = view.getByRole("link", { name: "Open" });
   expect(open.getAttribute("href")).toBe("/routines/schedules/r1");
   expect(editor.textContent).toBe("");
 });
@@ -349,7 +349,7 @@ test("a reading that needs more makes no routine, shows Finish, and keeps the se
   await sendable(view);
   await user.keyboard("{Enter}");
 
-  await view.findByRole("button", { name: "Finish" });
+  await view.findByRole("link", { name: "Finish" });
   expect(writes()).toEqual([`POST ${READ_PATH}`]);
   await waitFor(() => expect(editor.textContent).toContain("brief me"));
   // The chip comes back with the words.
@@ -530,7 +530,7 @@ test("with no Bots it says to make one first, and has no box", async () => {
   serving();
   const view = draw({ bots: [] });
   await view.findByText("Make a Bot first to give it routines.");
-  expect(view.getByRole("button", { name: "New Bot" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "New Bot" })).toBeTruthy();
   expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
 });
 

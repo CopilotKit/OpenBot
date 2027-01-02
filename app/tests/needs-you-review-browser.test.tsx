@@ -384,7 +384,7 @@ function landed(page: Page) {
 async function review(page: Page) {
   await page.getByRole("button", { name: /^Needs you/ }).click();
   await sheet(page)
-    .getByRole("button", { name: /^Review/ })
+    .getByRole("link", { name: /^Review/ })
     .waitFor();
   // Laid out as the app lays it out: the sheet over the page, its backdrop beside it.
   await style(page);

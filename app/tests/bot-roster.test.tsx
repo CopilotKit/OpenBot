@@ -504,7 +504,7 @@ test("with no Bots anywhere there is one empty state, with New Bot", async () =>
   expect(view.getAllByText(/Create a Bot for a specific job\./)).toHaveLength(
     1,
   );
-  expect(view.getByRole("button", { name: "New Bot" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "New Bot" })).toBeTruthy();
   expect(view.queryByText("Nothing shared yet")).toBeNull();
 });
 

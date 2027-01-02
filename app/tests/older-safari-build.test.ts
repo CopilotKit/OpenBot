@@ -602,7 +602,7 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
         await page.getByLabel("Name").fill("Figma");
         await page.getByLabel("Server address").fill("mcp.figma.com/mcp");
         await page
-          .getByRole("link", { name: "Add custom MCP connector" })
+          .getByRole("button", { name: "Add custom MCP connector" })
           .click();
         await drawn(
           opened,
@@ -612,7 +612,7 @@ describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
         );
         await page.getByLabel("Server address").fill("ftp://mcp.figma.com/mcp");
         await page
-          .getByRole("link", { name: "Add custom MCP connector" })
+          .getByRole("button", { name: "Add custom MCP connector" })
           .click();
         await page
           .getByText("Enter a web address that starts with https://.")

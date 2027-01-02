@@ -253,7 +253,7 @@ test.each([
     "/channel/models",
   ],
   ["Plugins", "link", /^Plugins$/, "/connections"],
-  ["New conversation", "button", /^New conversation$/, "/channel/new"],
+  ["New conversation", "link", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
   async (_label, role, name, path) => {

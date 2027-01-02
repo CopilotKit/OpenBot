@@ -263,7 +263,7 @@ test("a plain group keeps today's dialog, and offers to start a shared conversat
   const view = await openDialog(false);
   expect(await view.findByText("People in this group")).not.toBeNull();
   expect(view.getByText(/This group stays as it is\./)).not.toBeNull();
-  const start = view.getByRole("button", { name: "Start" });
+  const start = view.getByRole("link", { name: "Start" });
   expect(start.getAttribute("href")).toBe(`/channel/new?from=${CHANNEL}`);
   // Nothing about Bots changes in a plain group's dialog.
   expect(

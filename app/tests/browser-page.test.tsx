@@ -781,7 +781,7 @@ test("Teach a Bot has a Back link that returns to Skills, on every shape of the 
     const view = draw(<BrowserPage />, "/browser");
     await drawn(view);
     // The Back every sub-screen draws: a button-styled link (`PageBackLink`), named for where it goes.
-    const back = view.getByRole("button", { name: "Skills" });
+    const back = view.getByRole("link", { name: "Skills" });
     expect(back.getAttribute("href"), shape).toBe("/skills");
     await user.click(back);
     await waitFor(() =>

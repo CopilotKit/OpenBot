@@ -732,7 +732,7 @@ test("the list names each team, what it is for, how many people it has, where it
 
 test("an admin creates a team on its own screen and lands on the new team's page", async () => {
   const { view, router, person } = open();
-  await person.click(await view.findByRole("button", { name: "New team" }));
+  await person.click(await view.findByRole("link", { name: "New team" }));
   await view.findByRole("heading", { level: 1, name: "New team" });
   expect(router.state.location.pathname).toBe("/settings/teams/new");
 
@@ -780,7 +780,7 @@ test("somebody who may not create a team is not offered New team, and an empty l
   me = SAM;
   const { view } = open();
   await view.findByRole("link", { name: /Sales EMEA/ });
-  expect(view.queryByRole("button", { name: "New team" })).toBeNull();
+  expect(view.queryByRole("link", { name: "New team" })).toBeNull();
   cleanup();
   queryClient.removeQueries({ queryKey: teamKeys.all });
 
@@ -792,7 +792,7 @@ test("somebody who may not create a team is not offered New team, and an empty l
       "An admin creates teams. Groups from your company's directory show up as teams too.",
     ),
   ).toBeTruthy();
-  expect(empty.view.queryByRole("button", { name: "New team" })).toBeNull();
+  expect(empty.view.queryByRole("link", { name: "New team" })).toBeNull();
   cleanup();
   queryClient.removeQueries({ queryKey: teamKeys.all });
 
@@ -800,9 +800,7 @@ test("somebody who may not create a team is not offered New team, and an empty l
   me = DANA;
   const admin = open();
   expect(await admin.view.findByText("No teams yet")).toBeTruthy();
-  expect(admin.view.getAllByRole("button", { name: "New team" })).toHaveLength(
-    2,
-  );
+  expect(admin.view.getAllByRole("link", { name: "New team" })).toHaveLength(2);
 });
 
 test("a member who isn't an admin opens Teams from Settings, next to Organization, sees which teams they're in, reads one and can leave it", async () => {
@@ -824,7 +822,7 @@ test("a member who isn't an admin opens Teams from Settings, next to Organizatio
   expect(row(view, "Sales").textContent).toContain("You're a member");
   expect(row(view, "Sales EMEA").textContent).toContain("You're a maintainer");
   expect(row(view, "Finance").textContent).not.toContain("You're");
-  expect(view.queryByRole("button", { name: "New team" })).toBeNull();
+  expect(view.queryByRole("link", { name: "New team" })).toBeNull();
 
   await person.click(view.getByRole("link", { name: /^Sales\b(?! EMEA)/ }));
   await view.findByRole("heading", { level: 1, name: "Sales" });
@@ -949,7 +947,7 @@ test("a maintainer who isn't an admin renames their team, adds a person, makes t
   // Back on the list, creating a team is still not theirs.
   await person.click(view.getByRole("button", { name: "Teams" }));
   await view.findByRole("link", { name: /Sales Europe/ });
-  expect(view.queryByRole("button", { name: "New team" })).toBeNull();
+  expect(view.queryByRole("link", { name: "New team" })).toBeNull();
 });
 
 test("what a team's page offers is the server's verdict on it, whoever the person is", async () => {
@@ -1036,7 +1034,7 @@ test("an admin has Teams in the same place in Settings, and is offered New team 
   await person.click(await view.findByRole("link", { name: "Teams" }));
   await view.findByRole("link", { name: /Sales EMEA/ });
   expect(router.state.location.pathname).toBe("/settings/teams");
-  expect(view.getByRole("button", { name: "New team" })).toBeTruthy();
+  expect(view.getByRole("link", { name: "New team" })).toBeTruthy();
 });
 
 test("an admin who opens Teams from Admin's sidebar stays in Admin through the list, a team, New team and back, and Settings' Teams stays in Settings", async () => {
@@ -1075,13 +1073,13 @@ test("an admin who opens Teams from Admin's sidebar stays in Admin through the l
   inAdmin("/admin/teams");
 
   // New team too: Cancel goes back to Admin's list, and a new team opens under Admin.
-  await person.click(view.getByRole("button", { name: "New team" }));
+  await person.click(view.getByRole("link", { name: "New team" }));
   await view.findByRole("heading", { level: 1, name: "New team" });
   inAdmin("/admin/teams/new");
   await person.click(view.getByRole("button", { name: "Cancel" }));
   await view.findByRole("link", { name: /Finance/ });
   inAdmin("/admin/teams");
-  await person.click(view.getByRole("button", { name: "New team" }));
+  await person.click(view.getByRole("link", { name: "New team" }));
   await person.type(await view.findByLabelText("Name"), "Support");
   await person.click(view.getByRole("button", { name: "Create team" }));
   await view.findByRole("heading", { level: 1, name: "Support" });

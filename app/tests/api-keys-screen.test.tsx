@@ -404,7 +404,7 @@ test("refused for not being signed in on the web, in a browser it says where to 
   await view.findByText("Create API keys from OpenBot in your browser.");
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByRole("button", { name: "Create key" })).toBeNull();
-  expect(view.queryByRole("button", { name: "Open in browser" })).toBeNull();
+  expect(view.queryByRole("link", { name: "Open in browser" })).toBeNull();
 });
 
 test("refused in OpenBot Desktop, a link opens this page at the OpenBot it is connected to, in the person's browser", async () => {
@@ -433,7 +433,7 @@ test("refused in OpenBot Desktop, a link opens this page at the OpenBot it is co
   await view.findByText("Create API keys from OpenBot in your browser.");
   // A link for a new tab, which the desktop window hands to the person's own browser. Its address
   // is the OpenBot's own, never the window's, which only the desktop app can use.
-  const link = await view.findByRole("button", { name: "Open in browser" });
+  const link = await view.findByRole("link", { name: "Open in browser" });
   expect(link.tagName).toBe("A");
   expect(link.getAttribute("href")).toBe(
     "https://openbot.northwind.example/settings/api-keys",
