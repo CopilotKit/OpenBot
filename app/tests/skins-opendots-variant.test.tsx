@@ -39,6 +39,7 @@ import {
   sentRequest,
 } from "./bots-api";
 import { conversationOf, conversationPath } from "./conversations-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -163,8 +164,11 @@ function serve(writes: SentRequest[] = []) {
   return writes;
 }
 
-/** OpenDots' bar over a page, in the new design's shell state and side panel, starting at `path`. */
-function draw(path: string) {
+/**
+ * OpenDots' bar over a page, in the new design's shell state and side panel, starting at `path`.
+ * Resolves once the panel views the frame warms have loaded (./panel-views.ts).
+ */
+async function draw(path: string) {
   const Top = SKINS.opendots.variant?.Top;
   if (!Top) throw new Error("OpenDots has no bar in the new design");
   const root = createRootRoute({
@@ -201,6 +205,7 @@ function draw(path: string) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
   return { view, router };
 }
 
@@ -210,7 +215,7 @@ test("OpenDots keeps the new design's rails: its Bot rail and subthread list are
 
 test("on a subthread the breadcrumb names its Bot and its title, and Pause pauses that Bot", async () => {
   const writes = serve();
-  const { view } = draw(`/channel/${SUBTHREAD.id}`);
+  const { view } = await draw(`/channel/${SUBTHREAD.id}`);
   const crumbs = await view.findByRole("navigation", { name: "Breadcrumb" });
   await waitFor(() =>
     expect(within(crumbs).getByTestId("opendots-crumb").textContent).toBe(
@@ -231,7 +236,7 @@ test("on a subthread the breadcrumb names its Bot and its title, and Pause pause
 
 test("a Bot's empty main chat is named by the Bot alone and shows the coworker persona", async () => {
   serve();
-  const { view } = draw(`/channel/${MAIN.id}`);
+  const { view } = await draw(`/channel/${MAIN.id}`);
   const crumbs = await view.findByRole("navigation", { name: "Breadcrumb" });
   await waitFor(() =>
     expect(within(crumbs).getByTestId("opendots-crumb").textContent).toBe(
@@ -250,7 +255,7 @@ test("a Bot's empty main chat is named by the Bot alone and shows the coworker p
 
 test("the bar carries what OpenDots' rail had and the new rail doesn't, each going where it went", async () => {
   serve();
-  const { view, router } = draw(`/channel/${SUBTHREAD.id}`);
+  const { view, router } = await draw(`/channel/${SUBTHREAD.id}`);
   const newChat = await view.findByRole("link", { name: "New chat" });
   await waitFor(() =>
     expect(newChat.getAttribute("href")).toBe("/channel/new?agent=ledger"),
@@ -286,7 +291,7 @@ test("the bar carries what OpenDots' rail had and the new rail doesn't, each goi
 
 test("the computer toggle opens the Bot's computer in the new design's side panel, and closes it", async () => {
   serve();
-  const { view } = draw(`/channel/${SUBTHREAD.id}`);
+  const { view } = await draw(`/channel/${SUBTHREAD.id}`);
   await waitFor(() =>
     expect(view.getByTestId("opendots-crumb").textContent).toBe("Ledger"),
   );

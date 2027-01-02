@@ -16,12 +16,14 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import type * as React from "react";
 import { BotSectionPage } from "@/components/bot-settings/bot-pages";
 import { ChecksAcrossBotsPage } from "@/components/checks-across-bots/checks-page";
 import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
+import { HOME_SCREEN_FIRST } from "@/components/notifications/web-push-words";
+import { BrowserNotifications } from "@/components/settings/browser-notifications";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { refreshNotificationPermission } from "@/lib/notifications/permission";
 import { queryClient } from "@/query-client";
 import {
   ME_PATH,
@@ -152,48 +154,157 @@ const BOT: AgentProfile = {
   mine: true,
 };
 
-/** The browser's Notification API as a page without push sees it: asks once, then answers. */
-function notificationsUnasked() {
-  const api = {
-    permission: "default" as NotificationPermission,
-    async requestPermission() {
-      api.permission = "granted";
-      return api.permission;
-    },
-  };
-  browser.Notification = api;
-  return api;
-}
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 
-test("a Bot's Notifications offers browser notifications while they are off, and Turn on asks the browser", async () => {
-  const api = notificationsUnasked();
-  const view = inRouter(
-    <BotSectionPage back={() => {}} bot={BOT} open={() => {}} screen="reach" />,
-  );
-  const turnOn = await view.findByRole("button", { name: "Turn on" });
-  const row = turnOn.closest(".bot-settings-row") as HTMLElement;
-  expect(within(row).getByText("Browser notifications")).toBeTruthy();
-
-  const user = userEvent.setup({ document });
-  await user.click(turnOn);
-  expect(api.permission).toBe("granted");
-  // On now, in every place that offers it: the row goes.
-  await waitFor(() =>
-    expect(view.queryByRole("button", { name: "Turn on" })).toBeNull(),
-  );
-  // It asked the browser, and nothing of the Bot's changed on the server.
-  expect(writes).toEqual([]);
+/** What this test put on the page, taken off again after each test. */
+const putBack: (() => void)[] = [];
+afterEach(() => {
+  for (const undo of putBack.splice(0).reverse()) undo();
+  refreshNotificationPermission();
 });
 
-test("a Bot's Notifications offers nothing once the browser said yes", async () => {
-  const api = notificationsUnasked();
-  api.permission = "granted";
-  const view = inRouter(
-    <BotSectionPage back={() => {}} bot={BOT} open={() => {}} screen="reach" />,
+/** Sets `name` on `target` for this test only. */
+function stand(target: object, name: string, value: unknown) {
+  const had = Object.getOwnPropertyDescriptor(target, name);
+  Object.defineProperty(target, name, { configurable: true, value });
+  putBack.push(() => {
+    if (had) Object.defineProperty(target, name, had);
+    else delete (target as Record<string, unknown>)[name];
+  });
+}
+
+/**
+ * A browser with the Push API (Chromium, Firefox, Safari on a Mac), its site permission `permission`,
+ * and no push subscription of OpenBot's yet.
+ */
+function pushBrowser(permission: NotificationPermission) {
+  stand(window, "PushManager", class {});
+  stand(navigator, "serviceWorker", {
+    getRegistration: async () => undefined,
+  });
+  browser.Notification = {
+    permission,
+    requestPermission: async () => permission,
+  };
+  refreshNotificationPermission();
+}
+
+/** A browser with none of the Push API and no Notification API at all. */
+function noNotificationApi() {
+  for (const name of ["PushManager", "Notification"]) {
+    stand(window, name, undefined);
+    delete (window as unknown as Record<string, unknown>)[name];
+  }
+  stand(window, "isSecureContext", true);
+  refreshNotificationPermission();
+}
+
+/**
+ * Safari on an iPhone, in a tab, as WebKit's iPhone device profile is: no Push API and no
+ * Notification API until OpenBot is added to the Home Screen.
+ */
+function iphoneTab() {
+  noNotificationApi();
+  stand(navigator, "userAgent", IPHONE);
+}
+
+/** A Bot's Notifications panel, with Settings → Notifications' row beside it to compare. */
+function botPanelAndSettings() {
+  return inRouter(
+    <>
+      <div data-testid="panel">
+        <BotSectionPage
+          back={() => {}}
+          bot={BOT}
+          open={() => {}}
+          screen="reach"
+        />
+      </div>
+      <div data-testid="settings">
+        <BrowserNotifications />
+      </div>
+    </>,
   );
-  await view.findByRole("combobox");
-  await settleReactWork();
-  expect(view.queryByText("Browser notifications")).toBeNull();
+}
+
+/** The row in `place`, once drawn: its switch (if any), its state and its words. */
+async function rowIn(
+  view: ReturnType<typeof inRouter>,
+  place: "panel" | "settings",
+) {
+  const root = await view.findByTestId(place);
+  const row = await waitFor(() => {
+    const found = root.querySelector<HTMLElement>("[data-state]");
+    if (!found) throw new Error(`no row in ${place} yet`);
+    return found;
+  });
+  return {
+    state: row.getAttribute("data-state"),
+    words: row.textContent ?? "",
+    toggle: within(row).queryByRole("switch", {
+      name: "Notifications in this browser",
+    }),
+  };
+}
+
+test("blocked in the browser: a Bot's Notifications shows the same row as Settings, saying how to allow them", async () => {
+  pushBrowser("denied");
+  const view = botPanelAndSettings();
+  const panel = await rowIn(view, "panel");
+  const settings = await rowIn(view, "settings");
+  expect(panel.state).toBe("blocked");
+  expect(settings.state).toBe("blocked");
+  expect(panel.words).toContain("Your browser blocks notifications");
+  expect(panel.words).toBe(settings.words);
+  // Held off, with the reason beside it: turning it on can't work until the site allows them.
+  expect(panel.toggle?.hasAttribute("disabled")).toBe(true);
+  expect(panel.toggle?.getAttribute("aria-checked")).toBe("false");
+});
+
+test("the browser can ask: a Bot's Notifications offers the switch that turns them on, as Settings does", async () => {
+  pushBrowser("default");
+  const view = botPanelAndSettings();
+  const panel = await rowIn(view, "panel");
+  const settings = await rowIn(view, "settings");
+  expect(panel.state).toBe("off");
+  expect(settings.state).toBe("off");
+  expect(panel.words).toBe(settings.words);
+  await waitFor(() =>
+    expect(
+      view
+        .getByTestId("panel")
+        .querySelector('[role="switch"]')
+        ?.hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  expect(panel.toggle?.getAttribute("aria-checked")).toBe("false");
+});
+
+test("on an iPhone: a Bot's Notifications says to add OpenBot to the Home Screen first, as Settings does", async () => {
+  iphoneTab();
+  const view = botPanelAndSettings();
+  const panel = await rowIn(view, "panel");
+  const settings = await rowIn(view, "settings");
+  expect(panel.state).toBe("home-screen-first");
+  expect(settings.state).toBe("home-screen-first");
+  expect(panel.words).toContain(HOME_SCREEN_FIRST);
+  expect(panel.words).toBe(settings.words);
+  // No switch that would fail: what to do first, instead.
+  expect(panel.toggle).toBeNull();
+  expect(settings.toggle).toBeNull();
+});
+
+test("a browser that can't show them: a Bot's Notifications says so, as Settings does, rather than nothing", async () => {
+  noNotificationApi();
+  const view = botPanelAndSettings();
+  const panel = await rowIn(view, "panel");
+  const settings = await rowIn(view, "settings");
+  expect(panel.state).toBe("unsupported");
+  expect(settings.state).toBe("unsupported");
+  expect(panel.words).toContain("This browser can't show notifications");
+  expect(panel.words).toBe(settings.words);
+  expect(panel.toggle).toBeNull();
 });
 
 test("Notifications' Proactivity says it couldn't read the person's choice, and can't be pressed over it", async () => {

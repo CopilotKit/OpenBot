@@ -3,7 +3,7 @@ import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { liveNow, noteReadStarts } from "@/lib/live/resync";
-import { keptByThePage } from "@/lib/page-memory";
+import { personalMemory } from "@/lib/personal-memory";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 
 /**
@@ -33,6 +33,11 @@ import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
  * then, in order, so its own handling of an opening, a refusal, a close and a reconnect is the same as
  * for a socket it opened itself. One socket a tab: the gate opens none while the screen holds one.
  *
+ * What it heard is the signed-in person's own (their messages, their hints), and the session it
+ * carries is theirs. So it is kept as theirs (`personalMemory`): never handed to anyone else, and let
+ * go of, closed, with everything else of theirs the page keeps, as they sign out or another person
+ * is answered as signed in (lib/auth/person-change.ts).
+ *
  * Nothing here is ever logged: not the address, nor anything the socket carries.
  */
 
@@ -50,8 +55,6 @@ export type EarlySocket = {
 };
 
 type Held = EarlySocket & {
-  /** Who was signed in when it was opened: the session it carries is theirs. */
-  personId: string;
   /** Told once when the socket opens or closes, whichever first. */
   waiters: (() => void)[];
   settled: boolean;
@@ -74,7 +77,34 @@ const UNTAKEN_MS = 15_000;
 /** More than this heard before the screen took it, and it is let go: the screen opens its own. */
 const MOST_HEARD = 1_000;
 
-let held: Held | undefined;
+/** Stops it being heard or waited for, and its timer: what taking it and letting go of it share. */
+function release(early: Held): void {
+  clearTimeout(early.forgetTimer);
+  early.stopListening();
+  settle(early);
+}
+
+/** The socket held for the signed-in person, under their name and organization. */
+const kept = personalMemory<Held>("early-socket:", (early) => {
+  release(early);
+  try {
+    early.socket.close();
+  } catch {
+    // Already closing.
+  }
+});
+const EVENTS = "conversation-events";
+
+/**
+ * The signed-in person's socket; one held under any other name (a person or an organization no longer
+ * the tab's) is let go of first, so a tab never holds two.
+ */
+function ours(): Held | undefined {
+  const mine = kept.get(EVENTS);
+  if ([...kept.values()].some((one) => one !== mine)) kept.clear();
+  return kept.get(EVENTS);
+}
+
 /** How many screens hold a socket of their own now: while one does, the gate opens none. */
 let screensHolding = 0;
 
@@ -100,17 +130,13 @@ function settle(socket: Held): void {
 }
 
 /**
- * Open the socket now, for the page about to draw, for `personId`, noting the reads of `queryClient`
- * from now on: once somebody is known to be signed in, never on a hover. Nothing when one is open for
- * them already, or a screen holds its own. One opened for somebody else (the tab signed in again as
- * another person) goes first.
+ * Open the socket now, for the page about to draw, for the person signed in, noting the reads of
+ * `queryClient` from now on: once somebody is known to be signed in, never on a hover. Nothing when one
+ * is open for them already, a screen holds its own, or nobody is known.
  */
-export function openEventsSocketEarly(
-  personId: string,
-  queryClient: QueryClient,
-): void {
-  if (held && held.personId !== personId) letGoOfEarlySocket();
-  if (held || screensHolding > 0 || typeof WebSocket !== "function") return;
+export function openEventsSocketEarly(queryClient: QueryClient): void {
+  if (ours() || screensHolding > 0 || typeof WebSocket !== "function") return;
+  if (kept.keyFor(EVENTS) === undefined) return;
   // Noted before the socket is asked for, as the screen notes them for its own (`resync`).
   const stopNoting = noteReadStarts(queryClient);
   let socket: WebSocket;
@@ -142,7 +168,6 @@ export function openEventsSocketEarly(
   socket.addEventListener("message", message);
   socket.addEventListener("close", closed);
   const early: Held = {
-    personId,
     socket,
     heard,
     waiters: [],
@@ -155,7 +180,7 @@ export function openEventsSocketEarly(
       stopNoting();
     },
   };
-  held = early;
+  kept.set(EVENTS, early);
 }
 
 /**
@@ -165,7 +190,7 @@ export function openEventsSocketEarly(
 export function waitForEventsSocket(
   waitMs: number = equalJitter(EVENTS_SOCKET_WAIT_MS),
 ): Promise<void> {
-  const early = held;
+  const early = ours();
   if (!early || early.settled) return Promise.resolve();
   return new Promise((resolve) => {
     const timer = setTimeout(done, waitMs);
@@ -182,31 +207,20 @@ export function waitForEventsSocket(
  * heard until now; undefined when there is none. Taken once.
  */
 export function takeEarlySocket(): EarlySocket | undefined {
-  const early = held;
+  const early = ours();
   if (!early) return undefined;
-  held = undefined;
-  clearTimeout(early.forgetTimer);
-  early.stopListening();
-  settle(early);
+  kept.delete(EVENTS);
+  release(early);
   return { socket: early.socket, heard: early.heard };
 }
 
 /**
  * Close the socket opened early that nobody took: the page drew no app (an account being deleted),
- * nobody is signed in any more, or it heard too much waiting.
+ * nobody is signed in any more, or it heard too much waiting. A sign-out and another person arriving
+ * close it with the rest of the person's own (`personalMemory`).
  */
 export function letGoOfEarlySocket(): void {
-  const early = held;
-  if (!early) return;
-  held = undefined;
-  clearTimeout(early.forgetTimer);
-  early.stopListening();
-  settle(early);
-  try {
-    early.socket.close();
-  } catch {
-    // Already closing.
-  }
+  kept.clear();
 }
 
 /** A screen holds a socket of its own from now until the returned function is called. */
@@ -219,6 +233,3 @@ export function holdingEventsSocket(): () => void {
     screensHolding -= 1;
   };
 }
-
-// Signed out (lib/auth/mutations.ts), and between tests, as a reload would: nothing of the last person's is kept open.
-keptByThePage(letGoOfEarlySocket);

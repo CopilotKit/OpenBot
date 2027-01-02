@@ -215,7 +215,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
-import { unsentSaid } from "../src/unsent";
+import { answerSaid, unsentSaid } from "../src/unsent";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
@@ -1573,8 +1573,8 @@ function PlainConversation({
     try {
       await replying.send(dockReply.draft);
     } catch (failure) {
-      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
-      setError(unsentSaid(failure, "Couldn't send your answer. Try again."));
+      // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+      setError(answerSaid(failure));
     } finally {
       setReplySending(false);
     }

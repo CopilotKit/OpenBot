@@ -32,7 +32,8 @@ import {
   appsLockDownPreviewQueryOptions,
   appsSettingQueryOptions,
 } from "@/lib/enterprise/queries";
-import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { failureSaid } from "@/lib/load-failure";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 
@@ -73,7 +74,6 @@ export function OpenAppsSection() {
         const open = setting.data?.lockedDown !== true;
         // The switch shows the pressed value at once, dimmed until the server has changed it.
         const pressed = lock.isPending ? !lock.variables.lockedDown : open;
-        const failure = lock.error ?? setting.error;
         // What the lock just done took back, as the server counted it from what it removed. Only its
         // answer carries it, and only when it locked down apps that were open.
         const takenBack =
@@ -82,16 +82,18 @@ export function OpenAppsSection() {
             : undefined;
         return (
           <>
-            {failure ? (
+            {lock.error ? (
               <p className="mt-4 text-destructive text-sm" role="alert">
-                {lock.error
-                  ? failureSaid(lock.error)
-                  : loadFailure(
-                      setting.error,
-                      "Couldn't load connector access settings. Try again in a moment.",
-                    )}
+                {failureSaid(lock.error)}
               </p>
-            ) : null}
+            ) : (
+              // Not known (failed, offline or being asked again): why its switch can't be pressed.
+              <ValueUnknownLine
+                className="mt-4"
+                read={setting}
+                said="Couldn't load connector access settings. Try again in a moment."
+              />
+            )}
             <PageRows>
               <Item size="sm">
                 <ItemContent>

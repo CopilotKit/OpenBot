@@ -57,6 +57,7 @@ import {
   onRenewed,
   renewOnce,
 } from "../../../src/renewal";
+import { SEARCH_HINTS } from "../../../src/shared-copy/search-covers";
 import { mentionsUnread, unseen } from "../../../src/shared-copy/unread";
 import { SubthreadList } from "../../../src/subthreads/list";
 import { scopeTitle, shownScope } from "../../../src/subthreads/scope";
@@ -617,7 +618,9 @@ export default function Conversations() {
               <SearchField
                 value={query}
                 onChangeText={setQuery}
-                placeholder={redesign.on ? "Search subthreads" : "Search chats"}
+                placeholder={
+                  redesign.on ? SEARCH_HINTS.everything : "Search chats"
+                }
               />
             </View>
             {list}
@@ -639,7 +642,7 @@ export default function Conversations() {
           // Search is a button in the header beside New chat, each platform's own: on iOS 26 the bar's search
           // button, which opens the field in place; on Android the toolbar's search icon.
           headerSearchBarOptions: {
-            placeholder: redesign.on ? "Search subthreads" : "Search chats",
+            placeholder: redesign.on ? SEARCH_HINTS.everything : "Search chats",
             // Android draws its search icon and field in its own gray, which a dark page hides: the text color here.
             headerIconColor: foreground,
             textColor: foreground,

@@ -275,7 +275,9 @@ none.
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
 - **Who drives it.** One person drives a shared conversation at a time: its owner, until somebody
-  takes it over. Anyone in it who can post can take it over, from whoever drives it,
+  takes it over. Before anyone has written in it, nobody drives it yet, so there's no line saying who
+  is driving and no **Take over**; the first message brings them. Anyone in it who can post can take
+  it over, from whoever drives it,
   as anyone in a Google Meet call can present instead of the person presenting. Taking it over
   changes who drives it and nothing else: everyone still writes in it, a Bot's reply carries on, and
   only the person who asked a Bot can still stop it, answer it or decide what it waits on. It isn't
