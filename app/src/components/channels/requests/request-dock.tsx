@@ -1,3 +1,4 @@
+import { heldAnnouncement } from "@openbot/shared/affirmation-words";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
@@ -34,18 +35,23 @@ import {
   WorkIcon,
 } from "@/components/icons";
 import { useSkipTarget } from "@/components/redesign-shell/skip-links";
-import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import { wantsFile } from "@/components/requests/file-request";
+import {
+  type AgentChannel,
+  channelQueryOptions,
+  heldRow,
+} from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
 import { useRedesign } from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
+import { failureSaid } from "@/lib/load-failure";
+import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   answeredHere,
   noteAnsweredHere,
   requestNames,
 } from "@/lib/requests/answered-here";
 import { askerWords, handedOn, useRosterNames } from "@/lib/requests/asker";
-import { failureSaid } from "@/lib/load-failure";
-import { offersTakeOver } from "@/lib/main-chat/driver";
 import {
   newestCounted,
   rememberedSelection,
@@ -193,22 +199,32 @@ export type RequestDock = {
   /** Save one request for Later, as its Later does (a work item's menu). */
   later: (requestId: string) => void;
   /**
-   * The person sent an ordinary message here (never a reply to a request). An approval still waiting
-   * comes forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision;
-   * the message is only a message, and only the approval's own control gives permission (R50).
+   * The person sent a message here (never a reply to a request). An approval still waiting comes
+   * forward in the dock, open and lit, so a "yes" typed in the box takes them to the decision; the
+   * message is only a message, and only the approval's own control gives permission (R50).
+   *
+   * `heldFor`: the server held the message for this request, a question as much as an approval
+   * (lib/requests/held-for.ts): it comes forward instead, and a screen reader hears that it still
+   * waits, again on every held message, the same words or not.
    */
-  messageSent: () => void;
+  messageSent: (heldFor?: string) => void;
 };
 
 /**
- * The approval a message sent in this conversation points the person to: one they can decide now and
- * didn't save for Later, raised in this conversation first, else the newest (the server lists newest
- * first). Null when none waits.
+ * The request a message sent in this conversation points the person to. The one the server held the
+ * message for (`heldFor`), when it is listed, whatever its kind. Else an approval they can decide now
+ * and didn't save for Later, raised in this conversation first, else the newest (the server lists
+ * newest first). Null when none waits.
  */
-export function approvalToBringForward(
+export function requestToBringForward(
   requests: readonly BotRequest[],
   conversationId: string,
+  heldFor?: string,
 ): BotRequest | null {
+  const held = heldFor
+    ? requests.find((request) => request.id === heldFor)
+    : undefined;
+  if (held) return held;
   const waiting = requests.filter(
     (request) =>
       request.kind === "approval" &&
@@ -357,6 +373,26 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
     : "";
   const [news, setNews] = useState("");
+  /*
+   * Said again even when it is the same words: the region is emptied first and filled on the next
+   * frame, so a second "yes" held for the same request is heard again, where setting the same text
+   * twice changes nothing a screen reader hears.
+   */
+  const announcing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announce = (words: string) => {
+    if (announcing.current !== null) clearTimeout(announcing.current);
+    setNews("");
+    announcing.current = setTimeout(() => {
+      announcing.current = null;
+      setNews(words);
+    }, 50);
+  };
+  useEffect(
+    () => () => {
+      if (announcing.current !== null) clearTimeout(announcing.current);
+    },
+    [],
+  );
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
   const replyRef = useRef<{ id: string; version: number } | null>(null);
@@ -395,24 +431,51 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * orders what arrived, since an order once shown never jumps.
    */
   const ranks = Boolean(options.allWork && options.canTakeOver);
-  const raisedIns = useMemo(
-    () => [
+  /*
+   * A conversation a list already holds is ranked from its row there (driver and origin ride on
+   * every row, kept live by the socket): only one no list holds is read by its id.
+   *
+   * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
+   * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
+   * one tab went past the twelve a person may have open on a server.
+   */
+  const { held, unheld } = useMemo(() => {
+    const ids = [
       ...new Set(
         requests.flatMap((request) =>
           request.conversationId ? [request.conversationId] : [],
         ),
       ),
-    ],
-    [requests],
-  );
-  const botDriven = useQueries({
-    queries: raisedIns.map((id) => ({
+    ];
+    const rows = ids.flatMap((id) => {
+      const row = heldRow(queryClient, id);
+      return row ? [row] : [];
+    });
+    return {
+      held: rows,
+      unheld: ids.filter((id) => !rows.some((row) => row.id === id)),
+    };
+  }, [requests]);
+  const readDriven = useQueries({
+    queries: unheld.map((id) => ({
       ...channelQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
   });
-  const reading = botDriven === READING;
+  const reading = readDriven === READING;
+  const botDriven = useMemo(
+    () =>
+      [
+        ...(on && ranks
+          ? held.flatMap((row) =>
+              offersTakeOver(row.id, row, []) ? [row.id] : [],
+            )
+          : []),
+        ...(reading ? [] : readDriven.split("\n")),
+      ].join("\n"),
+    [held, readDriven, reading, on, ranks],
+  );
   const items = useMemo<DockItem[]>(() => {
     const driven = new Set(botDriven.split("\n"));
     return requests.map((request) => ({
@@ -746,8 +809,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       : replying
         ? {
             draftKey: replyDraftKey(botId, replying.id, replying.version),
-            placeholder:
-              replying.kind === "question" || replyCard
+            // A request for a file takes words too: the part of the file the Bot needs, pasted.
+            placeholder: wantsFile(replying)
+              ? "Paste the part it needs"
+              : replying.kind === "question" || replyCard
                 ? "Write your answer"
                 : "Write a reply",
             label: `Reply to ${replying.subject}`,
@@ -814,14 +879,14 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * keyboard stays in the message box, where the person was writing: the box is never taken from
    * them for a decision (the design's "a decision never disables unrelated communication").
    */
-  const messageSent = () => {
+  const messageSent = (heldFor?: string) => {
     if (!on || state.view === "reply") return;
-    const approval = approvalToBringForward(requests, conversationId);
-    if (!approval || !state.order.includes(approval.id)) return;
-    if (state.view !== "focus" || state.selectedId !== approval.id)
-      dispatch({ type: "select", id: approval.id });
+    const waiting = requestToBringForward(requests, conversationId, heldFor);
+    if (!waiting || !state.order.includes(waiting.id)) return;
+    if (state.view !== "focus" || state.selectedId !== waiting.id)
+      dispatch({ type: "select", id: waiting.id });
     setSpotlit((count) => count + 1);
-    setNews(`${approval.subject} still needs your decision.`);
+    announce(heldAnnouncement(waiting.subject, waiting.kind));
   };
 
   const startReply = (requestId: string) => {

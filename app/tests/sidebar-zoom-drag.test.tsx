@@ -9,6 +9,7 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
+import { OrganizationsServed } from "./organizations-served";
 import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
@@ -96,8 +97,16 @@ type Screen = (typeof SCREENS)[number]["screen"];
 
 const ORGANIZATION = "/api/v2/organizations/default";
 
+/** The person's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
+
 /** What the server answers these sidebars: an admin of a company's own OpenBot, no conversations. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   switch (path) {
     case `${ORGANIZATION}/conversations`:
       return { conversations: [], nextCursor: null };
@@ -134,21 +143,6 @@ function answer(path: string): unknown {
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       };
     case `${ORGANIZATION}/management`:
       return { state: "not-connected", agentInstalledByChart: true };

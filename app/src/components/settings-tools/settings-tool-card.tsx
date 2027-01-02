@@ -116,6 +116,10 @@ import {
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
 import {
+  stopJobsSettingsApprovalBodies,
+  stopJobsSettingsToolCards,
+} from "./settings-tool-cards-stop-jobs";
+import {
   supportSettingsApprovalBodies,
   supportSettingsToolCards,
 } from "./settings-tool-cards-support";
@@ -162,6 +166,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSpendSettingsToolCards,
   ...botAuditSettingsToolCards,
   ...supportSettingsToolCards,
+  ...stopJobsSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
@@ -196,6 +201,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...botConnectorSettingsApprovalBodies,
   ...botAppRequestSettingsApprovalBodies,
   ...supportSettingsApprovalBodies,
+  ...stopJobsSettingsApprovalBodies,
 };
 
 export { SETTINGS_REF_PREFIX };

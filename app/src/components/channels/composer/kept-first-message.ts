@@ -1,5 +1,6 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore, sessionStore } from "@openbot/shared/browser-storage";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import {
   mergeAdjacentTextSegments,
   segmentsToPlainText,
@@ -433,6 +434,13 @@ export function keepUnsent(
   // Held by its name on its way, handed back or not: one lock for the message.
   kept.letGo = holdWhileHere(onItsWay, () => writeKeptHere(channelId, kept));
   if (before) letGoOf(channelId, before, before.slot !== slot);
+  /*
+   * ONE MESSAGE, ONE COPY. A conversation's first message kept by this page before it had an id
+   * (`keepFirstMessage`) is this message, now kept under its id: that copy goes. Kept both ways, a page
+   * reloaded as it left put the words back twice, once from each copy (found in Chromium, 1 Jan 2027),
+   * and only the copy with an id can be taken out again when the message turns up after all.
+   */
+  if (firstHeldHere.has(channelId)) forgetFirstMessage(channelId);
 }
 
 /** Let go of `kept`, this page's: its copy too, unless a newer copy of the same message took its place. */
@@ -508,7 +516,15 @@ function boxBeginsWith(typed: SavedDraft | undefined, words: string) {
   );
 }
 
-type Unsent = { said: "put back" | "in the box"; id: string | null };
+/**
+ * `putBack`: what is in the box for it, recorded under its id (`recordPutBack`), for the page to take
+ * out again if the message turns up after all (`watchForLateArrival`). Null without an id.
+ */
+type Unsent = {
+  said: "put back" | "in the box";
+  id: string | null;
+  putBack: PutBack | null;
+};
 
 /**
  * Settle a message an earlier page kept and never saw leave, once the conversation's thread has been
@@ -610,6 +626,7 @@ function settleKept(
             boxBeginsWith(typed, words)
             ? "in the box"
             : null;
+  const between = typed && typed.segments.length > 0 ? "\n\n" : "";
   if (decided === "put back" && kept)
     writeSavedDraft(
       draftKey,
@@ -619,8 +636,8 @@ function settleKept(
             // The unsent words first, then what was typed since, a line apart.
             segments: [
               ...kept.segments,
-              ...(typed.segments.length > 0
-                ? [{ type: "text" as const, text: "\n\n" }, ...typed.segments]
+              ...(between
+                ? [{ type: "text" as const, text: between }, ...typed.segments]
                 : []),
             ],
             staged: [...kept.staged, ...typed.staged],
@@ -631,7 +648,104 @@ function settleKept(
   // Decided, and the words are in the box if they are owed there: the kept copy goes now.
   write(onItsWay, undefined);
   write(handedBackKey, undefined);
-  return decided === null ? null : { said: decided, id };
+  if (decided === null) return null;
+  const putBack =
+    id === null
+      ? null
+      : decided === "put back" && kept
+        ? putBackOf(
+            draftKey,
+            id,
+            segmentsToPlainText(kept.segments),
+            between,
+            kept,
+          )
+        : putBackOf(draftKey, id, words, null, message);
+  // Recorded as any failed send's put-back is, so the next page takes it out too if the server has it.
+  if (putBack) recordPutBack(draftKey, putBack);
+  return { said: decided, id, putBack };
+}
+
+/**
+ * What is in the box at `draftKey` for message `id`: `words` at its start, then `between` (null: the
+ * space the box has there), and the message's files that are on the strip. Null when the box doesn't
+ * begin with the words.
+ */
+function putBackOf(
+  draftKey: string,
+  id: string,
+  words: string,
+  between: string | null,
+  message: SavedDraft,
+): PutBack | null {
+  const box = readSavedDraft(draftKey);
+  if (!box) return null;
+  const whole = segmentsToPlainText(box.segments);
+  if (!whole.startsWith(words)) return null;
+  const onStrip = new Set(box.staged.map((file) => file.attachmentId));
+  return {
+    id,
+    words,
+    between: between ?? /^\s*/.exec(whole.slice(words.length))?.[0] ?? "",
+    whole,
+    files: message.staged
+      .map((file) => file.attachmentId)
+      .filter((file) => onStrip.has(file)),
+  };
+}
+
+/**
+ * The longest each look again at the thread waits, for a message said as not sent (`putBackUnsent`):
+ * doubling from half a second, about 15 seconds in all, each at least half its wait and the rest at
+ * random (`equalJitter`), so the tabs of one outage don't all read at once.
+ */
+export const LATE_ARRIVAL_WAITS_MS = [500, 1_000, 2_000, 4_000, 8_000] as const;
+
+/**
+ * A MESSAGE SAID AS NOT SENT MAY STILL ARRIVE. One read of the thread decides whether a kept message
+ * reached the server (`putBackUnsent`), but a run's request that left just before its page went can
+ * reach the server after that read: the page said "not sent" and put the words back in the box, and a
+ * moment later the message and its answer were in the conversation, with the words still there to send
+ * twice. An answer that may still be on its way is not a "no", as a request with no answer is retried,
+ * never refused (Stripe, "Idempotent requests"; a first message's start, `start-try.ts`).
+ *
+ * So the thread is read again for its id, a few times, each wait longer and jittered
+ * (`LATE_ARRIVAL_WAITS_MS`), up to about 15 seconds. As soon as the id shows: the put-back is taken out
+ * of the box, only while the box is exactly as it left it (`takeOut`), and the answer is "arrived",
+ * for the conversation to take back what it said and read its history. It stops, with null, once the
+ * box changes, once `still` says no (Try again sent it, the page went), or at the end of the waits.
+ * Try again sends it under the same id (`sendUnsentAgain`), so a message that lands meanwhile is one
+ * message to the server, never two.
+ */
+export async function watchForLateArrival(
+  channelId: string,
+  putBack: PutBack,
+  readAgain: ThreadRead,
+  still: () => boolean,
+  pause: (ms: number) => Promise<void> = (ms) =>
+    new Promise((done) => setTimeout(done, equalJitter(ms))),
+): Promise<{ tookOut: boolean } | null> {
+  const draftKey = draftKeyOf(channelId);
+  if (!draftKey) return null;
+  const boxAsLeft = () => {
+    const box = readSavedDraft(draftKey);
+    return (
+      box !== undefined && segmentsToPlainText(box.segments) === putBack.whole
+    );
+  };
+  for (const wait of LATE_ARRIVAL_WAITS_MS) {
+    await pause(wait);
+    // A page going decides on nothing: the next page reads the thread and takes it out there.
+    if (!still() || going() || !boxAsLeft()) return null;
+    const thread = await readAgain();
+    if (!still() || going() || !boxAsLeft()) return null;
+    if (!thread?.some(({ id }) => id === putBack.id)) continue;
+    // Arrived: its record goes, as the put-back it recorded is settled here.
+    if (putBacksHere.get(draftKey)?.key === putBackKey(draftKey, putBack.id))
+      recordPutBack(draftKey, null);
+    return { tookOut: takeOut(draftKey, putBack, new Set([putBack.id])) };
+  }
+  return null;
 }
 
 /**

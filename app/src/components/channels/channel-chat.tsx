@@ -64,6 +64,7 @@ import {
   putInBox,
   sentUnderOf,
   takeBackDelivered,
+  watchForLateArrival,
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { listenForPutBack } from "@/components/channels/composer/put-back";
@@ -141,6 +142,7 @@ import {
   mentionLabel,
   messagePrompt,
 } from "@/lib/channels/message-box-words";
+import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   carryOnInConversation,
   recordChannelActivityMutationOptions,
@@ -154,7 +156,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { serverHasMessage } from "@/lib/channels/message-held";
 import {
   keepRefusedMessage,
   refusedMessageKept,
@@ -336,6 +337,11 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useWorkDockValue } from "@/lib/requests/drawn-once";
+import {
+  type HeldFor,
+  HeldForRequestError,
+  heldForRun,
+} from "@/lib/requests/held-for";
 import { stopRequestWorkMutationOptions } from "@/lib/requests/mutations";
 import { onTaskEnded } from "@/lib/tasks/finished";
 import { redirectDraftKey, useRedirectScope } from "@/lib/tasks/redirect";
@@ -1472,6 +1478,9 @@ export function ChannelChat({
    * again sends them from there and takes this copy off the screen. Cleared by the next turn.
    */
   const [unsentTurn, setUnsentTurn] = useState<string | null>(null);
+  // The same, for a look at the thread that outlives a render (`watchForLateArrival`).
+  const unsentTurnRef = useRef(unsentTurn);
+  unsentTurnRef.current = unsentTurn;
   /**
    * The id the next message sent from here goes under: Try again's, the id the message that never
    * reached the server first went under. Sent again under it, a copy the server did get after all
@@ -2017,11 +2026,38 @@ export function ChannelChat({
             if (unsent === null || !still()) return;
             if (unsent.said === "put back")
               setComposerOpenings((count) => count + 1);
-            if (turnsRef.current === 0) {
+            const said = turnsRef.current === 0;
+            if (said) {
               // Try again sends it under the id it first went under (`sendUnsentAgain`).
+              unsentTurnRef.current = unsent.id;
               setUnsentTurn(unsent.id);
               setRunError((shown) => shown ?? { message: NOT_SENT });
             }
+            /*
+             * One read said it never arrived, but a request that left just before its page went can
+             * land after that read: the thread is looked at again, for a while, and a message that
+             * shows is taken back out of the box and no longer said as not sent. Never once Try
+             * again sent it, nor once the box changed (`watchForLateArrival`).
+             */
+            const { putBack } = unsent;
+            if (!putBack) return;
+            void watchForLateArrival(
+              channel.id,
+              putBack,
+              readAgain,
+              () => still() && (!said || unsentTurnRef.current === putBack.id),
+            ).then((arrived) => {
+              if (!arrived || !still()) return;
+              if (said) {
+                unsentTurnRef.current = null;
+                setUnsentTurn(null);
+                setRunError((shown) =>
+                  shown?.message === NOT_SENT ? null : shown,
+                );
+              }
+              if (arrived.tookOut) setComposerOpenings((count) => count + 1);
+              pullHistoryRef.current?.();
+            });
           });
         }
       } finally {
@@ -2807,6 +2843,14 @@ export function ChannelChat({
    * the first looking sent.
    */
   const lockRefused = useRef(false);
+  /**
+   * THE TURN'S FIRST RUN WAS HELD FOR A REQUEST (`REQUEST_WAITING`, lib/requests/held-for.ts): a
+   * message that only agrees, sent while the Bot waits on the person. Nothing ran and nothing was
+   * posted, so nothing is said as a failure and nothing is kept: `deliver` takes the message off the
+   * screen and throws `HeldForRequestError`, the words go back in the box, and the request comes
+   * forward in the dock (`requestDock.messageSent`). Only the card answers or grants (R50).
+   */
+  const heldRun = useRef<HeldFor | null>(null);
   /**
    * Ask the server whether a run is still going before the next turn is sent: after a Stop, and
    * after a run was refused because one was. A run still going is waited for with the message
@@ -3600,6 +3644,7 @@ export function ChannelChat({
     turnFailure.current = null;
     turnRefused.current = false;
     lockRefused.current = false;
+    heldRun.current = null;
     stoppedHere.current = false;
     // A Stop from here on is this turn's: it ends any run of the server's the turn follows.
     const stops = stopEpoch.current;
@@ -4228,6 +4273,21 @@ export function ChannelChat({
      * conversation. It comes off the screen, and the throw parks it as queued to go again by itself
      * once the conversation is free (`conversation-view.tsx`). See `lockRefused`.
      */
+    /*
+     * HELD FOR A REQUEST: nothing ran and nothing was posted, so the message was never part of the
+     * conversation. It comes off the screen, and the throw puts the words back in the box while the
+     * request comes forward in the dock (`heldRun`).
+     */
+    if (heldRun.current) {
+      const held = heldRun.current;
+      heldRun.current = null;
+      awaitingReply.current = false;
+      turnFailure.current = null;
+      target.setMessages(
+        target.messages.filter((message) => existingMessageIds.has(message.id)),
+      );
+      throw new HeldForRequestError(held);
+    }
     if (lockRefused.current) {
       lockRefused.current = false;
       awaitingReply.current = false;
@@ -4283,8 +4343,17 @@ export function ChannelChat({
      * NOR A TURN THE SERVER REFUSED FOR THE PERSON. See `turnRefused`: the notice under it says
      * why and who can change it, and the same words sent again are refused again.
      */
+    /*
+     * NOR ANY TURN THE SERVER BEGAN (RUN_STARTED heard). The server took the message and keeps it in
+     * the conversation, whatever the run came to after, so the box empties and nothing is kept to
+     * send again (`forgetUnsent` ran as it began). FOUND ON STAGING (1 Jan 2027): a run began, then
+     * ended in a RUN_ERROR before it did anything, and its words went back in the box; sent again,
+     * the conversation held the message twice. Claude and ChatGPT keep a message they accepted in the
+     * conversation when its answer fails, with the box empty, and offer a retry under it.
+     */
     if (
       turnFailure.current !== null &&
+      !began &&
       !turnRefused.current &&
       !carriesOn(turnFailure.current) &&
       !turnDidWork(target.messages, existingMessageIds)
@@ -4294,7 +4363,7 @@ export function ChannelChat({
        * (its runtime down, the request lost). The notice offers Try again, which sends the words
        * from the box once and takes this copy of the message off the screen (`sendUnsentAgain`).
        */
-      if (!began) setUnsentTurn(turnMessage.id);
+      setUnsentTurn(turnMessage.id);
       // Said already: `runError` was set by the same `fail` that set `turnFailure`.
       throw markSaid(new Error(turnFailure.current));
     }
@@ -4800,6 +4869,12 @@ export function ChannelChat({
         // Seen failing here is read, though the roster never hears of it (mark-read.ts).
         runEndedIn(channel.id);
         runErrorSaid.current = true;
+        // Held for a request waiting on the person: nothing ran, nothing is said (`heldRun`).
+        const held = heldForRun(event);
+        if (held && awaitingReply.current) {
+          heldRun.current = held;
+          return;
+        }
         // Refused because a run was still going: the turn's message waits and goes again (`lockRefused`).
         if (threadBusy(event) && awaitingReply.current) {
           lockRefused.current = true;
@@ -4818,6 +4893,12 @@ export function ChannelChat({
         );
       },
       onRunFailed: ({ error }) => {
+        // The turn's first run held for a request waiting on the person: said nowhere (`heldRun`).
+        const held = heldForRun(error);
+        if (held && (awaitingReply.current || heldRun.current !== null)) {
+          heldRun.current = held;
+          return;
+        }
         // The turn's first run refused because a run was still going: said nowhere (`lockRefused`).
         if (
           threadBusy(error) &&
@@ -6065,11 +6146,12 @@ export function ChannelChat({
                     ready={
                       isReady && !restoring && !copyShown && channel.active
                     }
-                    run={async () => {
+                    run={async (input) => {
                       setRunsInFlight((count) => count + 1);
                       try {
+                        // `resume` names the wait the agent holds for the call it answers.
                         await whileObserved(agent, () =>
-                          copilotkit.runAgent({ agent }),
+                          copilotkit.runAgent({ agent, ...input }),
                         );
                       } finally {
                         setRunsInFlight((count) => count - 1);
@@ -6187,6 +6269,15 @@ export function ChannelChat({
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  /*
+                   * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
+                   * words go back in the box (composer.tsx), and the request comes forward in the
+                   * dock, said again to a screen reader.
+                   */
+                  if (error instanceof HeldForRequestError) {
+                    requestDock.messageSent(error.held.requestId);
+                    throw error;
+                  }
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.

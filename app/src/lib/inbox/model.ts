@@ -4,6 +4,7 @@ import type {
   TaskListEntry,
   TaskListResult,
 } from "@/lib/api/generated/model";
+import { windowTitle } from "@/lib/window-title";
 import { INBOX_WORDS, WAITING_WORDS } from "./words";
 
 /** A moment as the person's day reads it, in the zone the server counts their day in. */
@@ -312,5 +313,5 @@ export const UNDO_MS = 6_500;
 
 /** The document's title on the page: "Inbox · OpenBot", or "{detail} · Inbox · OpenBot". */
 export function inboxTitle(detail?: string): string {
-  return detail ? `${detail} · Inbox · OpenBot` : "Inbox · OpenBot";
+  return windowTitle(detail, "Inbox");
 }

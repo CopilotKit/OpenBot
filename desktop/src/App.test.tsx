@@ -5,7 +5,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setSystemTime,
   test,
 } from "bun:test";
@@ -17,6 +16,7 @@ import { StrictMode } from "react";
 import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
 import { BUSINESS_FEATURE_GROUPS } from "../../shared/openbot-for-business";
 import { DEFAULT_HARNESS } from "./harness";
+import { mockModuleForThisFile } from "./moduleMock";
 
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 type ProgressEvent = {
@@ -70,7 +70,7 @@ let localSteps: unknown = null;
 /** What the window told the log as each `run_local_eval` answer reached it. */
 const answerNotes: unknown[] = [];
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     // These setup fixtures model the existing container-backed app.
     if (command === "native_operator_license_status")
@@ -96,7 +96,7 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     listener: (event: { payload: ProgressEvent }) => void,
@@ -121,7 +121,7 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   // The mark a "Sign in with" button carries, by the id it was given. The real one draws that
   // vendored file, which needs Vite's glob.

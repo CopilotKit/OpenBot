@@ -257,6 +257,72 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/reply-models:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: listConversationReplyModels
+      summary: See which model wrote each of a Bot's replies
+      description: >-
+        Return one page of a Bot's runs in the caller's thread of the
+        conversation, newest first, each with the model that wrote its reply.
+        The model is the one the run answered on, as the run recorded it:
+        with Auto, the model Auto chose, and after a fallback, the model the
+        run moved to. A Bot's answer to another Bot's ask, put into the
+        conversation that asked, names the model of the Bot that answered. A
+        run whose model nobody named (a connected Bot that doesn't say it)
+        is left out. A client finds a reply's run by lastMessageId, else by
+        askedMessageId. A missing cursor starts at the newest page and
+        nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: In a shared conversation, the Bot whose thread to read.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of runs, each with its model.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplyModelPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/ReplyModelPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationThreadNotSingle'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1895,6 +1961,10 @@ paths:
         listConversationFiles), and go to every Bot the message names as the
         sender's files. Whoever is no longer in the conversation can't read
         them, at any address.
+        For a caller whose OpenBot-Capabilities header names request-held, a
+        message that only agrees, sent while a request waits on them in the
+        conversation, is not posted and starts no run, and the answer names
+        that request in heldFor.
       security:
         - webSession: []
         - appOAuth:
@@ -4817,6 +4887,55 @@ components:
           description: >-
             Pass as cursor for the next page. Null ends the list. Written in
             URL-safe base64, the only form the cursor parameter accepts.
+    ReplyModel:
+      type: object
+      description: One of a Bot's runs in a conversation, and the model that wrote its reply.
+      required: [runId, askedMessageId, lastMessageId, model, name, startedAt]
+      properties:
+        runId:
+          type: string
+          minLength: 1
+          description: The run's id, as its events carry it.
+        askedMessageId:
+          type: [string, 'null']
+          description: >-
+            The id of the person's message the run answered, as the thread
+            keeps it. Null for a run nobody typed (a routine's, a task's).
+        lastMessageId:
+          type: [string, 'null']
+          description: >-
+            The id of the last message the run wrote into the thread. Null
+            while it is going, and for a run that wrote none.
+        model:
+          type: string
+          minLength: 1
+          description: The model, as provider/model, or as the Bot's own stream named it.
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            The model's name as the caller's AI connection lists it (Claude
+            Sonnet 4.5), or the model's own id where it lists none.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the run started.
+    ReplyModelPage:
+      type: object
+      required: [replyModels, nextCursor]
+      properties:
+        replyModels:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/ReplyModel'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
     ConversationRun:
       type: object
       description: One of a Bot's runs in a conversation, and how it ended.
@@ -6917,6 +7036,15 @@ components:
             by nobody once they are no longer in it.
           items:
             $ref: '#/components/schemas/Attachment'
+        question:
+          type: string
+          description: In a conversation with one Bot, on a person's answer to a
+            question the Bot asked them, the question it answers, as the Bot
+            asked it. text quotes the question ahead of the answer, for the
+            Bot; a client shows the answer without it, and with this it cuts
+            a question of any length exactly. Absent when the question is not
+            among the messages of the same page, and from a server older than
+            this field.
         origin:
           $ref: '#/components/schemas/TurnOrigin'
         event:
@@ -7680,6 +7808,31 @@ components:
             conversation is not one person's alone with one Bot. The same
             message sent again is answered exactly as its first send was, id
             and queued alike.
+        heldFor:
+          $ref: '#/components/schemas/SendHeldFor'
+    SendHeldFor:
+      type: object
+      description: >-
+        The message only agreed ("yes", "ok", "go ahead", alone or with
+        "please" or "thanks") while a request waits on the caller in this
+        conversation, so it was held: not posted, no run started, and no
+        request answered or closed. Only the request's own controls answer
+        it: the app brings its card forward and keeps the words in the box.
+        queued is false and there is no id. Sent only to a request whose
+        OpenBot-Capabilities header names request-held; any other is sent as
+        before.
+      required:
+        - requestId
+        - kind
+      properties:
+        requestId:
+          type: string
+          description: >-
+            The request the message was held for, as listRequests and
+            getRequest name it: the caller's newest in this conversation they
+            didn't save for later, else their newest.
+        kind:
+          $ref: './requests.yaml#/components/schemas/BotRequestKind'
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
@@ -9674,6 +9827,23 @@ components:
       value:
         runId: null
         lastRun: null
+    ReplyModelPageExample:
+      summary: Two replies, one written on the model Auto chose
+      value:
+        replyModels:
+          - runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            askedMessageId: msg_8a2f
+            lastMessageId: msg_9c3d
+            model: anthropic/claude-sonnet-4-5
+            name: Claude Sonnet 4.5
+            startedAt: '2026-11-14T12:04:02.000Z'
+          - runId: 5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40
+            askedMessageId: msg_6b0c
+            lastMessageId: msg_7d1e
+            model: openai/gpt-4.1
+            name: GPT-4.1
+            startedAt: '2026-11-14T11:58:40.000Z'
+        nextCursor: null
     ConversationRunResponseExample:
       summary: A run that finished
       value:

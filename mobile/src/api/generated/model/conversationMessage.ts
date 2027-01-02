@@ -62,6 +62,8 @@ export interface ConversationMessage {
    * @maxItems 20
    */
   files?: Attachment[];
+  /** In a conversation with one Bot, on a person's answer to a question the Bot asked them, the question it answers, as the Bot asked it. text quotes the question ahead of the answer, for the Bot; a client shows the answer without it, and with this it cuts a question of any length exactly. Absent when the question is not among the messages of the same page, and from a server older than this field. */
+  question?: string;
   origin?: TurnOrigin;
   event?: ConversationMembershipEvent;
   /** On a stopped Bot reply in a shared conversation, the person who stopped it. */
