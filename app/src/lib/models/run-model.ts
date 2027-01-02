@@ -4,7 +4,7 @@ import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { toast } from "@/components/ui/toast";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { takesNoModelChoice } from "@/lib/bot-agents/queries";
-import { failureToastType } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { canChoose, everyModel } from "./connections";
 import {
@@ -259,7 +259,7 @@ export function useConversationModel(
             known.current = null;
             toast.add({
               id: SAVE_FAILED_TOAST,
-              title: error.message,
+              title: failureWords(error),
               // OpenBot holding off for now is news, not a failure (lib/load-failure.tsx).
               type: failureToastType(error),
             });

@@ -11,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { connectionName } from "@/lib/ai-connection/describe";
 import { AI_PROVIDERS } from "@/lib/ai-connection/providers";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
@@ -172,13 +173,13 @@ async function openPicker(mode: "all" | "simplified") {
 test("All models: every connected provider has a rail button that draws it, and shows its own models", async () => {
   const { view, user, providers } = await openPicker("all");
   const buttons = within(providers).getAllByRole("button");
-  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-    "Claude plan",
-    "ChatGPT plan",
-    "Google Gemini API key",
-    "Grok sign-in",
-    "Any OpenAI-compatible endpoint",
-  ]);
+  // Each button is named as every screen titles its connection (connectionName), one per way in.
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(
+    EVERY_WAY_IN.map((one) => connectionName(one)),
+  );
+  expect(new Set(buttons.map((b) => b.getAttribute("aria-label"))).size).toBe(
+    EVERY_WAY_IN.length,
+  );
   expect(
     buttons
       .filter((button) => !drawsSomething(button))

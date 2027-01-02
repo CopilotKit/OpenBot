@@ -36,7 +36,8 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * WHAT WAS SAID WHILE THE SOCKET WASN'T LIVE SHOWS ONCE IT IS, IN EVERY TAB, READ ONCE.
  *
- * The server replays nothing a socket wasn't live for (api/asyncapi.yaml). A take over and an archive
+ * A server that doesn't resume the socket sends again nothing it wasn't live for, and says nothing on
+ * opening (api/asyncapi.yaml; resumed, see resume-cursor.test.tsx). A take over and an archive
  * made while two tabs' sockets were down must still show in both: in the request dock's list of what
  * waits on the person, and in the list of subthreads. After each socket reopens, at a random moment,
  * what it keeps current on screen is read again once, in the background lane, within the page's cap
