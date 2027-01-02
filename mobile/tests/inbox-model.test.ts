@@ -1,7 +1,7 @@
 /**
  * Inbox's rules (src/inbox/inbox-model.ts) on entries shaped as the server sends them: where each goes, the count For
  * review shows, which row a link names (every kind, not only approvals and items: Tasks missed a task's row), how the
- * search for it ends, and days read in the person's zone, never the phone's.
+ * search for it ends, days read in the person's zone, never the phone's, and a job the person took over read held.
  */
 import { describe, expect, test } from "bun:test";
 import { GALLERY_ENTRIES } from "../src/inbox/gallery-samples";
@@ -22,6 +22,8 @@ import {
   tabLines,
   tabTotal,
 } from "../src/inbox/inbox-model";
+import { taskLabel } from "../src/bot-activity";
+import { JOB_HELD_WORD } from "../src/shared-copy/job-standing";
 import { unbreakable } from "../src/shared-copy/tool-name";
 
 const entry = (over: Partial<InboxEntry> & { id: string }): InboxEntry => ({
@@ -209,6 +211,44 @@ describe("days and times, in the person's zone", () => {
       ["Yesterday", 2],
       [unbreakable("Nov 2"), 1],
     ]);
+  });
+});
+
+/*
+ * A JOB THE PERSON TOOK OVER, AS THE SERVER LISTS IT IN PROGRESS: state, ask and waitingOn as for any
+ * job at work, for the apps already released, and its job's state beside them (`jobState`). FOUND IN
+ * 1.5: the phone read it as a Bot at work while its subthread said the person had it. One rule with
+ * the web app (shared/job-standing.ts).
+ */
+describe("a job the person took over", () => {
+  const held = (jobState?: string) =>
+    entry({
+      id: "task:booking",
+      kind: "task",
+      state: "being_handled",
+      ask: "working",
+      waitingOn: "working",
+      taskId: "booking",
+      ...(jobState ? { jobState: jobState as InboxEntry["jobState"] } : {}),
+    });
+  test("reads held in place of the time, and is still In progress", () => {
+    expect(placeOf(held("held"))).toBe("progress");
+    expect(rowMeta(held("held"), null)).toBe(`Ada · ${JOB_HELD_WORD}`);
+  });
+  test("from a server that says no job state, or one at work, reads as it always has", () => {
+    expect(rowMeta(held(), null)).toBe("Ada");
+    expect(rowMeta(held("at_work"), null)).toBe("Ada");
+  });
+  test("its Bot's activity says held too, never Working", () => {
+    const task = {
+      status: "working" as const,
+      stoppedAt: null,
+      stopReason: null,
+    };
+    expect(taskLabel({ ...task, jobState: "held" }, "working")).toBe(
+      JOB_HELD_WORD,
+    );
+    expect(taskLabel(task, "working")).toBe("Working");
   });
 });
 

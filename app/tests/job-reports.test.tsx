@@ -469,7 +469,8 @@ describe("a job's report in the new design", () => {
       };
       const expected = {
         held: true,
-        state: "working",
+        // Held, as every surface reads it (`jobStanding`): it read "working" here, as its card did.
+        state: "held",
         receipts: 0,
         shape: "held",
       };
