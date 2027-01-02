@@ -97,6 +97,9 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - live-join.ts: shared/live-join.ts, word for word, so the phone reads a conversation's run status before asking
+ *   for a join token, and joins only once a Bot's run has begun, as the web app does. Both asked too early, and the
+ *   server refused with 409 (staging, 1 Jan 2027).
  * - open-requests-read.ts: shared/open-requests-read.ts, word for word, so the phone reads the person's open requests
  *   as the web app does: a later page that fails keeps what was read, with what was known, and says some may be
  *   missing. Both dropped every page read when a later one failed.
@@ -167,6 +170,7 @@ export const COPIED = [
   "home-recipient.ts",
   "job-end-words.ts",
   "inbox-words.ts",
+  "live-join.ts",
   "membership-words.ts",
   "mention-words.ts",
   "mentionable.ts",
