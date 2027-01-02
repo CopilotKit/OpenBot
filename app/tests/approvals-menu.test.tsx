@@ -143,7 +143,9 @@ test("Skip approvals turns on for this conversation alone, says so over the box,
   const view = draw();
   let menu = await openMenu(view);
   expect(
-    within(menu).getByRole("menuitemradio", { name: MODE }).getAttribute("aria-checked"),
+    within(menu)
+      .getByRole("menuitemradio", { name: MODE })
+      .getAttribute("aria-checked"),
   ).toBe("true");
   const choice = within(menu).getByRole("menuitemradio", { name: SKIP });
   expect(choice.getAttribute("aria-disabled")).not.toBe("true");
@@ -161,14 +163,14 @@ test("Skip approvals turns on for this conversation alone, says so over the box,
   await view.findByRole("button", { name: "Turn off Skip approvals" });
   await waitFor(() =>
     expect(
-      view
-        .getByRole("button", { name: SHIELD })
-        .getAttribute("data-skips"),
+      view.getByRole("button", { name: SHIELD }).getAttribute("data-skips"),
     ).toBe(""),
   );
   menu = await openMenu(view);
   expect(
-    within(menu).getByRole("menuitemradio", { name: SKIP }).getAttribute("aria-checked"),
+    within(menu)
+      .getByRole("menuitemradio", { name: SKIP })
+      .getAttribute("aria-checked"),
   ).toBe("true");
   // The person's own mode is the way back.
   fireEvent.click(within(menu).getByRole("menuitemradio", { name: MODE }));
@@ -200,7 +202,9 @@ for (const available of [false, undefined])
       choice.querySelector("[data-slot=skip-approvals-unavailable]"),
     ).not.toBeNull();
     expect(
-      within(menu).getByRole("menuitemradio", { name: MODE }).getAttribute("aria-checked"),
+      within(menu)
+        .getByRole("menuitemradio", { name: MODE })
+        .getAttribute("aria-checked"),
     ).toBe("true");
     expect(
       within(menu).getByRole("menuitem", { name: "Change your approval mode" }),

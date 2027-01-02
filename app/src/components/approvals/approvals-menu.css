@@ -121,7 +121,9 @@
 }
 
 /* A choice the conversation can't take: its name and why, never a tick, never pressed. */
-:root[data-redesign] .approvals-menu [data-slot="dropdown-menu-radio-item"][data-disabled] {
+:root[data-redesign]
+  .approvals-menu
+  [data-slot="dropdown-menu-radio-item"][data-disabled] {
   opacity: 1;
 }
 

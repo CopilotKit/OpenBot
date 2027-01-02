@@ -1,3 +1,9 @@
+import {
+  conversationSkipChoice,
+  CONVERSATION_APPROVALS_TITLE as MENU_TITLE,
+  MODE_SAYS_SHORT,
+  SKIP_APPROVALS_SAYS_SHORT as SKIP_SAYS_SHORT,
+} from "@openbot/shared/approval-settings-words";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
@@ -35,7 +41,6 @@ import {
 } from "@/components/ui/item";
 import { statusFill, statusInk } from "@/components/ui/status-tint";
 import { Switch } from "@/components/ui/switch";
-import type { ConversationSkipApprovals } from "@/lib/api/generated/model";
 import {
   type ApprovalMode,
   approvalSettingsOptions,
@@ -52,8 +57,6 @@ import {
   MODE_LABELS,
   SKIP_APPROVALS_MEANS,
   SKIP_APPROVALS_NOT_HERE,
-  SKIP_APPROVALS_NOT_SHARED,
-  SKIP_APPROVALS_NOT_TASK,
   SKIP_APPROVALS_OFF,
   SKIP_APPROVALS_STILL_ASKS,
   SKIP_APPROVALS_TITLE,
@@ -78,24 +81,6 @@ const MODE_SAYS: Record<ApprovalMode, string> = {
   manual: "Your approval mode. Bots ask you.",
   auto: "Your approval mode. OpenBot's safety check answers for sending, posting, and routine edits.",
 };
-
-/** The menu's heading: the choices under it hold for this conversation alone. */
-const MENU_TITLE = "Approvals in this conversation";
-
-/** The new design's words for the mode's row (prototype `approvals()`). */
-const MODE_SAYS_SHORT: Record<ApprovalMode, string> = {
-  manual: "Ask before taking an action.",
-  auto: "Check routine actions automatically.",
-};
-
-/*
- * The new design's line for Skip approvals, with one word changed. The design says "Simulate actions
- * without asking", but nothing is simulated: the Bot really sends, posts and changes things. Its own
- * note says "Do not promise bypass of access or approval policy", so the line says what happens, and
- * keeps the design's promise of what still asks (the server's rule, SKIP_APPROVALS_STILL_ASKS).
- */
-const SKIP_SAYS_SHORT =
-  "Act without asking in this conversation. Sensitive changes still require approval.";
 
 /** The choice in the message box. A shield, until approvals are skipped: then it says so in words. */
 function SkipApprovalsMenu({
@@ -266,7 +251,9 @@ function SkipApprovalsMenu({
           onValueChange={(next: string) => onChange(next === "skip")}
           value={on ? "skip" : "mode"}
         >
-          {redesign ? null : <DropdownMenuLabel>{MENU_TITLE}</DropdownMenuLabel>}
+          {redesign ? null : (
+            <DropdownMenuLabel>{MENU_TITLE}</DropdownMenuLabel>
+          )}
           <DropdownMenuRadioItem closeOnClick value="mode">
             <Choice says={modeSays} title={MODE_LABELS[mode]} />
           </DropdownMenuRadioItem>
@@ -342,9 +329,7 @@ function SheetChoice({
     >
       <span data-choice="">
         <b>{title}</b>
-        <small
-          data-slot={onPress ? undefined : "skip-approvals-unavailable"}
-        >
+        <small data-slot={onPress ? undefined : "skip-approvals-unavailable"}>
           {says}
         </small>
       </span>
@@ -382,7 +367,9 @@ export function ConversationApprovals({
    * it only where Skip approvals can be on, and stays so.
    */
   const everywhere = useRedesignDrawn();
-  if (!skip?.available) {
+  // What the conversation can be, by the rule every app keeps (shared `conversationSkipChoice`).
+  const choice = conversationSkipChoice(skip);
+  if (choice.kind === "unavailable") {
     if (!everywhere || !read.isSuccess) return null;
     return (
       <SkipApprovalsMenu
@@ -390,7 +377,7 @@ export function ConversationApprovals({
         mode={mode}
         on={false}
         onChange={() => undefined}
-        unavailable={skipUnavailableSaid(skip ?? null)}
+        unavailable={choice.why}
       />
     );
   }
@@ -399,27 +386,12 @@ export function ConversationApprovals({
       disabled={disabled || change.isPending}
       mode={mode}
       // The choice just made shows at once, held still until the server has it.
-      on={change.isPending ? change.variables === true : skip.on}
+      on={change.isPending ? change.variables === true : choice.on}
       onChange={(on) => {
-        if (on !== skip.on) change.mutate(on);
+        if (on !== choice.on) change.mutate(on);
       }}
     />
   );
-}
-
-/** Why Skip approvals can't be on in this conversation, in its menu's place for it. */
-function skipUnavailableSaid(skip: ConversationSkipApprovals | null): string {
-  // A server without it: nobody in the organization can turn it on.
-  if (!skip) return SKIP_APPROVALS_NOT_HERE;
-  switch (skip.unavailableReason) {
-    case "shared":
-      return SKIP_APPROVALS_NOT_SHARED;
-    case "task":
-      return SKIP_APPROVALS_NOT_TASK;
-    default:
-      // An app reads a reason it doesn't know as the organization's (the API's own rule).
-      return SKIP_APPROVALS_OFF;
-  }
 }
 
 /**
