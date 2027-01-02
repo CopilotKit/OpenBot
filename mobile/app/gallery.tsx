@@ -1106,6 +1106,24 @@ export default function Gallery() {
           />
         </Part>
 
+        <Part only={params.only} title="Stop while the Bot waits" redesign>
+          {/* A question waits on the person and no run is going: the box offers Stop, not only an answer. */}
+          <View className="-mx-4 gap-2">
+            <GalleryDock sample="questions" requests={SAMPLE_QUESTIONS} />
+            <View className="px-4">
+              <Composer
+                look={{}}
+                value=""
+                onChangeText={() => {}}
+                onSend={() => {}}
+                stop={{ onStop: () => {}, label: "Stop the Bot" }}
+                placeholder="Message Research…"
+                label="Message Research"
+              />
+            </View>
+          </View>
+        </Part>
+
         <Part only={params.only} title="Main chat (new design)" redesign>
           <MainChatGallery />
         </Part>

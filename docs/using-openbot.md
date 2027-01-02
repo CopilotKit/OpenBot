@@ -1209,6 +1209,15 @@ Bot asked:
 If the Bot had already stopped waiting when you pressed the button, the card says it couldn't send
 your answer. Either way, send a message with what you want instead.
 
+## Stop while the Bot waits for you
+
+While a Bot waits for you (a question, an approval, a request to take over its browser, or a step
+held while you have its computer), the message box still offers **Stop**, on the web, in OpenBot
+Desktop and in OpenBot Mobile. You don't have to answer first. **Stop** ends the Bot's turn: what it
+was waiting on closes as stopped, a request at its browser is withdrawn, and the Bot doesn't carry on
+by itself. If you had taken control of its computer, it stays yours until you hand it back, and
+handing it back doesn't restart the turn. Type something and the button turns back into **Send**.
+
 ## See what a Bot is doing
 
 While a Bot works, the line under your message says what it's doing: the step it's on, or a short
