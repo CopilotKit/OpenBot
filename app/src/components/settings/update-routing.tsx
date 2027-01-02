@@ -1,3 +1,4 @@
+import { setUpByOf } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { IconInbox, IconRoute } from "@/components/icons";
@@ -37,12 +38,11 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { mayOpenSetup } from "@/lib/setup/queries";
-import { setUpByOf } from "@openbot/shared/feature-gates";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
- * How each channel is turned on: Slack and Teams through an OpenTag pairing, text messages through Twilio, push through
+ * How each channel is turned on: Slack and Teams through an OpenTag pairing, Telegram through its channel, text messages through Twilio, push through
  * OpenBot Mobile. Each is a setting where OpenBot runs, read at start-up, so the docs say what to set; the two
  * sections sit together there. The setup checklist links the same page for Slack and Teams.
  */
@@ -81,6 +81,7 @@ const TRANSPORTS: { id: UpdateTransport; label: string }[] = [
   { id: "push", label: "Push" },
   { id: "slack", label: "Slack" },
   { id: "teams", label: "Microsoft Teams" },
+  { id: "telegram", label: "Telegram" },
   { id: "sms", label: "SMS" },
 ];
 
@@ -164,10 +165,10 @@ export function UpdateRoutingSection() {
           title="Updates stay in OpenBot"
         >
           {desktop
-            ? "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server."
+            ? "Push, Slack, Microsoft Teams, Telegram and text messages need OpenBot running on a server."
             : setsUp
-              ? "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."
-              : "Push, Slack, Microsoft Teams and text messages aren't available on this OpenBot yet."}
+              ? "Push, Slack, Microsoft Teams, Telegram and text messages show up here once they're set up where OpenBot runs."
+              : "Push, Slack, Microsoft Teams, Telegram and text messages aren't available on this OpenBot yet."}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -318,8 +319,8 @@ export function AppRequestRoutingSection() {
           title="Requests stay in OpenBot"
         >
           {desktop
-            ? "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages need OpenBot running on a server."
-            : "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."}
+            ? "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams, Telegram and text messages need OpenBot running on a server."
+            : "Requests wait in Admin → Connectors. Push, email, Slack, Microsoft Teams, Telegram and text messages show up here once they're set up where OpenBot runs."}
         </PageEmpty>
       ) : (
         <PageRows>

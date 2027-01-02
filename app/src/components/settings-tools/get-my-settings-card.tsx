@@ -2,13 +2,13 @@ import {
   ASK_BEFORE_TITLE,
   AUTO_REVIEW_TITLE,
   askBeforeLabel,
-  HOST_COMMANDS_LABELS as HOST_LABELS,
   HOST_COMMANDS_TITLE,
+  HOST_COMMANDS_LABELS as HOST_LABELS,
   MODE_LABELS,
   MODE_TITLE,
 } from "@openbot/shared/approval-settings-words";
-import { IconUserCircle } from "@/components/icons";
 import { Badge } from "@/components/gallery/frame";
+import { IconUserCircle } from "@/components/icons";
 import {
   keyInWords,
   UPDATE_KIND_TITLES,
@@ -130,7 +130,7 @@ export function GetMySettingsCard({
               ) : one.reaches.length === 0 ? (
                 <NotSet>Only in OpenBot</NotSet>
               ) : (
-                // In the Notifications screen's order: Push, Slack, Microsoft Teams, SMS.
+                // Follow the Notifications screen's order.
                 [...one.reaches]
                   .sort(
                     (a, b) =>

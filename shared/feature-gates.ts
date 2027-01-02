@@ -189,13 +189,16 @@ export function notAvailableText(
  * OpenBot Cloud, with no Slack, it said to link Slack all the same.
  */
 export function reachSentence(on: {
+  telegram?: boolean;
   slack: boolean;
   teams: boolean;
   sms: boolean;
 }): string {
-  const chats = [on.slack && "Slack", on.teams && "Microsoft Teams"].filter(
-    (name): name is string => Boolean(name),
-  );
+  const chats = [
+    on.slack && "Slack",
+    on.teams && "Microsoft Teams",
+    on.telegram && "Telegram",
+  ].filter((name): name is string => Boolean(name));
   const ways = [
     chats.length > 0 && `link ${chats.join(" or ")}`,
     on.sms && "connect a phone",

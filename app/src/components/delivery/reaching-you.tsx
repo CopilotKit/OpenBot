@@ -1,14 +1,9 @@
 import { sessionStore } from "@openbot/shared/browser-storage";
+import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
-import {
-  IconBrandSlack,
-  IconBrandTeams,
-  IconChevronRight,
-  IconDeviceMobileMessage,
-  IconSend,
-} from "@/components/icons";
+import { IconChevronRight, IconSend } from "@/components/icons";
 import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
@@ -53,10 +48,11 @@ import {
   removeDeliveryBindingMutationOptions,
   startChatLinkMutationOptions,
   startSmsMutationOptions,
+  startTelegramMutationOptions,
+  type TelegramLink,
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
-import { gateNotice, reachSentence } from "@openbot/shared/feature-gates";
 import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
@@ -85,11 +81,14 @@ function writePending(id: string) {
   }
 }
 
-type Transport = Destination["transport"];
+/** Ways a person can connect a conversation from Reaching you. */
+type Transport = "slack" | "teams" | "sms";
+type ConnectTransport = Transport | "telegram";
 type ChatPlatform = ChatLink["platform"];
 
 /** Where a connected destination is, as its row and the Disconnect that asks first name it. */
 function placeOf(binding: Destination): string {
+  if (binding.transport === "telegram") return "Telegram";
   return binding.transport === "slack"
     ? "Slack"
     : binding.transport === "teams"
@@ -103,34 +102,37 @@ type HeldLink = ChatLink & {
   agentId: string;
 };
 
-const TRANSPORT: Record<
-  Transport,
-  { link: string; icon: typeof IconBrandSlack; summary: string }
-> = {
+type HeldTelegram = TelegramLink & {
+  channelId: string;
+  agentId: string;
+};
+
+const TRANSPORT: Record<ConnectTransport, { link: string; summary: string }> = {
   slack: {
     link: "Link Slack",
-    icon: IconBrandSlack,
     summary: "Continue a conversation from Slack.",
   },
   teams: {
     link: "Link Microsoft Teams",
-    icon: IconBrandTeams,
     summary: "Continue a conversation from Microsoft Teams.",
+  },
+  telegram: {
+    link: "Connect Telegram",
+    summary: "Continue a conversation from your Telegram bot.",
   },
   sms: {
     link: "Connect a phone",
-    icon: IconDeviceMobileMessage,
     summary: "Continue a conversation by text message.",
   },
 };
 
 /**
- * Continuing a conversation in Slack, Microsoft Teams or by text message. Given a Bot, only that
- * Bot's conversations and destinations, and no Bot to pick.
+ * Continuing a conversation in Slack, Microsoft Teams, Telegram or by text message. Given a Bot,
+ * only that Bot's conversations and destinations, and no Bot to pick.
  *
  * The destinations already connected are rows with a Disconnect each. Connecting one is a row per
- * transport that opens a dialog, because it is several inputs — a conversation, then an account or
- * a phone number — and the answer is a code to send back.
+ * transport that opens a dialog, because it is several inputs — a conversation, then an account, a
+ * bot token or a phone number — and the answer is a code to send back.
  */
 export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const connected = useQuery(destinationsQueryOptions());
@@ -139,7 +141,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const botName = useBotNames();
   const [challengeId, setChallengeId] = useState(readPending);
   useEffect(() => writePending(challengeId), [challengeId]);
-  const [connecting, setConnecting] = useState<Transport | null>(null);
+  const [connecting, setConnecting] = useState<ConnectTransport | null>(null);
   /*
    * The last link message per platform, held here rather than in the dialog: the dialog unmounts
    * when it closes, and the code is only useful once it has been sent from Slack or Teams, which is
@@ -148,8 +150,14 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
   const [links, setLinks] = useState<Partial<Record<ChatPlatform, HeldLink>>>(
     {},
   );
-  const heldLink = (transport: Transport) => {
+  const [telegramLink, setTelegramLink] = useState<HeldTelegram | undefined>();
+  const heldLink = (transport: ConnectTransport) => {
     if (transport === "sms") return undefined;
+    if (transport === "telegram") {
+      return telegramLink && telegramLink.expiresAt > Date.now()
+        ? telegramLink
+        : undefined;
+    }
     const held = links[transport];
     return held && held.expiresAt > Date.now() ? held : undefined;
   };
@@ -186,11 +194,12 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     return gate.pending ? null : gate;
   };
   /** Whether this way of reaching the person is set up here and on for them. */
-  const on = (transport: Transport) =>
-    !!transports.data?.[transport] && gateOf(transport)?.state.kind === "on";
-  const open = (transport: Transport) =>
+  const on = (transport: ConnectTransport) =>
+    !!transports.data?.[transport] &&
+    (transport === "telegram" || gateOf(transport)?.state.kind === "on");
+  const open = (transport: ConnectTransport) =>
     on(transport) || (transport === "sms" && challengeId !== "");
-  const summary = (transport: Transport) => {
+  const summary = (transport: ConnectTransport) => {
     if (transport === "sms" && challengeId) {
       return "A verification code is on its way. Enter it to finish.";
     }
@@ -198,6 +207,8 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       return "Your link code is ready to send. Open this to see it again.";
     }
     if (open(transport)) return TRANSPORT[transport].summary;
+    if (transport === "telegram")
+      return "Telegram isn't set up yet. An admin has to turn it on first.";
     // Set up as far as the gate knows, yet not offered here: said as not set up, to nobody's action.
     return (
       gateOf(transport)?.notice?.text ??
@@ -210,8 +221,10 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
     );
   };
   /** Where the one reader who can change a transport that isn't on goes to change it. */
-  const actionOf = (transport: Transport) =>
-    open(transport) ? undefined : gateOf(transport)?.notice?.action;
+  const actionOf = (transport: ConnectTransport) =>
+    open(transport) || transport === "telegram"
+      ? undefined
+      : gateOf(transport)?.notice?.action;
 
   return (
     <>
@@ -242,6 +255,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
               ? reachSentence({
                   slack: on("slack"),
                   teams: on("teams"),
+                  telegram: on("telegram"),
                   sms: on("sms"),
                 })
               : null}
@@ -318,46 +332,48 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       >
         {transports.data && Object.values(gates).every((g) => !g.pending) ? (
           <PageRows>
-            {(Object.keys(TRANSPORT) as Transport[]).map((transport, index) => {
-              const opens = open(transport);
-              const action = actionOf(transport);
-              return (
-                <Fragment key={transport}>
-                  {index > 0 ? <Separator /> : null}
-                  <Item
-                    render={
-                      opens ? (
-                        <button
-                          onClick={() => setConnecting(transport)}
-                          type="button"
-                        />
-                      ) : undefined
-                    }
-                    size="sm"
-                  >
-                    <ItemContent>
-                      <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
-                      <ItemDescription>{summary(transport)}</ItemDescription>
-                    </ItemContent>
-                    {opens ? (
-                      <ItemActions>
-                        <IconChevronRight className="size-4 text-muted-foreground" />
-                      </ItemActions>
-                    ) : action ? (
-                      <ItemActions>
-                        <Button
-                          render={<Link to={action.to} />}
-                          size="sm"
-                          variant="outline"
-                        >
-                          {action.label}
-                        </Button>
-                      </ItemActions>
-                    ) : null}
-                  </Item>
-                </Fragment>
-              );
-            })}
+            {(Object.keys(TRANSPORT) as ConnectTransport[]).map(
+              (transport, index) => {
+                const opens = open(transport);
+                const action = actionOf(transport);
+                return (
+                  <Fragment key={transport}>
+                    {index > 0 ? <Separator /> : null}
+                    <Item
+                      render={
+                        opens ? (
+                          <button
+                            onClick={() => setConnecting(transport)}
+                            type="button"
+                          />
+                        ) : undefined
+                      }
+                      size="sm"
+                    >
+                      <ItemContent>
+                        <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
+                        <ItemDescription>{summary(transport)}</ItemDescription>
+                      </ItemContent>
+                      {opens ? (
+                        <ItemActions>
+                          <IconChevronRight className="size-4 text-muted-foreground" />
+                        </ItemActions>
+                      ) : action ? (
+                        <ItemActions>
+                          <Button
+                            render={<Link to={action.to} />}
+                            size="sm"
+                            variant="outline"
+                          >
+                            {action.label}
+                          </Button>
+                        </ItemActions>
+                      ) : null}
+                    </Item>
+                  </Fragment>
+                );
+              },
+            )}
           </PageRows>
         ) : null}
       </PageSection>
@@ -367,11 +383,21 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
           botName={botName}
           challengeId={challengeId}
           fixedBot={fixedBot}
-          linked={heldLink(connecting)}
+          linked={
+            connecting === "telegram" || connecting === "sms"
+              ? undefined
+              : (heldLink(connecting) as HeldLink | undefined)
+          }
           onChallenge={setChallengeId}
           onClose={() => setConnecting(null)}
           onLinked={(link) =>
             setLinks((prior) => ({ ...prior, [link.platform]: link }))
+          }
+          onTelegramLinked={setTelegramLink}
+          telegramLinked={
+            connecting === "telegram"
+              ? (heldLink("telegram") as HeldTelegram | undefined)
+              : undefined
           }
           transport={connecting}
         />
@@ -381,8 +407,9 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
 }
 
 /**
- * Choose the conversation, then link an account or verify a phone. Linking an account answers with a
- * one-time `link <code>` message to send to the OpenBot app; a phone answers with a text carrying a
+ * Choose the conversation, then link an account, connect a Telegram bot, or verify a phone. Linking
+ * an account answers with a one-time `link <code>` message to send to the OpenBot app; a Telegram
+ * bot answers with the same kind of message for that bot; a phone answers with a text carrying a
  * code to type back here.
  */
 function ConnectDialog({
@@ -392,32 +419,39 @@ function ConnectDialog({
   botName,
   challengeId,
   linked,
+  telegramLinked,
   onChallenge,
   onLinked,
+  onTelegramLinked,
   onClose,
 }: {
-  transport: Transport;
+  transport: ConnectTransport;
   available: Transports;
   fixedBot: string | undefined;
   botName: (id: string) => string;
   challengeId: string;
   /** The link message this platform last answered with, while it still works. */
   linked: HeldLink | undefined;
+  telegramLinked: HeldTelegram | undefined;
   onChallenge: (id: string) => void;
   onLinked: (link: HeldLink) => void;
+  onTelegramLinked: (link: HeldTelegram) => void;
   onClose: () => void;
 }) {
   const formId = useId();
   const channels = useInfiniteQuery(channelListQueryOptions());
   // Reopened with a link message still held, the dialog shows the conversation it links.
-  const [channelId, setChannelId] = useState(linked?.channelId ?? "");
-  const [pickedBot, setAgentId] = useState(linked?.agentId ?? "");
+  const prior = linked ?? telegramLinked;
+  const [channelId, setChannelId] = useState(prior?.channelId ?? "");
+  const [pickedBot, setAgentId] = useState(prior?.agentId ?? "");
   const agentId = fixedBot ?? pickedBot;
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [botToken, setBotToken] = useState("");
   const [copied, setCopied] = useState(false);
   const link = useMutation(startChatLinkMutationOptions());
   const sms = useMutation(startSmsMutationOptions());
+  const telegram = useMutation(startTelegramMutationOptions());
   const confirm = useMutation(confirmSmsMutationOptions(queryClient));
   const startLink = (platform: ChatPlatform) =>
     link.mutate(
@@ -437,7 +471,13 @@ function ConnectDialog({
     ) ?? [];
   const selected = channels.data?.find((channel) => channel.id === channelId);
   const chosen = !!agentId && !!channelId;
-  const error = channels.error ?? link.error ?? sms.error ?? confirm.error;
+  const error =
+    channels.error ??
+    link.error ??
+    sms.error ??
+    telegram.error ??
+    confirm.error;
+  const pendingTelegram = telegramLinked;
 
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -445,8 +485,9 @@ function ConnectDialog({
         <DialogHeader>
           <DialogTitle>{TRANSPORT[transport].link}</DialogTitle>
           <DialogDescription>
-            Each account or phone number works with one conversation at a time.
-            Linking it here moves it from the one it's linked to now.
+            Each account, Telegram bot or phone number works with one
+            conversation at a time. Linking it here moves it from the one it's
+            linked to now.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -590,6 +631,88 @@ function ConnectDialog({
                 </form>
               ) : null}
             </>
+          ) : transport === "telegram" ? (
+            pendingTelegram ? (
+              <Item size="sm" variant="muted">
+                <ItemContent>
+                  <ItemDescription className="line-clamp-none">
+                    Send this message to @{pendingTelegram.botUsername} in a
+                    direct message in Telegram within{" "}
+                    {Math.ceil(
+                      (pendingTelegram.expiresAt - Date.now()) / 60_000,
+                    )}{" "}
+                    minutes. Only that chat is allow-listed for this
+                    conversation and Bot.
+                  </ItemDescription>
+                  <ItemTitle className="break-all font-mono">
+                    {pendingTelegram.command}
+                  </ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(
+                        pendingTelegram.command,
+                      );
+                      setCopied(true);
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </Button>
+                </ItemActions>
+              </Item>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  telegram.mutate(
+                    { channelId, agentId, botToken },
+                    {
+                      onSuccess: (result) => {
+                        onTelegramLinked({ ...result, channelId, agentId });
+                        setBotToken("");
+                        setCopied(false);
+                      },
+                    },
+                  );
+                }}
+              >
+                <Field>
+                  <FieldLabel htmlFor={`${formId}-token`}>Bot token</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      autoComplete="off"
+                      id={`${formId}-token`}
+                      onChange={(event) => setBotToken(event.target.value)}
+                      placeholder="123456789:AAH…"
+                      required
+                      spellCheck={false}
+                      type="password"
+                      value={botToken}
+                    />
+                    <Button
+                      disabled={
+                        !chosen ||
+                        !available.telegram ||
+                        telegram.isPending ||
+                        !botToken
+                      }
+                      size="sm"
+                      type="submit"
+                    >
+                      Connect Telegram
+                    </Button>
+                  </div>
+                  <p className="mt-2 text-muted-foreground text-xs">
+                    From BotFather. OpenBot keeps it encrypted and never shows
+                    it again. Only the chat that sends the link code can talk to
+                    this Bot.
+                  </p>
+                </Field>
+              </form>
+            )
           ) : linked ? (
             <Item size="sm" variant="muted">
               <ItemContent>
@@ -627,8 +750,8 @@ function ConnectDialog({
           <Button onClick={onClose} size="sm" variant="outline">
             Close
           </Button>
-          {/* A phone's two steps each submit their own field, beside it. */}
-          {transport === "sms" ? null : (
+          {/* A phone's and Telegram's steps each submit their own field. */}
+          {transport === "sms" || transport === "telegram" ? null : (
             <Button
               disabled={!chosen || !available[transport] || link.isPending}
               onClick={() => startLink(transport)}

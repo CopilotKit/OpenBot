@@ -46,6 +46,7 @@ export const UPDATE_TRANSPORT_TITLES: Readonly<Record<string, string>> = {
   email: "Email",
   slack: "Slack",
   teams: "Microsoft Teams",
+  telegram: "Telegram",
   sms: "SMS",
 };
 
