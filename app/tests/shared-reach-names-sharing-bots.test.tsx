@@ -22,17 +22,16 @@ import {
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Glob } from "bun";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import { Glob } from "bun";
 import {
   SHARED_CONVERSATION_SAID,
   sharedWithSaid,
@@ -45,6 +44,7 @@ import {
 import type { ConversationAudience } from "@/lib/api/generated/model";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -54,6 +54,7 @@ import {
   conversationPath,
   type GroupFixture,
 } from "./conversations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 setDefaultTimeout(15_000);
@@ -174,10 +175,6 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
 const rootRoute = createRootRoute({
   component: () => (
     <ShellProvider>
@@ -188,37 +185,13 @@ const rootRoute = createRootRoute({
     </ShellProvider>
   ),
 });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-const channelRoute = createRoute({
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-  component: () => null,
-});
 
 function opened() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([conversationRoute, channelRoute]),
-      ]),
+    // The group page under its real id, as the app mounts it, with a stand-in channel page beside it.
+    routeTree: routeTreeWith(rootRoute, [
+      real(GroupRoute, { take: "all" }),
+      under(AppRoute, { path: "/channel/$channelId", component: () => null }),
     ]),
     history: createMemoryHistory({ initialEntries: [`/group/${CHANNEL}`] }),
   });
