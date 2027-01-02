@@ -66,7 +66,9 @@ export function RunLimitDecision({
           it got is in the run's own words, drawn as the chat draws a Bot's reply. */}
       {args.summary ? (
         <div className="run-limit-said" ref={edgeFades}>
-          <GalleryMarkdown className="card-words">{args.summary}</GalleryMarkdown>
+          <GalleryMarkdown className="card-words">
+            {args.summary}
+          </GalleryMarkdown>
         </div>
       ) : null}
       {found ? (
