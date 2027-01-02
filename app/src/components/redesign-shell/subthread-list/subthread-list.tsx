@@ -50,7 +50,7 @@ import {
   useScrollParent,
 } from "@/hooks/use-scroll-parent";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { mayDeleteConversation } from "@/lib/channels/delete";
+import { conversationEndingsOf } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { maySubthreadMove } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -964,7 +964,7 @@ export function ScopedList({
         />
       ) : null}
       {/* One Delete for every conversation: in a shared one it takes only this person out. */}
-      {deleting && mayDeleteConversation(deleting.channel) ? (
+      {deleting && conversationEndingsOf(deleting.channel).delete ? (
         <DeleteConversationDialog
           channelId={deleting.id}
           onDeleted={() => deleted(deleting)}

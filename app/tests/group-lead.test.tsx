@@ -73,10 +73,20 @@ const INES = {
   creator: false,
 };
 
+// Ines's own General Assistant: each person has their own, so never Morgan's.
+const INES_GENERAL = {
+  id: "agent_7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+  name: "General Assistant",
+};
+
 /** A plain group Morgan started with General Assistant, then Knowledge. */
 const PLAIN = "group_plain-lead";
 /** A shared conversation Ines started with her Atlas, then General Assistant. */
 const SHARED = "group_shared-lead";
+/** A shared conversation Morgan started with Knowledge, then General Assistant, and added Ines to. */
+const OWNED = "group_shared-owned";
+/** A shared conversation Ines started with her Atlas, then her own General Assistant: none Morgan's. */
+const NONE_MINE = "group_shared-none-mine";
 
 type Conversation = {
   id: string;
@@ -99,6 +109,23 @@ const CONVERSATIONS: Record<string, Conversation> = {
     shared: true,
     title: "Quarter review",
     bots: [ATLAS, GENERAL],
+    people: [
+      { ...INES, creator: true },
+      { ...MORGAN, creator: false },
+    ],
+  },
+  [OWNED]: {
+    id: OWNED,
+    shared: true,
+    title: "Hiring plan",
+    bots: [KNOWLEDGE, GENERAL],
+    people: [MORGAN, INES],
+  },
+  [NONE_MINE]: {
+    id: NONE_MINE,
+    shared: true,
+    title: "Board prep",
+    bots: [ATLAS, INES_GENERAL],
     people: [
       { ...INES, creator: true },
       { ...MORGAN, creator: false },
@@ -230,6 +257,9 @@ const homeRoute = createRoute({
   component: () => null,
 });
 
+/** Where the screen is now: the router's own address. */
+let pathname = () => "";
+
 function opened(conversation: Conversation) {
   const router = createRouter({
     routeTree: rootRoute.addChildren([
@@ -241,6 +271,7 @@ function opened(conversation: Conversation) {
       initialEntries: [`/group/${conversation.id}`],
     }),
   });
+  pathname = () => router.state.location.pathname;
   return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
@@ -261,11 +292,10 @@ async function backs(conversation: Conversation) {
     { level: 1, name: conversation.title },
     { timeout: 5_000 },
   );
-  const head = await within(header()).findByRole(
-    "button",
-    { name: /^Back to / },
-    { timeout: 5_000 },
-  );
+  // A button to a Bot's chat, or a link where none of its Bots is the person's: named for where it goes.
+  const head = await within(header()).findByLabelText(/^Back to /, undefined, {
+    timeout: 5_000,
+  });
   fireEvent.click(
     within(header()).getByRole("button", { name: "Conversation options" }),
   );
@@ -278,19 +308,50 @@ async function backs(conversation: Conversation) {
   return {
     head: head.getAttribute("aria-label"),
     menu: row.textContent,
+    row,
   };
 }
 
+const named = async (conversation: Conversation) => {
+  const { head, menu } = await backs(conversation);
+  return { head, menu };
+};
+
 test("a plain group started with General Assistant, then Knowledge, goes back to General Assistant", async () => {
-  expect(await backs(CONVERSATIONS[PLAIN] as Conversation)).toEqual({
+  expect(await named(CONVERSATIONS[PLAIN] as Conversation)).toEqual({
     head: `Back to ${GENERAL.name}`,
     menu: `Back to ${GENERAL.name}`,
   });
 }, 15_000);
 
-test("a shared conversation led by a Bot the person can't use goes back to the first of its Bots they can", async () => {
-  expect(await backs(CONVERSATIONS[SHARED] as Conversation)).toEqual({
+test("the owner of a shared conversation goes back to the Bot they started it with", async () => {
+  expect(await named(CONVERSATIONS[OWNED] as Conversation)).toEqual({
+    head: `Back to ${KNOWLEDGE.name}`,
+    menu: `Back to ${KNOWLEDGE.name}`,
+  });
+}, 15_000);
+
+test("a member who can't use the lead Bot goes back to the first of its Bots they can", async () => {
+  expect(await named(CONVERSATIONS[SHARED] as Conversation)).toEqual({
     head: `Back to ${GENERAL.name}`,
     menu: `Back to ${GENERAL.name}`,
   });
+}, 15_000);
+
+/*
+ * SEEN IN REAL USE: a member of a shared conversation whose Bots were all the owner's (the owner's
+ * private Bot, then the owner's own General Assistant) had no way back at all, in the head or the
+ * options. Every conversation a person can open gives them one, and it never names a Bot they can't
+ * use: here, Home.
+ */
+test("a member who can use none of its Bots goes back to Home, never to a Bot of the owner's", async () => {
+  const { head, menu, row } = await backs(
+    CONVERSATIONS[NONE_MINE] as Conversation,
+  );
+  expect({ head, menu }).toEqual({
+    head: "Back to Home",
+    menu: "Back to Home",
+  });
+  fireEvent.click(row);
+  await waitFor(() => expect(pathname()).toBe("/"));
 }, 15_000);
