@@ -36,6 +36,7 @@ import {
 import { frameUri } from "../screenshot-ask";
 import { reportSessionRefused } from "../session-refused";
 import { openBotAnswered } from "../shared-copy/unsent-words";
+import { ApiError } from "./api-error";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
 import {
@@ -44,30 +45,8 @@ import {
 } from "./generated/organizations/organizations";
 import { createRequestHold } from "./hold";
 
-/**
- * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
- * app as too old was for a security problem, and how long the server asked to be left alone (its Retry-After, in
- * milliseconds) when it said, and the sentence the server wrote for the person (`said`) when it wrote one: undefined
- * when the message is the app's own fallback.
- */
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-    readonly security = false,
-    readonly retryAfterMs?: number,
-    readonly said?: string,
-    /**
-     * Whether OpenBot itself answered: false for a server error only something in front of it
-     * answered, with a page or a bare status (shared/unsent-words.ts `openBotAnswered`).
-     */
-    readonly fromOpenBot = true,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+/** A refusal from the server (./api-error.ts), as every request here throws it. */
+export { ApiError };
 
 /** A Retry-After header in milliseconds from now: seconds, or a date (RFC 9110). Undefined when there is none to read. */
 function readRetryAfter(

@@ -138,6 +138,8 @@
  *   The web app offered Make owner to somebody who only reads, which the phone hid (31 Dec 2026).
  * - plan-meter-words.ts: shared/plan-meter-words.ts, word for word, so the phone's plan chip on Home counts the free
  *   trial in the web app's words ("212 of 500 Bot runs used", "42% used"), from what the server sent.
+ * - plan-trial.ts: shared/plan-trial.ts, word for word, so the phone's plan chip says the trial is ending, or ended,
+ *   exactly when the web app's message box and Plan row do. The phone kept its own copy of the rule.
  * - run-paused.ts: shared/run-paused.ts, word for word, so the call a paused run ends on is named on the phone by the
  *   one declaration the server, the web app and every chat surface read, never a second spelling of its own.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
@@ -238,6 +240,7 @@ export const COPIED = [
   "participants.ts",
   "people-actions.ts",
   "plan-meter-words.ts",
+  "plan-trial.ts",
   "reply-model.ts",
   "retry-wait.ts",
   "run-paused.ts",
