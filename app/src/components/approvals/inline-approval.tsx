@@ -1,4 +1,3 @@
-import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
 import { approvalPhrase, approvalTitle } from "@openbot/shared/tool-name";
@@ -15,6 +14,7 @@ import {
 } from "react";
 import { ApprovalBody } from "@/components/approvals/approval-body";
 import { ApprovalPictures } from "@/components/approvals/approval-pictures";
+import { useRequestsHere } from "@/components/approvals/requests-here";
 import { shareOf } from "@/components/approvals/share-details";
 import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import { ToolLine } from "@/components/channels/tool-line";
@@ -23,9 +23,7 @@ import type { Tone } from "@/components/gallery/frame";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
   type ApprovalDecision,
-  type ApprovalRequest,
   approvalQueueOptions,
-  conversationApprovalsQueryOptions,
   decideApproval,
   markDecided,
 } from "@/lib/approvals";
@@ -74,31 +72,6 @@ const TONE: Record<ApprovalDecision, Tone> = {
   deny: "negative",
   handled: "positive",
 };
-
-/**
- * The requests a conversation's cards and answered lines are drawn from: the inbox, and the
- * conversation's own list.
- *
- * The inbox is read again when the server says it changed, so a decision made on the Approvals page
- * shows here too, but it keeps only the person's last hundred, across every conversation. In an older
- * conversation those were all elsewhere and its answered lines never showed. The conversation's own
- * list reaches back past them. Where both hold a request, the inbox's copy is the newer.
- */
-function useRequestsHere(): ApprovalRequest[] {
-  const inbox = useQuery(approvalQueueOptions());
-  // The conversation this is drawn in, where it is drawn in one.
-  const threadId = useCopilotChatConfiguration()?.threadId;
-  const here = useQuery({
-    ...conversationApprovalsQueryOptions(threadId ?? ""),
-    enabled: Boolean(threadId),
-  });
-  const recent = inbox.data?.requests ?? [];
-  const known = new Set(recent.map((request) => request.id));
-  return [
-    ...recent,
-    ...(here.data ?? []).filter((request) => !known.has(request.id)),
-  ];
-}
 
 /**
  * The approval card for a call. A settings tool's own body loads with the settings cards
