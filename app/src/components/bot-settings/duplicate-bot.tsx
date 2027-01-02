@@ -50,11 +50,13 @@ export function DuplicateBotProvider({
 }
 
 /**
- * How Duplicate Bot opens the copy: the maker given above, or today's duplicate. `pending` and
- * `error` are whichever ran: reading the Bot for New Bot, or the duplicate itself.
+ * How Duplicate Bot opens the copy: the maker given above, or today's duplicate. A Bot at an agent's
+ * address somebody connected is copied at once, as today's Bot page copies it: New Bot makes Bots
+ * that run on OpenBot. `pending` and `error` are whichever ran: reading the Bot for New Bot, or the
+ * duplicate itself.
  */
 export function useDuplicateBot(): {
-  open: (botId: string) => void;
+  open: (botId: string, options?: { connected?: boolean }) => void;
   pending: boolean;
   error: Error | null;
 } {
@@ -64,19 +66,18 @@ export function useDuplicateBot(): {
     mutationFn: (botId: string) => (maker ? maker(botId) : Promise.resolve()),
   });
   const duplicate = useMutation(duplicateAgentMutationOptions(queryClient));
-  if (maker)
-    return {
-      open: (botId) => viaMaker.mutate(botId),
-      pending: viaMaker.isPending,
-      error: viaMaker.error,
-    };
   return {
-    open: (botId) =>
-      duplicate.mutate(botId, {
-        onSuccess: (copy) =>
-          void navigate({ to: "/bots/$agentId", params: { agentId: copy.id } }),
-      }),
-    pending: duplicate.isPending,
-    error: duplicate.error,
+    open: (botId, { connected = false } = {}) =>
+      maker && !connected
+        ? viaMaker.mutate(botId)
+        : duplicate.mutate(botId, {
+            onSuccess: (copy) =>
+              void navigate({
+                to: "/bots/$agentId",
+                params: { agentId: copy.id },
+              }),
+          }),
+    pending: viaMaker.isPending || duplicate.isPending,
+    error: viaMaker.error ?? duplicate.error,
   };
 }

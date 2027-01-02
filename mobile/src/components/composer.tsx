@@ -28,6 +28,7 @@ import {
 } from "../icons";
 import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import type { SkipApprovals } from "../skip-approvals";
+import { useSwapPress } from "../swap-press";
 import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";
 import {
@@ -206,20 +207,30 @@ export function Composer({
     !models?.saving &&
     sendWaitsOn(files) === null;
   const showStop = Boolean(stop) && !value.trim() && files.length === 0;
+  /*
+   * SEND TURNS INTO STOP IN THE SAME PLACE once the Bot starts on what was sent, and back once it ends: a double tap
+   * on Send stopped the Bot it had just started. One gate for the place (../swap-press.ts): a tap in the second after
+   * it turned is ignored.
+   */
+  const primary = useSwapPress(showStop ? "stop" : "send");
+  const sendOnce = () => primary.press(onSend);
+  const stopOnce = stop
+    ? { ...stop, onStop: () => primary.press(stop.onStop) }
+    : undefined;
   if (look)
     return (
       <NewComposer
         look={look}
         value={value}
         onChangeText={onChangeText}
-        onSend={onSend}
+        onSend={sendOnce}
         onAttach={onAttach}
         files={files}
         onRemoveFile={onRemoveFile}
         models={models}
         skip={skip}
         onSpeak={onSpeak}
-        stop={showStop ? stop : undefined}
+        stop={showStop ? stopOnce : undefined}
         placeholder={placeholder}
         label={label ?? placeholder}
         disabled={disabled}
@@ -356,7 +367,7 @@ export function Composer({
               }
               size="sm"
               variant="primary"
-              onPress={stop.onStop}
+              onPress={stopOnce?.onStop}
               disabled={stop.stopping}
             />
           ) : (
@@ -365,7 +376,7 @@ export function Composer({
               label={sending ? "Sending" : "Send"}
               size="sm"
               variant="primary"
-              onPress={onSend}
+              onPress={sendOnce}
               disabled={!canSend}
             />
           )}

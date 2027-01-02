@@ -39,6 +39,7 @@ import {
   useLearningOffered,
 } from "@/lib/learning/queries";
 import { failureSaid, isHeld } from "@/lib/load-failure";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The three choices, each with the one plain line that says who sees what. */
@@ -286,11 +287,19 @@ export function LearningSharing({
     return (
       <>
         <PageSection action={action} title={title}>
-          {sharing.error && !(heldAbove && isHeld(sharing.error)) ? (
-            <p className="text-destructive text-sm" role="alert">
-              {failureSaid(sharing.error)}
-            </p>
-          ) : null}
+          {sharing.error ? (
+            heldAbove && isHeld(sharing.error) ? null : (
+              <p className="text-destructive text-sm" role="alert">
+                {failureSaid(sharing.error)}
+              </p>
+            )
+          ) : (
+            // Waiting offline, or asked again after a failure: said, as a failure is.
+            <ValueUnknownLine
+              read={sharing}
+              said="Couldn't load your learned skills. Try again in a moment."
+            />
+          )}
           {written.length > 0 ? <PageRows>{writtenRows}</PageRows> : null}
           {commands}
         </PageSection>

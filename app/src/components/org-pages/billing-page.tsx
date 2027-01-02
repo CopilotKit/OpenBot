@@ -455,7 +455,8 @@ function BillingDetailsRow({
 
 /**
  * A member's Billing: who manages the plan, a way to write to them where the server names them
- * (`admins`, sent while the member's runs wait on the card), and their own usage.
+ * (`admins`, sent while the member's runs wait on the card), their own usage, and what the plan
+ * costs: Estimate your bill where the server prices it, the pricing page where it doesn't.
  */
 function MemberBilling({
   organizationName,
@@ -503,16 +504,39 @@ function MemberBilling({
             link={{ to: "/settings/usage" }}
             title="Your usage"
           />
+          <Separator />
           {price ? (
-            <>
-              <Separator />
-              <SettingsLinkRow
-                icon={IconCoins}
-                link={{ to: "/settings/billing/estimate" }}
-                title={estimateTitle(plan)}
-              />
-            </>
-          ) : null}
+            <SettingsLinkRow
+              icon={IconCoins}
+              link={{ to: "/settings/billing/estimate" }}
+              title={estimateTitle(plan)}
+            />
+          ) : (
+            /*
+             * Where the server sends no price, the pricing page, as an admin's "See pricing" is and as
+             * everyone's Pricing row on the Organization page was.
+             */
+            <Item
+              data-row="pricing"
+              render={
+                <a
+                  href={PRICING_URL}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                />
+              }
+              size="sm"
+            >
+              <ItemMedia variant="icon">
+                <IconCoins />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Pricing</ItemTitle>
+                <ItemDescription>{pricingRow(plan)}</ItemDescription>
+              </ItemContent>
+              <IconExternalLink className="icon-chevron-right" />
+            </Item>
+          )}
         </PageRows>
       </PageSection>
     </>

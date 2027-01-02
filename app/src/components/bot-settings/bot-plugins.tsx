@@ -40,8 +40,19 @@ import {
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
+import {
+  NotReadYet,
+  ValueUnknownLine,
+  valueUnknown,
+} from "@/lib/value-unknown";
 import { openBotConnector, PluginsMark } from "./bot-connector-page";
 import { useFollow } from "./rows";
+
+const APPS_UNREAD =
+  "Couldn't load this Bot's connectors. Try again in a moment.";
+const GIVEABLE_UNREAD = "Couldn't load your connectors. Try again in a moment.";
+const EVERY_CONNECTOR_UNREAD =
+  "Couldn't load every connector. Try again in a moment.";
 
 /*
  * A BOT'S PLUGINS PAGE IN THE SIDE PANEL, as the design draws it: the connectors this Bot uses, under
@@ -176,15 +187,31 @@ export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
    * (a new organization, a refetch), and the page once drawn went blank while it did. Until it is
    * known, rows are drawn as links and gain their switch in place.
    */
-  if (apps.isPending) return null;
-  if (switches && giveable.isPending) return null;
+  if (apps.isPending)
+    return (
+      <NotReadYet
+        className="text-page-danger"
+        loading="Loading this Bot's connectors"
+        read={apps}
+        rows={3}
+        said={APPS_UNREAD}
+      />
+    );
+  // Your connectors can't be read (offline, or asked again after a failure): said, and the rest drawn.
+  const giveableUnknown = switches === true && valueUnknown(giveable);
+  if (switches && giveable.isPending && !giveableUnknown)
+    return (
+      <NotReadYet
+        loading="Loading your connectors"
+        read={giveable}
+        rows={3}
+        said={GIVEABLE_UNREAD}
+      />
+    );
   if (apps.error)
     return (
       <p className="text-page-danger text-sm" role="alert">
-        {loadFailure(
-          apps.error,
-          "Couldn't load this Bot's connectors. Try again in a moment.",
-        )}
+        {loadFailure(apps.error, APPS_UNREAD)}
       </p>
     );
   const accounts = new Map(
@@ -206,11 +233,11 @@ export function BotPluginsSections({ agent }: { agent: AgentProfile }) {
           </p>
         ) : null}
         {/* Without your connectors, their switches can't be drawn: said, and the rest drawn. */}
-        {switches && giveable.error ? (
+        {switches && (giveable.error || giveableUnknown) ? (
           <p className="text-page-danger text-sm" role="alert">
             {loadFailure(
-              giveable.error,
-              "Couldn't load your connectors. Try again in a moment.",
+              giveable.error ?? giveable.failureReason,
+              GIVEABLE_UNREAD,
             )}
           </p>
         ) : null}
@@ -332,7 +359,45 @@ function AddConnector({
   const reads = useQueries({
     queries: keys.map((key) => botAppQueryOptions(agentId, key)),
   });
-  if (added.isPending || catalogue.isPending) return null;
+  /*
+   * Not all read yet: nothing while they are on their way (the section may have nothing to offer),
+   * and the section's line once one can't be read (offline, or asked again after a failure), so a
+   * missing Add connector never reads as nothing to add.
+   */
+  if (added.isPending || catalogue.isPending)
+    return valueUnknown(added) || valueUnknown(catalogue) ? (
+      <PageSection title="Add connector">
+        {valueUnknown(added) ? (
+          <NotReadYet
+            className="text-page-danger"
+            loading="Loading connectors"
+            read={added}
+            said={EVERY_CONNECTOR_UNREAD}
+          />
+        ) : (
+          <NotReadYet
+            className="text-page-danger"
+            loading="Loading connectors"
+            read={catalogue}
+            said={EVERY_CONNECTOR_UNREAD}
+          />
+        )}
+      </PageSection>
+    ) : null;
+  // One still waiting and unreadable; one that gave up is said below with the rows that did read.
+  const unknownRead = reads.find(
+    (read) => read.isPending && valueUnknown(read),
+  );
+  if (unknownRead)
+    return (
+      <PageSection title="Add connector">
+        <ValueUnknownLine
+          className="text-page-danger"
+          read={unknownRead}
+          said={EVERY_CONNECTOR_UNREAD}
+        />
+      </PageSection>
+    );
   if (reads.some((read) => read.isPending)) return null;
   const failure = [added.error, catalogue.error, ...reads.map((r) => r.error)];
   const offered = reads
@@ -348,10 +413,7 @@ function AddConnector({
     <PageSection title="Add connector">
       {failure.some(Boolean) ? (
         <p className="text-page-danger text-sm" role="alert">
-          {loadFailure(
-            failure,
-            "Couldn't load every connector. Try again in a moment.",
-          )}
+          {loadFailure(failure, EVERY_CONNECTOR_UNREAD)}
         </p>
       ) : null}
       <PageRows>

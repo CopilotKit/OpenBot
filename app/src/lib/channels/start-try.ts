@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
@@ -29,6 +30,14 @@ import { personalMemory } from "@/lib/personal-memory";
  * with nothing said. Words that match are not the same message; a press is, until it has come back.
  * ChatGPT, Claude and Gemini each show the same words sent twice as two messages.
  *
+ * AND ACROSS A RELOAD. A reload while the request is on its way cuts off its answer, not the request:
+ * the server makes the conversation (and starts its first run), and the page comes back with the words
+ * still in the box, because nothing told the box the server had them. Send pressed again then made a
+ * second conversation with the same first message. So the box's tries are kept in the tab's session
+ * storage as well as here, and read back after a reload: a reload ended every send the last page had
+ * on its way, so the same Send goes under the same key with the same body, and opens the conversation
+ * the first try made.
+ *
  * THE SAME KEY NEVER GOES WITH ANOTHER BODY. What the body holds is decided once, when it is first
  * built (`body`), and kept with the key: whether the first run goes with the request, and that run.
  * That choice follows things that can change between two presses (the model picked, skip approvals,
@@ -36,13 +45,15 @@ import { personalMemory } from "@/lib/personal-memory";
  * key with a different body, which the server refuses (409 IDEMPOTENCY_KEY_CONFLICT). What changed
  * since is not dropped: a pick or a choice about approvals is saved on the conversation once it is
  * there, as a start without its run saves them, and where the first run already went without them,
- * the start says so (`sayFirstRunWithoutPicks` in start.ts).
+ * the start says so (`sayFirstRunWithoutPicks` in start.ts). The body is kept in the tab before the
+ * request leaves, so a reload while it is on its way sends the same body too.
  *
  * A PERSON'S OWN. The try holds their words and the run built for them, with its context, so it is
- * kept under the organization and the person (`personalMemory`, as their drafts are), and nothing is
- * kept while either is not known. Somebody else signed in on this tab, or the same person in another
- * organization, never reads it back or sends it. And it goes with everything else the page keeps when
- * they sign out.
+ * kept under the organization and the person (`personalMemory`, as their drafts are), in memory and in
+ * the tab alike, and nothing is kept while either is not known. Somebody else signed in on this tab, or
+ * the same person in another organization, never reads it back or sends it. And it goes, the tab's copy
+ * too, with everything else the page keeps when they sign out or somebody else is signed in; only a
+ * reload keeps the tab's copy.
  */
 type Try = {
   /** What was sent: the same again is the same try. */
@@ -52,12 +63,65 @@ type Try = {
   readonly messageId: string;
   /** The body the first try sent, so a try again sends the same. */
   body?: { readonly value: unknown };
+  /** When it was first sent, so a try kept in the tab is only read back soon after. */
+  readonly at: number;
   /** Still on its way: a Send pressed now is a new message, never this one again. */
   going: boolean;
 };
 
-/** By box, the person's tries the server may hold something of: the oldest first. */
-const tries = personalMemory<Try[]>("openbot:start-try:");
+/** A box's tries the server may hold something of, the oldest first, and where the tab keeps them. */
+type Kept = { readonly where: string; readonly tries: Try[] };
+
+/**
+ * By box, the person's tries. Forgotten with the page (a sign-out, another person here), the tab's
+ * copy goes with it; a reload forgets only this, and the tab's copy is read back.
+ */
+const tries = personalMemory<Kept>("openbot:start-try:", ({ where }) =>
+  keep(where, []),
+);
+
+/**
+ * How long a try kept in the tab is read back after a reload. The reload it is kept for comes right
+ * after Send; a try older than this is a new message with the same words, and goes under a new key.
+ */
+const KEPT_FOR_MS = 15 * 60_000;
+
+/** A box's tries kept in the tab by the page before a reload; none on its way any more. */
+function readKept(where: string): Try[] {
+  try {
+    const raw = sessionStore().getItem(where);
+    if (!raw) return [];
+    const kept = JSON.parse(raw) as unknown;
+    if (!Array.isArray(kept)) return [];
+    return (kept as (Partial<Try> | null)[])
+      .filter(
+        (one): one is Try =>
+          one !== null &&
+          typeof one.of === "string" &&
+          typeof one.key === "string" &&
+          typeof one.messageId === "string" &&
+          typeof one.at === "number" &&
+          Date.now() - one.at <= KEPT_FOR_MS,
+      )
+      .map((one) => ({ ...one, going: false }));
+  } catch {
+    return [];
+  }
+}
+
+/** Keep a box's tries in the tab, as they are here; none left, none kept. */
+function keep(where: string, kept: readonly Try[]) {
+  try {
+    if (kept.length === 0) sessionStore().removeItem(where);
+    else
+      sessionStore().setItem(
+        where,
+        JSON.stringify(kept.map(({ going: _here, ...one }) => one)),
+      );
+  } catch {
+    // Storage full: the tries are still kept in memory for this page.
+  }
+}
 
 export type StartTry = {
   /** The request's `Idempotency-Key`. */
@@ -78,33 +142,53 @@ export type StartTry = {
 };
 
 /**
- * The try a first message from `box` goes as: one before that has come back, when the same person in
- * the same organization sent it with the same `of` and the server may hold what it made; else a new
- * one. One still on its way is never reused: a Send pressed meanwhile is a message of its own.
+ * The try a first message from `box` goes as: one before that has come back (in this page, or kept in
+ * the tab across a reload), when the same person in the same organization sent it with the same `of`
+ * and the server may hold what it made; else a new one. One still on its way is never reused: a Send
+ * pressed meanwhile is a message of its own.
  */
 export function startTry(box: string, of: unknown): StartTry {
   const said = JSON.stringify(of);
   // Whose it is: nobody known, nothing kept, and every press is a try of its own.
-  const kept = tries.get(box) ?? [];
+  const where = tries.keyFor(box);
+  const kept =
+    tries.get(box)?.tries ?? (where === undefined ? [] : readKept(where));
   const again = kept.find((one) => one.of === said && !one.going);
   const current: Try = again ?? {
     of: said,
     key: idempotencyKey(),
     messageId: newId(),
+    at: Date.now(),
     going: true,
   };
   current.going = true;
-  if (!again) tries.set(box, [...kept, current]);
+  if (where !== undefined) {
+    const now = again ? kept : [...kept, current];
+    tries.set(box, { where, tries: now });
+    keep(where, now);
+  }
+  /** Whether this try is still kept for the person it was made for. */
+  const held = () =>
+    where !== undefined &&
+    tries.get(box)?.where === where &&
+    tries.get(box)?.tries.includes(current) === true;
   const done = () => {
-    const left = (tries.get(box) ?? []).filter((one) => one !== current);
-    if (left.length > 0) tries.set(box, left);
+    if (!held() || where === undefined) return;
+    const left = (tries.get(box)?.tries ?? []).filter((one) => one !== current);
+    if (left.length > 0) tries.set(box, { where, tries: left });
     else tries.delete(box);
+    keep(where, left);
   };
   return {
     key: current.key,
     messageId: current.messageId,
     body: async <T>(build: () => Promise<T>) => {
-      if (!current.body) current.body = { value: await build() };
+      if (!current.body) {
+        current.body = { value: await build() };
+        // Kept before the request leaves, so a reload while it is on its way sends the same body.
+        const still = tries.get(box);
+        if (held() && still) keep(still.where, still.tries);
+      }
       return current.body.value as T;
     },
     failed: (error) => {
@@ -123,14 +207,16 @@ export function startTry(box: string, of: unknown): StartTry {
  * answered, or the key was already used with another body (409 `IDEMPOTENCY_KEY_CONFLICT`). That last
  * is not a refusal of the write: a request under the key got there first, and may have made what this
  * one asks for, so whatever it made is read before anything is let go or made again. A refusal it
- * answered (any other 4xx) was not carried out.
+ * answered (any other 4xx) was not carried out. The one rule for both the start's key and whether its
+ * conversation may be discarded (`answeredRefusal` in start.ts).
  */
 export function outcomeUnknown(error: unknown): boolean {
-  if (!(error instanceof ClientError)) return true;
-  return (
-    error.status >= 500 ||
-    error.status === 408 ||
-    error.code === "IDEMPOTENCY_IN_PROGRESS" ||
-    error.code === "IDEMPOTENCY_KEY_CONFLICT"
+  return !(
+    error instanceof ClientError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.code !== "IDEMPOTENCY_IN_PROGRESS" &&
+    error.code !== "IDEMPOTENCY_KEY_CONFLICT"
   );
 }
