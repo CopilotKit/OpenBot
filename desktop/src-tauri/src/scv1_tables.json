@@ -1014,6 +1014,10 @@
       "class": "exported",
       "said": "your skills"
     },
+    "socket_events": {
+      "class": "history",
+      "why": "Runtime state of the running server: what each open socket was sent in the last few minutes, so one that drops picks up where it left off. A socket open on the earlier OpenBot reads afresh on this one."
+    },
     "sso_providers": {
       "class": "history",
       "why": "A company identity provider set up for a team OpenBot. The personal edition signs in on its own."
