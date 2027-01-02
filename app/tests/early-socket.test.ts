@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+// The browser's IndexedDB, to the spec: forgetting a person forgets what the device keeps for them.
+import "fake-indexeddb/auto";
 import { QueryClient } from "@tanstack/react-query";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import {
   holdingEventsSocket,
   letGoOfEarlySocket,
@@ -11,14 +14,18 @@ import {
 } from "@/lib/channels/early-socket";
 import { channelKeys } from "@/lib/channels/queries";
 import { noteReadStarts, readBeforeLive } from "@/lib/live/resync";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient as app } from "@/query-client";
 
 /*
  * THE SOCKET THE SIGN-IN GATE OPENS BEFORE THE PAGE'S READS: ONE A TAB, THE SIGNED-IN PERSON'S, AND
  * NEVER A WAIT ON ONE THAT CAN'T GO LIVE (lib/channels/early-socket.ts).
  *
  * The gate waits for it only while it may still go live: a socket refused or closed before it opened
- * lets the page go at once. Signing out closes it; a tab signed in as somebody else opens its own;
- * while the screen holds a socket of its own, the gate opens none. Against a stand-in that behaves as
+ * lets the page go at once. It is the person's own: signing out closes it, and so does another person
+ * answered as signed in, through the one step that forgets everything of the last person's
+ * (lib/auth/person-change.ts); with nobody known, none is opened; while the screen holds a socket of
+ * its own, the gate opens none. Against a stand-in that behaves as
  * a browser's WebSocket does: listeners and handler properties, CONNECTING until the server answers,
  * then an open or a close.
  */
@@ -69,16 +76,27 @@ class StandIn {
 }
 
 const NativeWebSocket = globalThis.WebSocket;
+/** OpenBot answers `id` as the person signed in here, as the gate's question is answered. */
+function answeredAs(id: string | null): void {
+  app.setQueryData<AuthenticatedUser | null>(
+    authKeys.currentUser(),
+    id === null ? null : ({ id } as AuthenticatedUser),
+  );
+}
+
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
   globalThis.WebSocket = StandIn as unknown as typeof WebSocket;
+  setCurrentOrganization("org_acme");
 });
 afterAll(async () => {
   globalThis.WebSocket = NativeWebSocket;
+  setCurrentOrganization("default");
   await GlobalRegistrator.unregister();
 });
 beforeEach(() => {
   letGoOfEarlySocket();
+  answeredAs("dana");
   StandIn.made = [];
 });
 
@@ -94,7 +112,7 @@ const readConversation = (queryClient: QueryClient, id: string) =>
   });
 
 test("a socket refused before it opens lets the page's reads go at once", async () => {
-  openEventsSocketEarly("dana", new QueryClient());
+  openEventsSocketEarly(new QueryClient());
   const waiting = waitForEventsSocket(60_000);
   last().refuse();
   // Resolved by the refusal, not the wait: a hang here would be the test's own time limit's.
@@ -105,7 +123,7 @@ test("a socket refused before it opens lets the page's reads go at once", async 
 
 test("reads asked once the early socket is live are known to be after it, and one asked before is not", async () => {
   const queryClient = new QueryClient();
-  openEventsSocketEarly("dana", queryClient);
+  openEventsSocketEarly(queryClient);
   // The gate's own read, while the socket is still going live.
   await readConversation(queryClient, "before");
   last().accept();
@@ -125,7 +143,7 @@ test("reads asked once the early socket is live are known to be after it, and on
 }, 5_000);
 
 test("signing out closes the socket opened for the person, and the next sign-in opens its own", () => {
-  openEventsSocketEarly("dana", tab);
+  openEventsSocketEarly(tab);
   const dana = last();
   // What the sign-out does once the server has signed the person out.
   signOutMutationOptions(new QueryClient()).onSuccess?.(
@@ -137,28 +155,39 @@ test("signing out closes the socket opened for the person, and the next sign-in 
   expect(dana.closedByPage).toBe(true);
   expect(takeEarlySocket()).toBeUndefined();
 
-  openEventsSocketEarly("sam", tab);
+  answeredAs("sam");
+  openEventsSocketEarly(tab);
   expect(StandIn.made).toHaveLength(2);
   expect(takeEarlySocket()?.socket).toBe(last() as unknown as WebSocket);
 });
 
-test("a tab signed in as somebody else closes the last person's socket and opens its own", () => {
-  openEventsSocketEarly("dana", tab);
+test("another person answered as signed in closes the last person's socket, and theirs is never handed on", () => {
+  openEventsSocketEarly(tab);
   const dana = last();
-  openEventsSocketEarly("sam", tab);
+  // The tab is somebody else's now, with no sign-out here (an embedding host switched people).
+  answeredAs("sam");
   expect(dana.closedByPage).toBe(true);
+  expect(takeEarlySocket()).toBeUndefined();
+  openEventsSocketEarly(tab);
   expect(StandIn.made).toHaveLength(2);
+  expect(takeEarlySocket()?.socket).toBe(last() as unknown as WebSocket);
+});
+
+test("with nobody signed in, none is opened", () => {
+  answeredAs(null);
+  openEventsSocketEarly(tab);
+  expect(StandIn.made).toHaveLength(0);
 });
 
 test("one socket a tab: none opened again for the same person, nor while the screen holds its own", () => {
-  openEventsSocketEarly("dana", tab);
-  openEventsSocketEarly("dana", tab);
+  openEventsSocketEarly(tab);
+  openEventsSocketEarly(tab);
   expect(StandIn.made).toHaveLength(1);
   takeEarlySocket();
   const release = holdingEventsSocket();
-  openEventsSocketEarly("dana", tab);
+  openEventsSocketEarly(tab);
   expect(StandIn.made).toHaveLength(1);
   release();
-  openEventsSocketEarly("dana", tab);
+  openEventsSocketEarly(tab);
   expect(StandIn.made).toHaveLength(2);
 });

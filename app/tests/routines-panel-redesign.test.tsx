@@ -27,6 +27,7 @@ import { RoutinesHome } from "@/components/routines/routines-home";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { queryClient } from "@/query-client";
 import { answerBotsList, sentRequest } from "./bots-api";
+import { panelViewsLoaded } from "./panel-views";
 import { answerScheduleLists, routineRunsPath } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -176,9 +177,12 @@ function serving({
 
 /**
  * The new design's frame as RedesignFrame draws it (the side panel, and today's addresses opening
- * here), Home, an Inbox with links to today's Routines pages, and those pages' routes.
+ * here), Home, an Inbox with links to today's Routines pages, and those pages' routes. The panel
+ * views the frame warms have loaded first, as on a person's page, since an address can open a panel
+ * as the frame draws (./panel-views.ts).
  */
-function draw(at: string, { frame = true }: { frame?: boolean } = {}) {
+async function draw(at: string, { frame = true }: { frame?: boolean } = {}) {
+  await panelViewsLoaded();
   const root = createRootRoute({
     component: () => (
       <ShellProvider>
@@ -254,7 +258,7 @@ test("a link inside the app to Routines opens Routines for all Bots over the scr
   serving({ routines: [] });
   document.documentElement.setAttribute("data-redesign", "");
   const user = userEvent.setup({ document });
-  const { view, router, history } = draw("/inbox");
+  const { view, router, history } = await draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
 
   await user.click(view.getByRole("link", { name: "Open Routines" }));
@@ -288,7 +292,7 @@ test("a routine's row and a link to its page open its view in the panel, with it
   serving();
   document.documentElement.setAttribute("data-redesign", "");
   const user = userEvent.setup({ document });
-  const { view, router } = draw("/inbox");
+  const { view, router } = await draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
 
   // Listed under its Bot in Routines for all Bots, and its row opens it.
@@ -326,7 +330,7 @@ test("a link to New routine opens its form over Routines for all Bots, for the B
   serving();
   document.documentElement.setAttribute("data-redesign", "");
   const user = userEvent.setup({ document });
-  const { view, router } = draw("/inbox");
+  const { view, router } = await draw("/inbox");
   await view.findByRole("heading", { name: "Inbox" });
 
   await user.click(view.getByRole("link", { name: "Make a routine" }));
@@ -348,7 +352,7 @@ test("a link to New routine opens its form over Routines for all Bots, for the B
 test("a routine's Edit address opened from outside opens Home, the routine's view and its Edit form", async () => {
   serving();
   document.documentElement.setAttribute("data-redesign", "");
-  const { view, router } = draw(`/routines/schedules/${ROUTINE.id}/edit`);
+  const { view, router } = await draw(`/routines/schedules/${ROUTINE.id}/edit`);
 
   const dialog = await view.findByRole("dialog");
   expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeTruthy();
@@ -369,7 +373,7 @@ test("a routine's Edit address opened from outside opens Home, the routine's vie
 async function opensFromOutside(address: string, panel: string) {
   serving();
   document.documentElement.setAttribute("data-redesign", "");
-  const first = draw(address);
+  const first = await draw(address);
   await first.view.findByRole("complementary", { name: panel });
   await waitFor(() =>
     expect(first.router.state.location.search).toHaveProperty("panel"),
@@ -381,7 +385,7 @@ async function opensFromOutside(address: string, panel: string) {
   queryClient.clear();
 
   serving();
-  const reloaded = draw(became);
+  const reloaded = await draw(became);
   await reloaded.view.findByRole("complementary", { name: panel });
   expect(reloaded.router.state.location.href).toBe(became);
   cleanup();
@@ -397,7 +401,7 @@ test("Routines and its old addresses opened from outside open Home with the pane
 test("a proactive check's address opens its Bot's Proactivity in the panel", async () => {
   serving();
   document.documentElement.setAttribute("data-redesign", "");
-  const { view, router } = draw(`/routines/check-ins/${CHECK_IN.id}`);
+  const { view, router } = await draw(`/routines/check-ins/${CHECK_IN.id}`);
   await view.findByRole("complementary", { name: "Proactivity" });
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({
@@ -418,7 +422,7 @@ test("a routine of a Bot the person hid is listed under that Bot's name, and one
     ],
   });
   document.documentElement.setAttribute("data-redesign", "");
-  const { view } = draw("/routines");
+  const { view } = await draw("/routines");
   const panel = await view.findByRole("complementary", { name: "Routines" });
   const hid = await within(panel).findByRole("region", { name: /Sales Desk/ });
   await within(hid).findByText("Pipeline");
@@ -428,7 +432,7 @@ test("a routine of a Bot the person hid is listed under that Bot's name, and one
 
 test("where the new design isn't offered, Routines is today's page", async () => {
   serving({ redesign: false });
-  const { view, router } = draw("/routines", { frame: false });
+  const { view, router } = await draw("/routines", { frame: false });
   await view.findByRole("heading", { level: 1 });
   await within(view.container).findByRole("link", { name: "Growth Analyst" });
   expect(view.queryByRole("complementary")).toBeNull();

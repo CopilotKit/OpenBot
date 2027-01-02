@@ -19,6 +19,7 @@ import {
 } from "@/lib/approvals";
 import { loadFailure } from "@/lib/load-failure";
 import { trackOnboarding } from "@/lib/onboarding/telemetry";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -57,7 +58,8 @@ export function AskBeforePreference() {
           <Switch
             aria-label={ASK_EVERY_CHANGE_TITLE}
             checked={enabled}
-            disabled={inbox.isPending || preferences.isPending}
+            // Never over a value nobody read: not after a failed read either.
+            disabled={!inbox.data || preferences.isPending}
             onCheckedChange={(next) =>
               preferences.mutate(
                 { enabled: next },
@@ -83,14 +85,13 @@ export function AskBeforePreference() {
             "Couldn't change it. Try again, or change it later in Settings.",
           )}
         </p>
-      ) : inbox.error ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {loadFailure(
-            inbox.error,
-            "Couldn't load this setting. You can change it later in Settings.",
-          )}
-        </p>
-      ) : null}
+      ) : (
+        // Not known (failed, offline or being asked again): why the switch can't be turned.
+        <ValueUnknownLine
+          read={inbox}
+          said="Couldn't load this setting. You can change it later in Settings."
+        />
+      )}
     </div>
   );
 }

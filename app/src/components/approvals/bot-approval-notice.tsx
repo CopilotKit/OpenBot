@@ -8,6 +8,7 @@ import { lowerFirst } from "@openbot/shared/tool-name-words";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
+import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
 import {
   asksForApproval,
   botRaisedInterrupts,
@@ -282,7 +283,9 @@ export function BotApprovalNotice({
     try {
       await send(approved);
     } catch (error) {
-      setProblem(failureOf(error, "Couldn't send your answer. Try again."));
+      // What OpenBot answered, or nothing answering, is said as every answer box says it
+      // (lib/channels/unsent.ts); the chat's own sentences for a resume (busy, not sent) stay.
+      setProblem(answerLine(failureOf(error, ANSWER_NOT_SENT)));
     } finally {
       setBusy(false);
     }

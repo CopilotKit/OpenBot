@@ -3,6 +3,7 @@ import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NOT_SENT } from "@openbot/shared/unsent-words";
 import { OPENBOT_WAITING_METADATA } from "@openbot/shared/waiting";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
@@ -14,8 +15,8 @@ import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
-import { settleReactWork } from "./settle-react-work";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * A task's conversation, carried on by the person in the browser.
@@ -284,7 +285,7 @@ test("a message that cannot leave the browser says so and goes back in the box",
 
   const box = await send(view, "Send Ana the spec too.");
 
-  await view.findByText("Your message wasn't sent. Try again.");
+  await view.findByText(NOT_SENT);
   expect(runRequests).toHaveLength(0);
   await waitFor(() => expect(box.textContent).toBe("Send Ana the spec too."));
   expect(view.queryByText("Send Ana the spec too.", { selector: "p" })).toBe(

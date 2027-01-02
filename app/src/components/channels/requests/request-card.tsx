@@ -22,7 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { answerLine } from "@/lib/channels/unsent";
+import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
 import { noteAnswered } from "@/lib/computers/activity";
 import { edgeFades } from "@/lib/edge-fades";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
@@ -376,7 +376,8 @@ function RequestCardDrawn({
                     forgetAnsweredHere(...requestNames(request));
                     setSentToCard(null);
                     setCardFailure(
-                      failureOf(error, "Couldn't send your answer. Try again."),
+                      // Said as every answer box says it (lib/channels/unsent.ts).
+                      answerLine(failureOf(error, ANSWER_NOT_SENT)),
                     );
                   });
               };
