@@ -62,6 +62,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
+import { useSkippedStep } from "@/components/approvals/requests-here";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import {
@@ -219,7 +220,7 @@ import {
   useRetryingLine,
 } from "@/lib/copilot/reconnecting";
 import type { TurnEnding } from "@/lib/copilot/stopped-turn";
-import { ToolPlaceContext } from "@/lib/copilot/tool-place";
+import { ToolPlaceContext, useToolPlace } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -341,6 +342,7 @@ import { ResearchResults } from "./research-results";
 import { ModelFallbackNotice, RunStatusLine } from "./run-status";
 import { AttachedDiffButton } from "./sent-file-card";
 import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
+import { SkippedStepLine } from "./skipped-step-line";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -3795,15 +3797,48 @@ export function ServerToolLine({
   const starting = desktop === "starting";
   // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
   const held = heldForCheck(result);
+  /*
+   * Skipped for the person by a run nobody watched: drawn as its approval stands now, never in the
+   * words the Bot was given (`useSkippedStep`). Named as it was about to be until it is done.
+   */
+  const inPlace = useToolPlace();
+  const later = useSkippedStep(
+    result,
+    inPlace?.toolCallId ?? place?.toolCallId,
+  );
   const named = readToolName(
     name,
-    running || (interrupted && !askStopped) || held,
+    running ||
+      (interrupted && !askStopped) ||
+      held ||
+      (later !== undefined && later.state !== "done"),
   );
   const role = researchRoleOfCall(name);
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
   const appName = useAppName();
+  if (later)
+    return (
+      <SkippedStepLine
+        icon={
+          appId ? (
+            <AppMark appId={appId} name={appName(appId)} />
+          ) : (
+            <ServerStepIcon name={name} />
+          )
+        }
+        attempted={ownToolAttempt(name) ?? named.label}
+        detail={
+          appId &&
+          (named.detail === appId || named.detail === connectorName(appId))
+            ? undefined
+            : named.detail
+        }
+        later={later}
+        past={readToolName(name, false).label}
+      />
+    );
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share"). An app's step doesn't say
   // its app's name: its logo does, and names it on hover (`AppMark`).

@@ -167,6 +167,11 @@ export type ApprovalQueueData = {
      */
     left?: { done: boolean; message: string; answer: string; kind?: string };
     /**
+     * What came of it once it ran: null until then, and `error` only where it wasn't done. What a
+     * step the Bot skipped for the person is drawn from once they answer (lib/requests/skipped-step.ts).
+     */
+    result?: { error?: string } | null;
+    /**
      * The answers the server takes on it, in the order a card offers them: what every card offers
      * (`offeredChoices` in shared/standing-rule.ts), which leaves off one this app doesn't know.
      * Missing from a server from before it said.

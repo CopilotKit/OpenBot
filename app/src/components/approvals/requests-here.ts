@@ -5,6 +5,11 @@ import {
   approvalQueueOptions,
   conversationApprovalsQueryOptions,
 } from "@/lib/approvals";
+import {
+  type SkippedStep,
+  skippedStep,
+  skippedStepNow,
+} from "@/lib/requests/skipped-step";
 
 /**
  * The requests a conversation's cards and answered lines are drawn from: the inbox, and the
@@ -42,5 +47,22 @@ export function useApprovalOfCall(
   const requests = useRequestsHere(Boolean(toolCallId));
   return toolCallId
     ? requests.find((request) => request.action.toolCallId === toolCallId)
+    : undefined;
+}
+
+/**
+ * Where a call the Bot skipped for the person stands now, from the approval it asked, or undefined
+ * when its answer isn't a skip. Read again whenever the server says approvals changed, so a step the
+ * person allows later reads done, or not done with why, live and after a reload
+ * (lib/requests/skipped-step.ts).
+ */
+export function useSkippedStep(
+  result: unknown,
+  toolCallId: string | undefined,
+): (SkippedStep & { approval?: ApprovalRequest }) | undefined {
+  const skipped = skippedStep(result);
+  const approval = useApprovalOfCall(skipped ? toolCallId : undefined);
+  return skipped
+    ? { ...skippedStepNow(approval), ...(approval ? { approval } : {}) }
     : undefined;
 }

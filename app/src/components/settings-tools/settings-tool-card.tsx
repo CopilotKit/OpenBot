@@ -1,5 +1,7 @@
+import { useSkippedStep } from "@/components/approvals/requests-here";
 import { useNamedAnswer } from "@/lib/chief-of-staff/coordinator";
 import type { CardPlace } from "@/lib/copilot/carry-on";
+import { useToolPlace } from "@/lib/copilot/tool-place";
 import { ROUTINES_REF_PREFIX, SETTINGS_REF_PREFIX } from "./carded-names";
 import {
   ROUTINES_TOOL_PREFIX,
@@ -302,6 +304,28 @@ export function OwnApprovalBody({
 }
 
 /**
+ * A skipped call's card, from its approval as it stands: the change it made, as the approval showed
+ * it before and after, once it is done; why not, where it wasn't.
+ */
+function laterResult(
+  later: NonNullable<ReturnType<typeof useSkippedStep>>,
+): ReturnType<typeof settingsResult> {
+  const target = later.approval?.action.target;
+  const change =
+    later.state === "done" && target && typeof target === "object"
+      ? (target as { change?: unknown }).change
+      : undefined;
+  return {
+    state: later.state,
+    output:
+      change && typeof change === "object"
+        ? (change as Record<string, unknown>)
+        : null,
+    ...(later.reason ? { reason: later.reason } : {}),
+  };
+}
+
+/**
  * One settings call, drawn by its tool's card: what the transcript draws in place of the plain tool
  * line, live as it streams and from history after a reload.
  */
@@ -319,10 +343,13 @@ export function SettingsToolCall({
 }) {
   // Every Bot the answer names is said by the one rule, never the server's name for the coordinator's.
   const named = useNamedAnswer();
+  const inPlace = useToolPlace();
+  // Skipped for the person: drawn as its approval stands now, never as the answer the Bot was given.
+  const later = useSkippedStep(result, place?.toolCallId ?? inPlace?.toolCallId);
   const tool = settingsToolOf(name) ?? routinesToolOf(name);
   const Card = settingsToolCardFor(name);
   if (!tool || !Card) return null;
-  const read = settingsResult(result);
+  const read = later ? laterResult(later) : settingsResult(result);
   const namedOutput = read.output ? named.record(read.output) : null;
   return (
     <Card

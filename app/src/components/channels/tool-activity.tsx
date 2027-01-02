@@ -119,6 +119,7 @@ import {
   UNOFFERED_TOOL_SENTENCE,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
+import { SKIPPED_STEP_WORDS, skippedStep } from "@/lib/requests/skipped-step";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { queryClient as appQueryClient } from "@/query-client";
 import {
@@ -308,6 +309,8 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
   if (name === SHOW_APP_ACCESS_TOOL) return false;
   // An OpenBot settings tool with a card of its own is drawn as that card, never inside a fold.
   if (hasSettingsToolCard(name)) return false;
+  // Skipped for the person: it waits for them, on a line of its own that says what came of it.
+  if (skippedStep(item.result)) return false;
   return !asksThePerson(item.result);
 }
 
@@ -763,6 +766,22 @@ function readDetails(
       pages: 0,
       inputs: [],
       output: HELD_FOR_CHECK_SENTENCE,
+    };
+  }
+  /*
+   * A step skipped for the person, folded with its group (a browser's or a computer's step): named as
+   * it was about to be, and said in the person's words, never the sentence for the Bot. What they
+   * answered is drawn beside the group (`PendingApprovals`).
+   */
+  if (skippedStep(step.result)) {
+    const { result: _told, ...underWay } = step;
+    const details = readDetails(underWay, folders, true, appName);
+    return {
+      ...details,
+      pending: false,
+      undone: true,
+      pages: 0,
+      output: SKIPPED_STEP_WORDS,
     };
   }
   const args = objectOf(step.toolCall.function.arguments);

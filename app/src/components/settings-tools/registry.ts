@@ -8,6 +8,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import type { ReactNode } from "react";
 import type { CardPlace } from "@/lib/copilot/carry-on";
+import { SKIPPED_STEP_WORDS, skippedStep } from "@/lib/requests/skipped-step";
 import {
   asText,
   flaggedFailure,
@@ -51,6 +52,8 @@ export const SETTINGS_TOOL_PREFIX = "mcp__openbot-settings__";
  */
 export type SettingsToolCallState =
   | "running"
+  // Skipped for the person by a run nobody watched: it waits for them under Needs you.
+  | "waiting"
   | "done"
   | "refused"
   | "failed"
@@ -270,6 +273,13 @@ export function settingsResult(result: string | undefined): {
       output: null,
       reason: outcomeForPerson(answer),
     };
+  /*
+   * Skipped for the person, nobody being there to approve it: not refused, and never in the words
+   * written for the model. It waits for them; what came of it once they answer is the approval's
+   * (`useSkippedStep`), drawn over this by `SettingsToolCall`.
+   */
+  if (skippedStep(text))
+    return { state: "waiting", output: null, reason: SKIPPED_STEP_WORDS };
   // An approved step that broke as it ran: a failure, with what broke it.
   const broke = notCarriedOutReason(answer);
   if (broke !== undefined)
