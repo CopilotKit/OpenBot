@@ -257,10 +257,10 @@ export function ComputerTerminal({
                     : changing
                       ? WHEEL_CHANGING_WORDS[changing]
                       : control.transitioning
-                      ? "Finishing the current action…"
-                      : someoneElse
-                        ? "Someone else has control."
-                        : "The Bot has control."}
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : "The Bot has control."}
                 </span>
               )}
               <ComputerControlButton

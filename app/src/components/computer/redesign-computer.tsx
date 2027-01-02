@@ -246,7 +246,7 @@ export function ComputerRequestCard({
   toolCallId: string | undefined;
   reason: string | undefined;
 }) {
-  const { control, busy, changing, change, someoneElse, problem } =
+  const { control, busy, changing, turnedAt, change, someoneElse, problem } =
     useComputerControl(botId);
   const bot = useQuery(agentQueryOptions(botId)).data;
   const who = useWho(botId, bot?.name);
@@ -257,9 +257,13 @@ export function ComputerRequestCard({
    * Open computer, Cancel request into Hand back) and back: one gate for each place (shared/swap-press.ts), so a second
    * click never lands on what the first one turned it into. Busy from the press until the wheel answers.
    */
-  const first = useSwapPress(holding ? "open" : "take", { pending: busy });
+  const first = useSwapPress(holding ? "open" : "take", {
+    pending: busy,
+    turnedAt,
+  });
   const second = useSwapPress(holding ? "release" : "cancel", {
     pending: busy,
+    turnedAt,
   });
   const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;
   const requestId = currentRequestId(control?.request, toolCallId);

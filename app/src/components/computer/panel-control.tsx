@@ -54,7 +54,7 @@ export function ComputerPanelControl({
   botId: string;
   name?: string;
 }) {
-  const { control, busy, changing, problem, change, someoneElse } =
+  const { control, busy, changing, turnedAt, problem, change, someoneElse } =
     useComputerControl(botId);
   const who = useWho(botId, name);
   const holding =
@@ -68,7 +68,7 @@ export function ComputerPanelControl({
    */
   const primary = useSwapPress(
     holding ? "release" : control?.requested ? "answer" : "take",
-    { pending: busy },
+    { pending: busy, turnedAt },
   );
   // While a press is going, the status line says what is under way, as the button does.
   const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;
@@ -185,8 +185,7 @@ export function ComputerPanelControl({
     ? "Finishing the current action…"
     : someoneElse
       ? "Someone else has control"
-      : (underWay ??
-        (standing ? COMPUTER_STATE_WORDS[standing] : null));
+      : (underWay ?? (standing ? COMPUTER_STATE_WORDS[standing] : null));
   if (status === null) return null;
   return (
     <div className="computer-status" data-standing={standing}>

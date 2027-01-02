@@ -1666,11 +1666,11 @@ export function ComputerView({
                       : underWay
                         ? underWay
                         : control.transitioning
-                        ? "Finishing the current action…"
-                        : someoneElse
-                          ? "Someone else has control."
-                          : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
-                            `${name ?? "The Bot"} has control`}
+                          ? "Finishing the current action…"
+                          : someoneElse
+                            ? "Someone else has control."
+                            : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
+                              `${name ?? "The Bot"} has control`}
                   </span>
                 </span>
                 <ComputerControlButton
