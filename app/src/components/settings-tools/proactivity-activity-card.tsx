@@ -382,6 +382,7 @@ const CHANGE_STATE: Record<
 > = {
   running: "running",
   done: "done",
+  unchanged: "unchanged",
   refused: "refused",
   failed: "failed",
   stopped: "stopped",

@@ -218,7 +218,10 @@ export function EditBotDeterminedFileCard({
             before={read.before?.text ?? null}
             copied={read.copied === true}
             kept={
-              state === "refused" || state === "failed" || state === "stopped"
+              state === "unchanged" ||
+              state === "refused" ||
+              state === "failed" ||
+              state === "stopped"
             }
             made={state === "done"}
             path={path}

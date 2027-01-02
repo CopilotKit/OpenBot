@@ -314,6 +314,21 @@ test("every way a call can end is read as its own state, with the server's reaso
     expect(read.reason).not.toContain("Run it again");
     expect(read.reason).not.toContain("Ask the person");
   }
+  // Already as asked: nothing to change, never a refusal, in the server's sentence less its marker,
+  // said plainly as the server says it, or behind the refusal marker.
+  for (const said of [
+    "Nothing to change. Ops is already archived.",
+    "Refused. Nothing to change. Ops is already archived.",
+    '{"error":true,"content":"Nothing to change. Ops is already archived."}',
+  ])
+    expect(settingsResult(said)).toEqual({
+      state: "unchanged",
+      output: null,
+      reason: "Ops is already archived.",
+    });
+  expect(settingsResult("Refused. Ops can't be archived.").state).toBe(
+    "refused",
+  );
   // The person said no, or did it themselves.
   expect(settingsResult(DECLINED_BY_PERSON).state).toBe("refused");
   expect(settingsResult(HANDLED_BY_PERSON).state).toBe("done");

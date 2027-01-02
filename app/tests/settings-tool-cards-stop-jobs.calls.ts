@@ -98,11 +98,15 @@ export const STOP_OUTPUT = {
 export const NONE_RUNNING =
   "Nothing was stopped: none of those jobs is still running.";
 
+/** A real refusal, in the server's own sentence: the Bot asked where no jobs are handed out. */
+export const NOT_THIS_CONVERSATIONS =
+  "This isn't a conversation that hands out jobs, so there is nothing to stop.";
+
 export type StopJobsCall = {
   id: string;
   tool: "stop_jobs";
   args: Record<string, unknown>;
-  state: "done" | "refused";
+  state: "done" | "unchanged" | "refused";
   result: string;
 };
 
@@ -119,6 +123,17 @@ export const STOP_JOBS_CALLS: StopJobsCall[] = [
     tool: "stop_jobs",
     args: STOP_ARGS,
     state: "refused",
-    result: `Refused. ${NONE_RUNNING}`,
+    result: `Refused. ${NOT_THIS_CONVERSATIONS}`,
+  },
+  /*
+   * Every job named had already ended: nothing needed doing, and the server says so plainly, behind
+   * "Nothing to change." and never "Refused.". On staging this read under a red "Not changed".
+   */
+  {
+    id: "call-stop-jobs-unchanged",
+    tool: "stop_jobs",
+    args: STOP_ARGS,
+    state: "unchanged",
+    result: `Nothing to change. ${NONE_RUNNING}`,
   },
 ];

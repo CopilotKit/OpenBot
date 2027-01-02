@@ -48,6 +48,7 @@ const ADDING: Record<SettingsChangeState, string> = {
   running: "Adding",
   waiting: "Waiting for you",
   done: "Added",
+  unchanged: "Already added",
   refused: "Not added",
   failed: "Didn't work",
   stopped: "Stopped",

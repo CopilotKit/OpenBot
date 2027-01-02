@@ -392,8 +392,13 @@ export function AdminChangeCard({
                 ? "text-destructive"
                 : "text-muted-foreground",
             )}
+            // Nothing to change is told, never raised: nothing went wrong.
             role={
-              state === "refused" || state === "failed" ? "alert" : undefined
+              state === "refused" || state === "failed"
+                ? "alert"
+                : state === "unchanged"
+                  ? "status"
+                  : undefined
             }
           >
             {message}
