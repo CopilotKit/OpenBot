@@ -369,17 +369,24 @@ test("Participants lists the subthread's Bots to mention there, and Mention a Bo
   const box = await view.findByRole("textbox", { name: `Message ${BOT_NAME}` });
   await waitFor(() => expect(box.textContent).toContain(BOT_NAME));
 
-  // Mention a Bot opens the box's own @ list, where another of the person's Bots is picked.
+  /*
+   * Mention a Bot starts an @ in the box, with the caret after it, as "Work with another Bot" does
+   * (the same hand-off, whose list opening in a real browser work-with-browser.test.tsx holds). The
+   * person goes on typing the Bot's name, and its @ list offers it.
+   */
   fireEvent.click(
     within(await participants(view)).getByRole("button", {
       name: "Mention a Bot Only this subthread is shared.",
     }),
   );
+  await waitFor(() => expect(box.textContent?.trimEnd()).toEndWith("@"));
+  await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
+  const user = userEvent.setup({ document });
+  await user.keyboard(OTHER_NAME.slice(0, 2));
   const list = await view.findByRole("listbox", {
     hidden: true,
     name: "@ suggestions",
   });
-  const user = userEvent.setup({ document });
   await user.click(
     await within(list).findByRole("option", {
       hidden: true,
@@ -390,13 +397,18 @@ test("Participants lists the subthread's Bots to mention there, and Mention a Bo
   await user.keyboard("compare the two{Enter}");
 
   // Send adds Atlas to this subthread, then sends there: nothing goes to any Bot's main chat.
+  // What changes who is in a conversation, and what is said in one (the screen's own reads aside).
+  const sent = () =>
+    writes.filter(({ path }) =>
+      /\/conversations\/[^/]+\/(bots|messages)$/.test(path),
+    );
   await waitFor(() =>
-    expect(writes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+    expect(sent().map(({ method, path }) => `${method} ${path}`)).toEqual([
       `POST ${conversationPath(SUB, "/bots")}`,
       `POST ${conversationPath(SUB, "/messages")}`,
     ]),
   );
-  expect(writes[0]?.body).toEqual({ botId: OTHER });
+  expect(sent()[0]?.body).toEqual({ botId: OTHER });
   expect(
     writes.some(({ path }) => path.startsWith(conversationPath(MAIN))),
   ).toBe(false);

@@ -137,12 +137,15 @@ function ParticipantsPanel({
           }
           type="button"
         >
-          <BotOrb
-            finish={bot.finish ?? null}
-            name={bot.name}
-            seed={bot.avatarSeed}
-            size={20}
-          />
+          {/* The name beside it says who it is: the orb is a picture only (the design's `botMark`). */}
+          <span aria-hidden className="contents">
+            <BotOrb
+              finish={bot.finish ?? null}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={20}
+            />
+          </span>
           <span className={ROW_TEXT}>
             <b className={ROW_LABEL}>{bot.name}</b>
             <em className={ROW_NOTE}>{note(bot)}</em>
