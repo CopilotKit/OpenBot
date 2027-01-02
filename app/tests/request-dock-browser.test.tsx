@@ -898,7 +898,8 @@ describe.skipIf(!asked)("the decision dock", () => {
       test(`a card's body cut short fades at the edge with more, and not once it fits, ${theme}, in ${engine}`, async () => {
         const jobs = Array.from(
           { length: 30 },
-          (_, index) => `- Job ${index + 1}: weekly report for region ${index + 1}`,
+          (_, index) =>
+            `- Job ${index + 1}: weekly report for region ${index + 1}`,
         ).join("\n");
         api.requests = [
           request({
@@ -999,7 +1000,9 @@ describe.skipIf(!asked)("the decision dock", () => {
           const page = await open(engine, window, theme, phone);
           await docked(page);
           const count = () =>
-            dock(page).evaluate((element) => element.getAttribute("data-count"));
+            dock(page).evaluate((element) =>
+              element.getAttribute("data-count"),
+            );
           // The counter that pages the dock, by what it controls: the list of every request.
           const counter = dock(page).locator(
             'button[aria-controls="request-rows"]',
@@ -1009,7 +1012,9 @@ describe.skipIf(!asked)("the decision dock", () => {
           await expectSettled(() => counter.getAttribute("aria-label")).toBe(
             "1 / 2, show all requests",
           );
-          expect(await counter.getAttribute("aria-expanded")).toBe("false");
+          await expectSettled(() => counter.getAttribute("aria-expanded")).toBe(
+            "false",
+          );
           const shown = (await heading(page).textContent()) ?? "";
           expect([CITY, DAY]).toContain(shown);
           const next = shown === CITY ? DAY : CITY;
