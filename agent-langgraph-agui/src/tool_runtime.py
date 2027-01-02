@@ -32,7 +32,7 @@ from langchain_core.messages import (
 from langgraph.graph import END
 
 from .model_retries import retry_metadata, sort_model_failure
-from .progress_updates import ProgressLines, as_lines
+from .working_lines import WorkingLines
 from . import reasoning as carried_reasoning
 from .thought_signatures import from_thread, sealed_events, with_sealed_calls
 from .whole_thread import WholeThreadAgent, is_server_instruction
@@ -71,9 +71,9 @@ class RunTools:
     # carried as a call's `encryptedValue`, and those the model gave in this run
     # (thought_signatures.py).
     signatures: dict = field(default_factory=dict, compare=False, repr=False)
-    # Whether this run asked its Claude model for progress updates, and what it said in them
-    # (progress_updates.py).
-    progress: ProgressLines = field(default_factory=ProgressLines, compare=False, repr=False)
+    # The lines the model wrote about its work (Claude's progress updates, GPT's commentary), said
+    # as progress lines in the turn's fold, never as its answer (working_lines.py).
+    working: WorkingLines = field(default_factory=WorkingLines, compare=False, repr=False)
     # Each step's reasoning, carried on its message from one run to the next (reasoning.py).
     reasoning: carried_reasoning.ReasoningCarry = field(
         default_factory=carried_reasoning.ReasoningCarry, compare=False, repr=False
@@ -504,6 +504,7 @@ class ToolAwareAgent(WholeThreadAgent):
             signatures=from_thread(input.messages or []),
             reasoning=carried_reasoning.ReasoningCarry(thread=carried_reasoning.from_thread(input.messages or [])),
         )
+        context.working.remember_thread(input.messages or [])
         # The maintained endpoint clones this subclass per request. ContextVar
         # also isolates graph tasks across concurrent requests and resets on
         # cancellation. Current input.tools is authoritative; checkpoint/state
@@ -527,7 +528,7 @@ class ToolAwareAgent(WholeThreadAgent):
                         )
                     if event.type == EventType.MESSAGES_SNAPSHOT:
                         event = with_sealed_calls(event, context.signatures)
-                        event = context.progress.in_snapshot(event)
+                        event = context.working.in_snapshot(event)
                         event = carried_reasoning.in_snapshot(event, context.reasoning)
                     if event.type == EventType.REASONING_ENCRYPTED_VALUE and not (
                         carried_reasoning.own_value(event, context.reasoning)
@@ -632,14 +633,28 @@ class ToolAwareAgent(WholeThreadAgent):
         # A step asked again after a passing failure (model_retries.py).
         async for reconnect in self._reconnect_events(event):
             yield reconnect
-        # A Claude progress update, where the run asked for them, goes on as the Bot's own text.
-        progress = current_tools().progress
+        # A line the model wrote about its work (a Claude progress update, GPT's commentary) is a
+        # progress line on AG-UI's reasoning channel, said whole before what ended it: never the
+        # Bot's words (working_lines.py).
+        working = current_tools().working
+        said, event = working.take(event)
+        for line in said:
+            for shown in self._progress_line(*line):
+                yield shown
+        said, words = working.finish(event)
+        for line in said:
+            for shown in self._progress_line(*line):
+                yield shown
+        if words:
+            # A step that ends the turn on its line alone says it as its words.
+            async for result in super()._handle_single_event(working.as_chunk(event, words), state):
+                yield result
         held = self._held_text(event)
-        async for result in super()._handle_single_event(as_lines(event, progress), state):
+        async for result in super()._handle_single_event(event, state):
             yield result
         if held:
             self.set_message_in_progress(self.active_run["id"], held)
-        progress.ended(event)
+        working.ended(event)
         if event.get("event") != "on_chat_model_end":
             return
         # A finished step's calls have all ended above: each one Gemini signed now gets its
@@ -651,13 +666,16 @@ class ToolAwareAgent(WholeThreadAgent):
             if dispatched is not None:
                 yield dispatched
         # And the step's reasoning, on its message, now that the message exists: only on one the
-        # caller holds, with words (a progress update's included) or a call (reasoning.py).
+        # caller holds, with words (a progress line's included) or a call (reasoning.py). A line the
+        # step ended the turn with is its words, so the value doesn't carry it as well.
         carry = current_tools().reasoning
-        value = carried_reasoning.value_of(message, carry)
         message_id = getattr(message, "id", None)
+        value = carried_reasoning.value_of(
+            message, carry, spoken=message_id in working.spoken
+        )
         holds = bool(getattr(message, "tool_calls", None)) or bool(
             carried_reasoning.said_of(message).strip()
-        ) or message_id in current_tools().progress.lines
+        ) or working.holds(message_id)
         if value and isinstance(message_id, str) and holds:
             public = self._resolve_public_message_id(message_id)
             carry.issued[public] = value
@@ -669,6 +687,31 @@ class ToolAwareAgent(WholeThreadAgent):
                     encrypted_value=value,
                 )
             )
+            if dispatched is not None:
+                yield dispatched
+
+    def _progress_line(self, row_id: str, line: str):
+        """A line about the work, as a status line on AG-UI's reasoning channel, in one piece."""
+        from ag_ui.core import (
+            ReasoningEndEvent,
+            ReasoningMessageContentEvent,
+            ReasoningMessageEndEvent,
+            ReasoningMessageStartEvent,
+            ReasoningStartEvent,
+        )
+
+        for event in (
+            ReasoningStartEvent(type=EventType.REASONING_START, message_id=row_id),
+            ReasoningMessageStartEvent(
+                type=EventType.REASONING_MESSAGE_START, message_id=row_id, role="reasoning"
+            ),
+            ReasoningMessageContentEvent(
+                type=EventType.REASONING_MESSAGE_CONTENT, message_id=row_id, delta=line
+            ),
+            ReasoningMessageEndEvent(type=EventType.REASONING_MESSAGE_END, message_id=row_id),
+            ReasoningEndEvent(type=EventType.REASONING_END, message_id=row_id),
+        ):
+            dispatched = self._dispatch_event(event)
             if dispatched is not None:
                 yield dispatched
 
