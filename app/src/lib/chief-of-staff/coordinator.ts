@@ -2,6 +2,8 @@ import {
   coordinatorBotIds,
   coordinatorConversationId,
   fromName,
+  namedInAnswer,
+  namedRecordInAnswer,
   shownName,
   showsBot,
   showsConversation,
@@ -230,6 +232,30 @@ export function useNamedBots<T extends { id: string; name: string }>(
  */
 export function useNamedBotList(): { data: AgentProfile[] | undefined } {
   return { data: useNamedBots(useQuery(agentListQueryOptions()).data) };
+}
+
+/**
+ * A tool's answer as a card draws it: every Bot it names said by the one rule, so the coordinator's
+ * Bot reads "Checks across Bots" in the new design, never the name the server wrote in the answer
+ * (shared/coordinator.ts `namedInAnswer`). Every settings and Routines card is drawn through it
+ * (settings-tool-card.tsx), its output, its arguments and its approval's before and after.
+ */
+export function useNamedAnswer(): {
+  value: (value: unknown) => unknown;
+  record: (record: Record<string, unknown>) => Record<string, unknown>;
+} {
+  const redesign = useRedesign();
+  const state = useQuery({ ...chiefOfStaffQueryOptions(), enabled: redesign });
+  const coordinator = state.data?.chiefOfStaff ?? null;
+  const ids = useMemo(() => coordinatorBotIds(coordinator), [coordinator]);
+  return useMemo(
+    () => ({
+      value: (value: unknown) => namedInAnswer(value, redesign, ids),
+      record: (record: Record<string, unknown>) =>
+        namedRecordInAnswer(record, redesign, ids),
+    }),
+    [redesign, ids],
+  );
 }
 
 /**

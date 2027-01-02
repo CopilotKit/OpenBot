@@ -23,6 +23,10 @@ setDefaultTimeout(15_000);
  *    `useListedBots`, or the shared rule itself).
  * 2. A file that says "{Bot} is driving" says the rule's words for the checks too (`CHECKS_SAID`).
  *
+ * And a third over the whole app: a settings or Routines card is drawn only from a tool's answer
+ * that went through the rule (`useNamedAnswer`), since the answer names its Bots as the server wrote
+ * them.
+ *
  * Each exception below says why, and the list only shrinks: an exception that no longer needs to be
  * here fails until it is taken off. This is how the screen guide's route list is held
  * (app/tests/screen-guide-routes.test.ts).
@@ -60,10 +64,7 @@ const SAYS_CHECKS = /\bCHECKS_SAID\b/;
  * Files that read the Bot list and name a Bot without the rule, or say "{Bot} is driving" without its
  * words for the checks, each with why. ONLY SHRINKS.
  */
-const EXCEPTIONS: Readonly<Record<string, string>> = {
-  "app/src/components/settings-tools/card-bot.tsx":
-    "Reads only a Bot's orb colours from the list; the name it says is the tool result's own.",
-};
+const EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 function files(path: string): string[] {
   const full = join(repo, path);
@@ -108,6 +109,49 @@ test("every name the new design says for a Bot goes through the one rule", () =>
     .filter(([path]) => !(path in EXCEPTIONS))
     .map(([path, why]) => `${path}: ${why}`);
   expect(unexplained).toEqual([]);
+});
+
+/** Looks up the card or approval body that draws a settings or Routines tool's answer. */
+const DRAWS_A_CARD = /\bsettings(?:ToolCard|ApprovalBody)For\(/;
+/** Reads the one rule for a tool's answer. */
+const NAMES_THE_ANSWER = /\buseNamedAnswer\(/;
+/** Hands the card the answer as the server wrote it, past the rule. */
+const RAW_ANSWER =
+  /\b(?:output|args|change)=\{(?:read\.output|settingsArgs\(args\)|args|change)\}/;
+
+/**
+ * Every file that draws a settings or Routines card, and the card's approval body: the one place a
+ * card gets the server's answer, whose Bots it names under the server's names.
+ */
+function drawsCards(): string[] {
+  return files("app/src").filter((path) =>
+    code(path)
+      .split("\n")
+      .some(
+        (line) => DRAWS_A_CARD.test(line) && !/^export function/.test(line),
+      ),
+  );
+}
+
+test("a card says every Bot the tool's answer names through the one rule, never the server's name for it", () => {
+  // Found after the first fix: a card named the coordinator's Bot as the server's answer wrote it
+  // ("Chief of Staff"), from `{id, name}` or `{botId, botName}` in the output, past the list's rule.
+  // Every card and approval body is drawn in one place (settings-tool-card.tsx), which renames the
+  // answer's Bots by the rule (`useNamedAnswer`) before any card reads it.
+  const drawing = drawsCards();
+  expect(drawing.length).toBeGreaterThan(0);
+  const raw = drawing.flatMap((path) => {
+    const text = code(path);
+    const problems: string[] = [];
+    if (!NAMES_THE_ANSWER.test(text))
+      problems.push(
+        `${path}: draws a card without naming its answer by the rule`,
+      );
+    if (RAW_ANSWER.test(text))
+      problems.push(`${path}: hands a card the answer as the server wrote it`);
+    return problems;
+  });
+  expect(raw).toEqual([]);
 });
 
 test("the exceptions only shrink: each one still needs to be there", () => {

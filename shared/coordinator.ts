@@ -122,6 +122,82 @@ export function fromName(
   return shownName(botId, name, redesign, coordinator).name;
 }
 
+/**
+ * A TOOL'S ANSWER WITH EVERY BOT IT NAMES SAID BY THE ONE RULE. A card draws the Bot a settings
+ * tool's answer names under the name the server wrote in it, so in the new design the coordinator's
+ * Bot would read "Chief of Staff" there. This renames it, at any depth, wherever the answer names it:
+ *
+ * - the Bot itself, `{id, name}`: `name`;
+ * - something that names its Bot, `{botId, botName}`: `botName`;
+ * - a row that is the Bot, `{botId, name}` with its orb's `avatarSeed` or `finish` beside it: `name`.
+ *
+ * Nothing else changes: a routine's or a skill's own `name` beside its `botId` is not the Bot's.
+ * Today's design, or no coordinator, gives the answer back as it is.
+ */
+export function namedInAnswer(
+  value: unknown,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): unknown {
+  if (!redesign || coordinator.size === 0) return value;
+  return namedValue(value, coordinator);
+}
+
+/** {@link namedInAnswer} for an answer that is an object, as a tool's output and arguments are. */
+export function namedRecordInAnswer(
+  record: Record<string, unknown>,
+  redesign: boolean,
+  coordinator: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (!redesign || coordinator.size === 0) return record;
+  return namedRecord(record, coordinator);
+}
+
+const isAnswerRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+function namedValue(value: unknown, coordinator: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) {
+    const named = value.map((one) => namedValue(one, coordinator));
+    return named.every((one, index) => one === value[index]) ? value : named;
+  }
+  return isAnswerRecord(value) ? namedRecord(value, coordinator) : value;
+}
+
+function namedRecord(
+  record: Record<string, unknown>,
+  coordinator: ReadonlySet<string>,
+): Record<string, unknown> {
+  let named: Record<string, unknown> | null = null;
+  for (const [key, child] of Object.entries(record)) {
+    const renamed = namedValue(child, coordinator);
+    if (renamed !== child) {
+      named ??= { ...record };
+      named[key] = renamed;
+    }
+  }
+  const coordinators = (key: string) => {
+    const id = record[key];
+    return typeof id === "string" && coordinator.has(id);
+  };
+  const says = (key: string) => typeof record[key] === "string";
+  const rename = (key: string) => {
+    if (record[key] === CHECKS_FROM) return;
+    named ??= { ...record };
+    named[key] = CHECKS_FROM;
+  };
+  if (coordinators("id") && says("name")) rename("name");
+  if (coordinators("botId")) {
+    if (says("botName")) rename("botName");
+    const isTheBot =
+      !says("id") &&
+      says("name") &&
+      ("avatarSeed" in record || "finish" in record);
+    if (isTheBot) rename("name");
+  }
+  return named ?? record;
+}
+
 /** The coordinator's own conversation, as getChiefOfStaff names it, when its Bot is left out. */
 export function coordinatorConversationId(
   chief: CoordinatorState | null | undefined,
