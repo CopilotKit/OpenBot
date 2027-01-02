@@ -312,7 +312,7 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                 );
                 expect(off).toEqual([]);
                 /*
-                 * FOUND ON STAGING (1.5, E2E 331): the arrow beside a switch sat 6px left of every
+                 * SEEN IN REAL USE: the arrow beside a switch sat 6px left of every
                  * other row's. Every row's arrow ends in one column, the row with a switch too.
                  */
                 const arrows = await page.evaluate(() =>

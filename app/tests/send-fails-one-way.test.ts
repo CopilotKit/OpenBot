@@ -8,7 +8,7 @@ setDefaultTimeout(15_000);
 /**
  * EVERY SEND OF A PERSON'S MESSAGE SAYS ITS FAILURE ONE WAY.
  *
- * FOUND ON STAGING E2E (build 317): a group's send that failed said "Couldn't reach OpenBot..." as red
+ * SEEN IN REAL USE: a group's send that failed said "Couldn't reach OpenBot..." as red
  * text over the box, with no notice and no Try again, while a conversation with one Bot said it as the
  * app's notice with Try again. The group's screen drew its send's error itself, beside the one place
  * that says it (lib/channels/unsent.ts), and send-never-silent.test.ts only looked for a failure

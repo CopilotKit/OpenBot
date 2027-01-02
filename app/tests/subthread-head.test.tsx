@@ -37,7 +37,7 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * WHAT HEADS A CONVERSATION, IN THE NEW DESIGN: THE BOT INTRODUCES ITSELF IN ITS MAIN CHAT, NEVER IN A SUBTHREAD.
  *
- * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big introduction (its orb,
+ * SEEN IN REAL USE: a subthread a Bot started opened with the Bot's big introduction (its orb,
  * its name, what it does) above its first message. The design heads a subthread with its subject, then its messages
  * (prototype `baseMessages`, `updateHeading`); only an empty main chat opens on the Bot (`mainHistory`). The web app
  * drew the introduction on every conversation with one Bot where Bots are orbs.

@@ -47,7 +47,7 @@ import { settleReactWork } from "./settle-react-work";
  * A RUN NOBODY COULD ANSWER CARRIES ON WITHOUT THE APP, AND THE PERSON GETS A NOTICE, NOT A CARD THAT
  * WAITS (`ConnectPrompt.carriedOn`).
  *
- * Found on a walk-away task (candidate 4, HX-06): Fireflies' sign-in was lost, the call came back with
+ * Found on a walk-away task (HX-06): Fireflies' sign-in was lost, the call came back with
  * the Reconnect card, nobody was there to press it, and the task read Needs you. The server now writes
  * the card of such a run as `carriedOn` (plugins/nobody-to-answer.ts), and the conversation draws it as
  * OpenBot's note: a `note`, not a card, still offering the step that lets the next run use the app,

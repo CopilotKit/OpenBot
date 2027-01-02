@@ -21,7 +21,7 @@ import {
  * Only a run known to have done nothing offers Try again. One that did work, or one not known either
  * way (its events weren't heard: the join failed, or hadn't answered), says to check before sending
  * again, and never tells the person to send it again: sent again, a task that had started would run
- * twice. FOUND ON STAGING 361: the conversation said so and the Bot page's bar still said the Bot's
+ * twice. SEEN IN REAL USE: the conversation said so and the Bot page's bar still said the Bot's
  * "Send your message again to try again." for the same run.
  */
 

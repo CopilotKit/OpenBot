@@ -121,7 +121,7 @@ const PROBLEM_403 = JSON.stringify({
 
 describe("a first run the runtime refused", () => {
   /*
-   * FOUND ON STAGING: a Bot's main chat whose run the server refused 503 with its own
+   * SEEN IN REAL USE: a Bot's main chat whose run the server refused 503 with its own
    * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home
    * said the sentence. Now every send says it (`unsentSaid`, lib/channels/unsent.ts).
    */

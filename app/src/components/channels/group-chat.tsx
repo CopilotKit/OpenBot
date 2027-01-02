@@ -262,7 +262,7 @@ function GroupChatHere({
   /*
    * A MESSAGE THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT (lib/channels/unsent.ts):
    * the app's notice under the conversation, the words back in the box, and Try again sending them
-   * once, under the id the message first went under. FOUND ON STAGING E2E (build 317): here it was red
+   * once, under the id the message first went under. SEEN IN REAL USE: here it was red
    * text over the box ("Couldn't reach OpenBot..."), with no notice and no Try again.
    *
    * Settled by the message's id first: the request went, so the server may have taken it and its

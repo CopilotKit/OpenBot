@@ -58,7 +58,11 @@ export const ListTeamBotsResponse = zod.object({
         botId: zod.string(),
         name: zod.string(),
         title: zod.string(),
-        roleDescription: zod.string(),
+        roleDescription: zod
+          .string()
+          .describe(
+            "What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.",
+          ),
         mine: zod.boolean().describe("Whether the caller published it."),
         audience: zod
           .enum(["team", "people"])
@@ -139,7 +143,11 @@ export const GetTeamBotResponse = zod.object({
       botId: zod.string(),
       name: zod.string(),
       title: zod.string(),
-      roleDescription: zod.string(),
+      roleDescription: zod
+        .string()
+        .describe(
+          "What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.",
+        ),
       mine: zod.boolean().describe("Whether the caller published it."),
       audience: zod
         .enum(["team", "people"])
@@ -271,7 +279,11 @@ export const PublishTeamBotResponse = zod.object({
       botId: zod.string(),
       name: zod.string(),
       title: zod.string(),
-      roleDescription: zod.string(),
+      roleDescription: zod
+        .string()
+        .describe(
+          "What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.",
+        ),
       mine: zod.boolean().describe("Whether the caller published it."),
       audience: zod
         .enum(["team", "people"])
@@ -425,7 +437,11 @@ export const AssignTeamBotResponse = zod.object({
       botId: zod.string(),
       name: zod.string(),
       title: zod.string(),
-      roleDescription: zod.string(),
+      roleDescription: zod
+        .string()
+        .describe(
+          "What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.",
+        ),
       mine: zod.boolean().describe("Whether the caller published it."),
       audience: zod
         .enum(["team", "people"])

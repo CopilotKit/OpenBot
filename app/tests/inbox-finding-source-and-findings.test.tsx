@@ -204,7 +204,7 @@ test("a finding with nothing quoted opens its source in the app, and one already
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 297): the source row drew `sourceRef` as its title, and a seeded finding
+ * SEEN IN REAL USE: the source row drew `sourceRef` as its title, and a seeded finding
  * read "openbot-staging-seed:inbox:open" over "notion". `sourceRef` is what the Bot read it with, never
  * a name: a real check-in writes the tool's ref, an event's id or a tool's name there
  * (proactive/engine.ts on the server). Every value below is one a server has written.

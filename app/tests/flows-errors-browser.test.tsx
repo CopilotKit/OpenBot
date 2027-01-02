@@ -29,7 +29,7 @@ import {
  * reached as the server reaches any Bot connected over AG-UI. Each step waits for what a person
  * sees; the record of errors is read once the way is walked.
  *
- * FROM A BOT'S DRAWING TO ITS ARTIFACT. Found by the end-to-end run on staging (builds 269 and 271),
+ * FROM A BOT'S DRAWING TO ITS ARTIFACT. Seen in real use,
  * in WebKit: "useSidePanel is used inside the new design's frame only." on this way, though on none
  * of its pages opened alone. The Bot draws an answer in the canvas, which opens by itself in the side
  * panel; the person presses the canvas's "Make this an artifact"; the Bot answers with
@@ -40,7 +40,7 @@ import {
  * the chat, replacing it and losing the send that should open the canvas. Resizing across the phone
  * width did the same to the cursor in an unsent message. Keep typing before the final full stop.
  *
- * NEW BOT OVER A STOCK AG-UI AGENT. Found on staging, build 261: a 409 as the new Bot's first view
+ * NEW BOT OVER A STOCK AG-UI AGENT. Seen in real use: a 409 as the new Bot's first view
  * opened (whether it was working was asked by making a join token), and "View transition update
  * callback timed out" (its birth waited for the first view inside the transition's update). New Bot,
  * Connect an agent, the agent's address, Use agent (the server's connection test reaches it), Create

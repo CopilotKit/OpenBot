@@ -13,8 +13,8 @@ import { type BotTask, taskKeys } from "./queries";
  * refreshed only its own read. The row turned Done live, but the result and the artifact card under
  * it came in only through a second, separate signal (the asking conversation's row in the list
  * saying the Bot spoke), and where that was missed or read too early the chat that asked showed
- * Done with nothing under it until it was opened again (FOUND IN THE END-TO-END RUN on staging,
- * 1.5 candidate 258: "a task's artifact card appears in the main chat only after a reopen").
+ * Done with nothing under it until it was opened again (seen in real
+ * use: "a task's artifact card appears in the main chat only after a reopen").
  *
  * So the end is heard once, here, from the task's own read, whichever of those read it, and every
  * piece of the result is read again with it:

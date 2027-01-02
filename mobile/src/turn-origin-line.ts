@@ -147,7 +147,7 @@ export function originLine(
  * (app/src/components/tasks/task-thread.tsx, by the rule in app/src/lib/tasks/opened-by.ts): "Sent
  * from" the task's own Bot, which handed the work out and does it, and the conversation that asked
  * for it to go back to. Which of the Bot's agents runs the work is never named here as if another Bot
- * had been sent it (staging, candidate 290: "sent by General Assistant to OpenBot"). Before the task
+ * had been sent it (seen in real use: "sent by General Assistant to OpenBot"). Before the task
  * is read, the Bot reads as "your Bot" and there is nowhere to go yet; a check-in's task has no
  * conversation that asked.
  */

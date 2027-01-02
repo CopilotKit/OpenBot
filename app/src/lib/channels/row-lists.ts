@@ -21,7 +21,7 @@ import { noteBotsChanged, noteUnreadChange, rowUnread } from "./unread";
  * leaves it out (`use-subthreads.ts`), so bringing it back is a patch too. Only a list that leaves
  * archived ones out and doesn't hold the row any more (read again since) is read again for it.
  *
- * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab stayed in
+ * SEEN IN REAL USE (two tabs of one person): a subthread archived in one tab stayed in
  * the other tab's list. The server's word of it is the person's own `pinned` event, which says the
  * pin as it stands; the socket's handler patched the pin, saw nothing change, and left every list
  * as it was.

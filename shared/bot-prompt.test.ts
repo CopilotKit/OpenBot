@@ -1360,7 +1360,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   test("subagents: only what the tool's own description leaves out, and none of what it says", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
     expect(said).toContain("run_subagent's own description");
-    // A gap is closed or named, never dropped (candidate 3, PX-52).
+    // A gap is closed or named, never dropped (PX-52).
     expect(said).toContain("marked partial");
     expect(said).toContain(
       "name in your answer anything you still did not read",

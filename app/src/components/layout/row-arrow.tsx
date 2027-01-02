@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
  * link, since a control inside a link is two controls answering one click, so its way to the page
  * is a link of its own (`RowArrowLink`).
  *
- * FOUND ON STAGING (1.5, E2E 331): on a Bot's Plugins, the arrow beside a connector's switch sat 6px
+ * SEEN IN REAL USE: on a Bot's Plugins, the arrow beside a connector's switch sat 6px
  * left of every other row's. It was an icon button, 28px, with the 16px glyph centred in it, so the
  * glyph ended 6px short of the row's end. `RowArrowLink` keeps the button's 28px to press, drawn
  * 6px past the glyph on each side, so the glyph stays in the column.

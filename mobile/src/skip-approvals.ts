@@ -15,6 +15,7 @@ import {
 import { ME, ORGANIZATION_ID } from "./api";
 import { updateApprovalMode } from "./api/generated/approvals/approvals";
 import { KINDS, queries } from "./queries";
+import { conversationSkipChoice } from "./shared-copy/approval-settings-words";
 import { pressSaid } from "./unsent";
 import { useLoad } from "./use-load";
 
@@ -41,6 +42,8 @@ export type SkipApprovals = {
   forBot: boolean;
   /** Whether it may be turned on here. */
   available: boolean;
+  /** Why it can't be on here, in words; undefined where it can. */
+  unavailable?: string;
   saving: boolean;
   error?: string;
   change: (on: boolean) => void;
@@ -60,10 +63,13 @@ export function useSkipApprovals(
       saveConversationSkip(client, threadId ?? "", on),
   });
   if (!skip) return undefined;
+  // The rule the web's approvals menu and a Bot's settings keep too (shared `conversationSkipChoice`).
+  const choice = conversationSkipChoice(skip);
   return {
-    on: skip.on,
-    forBot: skip.setBy === "bot",
-    available: skip.available,
+    on: choice.kind === "choose" && choice.on,
+    forBot: choice.kind === "choose" && choice.forBot,
+    available: choice.kind === "choose",
+    ...(choice.kind === "unavailable" ? { unavailable: choice.why } : {}),
     saving: save.isPending,
     error: save.error
       ? pressSaid(save.error, "Couldn't save your choice. Try again.")

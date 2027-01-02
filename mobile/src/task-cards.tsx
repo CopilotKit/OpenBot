@@ -28,6 +28,7 @@ import {
   shareForBot,
 } from "./approval-words";
 import { Text } from "./components";
+import { BotMarkdown } from "./components/bot-markdown";
 import {
   isPauseVerdict,
   PAUSE_ANSWERS,
@@ -266,10 +267,9 @@ export function QuestionCard({
           <Text variant="label">{question.question}</Text>
         </>
       ) : null}
+      {/* Why it asks, in the Bot's own words: drawn as the chat draws its reply. */}
       {question.why ? (
-        <Text tone="muted" className="text-sm leading-5">
-          {question.why}
-        </Text>
+        <BotMarkdown size="card-muted" text={question.why} />
       ) : null}
       <View className="mt-2 gap-2">
         <TextField>

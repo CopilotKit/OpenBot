@@ -38,7 +38,7 @@ export function useSubthreadMenu({
   conversation: Conversation | undefined;
   /** The subthread's own Bot. */
   leadId: string | undefined;
-  /** An open subthread in the new design, with main chats served. */
+  /** An open conversation that isn't a main chat (a subthread or any other), in the new design. */
   enabled: boolean;
   /** Takes the person off the subthread, before it is deleted or left from under them. */
   leave: () => void;
@@ -70,6 +70,8 @@ export function useSubthreadMenu({
     botDrives,
     routine: Boolean(routine),
     archive: redesignOffer(deployment).personalOrder,
+    // Shared, or with several Bots: the group's rows, as the web app's group options draw them.
+    group: conversation.shared === true || conversation.botIds.length > 1,
   };
   const title =
     held?.summary?.trim() || conversation.name.trim() || "New subthread";

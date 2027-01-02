@@ -1,4 +1,3 @@
-import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
@@ -22,7 +21,6 @@ import {
   SUSPENDED_NOW,
 } from "@/lib/auth/held-out";
 import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
-import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
@@ -48,7 +46,6 @@ import {
   noticeChannelEvent,
 } from "@/lib/notifications/reply-notice";
 import { currentOrganizationId } from "@/lib/organizations/current";
-import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { watchTaskEnds } from "@/lib/tasks/finished";
 import {
   keepCardsWithList,
@@ -57,6 +54,11 @@ import {
   tasksMayHaveMoved,
   taskTurnEdge,
 } from "@/lib/tasks/live";
+import {
+  conversationEventsUrl,
+  holdingEventsSocket,
+  takeEarlySocket,
+} from "./early-socket";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import { watchConversationView } from "./on-screen";
 import {
@@ -513,7 +515,7 @@ export function applyChannelWork(
  * of its moves in its own conversation, which says so. A read under way is never thrown away: it is
  * let finish and followed by one more, since it may have begun before the change.
  *
- * FOUND ON STAGING (build 344): three short turns with the General Assistant read its tasks 42 times
+ * SEEN IN REAL USE: three short turns with the General Assistant read its tasks 42 times
  * from one tab. Every card of the conversation was read on each turn's start and end, on each work
  * event twice, on each hint, and every three seconds by each part that drew a task while it worked.
  */
@@ -787,7 +789,7 @@ export function applyToBotLists(
    * A CONVERSATION THE ROSTER NEVER HOLDS IS STILL ITS BOT'S: a subthread and a task's thread are
    * listed under their Bot in the new design's Subthreads list (listConversations
    * `withSubthreads`), never on the roster. So where the roster doesn't know it, the Bot that spoke
-   * is in it, and only that Bot's list is read again. FOUND ON STAGING (1.5, candidate 237): a task
+   * is in it, and only that Bot's list is read again. SEEN IN REAL USE: a task
    * the Bot started and a subthread it asked in never appeared in the list until a reload.
    */
   const spoke = activity.lastMessageAgentId
@@ -945,7 +947,7 @@ export function applyToLists(
  * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
  * `channel_unarchive`) and its clients update their lists from it.
  *
- * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
+ * SEEN IN REAL USE (two tabs of one person): a subthread archived in one tab never left
  * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched. A
  * conversation moved to another Bot stayed under the Bot it left until a reload.
  */
@@ -1040,20 +1042,6 @@ export function reconnectDelayMs(
 }
 
 /**
- * The socket names the newer messages this app understands in its query, as every request does in
- * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
- * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
- * is logged with the app that asked.
- */
-function socketUrl() {
-  const query = new URLSearchParams({
-    [CAPABILITIES_QUERY]: CAPABILITIES,
-    client: CLIENT_NAME,
-  });
-  return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
-}
-
-/**
  * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
  * OpenBot said somebody is: as seldom as the slowest reconnect.
  */
@@ -1101,6 +1089,8 @@ export function useChannelEvents() {
     let stopWaiting: (() => void) | undefined;
     /** Telling the open socket what this page shows (`on-screen.ts`), until it closes. */
     let stopTellingView: (() => void) | undefined;
+    /** Whether the next `connect` is this screen's first, which takes the socket opened early. */
+    let firstConnect = true;
 
     const retryLater = () => {
       if (stopped) return;
@@ -1165,8 +1155,8 @@ export function useChannelEvents() {
      * drops and comes back again before it reads, or does so before its first opening's read, reads
      * once, as of the latest time it was live.
      */
-    const readAgainSoon = (after: { missed: boolean }) => {
-      live = liveNow();
+    const readAgainSoon = (after: { missed: boolean; live?: number }) => {
+      live = after.live ?? liveNow();
       missed ||= after.missed;
       if (readTimer !== undefined) return;
       readTimer = window.setTimeout(readAgain, resyncDelayMs());
@@ -1175,10 +1165,23 @@ export function useChannelEvents() {
     const connect = () => {
       if (stopped) return;
       let opened = false;
-      socket = new WebSocket(socketUrl());
+      /*
+       * The first time, the socket the sign-in gate opened before the page's first reads
+       * (`early-socket.ts`), with what it heard until now; after that, and where there is none, one
+       * of this screen's own, as always.
+       */
+      const early = firstConnect ? takeEarlySocket() : undefined;
+      firstConnect = false;
+      socket = early?.socket ?? new WebSocket(conversationEventsUrl());
+      /*
+       * Where in the order of reads started the socket went live, for an opening heard before this
+       * screen took it (`Heard`): the moment it went live, not the moment it is handled here.
+       */
+      let heardLive: number | undefined;
 
       const opening = socket;
       socket.onopen = () => {
+        const liveAt = heardLive ?? liveNow();
         opened = true;
         renewal.opened();
         attempts = 0;
@@ -1204,14 +1207,15 @@ export function useChannelEvents() {
         /*
          * Recover events missed while the socket was not live, after a random moment, since a deploy
          * brings every tab back. On the first opening, only the conversations and their lists, and
-         * only if one was read before it: a page whose reads start once the socket is live reads
-         * nothing again. An artifact open on screen reads again as it always has.
+         * only if one was read before it went live: the sign-in gate lets the page's reads go once
+         * the socket it opened early is live (`early-socket.ts`), so on a load they all start after,
+         * and nothing is read again. An artifact open on screen reads again as it always has.
          */
         if (wasOpen) readAgainSoon({ missed: true });
         else {
           resyncArtifacts();
-          if (readBeforeLive(queryClient, liveNow()))
-            readAgainSoon({ missed: false });
+          if (readBeforeLive(queryClient, liveAt))
+            readAgainSoon({ missed: false, live: liveAt });
         }
         wasOpen = true;
       };
@@ -1379,13 +1383,41 @@ export function useChannelEvents() {
         }
         retryLater();
       };
+
+      /*
+       * What the socket opened early heard before this screen took it, handled now, in order, as if
+       * heard here: its opening, every frame, and a close (a refusal among them).
+       */
+      for (const one of early?.heard ?? []) {
+        if (stopped) return;
+        if (one.kind === "open") {
+          heardLive = one.live;
+          opening.onopen?.(new Event("open"));
+          heardLive = undefined;
+        } else if (one.kind === "message")
+          opening.onmessage?.({ data: one.data } as MessageEvent);
+        else {
+          opening.onclose?.({
+            code: one.code,
+            reason: one.reason,
+            wasClean: one.wasClean,
+          } as CloseEvent);
+          return;
+        }
+      }
     };
 
-    // Noted before the socket is asked for, so a read asked once it is live is known to be (`resync`).
+    // While this screen holds a socket, the sign-in gate opens none: one socket a tab.
+    const release = holdingEventsSocket();
+    /*
+     * Noted before the socket is asked for, so a read asked once it is live is known to be (`resync`).
+     * A socket the gate opened early was noted from its opening on, and this takes over from it.
+     */
     const stopNoting = noteReadStarts(queryClient);
     connect();
 
     return () => {
+      release();
       stopped = true;
       stopNoting();
       stopWaiting?.();

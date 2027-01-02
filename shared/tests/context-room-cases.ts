@@ -61,7 +61,7 @@ export type CaseEntry =
   | Extract<RoomEntry, { kind: "other" }>;
 
 /**
- * NX-11's failed lookup, word for word as OpenBot answered it (candidate 2, 02:15:18 PT, 12 Dec
+ * NX-11's failed lookup, word for word as OpenBot answered it (02:15:18 PT, 12 Dec
  * 2026): the Bot guessed a Gmail thread id, and Gmail had no such thread.
  */
 export const NX11_LOOKUP = {
@@ -197,7 +197,7 @@ const ASK: CaseEntry = {
 };
 
 /**
- * EA56'S SHAPE (candidate 3, 12 Dec 2026): two helpers answer in one step (about 8,000 and 4,000
+ * EA56'S SHAPE (12 Dec 2026): two helpers answer in one step (about 8,000 and 4,000
  * tokens), then the Bot reads transcripts and lists of 8,000-27,000 characters, four a step, past the
  * ceiling again and again within the same turn. Each step planned on the room the steps before it
  * left. Before the fix both answers were cleared within four minutes of being read.
@@ -278,7 +278,7 @@ export const PX51_EXTRA_CHARS = 138_000;
 export const PX51_TRIGGER = 100_000;
 
 /**
- * PX-51'S SHAPE, STEP BY STEP (candidate 3, 12 Dec 2026): six Slack and Fireflies results a step of
+ * PX-51'S SHAPE, STEP BY STEP (12 Dec 2026): six Slack and Fireflies results a step of
  * 5,000-14,000 characters, on a Bot carrying 46,000 tokens of instructions and tools. Each step is
  * planned on the room the steps before it left, the provider counting what was sent at 3 characters
  * a token. What the room never clears came to about its ceiling, so before the fix every first or
