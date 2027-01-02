@@ -292,15 +292,15 @@ describe.skipIf(!asked)("what OpenBot closed, or had nothing to do", () => {
           await expectSettled(() => server.scene().runs.length).toBe(1);
 
           // Told, in the neutral tone, never raised as an alert or drawn as a refusal.
-          expect(await card.getByRole("alert").count()).toBe(0);
-          expect(await card.getByRole("status").innerText()).toBe(NONE_RUNNING);
-          expect(
-            await card.locator("[data-badge]").getAttribute("data-badge"),
+          await expectSettled(() => card.getByRole("alert").count()).toBe(0);
+          await expectSettled(() => card.getByRole("status").innerText()).toBe(
+            NONE_RUNNING,
+          );
+          await expectSettled(() =>
+            card.locator("[data-badge]").getAttribute("data-badge"),
           ).toBe("neutral");
-          expect(
-            await page
-              .locator('[data-settings-card][data-state="refused"]')
-              .count(),
+          await expectSettled(() =>
+            page.locator('[data-settings-card][data-state="refused"]').count(),
           ).toBe(0);
 
           // Take over closed the job's question: the dock says so, by name, with no outcome line.
@@ -311,13 +311,19 @@ describe.skipIf(!asked)("what OpenBot closed, or had nothing to do", () => {
             '[role="group"][data-slot="request-receipt"][data-request-id="q-taken-over"]',
           );
           await receipt.waitFor({ timeout: 20_000 });
-          expect({
+          await expectSettled(async () => ({
             name: await receipt.getAttribute("aria-label"),
             state: await receipt.getAttribute("data-state"),
-          }).toEqual({ name: "Closed when you took over", state: "withdrawn" });
-          const said = await receipt.innerText();
-          expect(said).not.toContain("Outcome unknown");
-          expect(said).not.toContain("Dismissed");
+          })).toEqual({
+            name: "Closed when you took over",
+            state: "withdrawn",
+          });
+          await expectSettled(() => receipt.innerText()).not.toContain(
+            "Outcome unknown",
+          );
+          await expectSettled(() => receipt.innerText()).not.toContain(
+            "Dismissed",
+          );
 
           await styleConversation(page);
           await card.scrollIntoViewIfNeeded();
