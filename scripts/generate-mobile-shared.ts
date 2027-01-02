@@ -122,6 +122,9 @@
  * - transcript-head.ts: shared/transcript-head.ts, word for word, so what heads a conversation (a Bot's first view, its
  *   introduction, or nothing in a subthread a Bot started) is decided on the phone as in the web app. The web app drew
  *   the Bot's introduction above a subthread a Bot started (staging, 1 Jan 2027).
+ * - unsent-words.ts: shared/unsent-words.ts, word for word, so a message that wasn't sent says the same on the phone
+ *   as in the web app: the server's own sentence where it gave one, one sentence for nothing answering, and never a
+ *   status. The phone's sends said the platform's "Network request failed" and "Request failed (503)." in their place.
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
@@ -192,6 +195,7 @@ export const COPIED = [
   "template-skills.ts",
   "title-once.ts",
   "transcript-head.ts",
+  "unsent-words.ts",
   "unread.ts",
   "web-address.ts",
 ] as const;
