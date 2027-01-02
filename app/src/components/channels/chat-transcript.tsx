@@ -124,6 +124,7 @@ import {
 } from "@/components/tasks/job-report";
 import {
   reportsUnderTheirCards,
+  resultsWithAppCards,
   steerLines,
 } from "@/components/tasks/report-under-card";
 import { SteerLanded, TaskSteer } from "@/components/tasks/task-steer";
@@ -2299,6 +2300,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   messageId,
   underItsCard = false,
   steerShown = false,
+  appCardsShown = false,
   refused = false,
 }: {
   mainChat: boolean;
@@ -2322,6 +2324,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   underItsCard?: boolean;
   /** This is its task's latest steer, where "You told it" is drawn. See `latestSteers`. */
   steerShown?: boolean;
+  /** Its task's newest result, where the task's app cards are drawn. See `resultsWithAppCards`. */
+  appCardsShown?: boolean;
   /** The people and channels this conversation's Slack steps named, for mentions in the reply. */
   slackNames?: SlackNames;
   threadId?: string;
@@ -2512,6 +2516,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
              * job it is about and what the job made (`HandOffReport`).
              */
             <HandOffReport
+              appCards={appCardsShown}
               kind={report.kind}
               shape={shape}
               taskId={report.taskId}
@@ -2590,6 +2595,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                      * task they are about and the way into its thread. See `taskReportMessageId`.
                      */
                     <HandOffReport
+                      appCards={appCardsShown}
                       kind={report.kind}
                       taskId={report.taskId}
                       underCard={underItsCard}
@@ -4817,6 +4823,7 @@ export function ChatTranscript({
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
   const steersShown = steerLines(items);
+  const withAppCards = resultsWithAppCards(items);
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -5448,6 +5455,7 @@ export function ChatTranscript({
         slackNames={slackNames}
         underItsCard={underTheirCards.has(item.id)}
         steerShown={steersShown.has(item.id)}
+        appCardsShown={withAppCards.has(item.id)}
         refused={refusedUnder.has(item.id)}
         streaming={
           busy && item.role === "assistant" && index === items.length - 1
