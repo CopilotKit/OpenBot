@@ -28,6 +28,7 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { problem } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { mockModuleForThisFile } from "./module-mock";
+import { real, routeTreeWith } from "./real-route-ids";
 
 // The whole of Home, twice mounted per test: past bun's 5 s on a loaded machine.
 setDefaultTimeout(15_000);
@@ -143,13 +144,8 @@ function renderHome() {
   queryClient.setQueryData(agentKeys.list(false), [defaultBot()]);
   // Home, the placeholder it opens on send, and the conversation a start opens.
   const rootRoute = createRootRoute({ component: Outlet });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/start/$startId",

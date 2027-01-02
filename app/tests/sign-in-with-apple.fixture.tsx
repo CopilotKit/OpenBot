@@ -1,9 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -15,9 +13,11 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as SignRoute } from "@/routes/sign";
 import { ME_PATH, meResponse, PEOPLE_PATH, personBody } from "./accounts-api";
 import { OrganizationsServed } from "./organizations-served";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The sign-in screen and Admin's People page, as a page of its own for
@@ -109,35 +109,29 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 const root = createRootRoute({ component: Outlet });
-const routes: AnyRoute[] = [];
-if (screen === "people") {
-  const People = PeopleRoute.options.component as () => React.JSX.Element;
-  routes.push(
-    createRoute({
-      getParentRoute: () => root,
-      path: "/",
-      component: () => (
-        <div className="h-svh overflow-auto bg-background text-foreground">
-          <People />
-        </div>
-      ),
-    }) as unknown as AnyRoute,
-  );
-} else {
-  // The screen itself, without the gate in front of it that asks the server who is signed in.
-  const sign = SignRoute.options as unknown as Record<string, unknown>;
-  routes.push(
-    createRoute({
-      getParentRoute: () => root,
-      path: "/sign",
-      ...{ validateSearch: sign.validateSearch, component: sign.component },
-    } as never) as unknown as AnyRoute,
-  );
-}
+const routeTree = routeTreeWith(
+  root,
+  screen === "people"
+    ? [
+        // People under its real id, in Admin's layout drawn as a scrolling page.
+        real(AdminRoute, {
+          component: () => (
+            <div className="h-svh overflow-auto bg-background text-foreground">
+              <Outlet />
+            </div>
+          ),
+        }),
+        real(PeopleRoute),
+      ]
+    : // The screen itself, without the gate in front of it that asks the server who is signed in.
+      [real(SignRoute, { take: ["validateSearch", "component"] })],
+);
 const router = createRouter({
-  routeTree: root.addChildren(routes),
+  routeTree,
   history: createMemoryHistory({
-    initialEntries: [screen === "people" ? "/" : "/sign"],
+    initialEntries: [
+      screen === "people" ? PeopleRoute.fullPath : SignRoute.fullPath,
+    ],
   }),
 });
 

@@ -11,8 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRootRouteWithContext,
+  createRoute,
   createRouter,
-  isRedirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
@@ -40,6 +41,7 @@ import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -437,10 +439,7 @@ test("the owner of an organization is offered Admin and let into it, as an admin
   expect(isOrganizationAdmin("member")).toBe(false);
   expect(isOrganizationAdmin(undefined)).toBe(false);
 
-  // The gate in front of every Admin screen.
-  const gate = AdminRoute.options.beforeLoad as unknown as (input: {
-    context: { queryClient: QueryClient };
-  }) => Promise<unknown>;
+  // The gate in front of every Admin screen, where the app has it: Admin's layout, at /admin.
   const meets = async (role: "owner" | "admin" | "member") => {
     const client = new QueryClient();
     client.setQueryData(deploymentKeys.capabilities(), {
@@ -455,12 +454,18 @@ test("the owner of an organization is offered Admin and let into it, as an admin
       role,
       onboarding: null,
     });
-    try {
-      await gate({ context: { queryClient: client } });
-      return "open";
-    } catch (thrown) {
-      return isRedirect(thrown) ? thrown.options.to : thrown;
-    }
+    const root = createRootRouteWithContext<{ queryClient: QueryClient }>()();
+    const router = createRouter({
+      routeTree: routeTreeWith(root, [
+        real(AdminRoute, { take: ["beforeLoad"] }),
+        createRoute({ getParentRoute: () => root, path: "/" }),
+      ]),
+      context: { queryClient: client },
+      history: createMemoryHistory({ initialEntries: ["/admin"] }),
+    });
+    await router.load();
+    const landed = router.state.location.pathname;
+    return landed === "/admin" ? "open" : landed;
   };
   expect(await meets("owner")).toBe("open");
   expect(await meets("admin")).toBe("open");

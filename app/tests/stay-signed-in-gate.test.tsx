@@ -9,10 +9,8 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createMemoryHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -32,6 +30,7 @@ import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
 import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -305,36 +304,23 @@ function openApp() {
   const root = createRootRouteWithContext<RouterContext>()({
     component: Outlet,
   });
-  const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-  const authed = createRoute({
-    id: "_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-    ...{
-      beforeLoad: gate.beforeLoad,
-      errorComponent: gate.errorComponent,
-      pendingComponent: gate.pendingComponent,
-      pendingMs: gate.pendingMs,
-      pendingMinMs: gate.pendingMinMs,
-    },
-  } as never) as unknown as AnyRoute;
-  const home = createRoute({
-    getParentRoute: () => authed,
-    path: "/",
-    component: Home,
-  } as never) as unknown as AnyRoute;
-  const sign = SignRoute.options as unknown as Record<string, unknown>;
-  const signIn = createRoute({
-    getParentRoute: () => root,
-    path: "/sign",
-    ...{
-      validateSearch: sign.validateSearch,
-      beforeLoad: sign.beforeLoad,
-      component: sign.component,
-    },
-  } as never) as unknown as AnyRoute;
   const router = createRouter({
-    routeTree: root.addChildren([authed.addChildren([home]), signIn]),
+    routeTree: routeTreeWith(root, [
+      real(AuthedRoute, {
+        take: [
+          "beforeLoad",
+          "errorComponent",
+          "pendingComponent",
+          "pendingMs",
+          "pendingMinMs",
+        ],
+        component: Outlet,
+      }),
+      under(AuthedRoute, { path: "/", component: Home }),
+      real(SignRoute, {
+        take: ["validateSearch", "beforeLoad", "component"],
+      }),
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
     context: { queryClient },
     defaultErrorComponent: ReportedErrorComponent,

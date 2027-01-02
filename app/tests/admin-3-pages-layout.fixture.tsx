@@ -20,12 +20,12 @@ import { appKeys } from "@/lib/apps/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { componentKeys } from "@/lib/components/queries";
 import { credentialKeys } from "@/lib/credentials/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import {
   type EnterpriseOverview,
   enterpriseKeys,
 } from "@/lib/enterprise/queries";
 import { identityProviderKeys } from "@/lib/identity-providers/queries";
-import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -41,7 +41,9 @@ import { Route as PermissionsRoute } from "@/routes/_authed/admin/permissions";
 import { Route as ConnectorsRoute } from "@/routes/_authed/admin/plugins/index";
 import { Route as ProactiveRoute } from "@/routes/_authed/admin/proactive";
 import { Route as ProvidersRoute } from "@/routes/_authed/admin/providers";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { Route as TeamsRoute } from "@/routes/_authed/admin/teams";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * Admin settings' remaining pages in the new design, for admin-3-pages-layout.test.tsx to load in a
@@ -251,9 +253,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return Response.json({ detail: "Not found." }, { status: 404 });
 }) as typeof fetch;
 
-const drawn = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 /** Admin's mark around Settings' frame, as routes/_authed/admin/route.tsx draws it. */
 function AdminFrame() {
   return (
@@ -264,38 +263,32 @@ function AdminFrame() {
 }
 
 const rootRoute = createRootRoute({ component: Outlet });
-const frame = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin",
-  component: AdminFrame,
-});
-const page = (path: string, component: () => ReactNode) =>
-  createRoute({ getParentRoute: () => frame, path, component });
+const stand = (path: string, component: () => ReactNode) =>
+  under(AdminRoute, { path, component });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    frame.addChildren([
-      page("/admin", () => null),
-      page("/admin/plugins", drawn(ConnectorsRoute)),
-      page("/admin/plugins/requests/r1", () => (
-        <AccessRequestPage requestId="r1" />
-      )),
-      page("/admin/plugins/gmail/turn-off", () => (
-        <TurnAppOffPage appId="gmail" />
-      )),
-      page("/admin/approvals", drawn(ApprovalsRoute)),
-      page("/admin/permissions", drawn(PermissionsRoute)),
-      page("/admin/components", drawn(ComponentsRoute)),
-      page("/admin/people", drawn(PeopleRoute)),
-      page("/admin/teams", drawn(TeamsRoute)),
-      page("/admin/credentials", drawn(VaultRoute)),
-      page("/admin/providers", drawn(ProvidersRoute)),
-      page("/admin/proactive", drawn(ProactiveRoute)),
-      page("/admin/audit", drawn(AuditRoute)),
-      page("/admin/identity-providers", drawn(IdentityRoute)),
-      page("/admin/management", drawn(ManagementRoute)),
-      page("/settings", () => null),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, { component: AdminFrame }),
+    stand("/", () => null),
+    real(ConnectorsRoute),
+    stand("/plugins/requests/r1", () => <AccessRequestPage requestId="r1" />),
+    stand("/plugins/gmail/turn-off", () => <TurnAppOffPage appId="gmail" />),
+    real(ApprovalsRoute),
+    real(PermissionsRoute),
+    real(ComponentsRoute),
+    real(PeopleRoute),
+    real(TeamsRoute),
+    real(VaultRoute),
+    real(ProvidersRoute),
+    real(ProactiveRoute),
+    real(AuditRoute),
+    real(IdentityRoute),
+    real(ManagementRoute),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/settings",
+      component: () => null,
+    }),
   ]),
 });
 

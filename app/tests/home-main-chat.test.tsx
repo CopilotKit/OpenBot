@@ -66,6 +66,7 @@ import {
   problem,
 } from "./conversations-api";
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
+import { real, routeTreeWith } from "./real-route-ids";
 import { signedInForEachTest } from "./signed-in";
 
 /**
@@ -348,13 +349,8 @@ function renderHome(queryClient: QueryClient, entry = "/") {
       </OrganizationBoundary>
     ),
   });
-  const routeTree = rootRoute.addChildren([
-    createRoute({
-      getParentRoute: () => rootRoute,
-      path: "/",
-      validateSearch: HomeRoute.options.validateSearch,
-      component: HomeRoute.options.component,
-    }),
+  const routeTree = routeTreeWith(rootRoute, [
+    real(HomeRoute, { take: ["validateSearch", "component"] }),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/channel/$channelId",
@@ -908,18 +904,13 @@ function renderNewSubthread(client: QueryClient) {
     ),
   });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
+    routeTree: routeTreeWith(rootRoute, [
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/",
         component: () => <NewSubthread botId="writer" />,
       }),
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/new-subthread",
-        validateSearch: NewSubthreadRoute.options.validateSearch,
-        component: NewSubthreadRoute.options.component,
-      }),
+      real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/channel/$channelId",

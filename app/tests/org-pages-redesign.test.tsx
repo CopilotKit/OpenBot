@@ -45,8 +45,10 @@ import { organizationKeys } from "@/lib/organizations/queries";
 import { planKeys } from "@/lib/plan/queries";
 import { PRICING_URL } from "@/lib/plan/words";
 import { queryClient } from "@/query-client";
+import { Route as SettingsIndex } from "@/routes/_authed/settings/index";
 import { Route as Usage } from "@/routes/_authed/settings/usage";
 import { Route as Tokens } from "@/routes/_authed/settings/usage_.tokens";
+import { real, routeTreeWith } from "./real-route-ids";
 import { THREE_SEATS } from "./seat-price-list";
 import { settleReactWork } from "./settle-react-work";
 
@@ -686,23 +688,14 @@ test("Usage: where the server refuses everybody's runs, the page draws the perso
 /** Usage and its Tokens, drawn by their own route files (beforeLoad and component), at `at`. */
 function usageRoutes(at: string) {
   const root = createRootRoute();
-  const from = (path: string, options: object) => {
-    const {
-      id: _id,
-      path: _path,
-      ...own
-    } = options as { id?: string; path?: string };
-    return createRoute({
-      ...own,
-      getParentRoute: () => root,
-      path,
-    } as never);
-  };
   const router = createRouter({
-    routeTree: root.addChildren([
-      from("/settings", { component: () => <p>Settings page</p> }),
-      from("/settings/usage", Usage.options),
-      from("/settings/usage/tokens", Tokens.options),
+    routeTree: routeTreeWith(root, [
+      real(SettingsIndex, {
+        take: [],
+        component: () => <p>Settings page</p>,
+      }),
+      real(Usage, { take: "all" }),
+      real(Tokens, { take: "all" }),
     ]),
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [at] }),

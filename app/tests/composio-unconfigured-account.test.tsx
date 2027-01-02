@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -19,6 +18,7 @@ import {
 import { cleanup, render } from "@testing-library/react";
 import { serversListedFor } from "@/lib/plugins/listed";
 import { type PluginConnections, pluginKeys } from "@/lib/plugins/queries";
+import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connections.$key";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
@@ -34,6 +34,7 @@ import {
   membersResponse,
   organizationMember,
 } from "./organizations-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -44,8 +45,7 @@ import { settleReactWork } from "./settle-react-work";
  * an instruction for whoever runs the deployment, shown to somebody who cannot act on it. The list
  * now leaves it off, and the page says plainly that it is not available yet.
  *
- * The harness is `plugin-read-failure.test.tsx`'s: the exported `Route` singleton is captured and
- * restored around its `.update()`.
+ * The page is the real route's, mounted under its real id through real-route-ids.ts.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -113,22 +113,6 @@ test("lists apps from the directory as before once it is set up", () => {
   ).toEqual(["composio-gmail", "google-drive"]);
 });
 
-type Updatable = { update: (options: unknown) => unknown };
-
-const pristine = {
-  ...ConnectedAccountRoute,
-  options: { ...ConnectedAccountRoute.options },
-} as Record<string, unknown>;
-
-afterEach(() => {
-  for (const key of Object.keys(ConnectedAccountRoute)) {
-    if (!(key in pristine)) {
-      delete (ConnectedAccountRoute as unknown as Record<string, unknown>)[key];
-    }
-  }
-  Object.assign(ConnectedAccountRoute, pristine);
-});
-
 function renderAccount(composioConfigured: boolean) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -147,38 +131,10 @@ function renderAccount(composioConfigured: boolean) {
   client.setQueryData(pluginKeys.connections(), connections);
 
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const appRoute = createRoute({
-    id: "/_app",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const connectionsRoute = createRoute({
-    path: "/connections",
-    getParentRoute: () => appRoute,
-    component: Outlet,
-  });
-  const indexRoute = createRoute({
-    path: "/",
-    getParentRoute: () => connectionsRoute,
-    component: () => null,
-  });
-  const account = (ConnectedAccountRoute as unknown as Updatable).update({
-    id: "/$key",
-    path: "/$key",
-    getParentRoute: () => connectionsRoute,
-  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([
-          connectionsRoute.addChildren([indexRoute, account as never]),
-        ]),
-      ]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(ConnectedAccountRoute, { take: "all" }),
+      under(AppRoute, { path: "/connections/", component: () => null }),
     ]),
     history: createMemoryHistory({
       initialEntries: ["/connections/composio-gmail"],

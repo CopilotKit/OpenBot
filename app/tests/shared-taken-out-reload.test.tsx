@@ -14,7 +14,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -28,6 +27,7 @@ import { queryClient } from "@/query-client";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { ORGANIZATION_PATH, problem } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 const CHANNEL = "shared-taken-out-reload";
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
@@ -78,36 +78,13 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
-const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = GroupRoute.update({
-  id: "/group/$channelId",
-  path: "/group/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof GroupRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
+const routeTree = routeTreeWith(createRootRoute({ component: Outlet }), [
+  real(GroupRoute, { take: "all" }),
+]);
 
 function opened() {
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([appRoute.addChildren([conversationRoute])]),
-    ]),
+    routeTree,
     history: createMemoryHistory({ initialEntries: [`/group/${CHANNEL}`] }),
   });
   return render(

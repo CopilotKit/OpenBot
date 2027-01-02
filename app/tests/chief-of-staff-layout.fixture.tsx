@@ -42,6 +42,7 @@ import {
   conversationPage,
   TASKS_PATH,
 } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { answerScheduleLists, pathOf } from "./schedules-api";
 
 /**
@@ -1183,7 +1184,7 @@ function Notifications() {
   );
 }
 
-/** A screen of the app at its own address, drawn by the route file the app draws it with. */
+/** A stand-in screen at an address of the app. */
 const screen = (path: string, component: unknown) =>
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1192,25 +1193,20 @@ const screen = (path: string, component: unknown) =>
   });
 
 const rootRoute = createRootRoute({ component: Outlet });
+// The app's screens, drawn by the route files the app draws them with, under their own ids.
 const routes = [
   screen("/channel/$channelId", Column),
-  screen("/chief-of-staff/tasks", TasksRoute.options.component),
+  real(TasksRoute),
   // Chat, where a look already running is opened; for one with none, its own page offering Set up.
-  screen(
-    "/chief-of-staff",
-    view === "set-up"
-      ? ChatRoute.options.component
-      : () => <p data-slot="cos-chat">Chat</p>,
-  ),
-  screen("/chief-of-staff/made", MadeRoute.options.component),
-  screen("/chief-of-staff/settings", SettingsRoute.options.component),
-  screen("/chief-of-staff/settings/schedule", ScheduleRoute.options.component),
-  screen("/chief-of-staff/settings/activity", ActivityRoute.options.component),
-  screen("/chief-of-staff/settings/apps", AppsRoute.options.component),
-  screen(
-    "/chief-of-staff/settings/instructions",
-    InstructionsRoute.options.component,
-  ),
+  view === "set-up"
+    ? real(ChatRoute)
+    : real(ChatRoute, { component: () => <p data-slot="cos-chat">Chat</p> }),
+  real(MadeRoute),
+  real(SettingsRoute),
+  real(ScheduleRoute),
+  real(ActivityRoute),
+  real(AppsRoute),
+  real(InstructionsRoute),
   screen("/settings/notifications", Notifications),
   screen("/routines/check-ins/$checkInId", () => (
     <CheckInRoutePage checkInId={CHECK_IN.id} />
@@ -1261,7 +1257,7 @@ const START: Record<string, string> = {
   "new-routine-own": "/routines/new",
 };
 const router = createRouter({
-  routeTree: rootRoute.addChildren(routes),
+  routeTree: routeTreeWith(rootRoute, routes),
   history: createMemoryHistory({
     initialEntries: [START[view] ?? "/chief-of-staff/tasks"],
   }),

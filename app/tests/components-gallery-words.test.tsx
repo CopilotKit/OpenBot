@@ -12,7 +12,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -30,6 +29,7 @@ import * as gallery from "@/lib/copilot/gallery-registry";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as DetailRoute } from "@/routes/_authed/settings/components-gallery/$name";
 import { Route as IndexRoute } from "@/routes/_authed/settings/components-gallery/index";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -115,38 +115,18 @@ function draw(
   });
   client.setQueryData(componentKeys.list(), records);
 
-  // The two real routes, under the path they have in the app.
+  // The two real routes, under the ids and paths they have in the app; the page reads its name
+  // through its own route.
   const rootRoute = createRootRoute({ component: Outlet });
-  const galleryRoute = createRoute({
-    path: "/settings/components-gallery",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const index = createRoute({
-    path: "/",
-    getParentRoute: () => galleryRoute,
-    component: IndexRoute.options.component,
-  });
-  const detail = createRoute({
-    path: "/$name",
-    getParentRoute: () => galleryRoute,
-    component: DetailRoute.options.component,
-  });
-  // The page reads its name through its own route, which here is mounted as `detail`.
-  const useParams = spyOn(DetailRoute, "useParams").mockImplementation((() =>
-    detail.useParams()) as never);
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      galleryRoute.addChildren([index, detail]),
-    ]),
+    routeTree: routeTreeWith(rootRoute, [real(IndexRoute), real(DetailRoute)]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
-  const view = render(
+  return render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  return { view, restore: () => useParams.mockRestore() };
 }
 
 const PERSONAL_INTRO =
@@ -155,60 +135,41 @@ const TEAM_INTRO =
   "Browse components that Bots can display in conversations. An admin controls which components each Bot can use.";
 
 test("the personal gallery says what each component shows, not what the model is told", async () => {
-  const { view, restore } = draw("personal", "/settings/components-gallery");
-  try {
-    expect(await view.findByText(PERSONAL_INTRO)).toBeTruthy();
-    for (const spec of ALL) {
-      const card = view.getByTestId(`gallery-${spec.name}`);
-      expect(card.textContent).toContain(spec.summary);
-      expect(card.textContent).not.toContain(spec.description);
-    }
-    const text = view.container.textContent ?? "";
-    expect(text).toContain(
-      "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
-    );
-    expect(text).not.toContain("deployment");
-    expect(text).not.toMatch(/\badmin/i);
-  } finally {
-    restore();
+  const view = draw("personal", "/settings/components-gallery");
+  expect(await view.findByText(PERSONAL_INTRO)).toBeTruthy();
+  for (const spec of ALL) {
+    const card = view.getByTestId(`gallery-${spec.name}`);
+    expect(card.textContent).toContain(spec.summary);
+    expect(card.textContent).not.toContain(spec.description);
   }
+  const text = view.container.textContent ?? "";
+  expect(text).toContain(
+    "Shows what your Bots have been doing and what was refused, read from OpenBot's own records.",
+  );
+  expect(text).not.toContain("deployment");
+  expect(text).not.toMatch(/\badmin/i);
 });
 
 test("the team gallery keeps its admin and shows the same summaries", async () => {
-  const { view, restore } = draw("team", "/settings/components-gallery");
-  try {
-    expect(await view.findByText(TEAM_INTRO)).toBeTruthy();
-    for (const spec of ALL) {
-      const card = view.getByTestId(`gallery-${spec.name}`);
-      expect(card.textContent).toContain(spec.summary);
-      expect(card.textContent).not.toContain(spec.description);
-    }
-    expect(view.container.textContent).not.toContain("deployment");
-  } finally {
-    restore();
+  const view = draw("team", "/settings/components-gallery");
+  expect(await view.findByText(TEAM_INTRO)).toBeTruthy();
+  for (const spec of ALL) {
+    const card = view.getByTestId(`gallery-${spec.name}`);
+    expect(card.textContent).toContain(spec.summary);
+    expect(card.textContent).not.toContain(spec.description);
   }
+  expect(view.container.textContent).not.toContain("deployment");
 });
 
 test("an empty personal gallery does not wait on an admin", async () => {
-  const { view, restore } = draw(
-    "personal",
-    "/settings/components-gallery",
-    [],
-  );
-  try {
-    expect(await view.findByText("No components yet")).toBeTruthy();
-    expect(view.container.textContent).not.toMatch(/\badmin/i);
-  } finally {
-    restore();
-  }
+  const view = draw("personal", "/settings/components-gallery", []);
+  expect(await view.findByText("No components yet")).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/\badmin/i);
 });
 
 test("one component's page says what it shows, in either edition", async () => {
   for (const edition of ["personal", "team"] as const) {
-    const { view, restore } = draw(
-      edition,
-      "/settings/components-gallery/showActivityReport",
-    );
+    const view = draw(edition, "/settings/components-gallery/showActivityReport");
     try {
       expect(
         await view.findByText(
@@ -219,7 +180,6 @@ test("one component's page says what it shows, in either edition", async () => {
       expect(text).not.toContain("deployment");
       expect(text).not.toContain("you will not see them");
     } finally {
-      restore();
       cleanup();
     }
   }

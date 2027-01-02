@@ -2,12 +2,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PageShell } from "@/components/layout/page-shell";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
@@ -21,8 +20,10 @@ import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as RoutinesRoute } from "@/routes/_authed/_app/routines";
+import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 import { Route as TeamsRoute } from "@/routes/_authed/settings/teams";
 import { Route as TermsRoute } from "@/routes/_authed/terms";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app as organization-moving.test.tsx, organization-removed.test.tsx,
@@ -48,91 +49,59 @@ const rootRoute = createRootRoute({
   ),
 });
 
-// The signed-in gate, as routes/_authed.tsx has it.
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  beforeLoad: (args) => AuthedRoute.options.beforeLoad?.(args as never),
-  errorComponent: AuthedRoute.options.errorComponent,
-  component: Outlet,
-});
-
-// Where the gate sends somebody with terms to agree to, as routes/_authed/terms.tsx has it.
-const termsRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/terms",
-  validateSearch: TermsRoute.options.validateSearch as (
-    search: Record<string, unknown>,
-  ) => { next?: string },
-  beforeLoad: (args) => TermsRoute.options.beforeLoad?.(args as never),
-  component: TermsRoute.options.component as () => ReactNode,
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-  component: AppRoute.options.component as () => ReactNode,
-});
-
-const homeRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/",
-  component: () => (
-    <PageShell title="Home">
-      <p>Start a conversation.</p>
-    </PageShell>
-  ),
-});
-
-const routinesRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/routines",
-  component: RoutinesRoute.options.component as () => ReactNode,
-});
-
-// Memory and Teams draw a failed read in the error's own words (organization-unavailable-pages.test.tsx).
-// Memory's page without its route's edition check: the test's deployment offers memory.
-const memoryRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/memory",
-  component: MemoryRoute.options.component as () => ReactNode,
-});
-
-const teamsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/settings/teams",
-  component: TeamsRoute.options.component as () => ReactNode,
-});
-
-// A press refused while Northwind is held (organization-held-actions.test.tsx): adding somebody to a
-// team on the team's real page, and creating a Bot from the card a Bot puts in a conversation.
-const teamRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/settings/teams/$teamId",
-  component: function Team() {
-    const { teamId } = teamRoute.useParams();
-    return <TeamDetailPage teamId={teamId} />;
-  },
-});
-
-// The card as a conversation draws it, with the run waiting on the person's answer.
-const proposedBotRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/propose-bot",
-  component: () => (
-    <PageShell title="Conversation">
-      <ProposedBotRender
-        args={{
-          name: "Renewal Desk",
-          title: "Accounts Receivable",
-          roleDescription:
-            "Follow up on renewals that are due this month. Say which ones are late.",
-        }}
-        respond={async () => {}}
-      />
-    </PageShell>
-  ),
-});
+/*
+ * Every route below keeps the app's own id and address (real-route-ids.ts). Settings' own frame is
+ * left out: Teams and a team's page sit under a bare `settings`, as the pages alone.
+ */
+const routes = [
+  // The signed-in gate, as routes/_authed.tsx has it.
+  real(AuthedRoute, {
+    take: ["beforeLoad", "errorComponent"],
+    component: Outlet,
+  }),
+  // Where the gate sends somebody with terms to agree to, as routes/_authed/terms.tsx has it.
+  real(TermsRoute, { take: ["validateSearch", "beforeLoad", "component"] }),
+  real(AppRoute),
+  under(AppRoute, {
+    path: "/",
+    component: () => (
+      <PageShell title="Home">
+        <p>Start a conversation.</p>
+      </PageShell>
+    ),
+  }),
+  real(RoutinesRoute),
+  // Memory and Teams draw a failed read in the error's own words (organization-unavailable-pages.test.tsx).
+  // Memory's page without its route's edition check: the test's deployment offers memory.
+  real(MemoryRoute),
+  real(TeamsRoute),
+  // A press refused while Northwind is held (organization-held-actions.test.tsx): adding somebody to
+  // a team on the team's real page, and creating a Bot from the card a Bot puts in a conversation.
+  under(SettingsRoute, {
+    path: "/teams/$teamId",
+    component: function Team() {
+      const { teamId } = useParams({ strict: false }) as { teamId: string };
+      return <TeamDetailPage teamId={teamId} />;
+    },
+  }),
+  // The card as a conversation draws it, with the run waiting on the person's answer.
+  under(AppRoute, {
+    path: "/propose-bot",
+    component: () => (
+      <PageShell title="Conversation">
+        <ProposedBotRender
+          args={{
+            name: "Renewal Desk",
+            title: "Accounts Receivable",
+            roleDescription:
+              "Follow up on renewals that are due this month. Say which ones are late.",
+          }}
+          respond={async () => {}}
+        />
+      </PageShell>
+    ),
+  }),
+];
 
 const router = createRouter({
   history: createBrowserHistory(),
@@ -140,19 +109,7 @@ const router = createRouter({
   context: { queryClient },
   // The app's own error boundary, as router.tsx gives every route.
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      termsRoute,
-      appRoute.addChildren([
-        homeRoute,
-        routinesRoute,
-        memoryRoute,
-        teamsRoute,
-        teamRoute,
-        proposedBotRoute,
-      ]),
-    ]),
-  ]),
+  routeTree: routeTreeWith(rootRoute, routes),
 });
 
 (window as unknown as { openbotRouter: unknown }).openbotRouter = router;

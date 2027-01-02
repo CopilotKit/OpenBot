@@ -33,6 +33,7 @@ import {
 import { Route as NewSubthreadRoute } from "@/routes/_authed/_app/new-subthread";
 import { ME_PATH, meBody, PREFERENCES_PATH } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import {
   CONVERSATIONS_PATH,
@@ -265,7 +266,7 @@ function Conversation() {
 function renderAt(entry: string) {
   const root = createRootRoute({ component: RedesignFrame });
   const router = createRouter({
-    routeTree: root.addChildren([
+    routeTree: routeTreeWith(root, [
       createRoute({
         getParentRoute: () => root,
         path: "/",
@@ -276,12 +277,7 @@ function renderAt(entry: string) {
         path: "/channel/$channelId",
         component: Conversation,
       }),
-      createRoute({
-        getParentRoute: () => root,
-        path: "/new-subthread",
-        validateSearch: NewSubthreadRoute.options.validateSearch,
-        component: NewSubthreadRoute.options.component,
-      }),
+      real(NewSubthreadRoute, { take: ["validateSearch", "component"] }),
       createRoute({
         getParentRoute: () => root,
         path: "$",

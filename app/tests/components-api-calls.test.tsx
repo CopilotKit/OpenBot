@@ -16,7 +16,6 @@ import {
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -41,6 +40,7 @@ import {
   componentBody,
   componentPath,
 } from "./components-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -140,13 +140,8 @@ test("the components gallery shows every page of the list", async () => {
     edition: "team",
   });
   const rootRoute = createRootRoute({ component: Outlet });
-  const index = createRoute({
-    path: "/settings/components-gallery",
-    getParentRoute: () => rootRoute,
-    component: IndexRoute.options.component,
-  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([index]),
+    routeTree: routeTreeWith(rootRoute, [real(IndexRoute)]),
     history: createMemoryHistory({
       initialEntries: ["/settings/components-gallery"],
     }),
