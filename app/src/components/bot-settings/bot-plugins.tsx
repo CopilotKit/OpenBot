@@ -3,8 +3,8 @@ import { Link, type LinkOptions } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import {
   BotAppSwitch,
-  type YourConnectorRow,
   useYourConnectorSwitches,
+  type YourConnectorRow,
   yourConnectorRows,
   yoursSaid,
 } from "@/components/bot-profile/access";
@@ -15,8 +15,7 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import { RowArrow, RowArrowLink } from "@/components/layout/row-arrow";
-import { AppAccessAction } from "@/components/plugins/app-access-action";
-import { ConnectorTile } from "@/components/plugins/connector-tile";
+import { useSidePanel } from "@/components/redesign-shell/side-panel/side-panel";
 import {
   Item,
   ItemActions,
@@ -41,13 +40,16 @@ import {
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { openBotConnector, PluginsMark } from "./bot-connector-page";
 import { useFollow } from "./rows";
 
 /*
  * A BOT'S PLUGINS PAGE IN THE SIDE PANEL, as the design draws it: the connectors this Bot uses, under
  * its name, each with the account it uses; then "Add connector", every connector the organization
  * has, on or off, that this Bot doesn't use yet, each with its next step (Allow access, Connect
- * account, Request access) and the button that takes it.
+ * account, Request access) and a chevron. Each row opens the connector's page for the Bot
+ * (bot-connector-page.tsx), where the button that takes the step is: a row with a chevron opens
+ * something, so a press on it never gives, connects or asks at once.
  *
  * WHERE THE SECOND LIST COMES FROM. A Bot's apps (listBotApps) are only the apps it was given, so a
  * list drawn from them alone had nothing to add: the section never showed. The organization's
@@ -55,7 +57,7 @@ import { useFollow } from "./rows";
  * on), and each one is read as it stands for this person on this Bot (getBotApp, the read a card in a
  * conversation makes), so the step and its button are the server's verdict, never worked out here.
  *
- * THE BUTTON IS THE ONE EVERY OTHER PLACE DRAWS (`AppAccessAction`): the same give, sign-in, key form
+ * THE PAGE'S BUTTON IS THE ONE EVERY OTHER PLACE DRAWS (`AppAccessAction`): the same give, sign-in, key form
  * and request, with the same rules for owners, admins and members, as Claude's and ChatGPT's
  * connector lists offer Connect where a member may connect and Request where only an admin may turn
  * a connector on (support.claude.com/en/articles/11176164, help.openai.com/en/articles/11509118,
@@ -65,7 +67,7 @@ import { useFollow } from "./rows";
 /**
  * What a connector this Bot doesn't use yet needs next, in the design's words. `connected` is whether
  * the person has their own account on it. Said from the server's state and reason, so it names the
- * step the button beside it takes.
+ * step the button on its page takes.
  */
 export function nextStep(
   app: AppAccess,
@@ -320,6 +322,7 @@ function AddConnector({
   const added = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
   const role = useQuery(currentUserQueryOptions()).data?.role;
+  const panel = useSidePanel();
   const keys =
     added.data && catalogue.data
       ? offeredKeys(held, added.data, catalogue.data).filter(
@@ -355,29 +358,58 @@ function AddConnector({
         {offered.map((app, index) => (
           <Fragment key={app.key}>
             {index > 0 ? <Separator /> : null}
-            <Item data-add-connector={app.key} data-app={app.key} size="sm">
-              <ItemMedia className={CENTRED}>
-                <ConnectorTile
-                  appId={app.key}
-                  logo={app.logo}
-                  look="glyph"
-                  name={app.displayName}
-                />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>{app.displayName}</ItemTitle>
-                <ItemDescription data-next-step="">
-                  {nextStep(app, { admin, connected: connected.has(app.key) })}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <AppAccessAction access={app} agentId={agentId} />
-              </ItemActions>
-            </Item>
+            <AddRow
+              app={app}
+              onOpen={() =>
+                openBotConnector(
+                  panel,
+                  { botId: agentId, chatId: panel.current?.chat ?? null },
+                  app.key,
+                  app.displayName,
+                )
+              }
+              step={nextStep(app, { admin, connected: connected.has(app.key) })}
+            />
           </Fragment>
         ))}
       </PageRows>
     </PageSection>
+  );
+}
+
+/**
+ * One connector this Bot doesn't use yet, as the design draws it: its mark, its name, its next step,
+ * and a chevron. The whole row is one press, named by the connector and its step ("Gmail, Allow
+ * access"), and it opens the connector's page for the Bot, where the button that takes the step is.
+ */
+function AddRow({
+  app,
+  step,
+  onOpen,
+}: {
+  app: AppAccess;
+  step: string;
+  onOpen: () => void;
+}) {
+  return (
+    <Item
+      aria-label={`${app.displayName}, ${step}`}
+      data-add-connector={app.key}
+      data-app={app.key}
+      render={<button onClick={onOpen} type="button" />}
+      size="sm"
+    >
+      <ItemMedia className={CENTRED}>
+        <PluginsMark appId={app.key} logo={app.logo} name={app.displayName} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{app.displayName}</ItemTitle>
+        <ItemDescription data-next-step="">{step}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
+      </ItemActions>
+    </Item>
   );
 }
 
@@ -412,10 +444,9 @@ function SwitchRow({
   return (
     <Item data-app={row.key} data-your-connector="" size="sm">
       <ItemMedia className={CENTRED}>
-        <ConnectorTile
+        <PluginsMark
           appId={row.key}
           logo={row.access?.logo ?? row.logo}
-          look="glyph"
           name={name}
         />
       </ItemMedia>
@@ -463,12 +494,7 @@ function ConnectorRow({
     >
       {/* One box for every mark, so each name starts in the same place; centred on the row. */}
       <ItemMedia className={CENTRED}>
-        <ConnectorTile
-          appId={app.key}
-          logo={app.logo}
-          look="glyph"
-          name={app.displayName}
-        />
+        <PluginsMark appId={app.key} logo={app.logo} name={app.displayName} />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{app.displayName}</ItemTitle>

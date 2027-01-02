@@ -616,8 +616,9 @@ changes anything.
 
 **A Bot's Plugins.** **Plugins** in Bot settings lists the connectors the Bot can use, under its
 name, each with the account it uses; press one to open that connector. Under **Add connector** is
-every other connector your organization has, on or off, each with the step that gives it to this Bot
-and the button that takes it:
+every other connector your organization has, on or off, each with the step that gives it to this Bot.
+Press one to open that connector's page for the Bot, which says what's needed and has the button that
+takes the step:
 
 - **Allow access**: you may give it, and your account is connected. Press **Allow** and the
   connector moves up under the Bot's name.
@@ -627,13 +628,13 @@ and the button that takes it:
   organization allows only approved connectors. **Request access** asks your admins, with a note if
   you like, and the row says **Requested** until they decide. **Withdraw** takes the request back.
 
-Where nobody can connect a connector on this OpenBot, the row says why and offers nothing to press.
+Where nobody can connect a connector on this OpenBot, its page says why and offers nothing to press.
 **All connectors** opens every connector.
 
 On your own Bot, each of your connectors it uses has a switch, **Let {Bot} use {connector}**, and
 the arrow beside it opens that connector. Turn the switch off and the Bot stops using your account
 there; the row stays where it is until you leave, so you can turn it straight back on. Next time,
-the connector is under **Add connector** with **Allow access**. A connector an admin gave the Bot is
+the connector is under **Add connector** with **Allow access**; press it, then **Allow**. A connector an admin gave the Bot is
 switched on and locked: only an admin can take it away. In the personal edition there are no
 switches, since every Bot uses every connector you connect. The connector's **Bot access** page
 makes the same choice from the connector's side.
