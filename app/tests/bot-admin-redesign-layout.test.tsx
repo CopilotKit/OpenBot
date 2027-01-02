@@ -262,7 +262,7 @@ async function strips(page: Page) {
 
 describe.skipIf(!asked)("Bot admin in the new design", () => {
   test("the current tab stays visible when its neighbors grow on a phone", async () => {
-    await eachBrowser(async (_engine, browser) => {
+    await eachBrowser(async (engine, browser) => {
       const page = await open(browser, "connectors", "admin", "light", PHONE);
       try {
         // A font swap or the reader's increased text spacing can widen the tabs without
@@ -278,6 +278,12 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
             (await strips(page)).find((strip) => strip.name === "Bot pages")
               ?.picked,
         ).toBe(true);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `bot-admin-spacing-${engine}.png`),
+          });
+        }
       } finally {
         await page.close();
       }
