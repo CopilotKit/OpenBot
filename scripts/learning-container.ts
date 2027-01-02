@@ -182,7 +182,7 @@ export async function createWithRuntimeKey(input: {
 /** `present`: it was already there. `created`: made here. `skipped`: nothing here could make it. */
 export type EnsureContainerResult = "present" | "created" | "skipped";
 
-/** An Intelligence API origin: HTTPS, or HTTP on a loopback address, and nothing after the host. */
+/** A Platform API origin: HTTPS, or HTTP on a loopback address, and nothing after the host. */
 export function intelligenceApiOrigin(value: string): string {
   let url: URL;
   try {
