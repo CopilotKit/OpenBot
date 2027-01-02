@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { getGetChiefOfStaffResponseMock } from "@/lib/api/generated/chief-of-staff/chief-of-staff.msw";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -85,6 +87,9 @@ async function shadeServer(request: Request): Promise<Response | undefined> {
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [lead()], nextCursor: null });
   if (path === `${ORGANIZATION}/bots/${BOT_ID}`) return json({ bot: lead() });
+  // A person with no Chief of Staff, as the real server answers: the chat's head waits for it.
+  if (path === `${ORGANIZATION}/people/me/chief-of-staff`)
+    return json({ ...getGetChiefOfStaffResponseMock(), chiefOfStaff: null });
   return undefined;
 }
 
@@ -213,12 +218,15 @@ describe.skipIf(!asked)("a side panel over the chat shades it", () => {
           });
           if (width === SWITCH)
             await shoot(page, shots, `shade-over-${width}-${scheme}-${engine}`);
-          const panelBox = await panel(page).boundingBox();
+          // The sheet slides in: press the shade beside where it has come to rest.
+          const panelBox = await steadyBox(panel(page));
           if (!panelBox) throw new Error("no panel");
           await page.mouse.click(panelBox.x - 120, 450);
           await panel(page).waitFor({ state: "detached" });
           await expectSettled(() => focused(page)).toBe("Bot settings");
-          expect((await chatAsSeen(page)).shade).toBe(false);
+          await expectSettled(async () => (await chatAsSeen(page)).shade).toBe(
+            false,
+          );
         });
 
       for (const width of [SWITCH + 1, SWITCH + 2])
@@ -245,7 +253,7 @@ describe.skipIf(!asked)("a side panel over the chat shades it", () => {
                 ?.startsWith("Message"),
             ),
           ).toBe(true);
-          expect(await panel(page).isVisible()).toBe(true);
+          await expectSettled(() => panel(page).isVisible()).toBe(true);
         });
     }
 
