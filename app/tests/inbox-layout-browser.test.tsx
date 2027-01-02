@@ -1202,17 +1202,21 @@ describe.skipIf(!asked)("the Inbox", () => {
           const work = page.locator(`${REGION} [data-finding-work="failed"]`);
           const alert = work.locator('[data-slot="finding-turn-failed"]');
           await alert.waitFor();
-          expect(await alert.getByText("Couldn't finish").count()).toBe(1);
-          expect(await alert.textContent()).toContain(
+          await expectSettled(() =>
+            alert.getByText("Couldn't finish").count(),
+          ).toBe(1);
+          await expectSettled(() => alert.textContent()).toContain(
             "Your AI provider refused the request: prompt is too long.",
           );
-          expect(await page.getByText("This is done.").count()).toBe(0);
-          // Try again is Work on it here: offered once.
-          expect(
-            await page.getByRole("button", { name: "Work on it" }).count(),
+          await expectSettled(() =>
+            page.getByText("This is done.").count(),
           ).toBe(0);
-          expect(
-            await work
+          // Try again is Work on it here: offered once.
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Work on it" }).count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            work
               .getByRole("link", { name: "Open conversation" })
               .getAttribute("href"),
           ).toBe("/channel/conv_fix_link");
