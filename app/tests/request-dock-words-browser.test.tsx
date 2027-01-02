@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe } from "bun:test";
 import type { Browser, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd } from "../../tests/support/wait-until";
@@ -287,12 +287,14 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
           items: ITEMS,
           bold: BOLD,
         });
-        expect(
-          await dock(page).getByRole("listitem").allTextContents(),
-        ).toHaveLength(2);
+        await expectSettled(() =>
+          dock(page).getByRole("listitem").allTextContents(),
+        ).toEqual(ITEMS);
         // Nothing of the markdown shows as its marks.
-        expect(await dock(page).textContent()).not.toContain("**");
-        expect(await dock(page).textContent()).not.toContain("- Invoices");
+        await expectSettled(async () => {
+          const said = (await dock(page).textContent()) ?? "";
+          return said.includes("**") || said.includes("- Invoices");
+        }).toBe(false);
       });
     }
 
@@ -326,9 +328,12 @@ describe.skipIf(!asked)("a Bot's words in the dock", () => {
       const said = dock(page).locator(".rd-said");
       await expectSettled(() => said.locator("br").count()).toBe(1);
       // The same sanitising as the chat: a tag the Bot wrote is never an element.
-      expect(await said.locator("script").count()).toBe(0);
-      expect(await said.locator("[onclick]").count()).toBe(0);
-      expect(await page.evaluate(() => "raw" in window)).toBe(false);
+      await expectSettled(() => said.locator("script, [onclick]").count()).toBe(
+        0,
+      );
+      await expectSettled(() => page.evaluate(() => "raw" in window)).toBe(
+        false,
+      );
     });
   }
 });
