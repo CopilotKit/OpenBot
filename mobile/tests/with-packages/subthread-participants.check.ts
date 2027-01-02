@@ -430,7 +430,9 @@ test("Subthread options has Participants after Back, and it opens the subthread'
 test("where the person drives, a Bot's row and Mention a Bot each tag a Bot in the box, and Send adds the new one here", async () => {
   open();
   await waitUntil(
-    async () => buttons.has("Ledger") && box?.on === true,
+    // Mention a Bot waits for the person's own order of their Bots, as the box's @ does.
+    async () =>
+      buttons.has("Ledger") && buttons.has("Mention a Bot") && box?.on === true,
     () => `the sheet: ${[...buttons.keys()]}`,
   );
   // Each Bot in it the person can use, to mention there. One they can't use is never offered.
