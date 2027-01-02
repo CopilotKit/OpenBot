@@ -2,10 +2,8 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  type AnyRoute,
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -26,14 +24,21 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as AdminIndexRoute } from "@/routes/_authed/admin/index";
-import { LicensePage } from "@/routes/_authed/admin/license";
-import { ManagementPage } from "@/routes/_authed/admin/management";
+import {
+  LicensePage,
+  Route as LicenseRoute,
+} from "@/routes/_authed/admin/license";
+import {
+  ManagementPage,
+  Route as ManagementRoute,
+} from "@/routes/_authed/admin/management";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import {
   BILLING_CALLS,
   LICENCE_CALLS,
   type LicenceCall,
 } from "./licence.calls";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The license bar over a conversation in the app's frame, the license tools' cards in that
@@ -77,28 +82,23 @@ function turn(call: LicenceCall): Message[] {
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: Outlet,
 });
-const gate = AuthedRoute.options as unknown as Record<string, unknown>;
-const authedRoute = createRoute({
-  id: "_authed",
-  getParentRoute: () => rootRoute,
+/*
+ * The app's sign-in gate and Admin's pages are the app's own routes, under their real ids
+ * (real-route-ids.ts); the conversations are this file's own, inside the gate.
+ */
+const authedRoute = real(AuthedRoute, {
+  take: ["beforeLoad", "pendingComponent", "pendingMs", "pendingMinMs"],
   component: () => (
     <BillingLayer>
       <CardNeededDialog />
       <Outlet />
     </BillingLayer>
   ),
-  ...{
-    beforeLoad: gate.beforeLoad,
-    pendingComponent: gate.pendingComponent,
-    pendingMs: gate.pendingMs,
-    pendingMinMs: gate.pendingMinMs,
-  },
-} as never) as unknown as AnyRoute;
+});
 
 /** A conversation in the app's frame, with the bar over it. */
 const conversation = (path: string, calls: LicenceCall[]) =>
-  createRoute({
-    getParentRoute: () => authedRoute,
+  under(AuthedRoute, {
     path,
     component: () => (
       <SidebarShell className="h-svh overflow-hidden">
@@ -118,42 +118,18 @@ const conversation = (path: string, calls: LicenceCall[]) =>
     ),
   });
 
-const adminRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  path: "/admin",
-  component: AdminRoute.options.component,
-});
-
 const router = createRouter({
   context: { queryClient },
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      conversation("/", LICENCE_CALLS),
-      conversation("/billing", BILLING_CALLS),
-      adminRoute.addChildren([
-        createRoute({
-          getParentRoute: () => adminRoute,
-          path: "/",
-          component: AdminIndexRoute.options.component,
-        }),
-        createRoute({
-          getParentRoute: () => adminRoute,
-          path: "/license",
-          component: LicensePage,
-        }),
-        createRoute({
-          getParentRoute: () => adminRoute,
-          path: "/management",
-          component: ManagementPage,
-        }),
-        createRoute({
-          getParentRoute: () => adminRoute,
-          path: "/audit",
-          component: AdminAuditRoute.options.component,
-        }),
-      ]),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    authedRoute,
+    conversation("/", LICENCE_CALLS),
+    conversation("/billing", BILLING_CALLS),
+    real(AdminRoute),
+    real(AdminIndexRoute),
+    real(LicenseRoute, { component: LicensePage }),
+    real(ManagementRoute, { component: ManagementPage }),
+    real(AdminAuditRoute),
   ]),
 });
 

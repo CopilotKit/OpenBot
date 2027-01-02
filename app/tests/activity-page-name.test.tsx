@@ -8,7 +8,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { withoutOpenBotWorking } from "@/components/manage/audit-page";
 import { settingsSidebarItems } from "@/components/settings/settings-sidebar";
 import { agentKeys } from "@/lib/agents/queries";
@@ -16,6 +15,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { managePaths } from "@/lib/manage-paths";
 import { Route as AdminAuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as ActivityRoute } from "@/routes/_authed/settings/_personal/activity";
+import { real, routeTreeWith } from "./real-route-ids";
 import { seedAuditPage } from "./seed-audit-page";
 import { settleReactWork } from "./settle-react-work";
 
@@ -32,7 +32,10 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-async function renderAs(edition: "team" | "personal", Page: ComponentType) {
+async function renderAs(
+  edition: "team" | "personal",
+  page: typeof ActivityRoute | typeof AdminAuditRoute,
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -52,9 +55,10 @@ async function renderAs(edition: "team" | "personal", Page: ComponentType) {
   );
   queryClient.setQueryData(agentKeys.list(false), []);
   queryClient.setQueryData(agentKeys.list(true), []);
+  const routeTree = routeTreeWith(createRootRoute(), [real(page)]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [page.fullPath] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -70,10 +74,7 @@ test("the personal edition's page is titled as its Settings entry, and says noth
     (item) => (item.linkOptions as { to?: string }).to === "/settings/activity",
   );
   expect(entry?.title).toBe("Activity");
-  const view = await renderAs(
-    "personal",
-    ActivityRoute.options.component as ComponentType,
-  );
+  const view = await renderAs("personal", ActivityRoute);
   const heading = view.getByRole("heading", { level: 1 });
   expect(heading.textContent).toBe(entry?.title ?? "no Settings entry");
   const header = heading.closest("header") as HTMLElement;
@@ -82,10 +83,7 @@ test("the personal edition's page is titled as its Settings entry, and says noth
 });
 
 test("Admin calls the trail Activity too, the name it has everywhere", async () => {
-  const view = await renderAs(
-    "team",
-    AdminAuditRoute.options.component as ComponentType,
-  );
+  const view = await renderAs("team", AdminAuditRoute);
   expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Activity");
 });
 

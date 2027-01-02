@@ -18,6 +18,7 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The home screen reads `agentListQueryOptions()` and drew its empty state on a FAILED query, not
@@ -129,12 +130,10 @@ async function waitForFailedRefetch(queryClient: QueryClient) {
  */
 const HOME_FIND_TIMEOUT = { timeout: 5000 };
 
-/** `/`'s component makes no `Route.useSearch()` / `Route.useNavigate()` call of its own, so mounting
- *  it directly as a memory router's root is enough — no ancestor chain to reconstruct. */
+/** `/` at its real id, under the app's pathless layouts (tests/real-route-ids.ts). */
 function renderHome(queryClient: QueryClient) {
-  const rootRoute = createRootRoute({ component: HomeRoute.options.component });
   const router = createRouter({
-    routeTree: rootRoute,
+    routeTree: routeTreeWith(createRootRoute(), [real(HomeRoute)]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   return render(

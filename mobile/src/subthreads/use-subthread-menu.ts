@@ -11,6 +11,7 @@ import { authClient } from "../auth";
 import { queries } from "../queries";
 import { redesignOffer } from "../redesign";
 import { deleteKindOf } from "../shared-copy/conversation-actions";
+import { shownTitle } from "../shared-copy/conversation-title";
 import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import {
@@ -83,8 +84,8 @@ export function useSubthreadMenu({
     // Shared, or with several Bots: the group's rows, as the web app's group options draw them.
     group: conversation.shared === true || conversation.botIds.length > 1,
   };
-  const title =
-    held?.summary?.trim() || conversation.name.trim() || "New subthread";
+  // What the row calls it (`listRow`), never its Bots' names: a Leave asked about losing the Bot.
+  const title = shownTitle({ ...conversation, ...held, main: false }, "");
   const change = (work: Promise<unknown>, done: string, fallback: string) =>
     void work
       .then(() => {

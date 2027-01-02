@@ -24,6 +24,8 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as PeopleRoute } from "@/routes/_authed/admin/people";
 import { PermissionsPage } from "@/routes/_authed/admin/permissions";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { CALLS, type Call } from "./settings-tool-cards-admin.calls";
 
 /**
@@ -90,20 +92,8 @@ function AdminTeamDetail() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "admin-frame",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
 const admin = (path: string, page: () => ReactNode) =>
-  createRoute({ getParentRoute: () => adminRoute, path, component: page });
+  under(AdminRoute, { path, component: page });
 
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -122,12 +112,21 @@ const app = (path: string, page: () => ReactNode) =>
 
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      admin("/admin/people", PeopleRoute.options.component as () => ReactNode),
-      admin("/admin/permissions", PermissionsPage),
-      admin("/admin/teams/$teamId", AdminTeamDetail),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, {
+      take: [],
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(PeopleRoute),
+    admin("/permissions", PermissionsPage),
+    admin("/teams/$teamId", AdminTeamDetail),
     appRoute.addChildren([
       app("/conversation/$scene", Conversation),
       app("/settings/organization", OrganizationSettingsPage),

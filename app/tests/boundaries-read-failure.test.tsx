@@ -15,8 +15,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
-import type { ComponentType } from "react";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Boundaries is drawn from one read, the API's `getBoundaries`. When that read fails the page
@@ -46,13 +46,12 @@ afterEach(() => {
 });
 
 function drawBoundaries() {
-  const Boundaries = BoundariesRoute.options.component as ComponentType;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-    routeTree: createRootRoute({ component: () => <Boundaries /> }),
+    history: createMemoryHistory({ initialEntries: ["/admin/boundaries"] }),
+    routeTree: routeTreeWith(createRootRoute(), [real(BoundariesRoute)]),
   });
   return render(
     <QueryClientProvider client={queryClient}>

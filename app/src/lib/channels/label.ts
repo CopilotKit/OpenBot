@@ -1,4 +1,5 @@
 import {
+  type ConversationOthers,
   untitledLine as serverUntitledLine,
   shownTitle,
   UNTITLED_SUBTHREAD,
@@ -39,6 +40,7 @@ export function conversationLabel(channel: {
   summary?: string | null;
   opening?: string | null;
   lastMessage?: string | null;
+  others?: ConversationOthers | null;
 }): string {
   const title = conversationTitle(channel);
   return title ? `${channel.name}: ${openingOf(title, 60)}` : channel.name;
@@ -73,6 +75,7 @@ export function conversationTitle(channel: {
   id?: string;
   summary?: string | null;
   opening?: string | null;
+  others?: ConversationOthers | null;
 }): string {
   const title = sidebarTitle({ ...channel, main: false }, "");
   return title === UNTITLED_SUBTHREAD ? "" : title;
@@ -83,7 +86,8 @@ export function conversationTitle(channel: {
  * its row in the list (Home's, a Bot's, For review), the heading over it, the question before
  * leaving it. One rule, the phone's rows too (OpenBot Mobile's `listRow`): its name (`summary`,
  * which the server fills with the name given, the sweep's, else its task's or finding's title), else
- * the person's own first words while it is being named, else "New subthread". Never a message
+ * the person's own first words while it is being named, else, for a shared conversation, who else is
+ * in it ("Jordan Rivera and you", `othersTitle`), else "New subthread". Never a message
  * anybody else said, and never its Bots' names (`name`), which read as the Bot: a shared
  * conversation was headed "General Assistant, Courier" and its Leave asked about losing "General
  * Assistant".
@@ -96,6 +100,7 @@ export function subthreadTitle(channel: {
   id?: string;
   summary?: string | null;
   opening?: string | null;
+  others?: ConversationOthers | null;
 }): string {
   return sidebarTitle({ ...channel, main: false }, "");
 }
@@ -113,6 +118,7 @@ export function sidebarTitle(
     main?: boolean | null;
     summary?: string | null;
     opening?: string | null;
+    others?: ConversationOthers | null;
   },
   botName: string,
 ): string {

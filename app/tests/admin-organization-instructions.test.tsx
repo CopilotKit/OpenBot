@@ -11,7 +11,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -31,6 +30,8 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { queryClient } from "@/query-client";
 import { Route as InstructionsRoute } from "@/routes/_authed/admin/instructions";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -102,20 +103,11 @@ afterEach(() => {
 function openScreen() {
   serves(true);
   const root = createRootRoute({ component: Outlet });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => root,
-    component: () => null,
-  });
-  const screen = (
-    InstructionsRoute as unknown as { update: (options: unknown) => never }
-  ).update({
-    id: ORGANIZATION_INSTRUCTIONS_PATH,
-    path: ORGANIZATION_INSTRUCTIONS_PATH,
-    getParentRoute: () => root,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([admin, screen]),
+    routeTree: routeTreeWith(root, [
+      under(AdminRoute, { path: "/", component: () => null }),
+      real(InstructionsRoute, { take: "all" }),
+    ]),
     history: createMemoryHistory({
       initialEntries: [ORGANIZATION_INSTRUCTIONS_PATH],
     }),

@@ -2,7 +2,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -16,6 +15,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { Route as TermsRoute } from "@/routes/_authed/terms";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, the terms screen and onboarding, for service-terms.test.tsx to bundle and
@@ -34,45 +34,22 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => <Outlet />,
 });
 
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  // The app's own gate, as it runs in front of every signed-in page.
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  component: () => <Outlet />,
-});
-
-const mounted = <T,>(route: T, path: string) =>
-  (route as unknown as { update: (options: unknown) => T }).update({
-    id: path,
-    path,
-    getParentRoute: () => authedRoute,
-  });
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      mounted(TermsRoute, "/terms") as never,
-      mounted(OnboardingRoute, "/onboarding") as never,
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/settings",
-        component: () => <h1 data-app-settings="">Settings</h1>,
-      }),
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: () => <h1 data-app-home="">Home</h1>,
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's own gate, as it runs in front of every signed-in page.
+    real(AuthedRoute, { take: ["beforeLoad"], component: () => <Outlet /> }),
+    real(TermsRoute, { take: "all" }),
+    real(OnboardingRoute, { take: "all" }),
+    under(AuthedRoute, {
+      path: "/settings",
+      component: () => <h1 data-app-settings="">Settings</h1>,
+    }),
+    under(AuthedRoute, {
+      path: "/",
+      component: () => <h1 data-app-home="">Home</h1>,
+    }),
   ]),
 });
 

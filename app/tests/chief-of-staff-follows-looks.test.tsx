@@ -66,6 +66,7 @@ import {
   conversationPage,
   TASKS_PATH,
 } from "./conversations-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import {
   answerScheduleLists,
   ORGANIZATION_PATH,
@@ -320,21 +321,16 @@ function Shell() {
 
 async function drawn(at: string) {
   const root = createRootRoute({ component: Shell });
-  const route = (path: string, component: unknown) =>
-    createRoute({
-      getParentRoute: () => root,
-      path,
-      component: component as never,
-    });
   const router = createRouter({
-    routeTree: root.addChildren([
-      route("/chief-of-staff", () => <p>Chat tab</p>),
-      route("/chief-of-staff/tasks", TasksRoute.options.component),
-      route("/chief-of-staff/settings", SettingsRoute.options.component),
-      route(
-        "/chief-of-staff/settings/activity",
-        ActivityRoute.options.component,
-      ),
+    routeTree: routeTreeWith(root, [
+      createRoute({
+        getParentRoute: () => root,
+        path: "/chief-of-staff",
+        component: () => <p>Chat tab</p>,
+      }),
+      real(TasksRoute),
+      real(SettingsRoute),
+      real(ActivityRoute),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });

@@ -25,6 +25,7 @@ import { Route as Frequency } from "@/routes/_authed/settings/notifications_.che
 import { Route as Instructions } from "@/routes/_authed/settings/notifications_.checks_.instructions";
 import { PREFERENCES_PATH, preferencesResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { CHECK_INS_PATH, pathOf } from "./schedules-api";
 
 /**
@@ -400,22 +401,14 @@ const routes = [
       <ChecksAcrossBotsSlot today={<ChiefOfStaffSection />} />
     </PageShell>
   )),
-  screen("/settings/notifications/checks", Checks.options.component),
-  screen(
-    "/settings/notifications/checks/frequency",
-    Frequency.options.component,
-  ),
-  screen("/settings/notifications/checks/bots", Bots.options.component),
-  screen(
-    "/settings/notifications/checks/connections",
-    Connections.options.component,
-  ),
-  screen(
-    "/settings/notifications/checks/instructions",
-    Instructions.options.component,
-  ),
-  screen("/settings/notifications/checks/activity", Activity.options.component),
-  screen("/settings/notifications/brief", Brief.options.component),
+  // The route files' own pages, under their real ids.
+  real(Checks),
+  real(Frequency),
+  real(Bots),
+  real(Connections),
+  real(Instructions),
+  real(Activity),
+  real(Brief),
 ];
 
 const START: Record<string, string> = {
@@ -434,7 +427,7 @@ const START: Record<string, string> = {
 };
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren(routes),
+  routeTree: routeTreeWith(rootRoute, routes),
   history: createMemoryHistory({
     initialEntries: [START[view] ?? "/settings/notifications/checks"],
   }),

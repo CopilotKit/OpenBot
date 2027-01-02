@@ -1,23 +1,16 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
 import { Route as AdminPluginRoute } from "@/routes/_authed/admin/plugins/$key";
+import { Route as PluginsIndexRoute } from "@/routes/_authed/admin/plugins/index";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
 import { answerBotsList } from "./bots-api";
 import {
@@ -27,6 +20,7 @@ import {
   sharedConnectionPath,
   sharedConnectionResponse,
 } from "./connections-api";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * The admin app-detail page's brokered row, on each broker (spec D11).
@@ -45,29 +39,6 @@ afterAll(async () => {
 });
 
 const APP = "gmail";
-
-function captureRouteState(route: object): Record<string, unknown> {
-  return { ...route, options: { ...(route as { options: object }).options } };
-}
-function restoreRouteState(
-  route: object,
-  snapshot: Record<string, unknown>,
-): void {
-  for (const key of Object.keys(route)) {
-    if (!(key in snapshot)) {
-      delete (route as Record<string, unknown>)[key];
-    }
-  }
-  Object.assign(route, snapshot);
-}
-const pristine = captureRouteState(AdminPluginRoute);
-let snapshot: Record<string, unknown>;
-beforeEach(() => {
-  snapshot = captureRouteState(pristine);
-});
-afterEach(() => {
-  restoreRouteState(AdminPluginRoute, snapshot);
-});
 
 type Provider = "composio" | "arcade";
 
@@ -144,33 +115,11 @@ function install(setup: {
 
 function renderScreen() {
   const rootRoute = createRootRoute({ component: Outlet });
-  const authedRoute = createRoute({
-    id: "/_authed",
-    getParentRoute: () => rootRoute,
-    component: Outlet,
-  });
-  const adminRoute = createRoute({
-    path: "/admin",
-    getParentRoute: () => authedRoute,
-    component: Outlet,
-  });
-  const indexRoute = createRoute({
-    path: "/plugins/",
-    getParentRoute: () => adminRoute,
-    component: () => null,
-  });
-  const wired = (
-    AdminPluginRoute as unknown as {
-      update: (options: unknown) => typeof AdminPluginRoute;
-    }
-  ).update({
-    id: "/plugins/$key",
-    path: "/plugins/$key",
-    getParentRoute: () => adminRoute,
-  });
+  // The app page, whole, beside an empty list, under their real ids (tests/real-route-ids.ts).
   const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([adminRoute.addChildren([indexRoute, wired])]),
+    routeTree: routeTreeWith(rootRoute, [
+      real(PluginsIndexRoute, { component: () => null }),
+      real(AdminPluginRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: [`/admin/plugins/${APP}`] }),
   });
