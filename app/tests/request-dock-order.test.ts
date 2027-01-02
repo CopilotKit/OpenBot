@@ -84,6 +84,39 @@ describe("the dock's order", () => {
     expect(next.selectedId).toBe("bot-new");
   });
 
+  /*
+   * Cards a Bot asks in one step are raised at the same moment and answered one after another. The
+   * dock's read of them and the first coming live land in either order; whichever, the one that can
+   * take an answer goes first, unless the person chose the other.
+   */
+  test("of cards raised together, the one that can take an answer goes first, in either order, unless the person chose", () => {
+    const card = (id: string, waitsItsTurn: boolean): DockItem => ({
+      ...item(id, 7),
+      here: true,
+      waitsItsTurn,
+    });
+    // Read before either is live: the server's order.
+    const read = run(
+      EMPTY_DOCK,
+      sync([card("size", false), card("colour", false)]),
+    );
+    expect(read.selectedId).toBe("size");
+    // The first comes live: it goes first, and the dock, which chose for itself, shows it.
+    const live = run(read, sync([card("size", true), card("colour", false)]));
+    expect(live.order).toEqual(["colour", "size"]);
+    expect(live.selectedId).toBe("colour");
+    // Read after it came live: the same.
+    expect(
+      run(EMPTY_DOCK, sync([card("size", true), card("colour", false)]))
+        .selectedId,
+    ).toBe("colour");
+    // The person paged to the one that waits: it stays.
+    const paged = run(read, { type: "select", id: "size" });
+    expect(
+      run(paged, sync([card("size", true), card("colour", false)])).selectedId,
+    ).toBe("size");
+  });
+
   test("what the chat you're in asks comes first, then the Bot's work, then the rest", () => {
     const state = run(
       EMPTY_DOCK,

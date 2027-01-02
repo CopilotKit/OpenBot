@@ -32,6 +32,7 @@ import { handedOn } from "@/lib/requests/asker";
 import {
   type LiveCard,
   liveCardKey,
+  useAnyCardLive,
   useLiveCard,
 } from "@/lib/requests/live-cards";
 import {
@@ -186,6 +187,29 @@ function RequestCardDrawn({
     !live &&
     inThisConversation &&
     request.source.kind === "interrupt";
+  /*
+   * A CARD DRAWN HERE THAT WAITS ITS TURN shows its answers, held, until it can take one. Cards a Bot
+   * asks in one step are answered one after another: the next is live once the one before it is
+   * answered. The server already says what each offers, so the dock shows the same answers from the
+   * start, as the design's dock does for every request, and they come live with the card. People saw
+   * only "Show in conversation" there. Only while another card here can take an answer: a card with
+   * none live beside it isn't drawn on screen at all, and the person is taken to it instead.
+   */
+  const anotherCardLive = useAnyCardLive();
+  const waitsItsTurn =
+    inConversation &&
+    !live &&
+    anotherCardLive &&
+    !sentToCard &&
+    inThisConversation &&
+    request.source.kind === "card" &&
+    (request.options?.length ?? 0) > 0;
+  const shownOptions =
+    live?.options ??
+    sentToCard?.options ??
+    (waitsItsTurn
+      ? (request.options ?? []).map((label) => ({ value: label, label }))
+      : []);
   const titleId = `request-title-${request.id}`;
   const busy = answer.isPending || checking;
   const conflict = conflictOf(answer.error);
@@ -305,58 +329,60 @@ function RequestCardDrawn({
             ) : null}
           </div>
         )}
-        {inConversation && (live || sentToCard) ? (
-          <fieldset aria-labelledby={titleId} className="rd-choices">
-            {(live?.options ?? sentToCard?.options ?? []).map(
-              (option, index) => {
-                const held = !live || sentToCard !== null;
-                const press = () => {
-                  if (!live || sentToCard) return;
-                  setSentToCard({
-                    picked: option.value,
-                    options: live.options,
-                  });
-                  noteAnsweredHere(...requestNames(request));
-                  live.submit({ value: option.value });
-                };
-                const busy = sentToCard?.picked === option.value || undefined;
-                // An approval card as the dock draws an approval: yes in the Bot's colour, no beside it.
-                if (request.kind === "approval")
-                  return index === 0 ? (
-                    <Button
-                      aria-busy={busy}
-                      className="rd-primary"
-                      disabled={held}
-                      key={option.value}
-                      onClick={press}
-                      variant="bot"
-                    >
-                      {option.label}
-                    </Button>
-                  ) : (
-                    <button
-                      aria-busy={busy}
-                      disabled={held}
-                      key={option.value}
-                      onClick={press}
-                      type="button"
-                    >
-                      {option.label}
-                    </button>
-                  );
-                return (
+        {inConversation && (live || sentToCard || waitsItsTurn) ? (
+          <fieldset
+            aria-labelledby={titleId}
+            className="rd-choices"
+            data-waits-its-turn={waitsItsTurn || undefined}
+          >
+            {shownOptions.map((option, index) => {
+              const held = !live || sentToCard !== null;
+              const press = () => {
+                if (!live || sentToCard) return;
+                setSentToCard({
+                  picked: option.value,
+                  options: live.options,
+                });
+                noteAnsweredHere(...requestNames(request));
+                live.submit({ value: option.value });
+              };
+              const busy = sentToCard?.picked === option.value || undefined;
+              // An approval card as the dock draws an approval: yes in the Bot's colour, no beside it.
+              if (request.kind === "approval")
+                return index === 0 ? (
                   <Button
+                    aria-busy={busy}
+                    className="rd-primary"
+                    disabled={held}
+                    key={option.value}
+                    onClick={press}
+                    variant="bot"
+                  >
+                    {option.label}
+                  </Button>
+                ) : (
+                  <button
                     aria-busy={busy}
                     disabled={held}
                     key={option.value}
                     onClick={press}
-                    variant="choice"
+                    type="button"
                   >
                     {option.label}
-                  </Button>
+                  </button>
                 );
-              },
-            )}
+              return (
+                <Button
+                  aria-busy={busy}
+                  disabled={held}
+                  key={option.value}
+                  onClick={press}
+                  variant="choice"
+                >
+                  {option.label}
+                </Button>
+              );
+            })}
             {live?.takesWords && !sentToCard ? (
               <WriteAReply begun={replyBegun} onReply={onReply} />
             ) : null}
