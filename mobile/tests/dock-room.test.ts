@@ -15,17 +15,17 @@ const IPHONE_17 = 874;
 
 /** Cards as measured in the dock: what their controls keep, and how tall what they say is. */
 const CASES: Record<string, Parameters<typeof cardRoom>[0]> = {
-  // The SE finding: a question in parts, its choices, its field and its row pinned below two lines of title.
+  // The SE finding: a question in parts, its choices, its field and its row pinned below a title and a message.
   "a question in parts on an SE": {
     room: dockRoom(SE, false),
     keep: 214,
-    said: 48,
+    said: 120,
     window: SE,
   },
   "a question in parts on an iPhone 17": {
     room: dockRoom(IPHONE_17, false),
     keep: 214,
-    said: 48,
+    said: 120,
     window: IPHONE_17,
   },
   "a long approval whose words scroll above Allow and Deny": {
@@ -64,7 +64,7 @@ describe("a dock card's room", () => {
   test("controls that need more than the dock's room grow it, with two lines of what the card says", () => {
     const one = CASES["a question in parts on an SE"];
     if (!one) throw new Error("no case");
-    // The SE gives a card 236; a question in parts' controls and its title need 258.
+    // The SE gives a card 236; a question in parts' controls and its title need 280.
     expect(Math.round(one.room)).toBe(236);
     expect(cardRoom(one)).toBe(one.keep + SAID_LEAST);
   });

@@ -7,8 +7,11 @@
  * web app's, case by case.
  */
 
-/** The least of what a card says that always shows: two lines of its title. */
-export const SAID_LEAST = 44;
+/**
+ * The least of what a card says that always shows: two lines of its title (15.5 on a 1.4 line) clear of the 22 its
+ * bottom fade takes while more lies below. Less, and the fade ate the only line shown.
+ */
+export const SAID_LEAST = 66;
 
 /** What a dock never covers, whatever its card needs: the message box, the pager and the header. */
 export const CHROME = 205;
