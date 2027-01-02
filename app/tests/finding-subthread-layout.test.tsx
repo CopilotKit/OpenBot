@@ -195,6 +195,7 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
               );
               const lastWords = words?.lastElementChild ?? words;
               const sent = document.querySelector('[data-slot="sent-text"]');
+              if (!sent) throw new Error("Missing Bot request");
               const by = document.querySelector('[data-slot="sent-by"]');
               const answer = document.querySelector(
                 '[data-message-id="answer"]',
@@ -214,7 +215,7 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
                 toWords: Math.round(box(words).top - box(line).bottom),
                 toAsk: Math.round(box(sent).top - box(lastWords).bottom),
                 askRight: Math.round(box(words).right - box(sent).right),
-                requestFill: sent && getComputedStyle(sent).backgroundColor,
+                requestFill: getComputedStyle(sent).backgroundColor,
                 answerBubble: !!answer?.querySelector("[data-reply-bubble]"),
                 byFont: by ? getComputedStyle(by).fontSize : null,
                 answerAfter: box(answer).top >= box(by).bottom,
@@ -233,7 +234,7 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
             expect(drawn.toWords).toBe(20);
             expect(drawn.toAsk).toBe(window.gap);
             expect(Math.abs(drawn.askRight)).toBeLessThanOrEqual(1);
-            expect(drawn.requestFill).toBe("rgba(0, 0, 0, 0)");
+            expect(drawn.requestFill).not.toBe("rgba(0, 0, 0, 0)");
             expect(drawn.answerBubble).toBe(false);
             expect(drawn.byFont).toBe("12px");
             expect(drawn.answerAfter).toBe(true);

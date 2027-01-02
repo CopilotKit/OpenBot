@@ -183,7 +183,7 @@ export function ConversationView({
   transcriptLabel,
   jobStoppedByYou,
 }: {
-  /** Only an orchestrating Bot's main chat frames messages in bubbles in the new design. */
+  /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
   mainChat?: boolean;
   /**
    * The person stopped this conversation's job: the step their Stop cut off says "Stopped"

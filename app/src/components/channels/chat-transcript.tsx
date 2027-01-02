@@ -385,7 +385,7 @@ import { useBrowserWait } from "./use-browser-wait";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
-  /** Only a main chat draws bubbles in the new design. */
+  /** Only a main chat draws bubbles around the Bot's replies in the new design. */
   mainChat?: boolean;
   /**
    * In a Bot's main chat and its subthreads (the redesign): the messages left out because a newer
@@ -1274,12 +1274,10 @@ function describeParked(
 /** Queued and sent words keep the same alignment and wrapping as a turn starts. */
 function PersonWords({
   redesign,
-  mainChat,
   queued = false,
   children,
 }: {
   redesign: boolean;
-  mainChat: boolean;
   queued?: boolean;
   children: ReactNode;
 }) {
@@ -1293,7 +1291,7 @@ function PersonWords({
         className={cn(
           (!queued || redesign) &&
             "text-(length:--text-conversation)/(--text-conversation--line-height)",
-          redesign && (mainChat ? SENT_BUBBLE.content : SENT_BUBBLE.plain),
+          redesign && SENT_BUBBLE.content,
         )}
       >
         {children}
@@ -1316,7 +1314,6 @@ function PersonWords({
  * hover over the words it is offering to delete.
  */
 function Queued({
-  mainChat,
   attachments,
   next,
   text,
@@ -1324,7 +1321,6 @@ function Queued({
   onSendNow,
   correctionTo,
 }: {
-  mainChat: boolean;
   /**
    * The message it corrects, sent just before and not confirmed by the server yet (R14): named
    * above the footer, a way back to it, and until the server confirms it, a note that the earlier
@@ -1361,7 +1357,7 @@ function Queued({
          * message sent by mistake rather than as a file waiting its turn.
          */}
         {text ? (
-          <PersonWords redesign={redesign} mainChat={mainChat} queued>
+          <PersonWords redesign={redesign} queued>
             <span className="whitespace-pre-wrap">
               <MentionText mentionable={mentionable} text={text} />
             </span>
@@ -2417,7 +2413,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {isUser ? (
-            <PersonWords redesign={redesign} mainChat={mainChat}>
+            <PersonWords redesign={redesign}>
               {
                 // A person's own message is shown exactly as they typed it. Rendering it as markdown
                 // would silently reformat what they said, and an asterisk in a sentence is not
@@ -5120,7 +5116,6 @@ export function ChatTranscript({
            */}
           {queued.map((message) => (
             <Queued
-              mainChat={mainChat}
               attachments={message.attachments}
               key={message.id}
               next={message.next === true}
@@ -5688,7 +5683,6 @@ export function ChatTranscript({
                         {working}
                         {queued.map((message, at) => (
                           <Queued
-                            mainChat={mainChat}
                             attachments={message.attachments}
                             // The first waiting correction names the message it corrects.
                             {...(unconfirmed && at === 0

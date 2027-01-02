@@ -391,7 +391,7 @@ describe.skipIf(!asked)("a shared conversation in the new design", () => {
                 expect(fill).not.toBe("rgba(0, 0, 0, 0)");
               }
 
-              // Our own message still sits on the right. Only main chats have bubbles.
+              // Our own message in a shared chat stays on the right without a bubble.
               const sent = await look(page, "[data-slot=sent-message] > div");
               expect(sent.radius).toBe(0);
               expect(sent.padding).toBe("0px 0px");

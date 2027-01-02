@@ -106,7 +106,7 @@ export function FindingOrigin({
           <p
             className={cn(
               SENT_BUBBLE.wrap,
-              SENT_BUBBLE.plain,
+              SENT_BUBBLE.content,
               "text-(length:--text-conversation)/(--text-conversation--line-height) whitespace-pre-wrap",
             )}
             data-slot="turn-origin-reply"

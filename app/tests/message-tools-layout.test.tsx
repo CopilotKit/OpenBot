@@ -15,7 +15,7 @@ import { test } from "./renderer-crash";
  * stylesheet as the app builds it): the Bot's request that opened it, "sent by Ledger"; messages
  * over three days under their day labels; the message box under it all.
  *
- * - A task's subthread shows the request and both speakers directly on the page.
+ * - Prompts from the Bot and the person use the Bot's finish. Answers sit directly on the page.
  * - Every reply's tools, the newest's too, are hidden until wanted: they come out under the pointer
  *   on a laptop and after a tap on a touch screen, without moving a word: Copy reply, Quote reply,
  *   More reply options, on the reply's line: beside it on a laptop, 27 by 29 with a 15px glyph;
@@ -166,21 +166,50 @@ describe.skipIf(!asked)("the new design's message tools", () => {
             await shoot(page, `message-tools-end-${at}`);
             const touch = window.width < 600;
 
+            // The opening brief came from Ledger. The next two prompts came from the person.
             const fills = await page
               .locator("[data-slot=sent-text], [data-slot=bubble-content]")
               .evaluateAll((messages) =>
                 messages.map((message) => {
+                  const probe = document.createElement("span");
+                  probe.style.background = "var(--bot-message)";
+                  message.append(probe);
+                  const finish = getComputedStyle(probe).backgroundColor;
+                  probe.remove();
                   const style = getComputedStyle(message);
-                  return [
-                    style.backgroundColor,
-                    style.borderRadius,
-                    style.padding,
-                  ];
+                  return {
+                    id: message.closest<HTMLElement>("[data-message-id]")
+                      ?.dataset.messageId,
+                    finish,
+                    surface: [
+                      style.backgroundColor,
+                      style.borderRadius,
+                      style.padding,
+                    ],
+                  };
                 }),
               );
-            expect(fills.length).toBe(6);
-            for (const fill of fills)
-              expect(fill).toEqual(["rgba(0, 0, 0, 0)", "0px", "0px"]);
+            expect(fills.map(({ id }) => id)).toEqual([
+              "brief",
+              "r1",
+              "u2",
+              "r2",
+              "u3",
+              "r3",
+            ]);
+            for (const { id, finish, surface } of fills) {
+              if (id?.startsWith("r")) {
+                expect(surface).toEqual(["rgba(0, 0, 0, 0)", "0px", "0px"]);
+                continue;
+              }
+              expect(finish).not.toBe("rgba(0, 0, 0, 0)");
+              const brief = id === "brief" && touch;
+              expect(surface).toEqual([
+                finish,
+                brief ? "22px" : "24px",
+                brief ? "10px 15px" : touch ? "11px 16px" : "11px 18px",
+              ]);
+            }
             /*
              * Every reply's tools are hidden until wanted, the newest's too: under the pointer on a
              * laptop, after a tap on a touch screen.

@@ -59,16 +59,13 @@ export const REPLY_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} has-focus-visible:poin
 export const OWN_TOOLS_SHOWN = `${HIDDEN} ${SHOWN_WHEN} focus-within:pointer-events-auto focus-within:opacity-100`;
 
 /**
- * The person's own message in a Bot's main chat, as the design's sent bubble (`.outgoing`): the Bot's
+ * The person's message in a main chat or subthread, as the design's sent bubble (`.outgoing`): the Bot's
  * message colour from the conversation's finish (`data-finish`, from the Bot's saved finish), its
  * edge where the finish has one, 24px corners, 11px by 18px inside, at most 82% of the column; on a
  * phone 11px by 16px, 92%, in 16px type. Its wrapper's classes (`wrap`) and its words' (`content`).
  */
 export const SENT_BUBBLE = {
   wrap: "max-w-[82%] phone:max-w-[92%]",
-  /** Keep the person's side and typesetting in a subthread, without a bubble. */
-  plain:
-    "rounded-none border-0 p-0 text-foreground text-pretty wrap-anywhere phone:text-16 phone:leading-[1.55]",
   content:
     "rounded-bubble border-0 bg-bot-message px-[18px] py-[11px] text-foreground text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:px-4 phone:text-16 phone:leading-[1.55]",
 };
@@ -480,7 +477,7 @@ const NO_DAYS: ReadonlyMap<string, string> = new Map();
 
 /**
  * A message a Bot sent for the person, as the design draws the request that opens a subthread a Bot
- * started: on the person's side, and under it the Bot's small
+ * started: on the person's side, in the sent tint with the Bot's edge, and under it the Bot's small
  * orb in its saved finish and "sent by {Bot}". Never on anything the person typed themselves.
  *
  * `by` is what names the Bot, a link back to where it was asked when there is one.
@@ -504,14 +501,14 @@ export function SentByBot({
       {...(bot.seed ? finishAttributes(bot.seed, bot.finish) : {})}
     >
       <div
-        className="max-w-[80%] whitespace-pre-wrap text-bubble text-pretty wrap-anywhere phone:max-w-[92%] phone:text-16 phone:leading-[1.49]"
+        className="max-w-[80%] whitespace-pre-wrap rounded-bubble bg-bot-message px-[18px] py-[11px] text-bubble text-pretty inset-ring inset-ring-bot-edge wrap-anywhere phone:max-w-[92%] phone:rounded-bubble-phone phone:px-[15px] phone:py-[10px] phone:text-16 phone:leading-[1.49]"
         data-slot="sent-text"
       >
         {children}
       </div>
       <div
         // The design's `.sentBy`: 12px, as the prototype draws it (the app's text-xs is 11.25px).
-        className="flex max-w-full items-center gap-1.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
+        className="flex max-w-full items-center gap-1.5 px-2.5 font-[490] text-12 text-muted-foreground leading-[17px] tracking-[-0.01em]"
         data-slot="sent-by"
       >
         <span aria-hidden="true" className="flex shrink-0">
