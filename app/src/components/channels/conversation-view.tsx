@@ -48,7 +48,11 @@ import {
   showingQueue,
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
-import { JobStoppedByYou } from "@/components/channels/cut-off-word";
+import {
+  JobHeldSteps,
+  JobStoppedByYou,
+  NOT_HELD,
+} from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
 import { BannerStrip } from "@/components/layout/top-banner";
 import {
@@ -187,11 +191,17 @@ export function ConversationView({
   finish,
   transcriptLabel,
   jobStoppedByYou,
+  jobHeld,
   jobCarriesOn,
   jobEnded,
 }: {
   /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
   mainChat?: boolean;
+  /**
+   * This conversation's job as far as the person's take over goes: held by them now, and the steps a
+   * take over cut (`JobHeldSteps`). Redesign only.
+   */
+  jobHeld?: { now: boolean; steps: ReadonlySet<string> };
   /**
    * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
    * (`JobStoppedByYou`). Redesign only.
@@ -1251,6 +1261,7 @@ export function ConversationView({
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
           <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
+            <JobHeldSteps.Provider value={jobHeld ?? NOT_HELD}>
             <BotMentionable>
               <ChatTranscript
                 mainChat={mainChat}
@@ -1311,6 +1322,7 @@ export function ConversationView({
                 {...(partsNotLoaded ? { partsNotLoaded } : {})}
               />
             </BotMentionable>
+            </JobHeldSteps.Provider>
           </JobStoppedByYou.Provider>
         </SendAsPersonContext.Provider>
       </div>

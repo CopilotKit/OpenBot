@@ -6710,7 +6710,8 @@ function readTaskReport(messageId) {
 var REPORT_SHAPES = [
   "stop-received",
   "stop",
-  "partial"
+  "partial",
+  "held"
 ];
 function readReportShape(messageId) {
   if (!readTaskReport(messageId))
