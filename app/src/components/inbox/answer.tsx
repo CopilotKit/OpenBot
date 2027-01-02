@@ -7,6 +7,7 @@ import {
   useWaitingById,
 } from "@/components/approvals/waiting";
 import { RequestReceipt } from "@/components/channels/requests/request-receipt";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { IconArrowUpRight, IconCopy } from "@/components/icons";
 import { ReconnectAction } from "@/components/inbox/reconnect-action";
 import { ReplyPiece } from "@/components/inbox/reply-piece";
@@ -327,13 +328,14 @@ function QuestionBody({
   return (
     <>
       {said ? (
-        <p
+        // The Bot's own words, drawn as its reply is: line breaks, lists and bold kept.
+        <div
           className="inbox-answer-asked inbox-answer-focus"
           data-slot="question-asked"
           tabIndex={-1}
         >
-          {said}
-        </p>
+          <GalleryMarkdown className="card-words">{said}</GalleryMarkdown>
+        </div>
       ) : (
         <h3 className="sr-only inbox-answer-focus" tabIndex={-1}>
           {entry.title}
