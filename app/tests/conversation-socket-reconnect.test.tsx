@@ -14,12 +14,12 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import {
-  RECOVERY_READ_SPREAD_MS,
   reconnectDelayMs,
   useChannelEvents,
 } from "@/lib/channels/use-channel-events";
 import { groupKeys } from "@/lib/groups";
 import { type Hint, onHint } from "@/lib/live/hinted";
+import { RESYNC_SPREAD_MS } from "@/lib/live/resync";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -175,9 +175,10 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
   act(() => {
     for (const socket of first) socket.onopen?.(new Event("open"));
   });
-  // Each tab reads as it loads, and again as its socket first opens, at once.
-  await waitFor(() => expect(listReads).toBe(TABS * 2));
+  // Each tab reads as it loads, and not again as its socket first opens.
+  await waitFor(() => expect(listReads).toBe(TABS));
   await act(settleReactWork);
+  expect(listReads).toBe(TABS);
 
   // The deploy: every socket closes in the same moment.
   waits = [];
@@ -212,12 +213,12 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
     .filter((wait) => wait.name === "readAgain")
     .map((wait) => wait.ms);
   expect(reads).toHaveLength(TABS);
-  expect(Math.max(...reads)).toBeLessThanOrEqual(RECOVERY_READ_SPREAD_MS);
+  expect(Math.max(...reads)).toBeLessThanOrEqual(RESYNC_SPREAD_MS);
   expect(busiestSlot(reads, 200)).toBeLessThan(0.25);
 
   // And each one does read again, within the spread: nothing missed while it was down stays missed.
   await waitFor(() => expect(listReads).toBe(readsBefore + TABS), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
 }, 10_000);
 
@@ -269,7 +270,7 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
   act(() => second.onopen?.(new Event("open")));
   expect(heard).toHaveLength(0);
   await waitFor(() => expect(heard).toHaveLength(1), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
   missed(heard[0]);
 
@@ -281,7 +282,7 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
   );
   expect(heard).toHaveLength(1);
   await waitFor(() => expect(heard).toHaveLength(2), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
   missed(heard[1]);
   stop();
@@ -328,7 +329,7 @@ test("a reconnect reads an open shared transcript again, within the spread", asy
     (ServerSocket.opened[1] as ServerSocket).onopen?.(new Event("open")),
   );
   await waitFor(() => expect(transcript()).toBe(true), {
-    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+    timeout: RESYNC_SPREAD_MS + 1_000,
   });
 }, 10_000);
 

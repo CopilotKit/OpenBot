@@ -7,13 +7,13 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { getConversation } from "@/lib/api/generated/conversations/conversations";
+import { organizationId } from "@/lib/api/request";
 import {
   deliverArtifactActivity,
   parseArtifactActivity,
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
-import { getConversation } from "@/lib/api/generated/conversations/conversations";
-import { organizationId } from "@/lib/api/request";
 import {
   HELD_OUT_NOW,
   holdOut,
@@ -27,11 +27,11 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import { groupKeys } from "@/lib/groups";
 import {
-  applyEveryHint,
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { resync, resyncDelayMs } from "@/lib/live/resync";
 import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { mainChatKeys } from "@/lib/main-chat/queries";
 import { nudgeMoment } from "@/lib/notices";
@@ -991,18 +991,6 @@ export function reconnectDelayMs(
 }
 
 /**
- * The longest a socket that came back waits, at random, before it reads the lists again: a
- * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
- * every open tab hears at once. Spread over two seconds, those reads don't all land together.
- */
-export const RECOVERY_READ_SPREAD_MS = 2_000;
-
-/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
-export function recoveryReadDelayMs(random: number = Math.random()): number {
-  return Math.round(RECOVERY_READ_SPREAD_MS * random);
-}
-
-/**
  * The socket names the newer messages this app understands in its query, as every request does in
  * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
  * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
@@ -1107,38 +1095,24 @@ export function useChannelEvents() {
       }, retryLater);
     };
 
-    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
-    const readLists = () => {
-      // An artifact open on screen reads its comments and viewers again, as the roster does.
-      resyncArtifacts();
-      // The roster's first page, laid over what is held: not every page in a row (`refreshRoster`).
-      void refreshRoster(queryClient, { settleBusy: true });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
-      void queryClient.invalidateQueries({
-        queryKey: channelKeys.subthreadLists(),
-      });
-    };
     /**
-     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
-     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
-     * the lists. Not on the first opening, which follows the page's own first reads.
+     * After a reconnect or the server's resync, nothing said while the socket wasn't heard was heard:
+     * everything it keeps current is read again (`lib/live/resync.ts`), an artifact open on screen
+     * with it. Not on the first opening, which follows the page's own first reads.
      */
     const readAgain = () => {
       readTimer = undefined;
-      applyEveryHint(queryClient);
-      readLists();
-      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
-      void queryClient.invalidateQueries({ queryKey: ["groups"] });
+      resyncArtifacts();
+      void resync(queryClient);
     };
     /**
-     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
-     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
-     * them. One wait at a time.
+     * That read, after a random moment (`resyncDelayMs`): what every open tab does at once, after a
+     * deploy or a resync, is spread out rather than sent together. One wait at a time, so a socket that
+     * drops and comes back again before it reads reads once.
      */
     const readAgainSoon = () => {
       if (readTimer !== undefined) return;
-      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
+      readTimer = window.setTimeout(readAgain, resyncDelayMs());
     };
 
     const connect = () => {
@@ -1171,11 +1145,11 @@ export function useChannelEvents() {
          */
         forgetHeardBusy();
         /*
-         * Recover events missed while the socket was disconnected. On the first opening at once, as
-         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         * Recover events missed while the socket was disconnected, after a random moment, since a
+         * deploy brings every tab back. Not on the first opening: the page's own reads, asked as it
+         * loads, are the read afresh, and reading them again as the socket opens read everything twice.
          */
         if (wasOpen) readAgainSoon();
-        else readLists();
         wasOpen = true;
       };
 
