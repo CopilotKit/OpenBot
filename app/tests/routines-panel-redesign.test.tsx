@@ -171,6 +171,10 @@ function serving({
       checkIns: [CHECK_IN],
     });
     if (lists) return lists;
+    // The person has no coordinator of their own, as the server answers then. The routines list
+    // waits on this read to know which Bot is the coordinator (lib/chief-of-staff/coordinator.ts).
+    if (path === "/api/v2/organizations/default/people/me/chief-of-staff")
+      return Response.json({ chiefOfStaff: null, off: null });
     return new Response(null, { status: 404 });
   }) as unknown as typeof fetch;
 }

@@ -68,8 +68,19 @@ import {
 import { drawHomeWithoutSidebarToggle } from "./home-fallback-routing.fixture";
 import { signedInForEachTest } from "./signed-in";
 
-// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
-signedInForEachTest();
+/*
+ * Ann is signed in, for every test: what the page keeps of hers is kept as hers (tests/signed-in.ts).
+ * One person for the whole file: OpenBot answering another person as signed in forgets the page and
+ * reads everything again as theirs (lib/auth/person-change.ts), which would drop what a test seeded.
+ */
+const ANN: AuthenticatedUser = {
+  id: "ann",
+  email: "ann@example.com",
+  name: "Ann",
+  role: "member",
+  onboarding: null,
+};
+signedInForEachTest(ANN);
 
 await drawHomeWithoutSidebarToggle();
 
@@ -383,11 +394,7 @@ const messages = (writes: Write[]) =>
 // singleton client hashes by the current organization and tells the box who owns its draft.
 function signedInHome(organization: string) {
   setCurrentOrganization(organization);
-  appClient.setQueryData(authKeys.currentUser(), {
-    id: "ann",
-    email: "ann@example.com",
-    name: "Ann",
-  } as AuthenticatedUser);
+  appClient.setQueryData(authKeys.currentUser(), ANN);
   seedHome(appClient, [GENERAL, WRITER]);
 }
 
