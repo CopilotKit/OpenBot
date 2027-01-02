@@ -46,6 +46,7 @@ import {
 import { importQueryOptions, isRunning } from "@/lib/imports/queries";
 import {
   countSaid,
+  errorSaid,
   importDescription,
   importTitle,
   progressPercent,
@@ -184,7 +185,7 @@ function Stopped({ one }: { one: AssistantImport }) {
     <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
       <p className="flex items-start gap-2 text-sm text-pretty" role="alert">
         <IconAlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <span>{one.error ?? "The import stopped."}</span>
+        <span>{errorSaid(one.error) ?? "The import stopped."}</span>
       </p>
       <p className="text-muted-foreground text-sm text-pretty">
         Try again to carry on from where it stopped. Nothing it brought in so
