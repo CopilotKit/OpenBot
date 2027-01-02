@@ -474,10 +474,19 @@ describe.skipIf(!asked)("a person is picked from the organization only", () => {
         }
         expect(searchesOf(asked, `${ORGANIZATION}/members`)).toContain("sar");
 
+        // What was drawn since the dialog opened is styled too, as a person sees it. Without its
+        // styles the list of teams above the people has no height of its own to scroll in, and its
+        // next page, coming in between the press and the release, pushed the people out from under
+        // the pointer: nobody was picked (#3903).
+        await restyle(page);
         await page
           .getByRole("option", { name: new RegExp(`^${picker.choose},`) })
           .click();
         if (picker.name === "who a Bot is published to") {
+          // Picked, as the dialog shows it, before it is saved.
+          await page
+            .getByRole("button", { name: `Remove ${SARITA.email}` })
+            .waitFor();
           await page.getByRole("button", { name: "Update" }).click();
         }
         await until(() => picker.sent(sent), picker.expected);

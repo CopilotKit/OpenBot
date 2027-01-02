@@ -200,7 +200,10 @@ const SCREENS: Screen[] = [
       });
       await field.scrollIntoViewIfNeeded();
       await field.fill("ana");
-      await page.getByRole("option", { name: /^Ana Ruiz,/ }).click();
+      const ana = page.getByRole("option", { name: /^Ana Ruiz,/ });
+      await ana.waitFor();
+      await settle(page);
+      await ana.click();
       // Exact: "Remove access for Ana Ruiz" on her Shared with row holds these words too.
       const rows = page.getByLabel("Access for Ana Ruiz", { exact: true });
       await rows.waitFor();

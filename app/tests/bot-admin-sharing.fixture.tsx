@@ -43,10 +43,15 @@ function BotOverview() {
 /** A shared conversation: its header (name, private marker, people) and its transcript. */
 function SharedConversation() {
   const { channelId } = useParams({ strict: false }) as { channelId: string };
+  const search = new URLSearchParams(location.search);
+  // The Bots that share it, as `?sharers=Atlas,Courier` names them: Atlas alone by default.
+  const sharers = (search.get("sharers") ?? "Atlas")
+    .split(",")
+    .map((name) => ({ id: name.toLowerCase(), name }));
   const audience =
-    new URLSearchParams(location.search).get("private") === "1"
-      ? { private: true, shareable: true }
-      : { private: false, shareable: true };
+    search.get("private") === "1"
+      ? { private: true, shareable: true, sharedBy: [] }
+      : { private: false, shareable: true, sharedBy: sharers };
   return (
     <div className="flex h-svh flex-col bg-background">
       <div
@@ -59,7 +64,6 @@ function SharedConversation() {
         </span>
         <ConversationPrivacy
           audience={audience}
-          botName="Atlas"
           conversationId={channelId}
           starter={new URLSearchParams(location.search).get("starter") === "1"}
         />

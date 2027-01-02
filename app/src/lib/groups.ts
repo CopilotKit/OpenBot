@@ -853,7 +853,14 @@ export function sendGroupMessageMutationOptions(
   });
 }
 
-/** The group's members changed here: its next read reads them again, not only what is new. */
+/**
+ * The group's members changed here: its next read reads them again, not only what is new.
+ *
+ * EVERY WRITE TO WHO IS IN IT CALLS THIS, a person's or a Bot's, added or taken out. The reads made
+ * while a reply runs skip the members, so a write that only asked for a read again left its list as
+ * it was until the reply ended: a Bot added while another was still answering wasn't listed until
+ * the page was opened again.
+ */
 function membersChanged(queryClient: QueryClient, channelId: string) {
   queryClient.setQueryData<GroupConversation>(
     groupKeys.detail(channelId),
@@ -1452,14 +1459,18 @@ export function addGroupBotMutationOptions(
     },
     onSettled: () => {
       if (visit.aborted) return;
-      return Promise.all([
-        settleShared(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: channelKeys.detail(channelId),
-        }),
-      ]);
+      return botsChanged(queryClient, channelId);
     },
   });
+}
+
+/** A Bot added or taken out: the members are read again with the transcript, running reply or not. */
+function botsChanged(queryClient: QueryClient, channelId: string) {
+  membersChanged(queryClient, channelId);
+  return Promise.all([
+    settleShared(queryClient, channelId),
+    queryClient.invalidateQueries({ queryKey: channelKeys.detail(channelId) }),
+  ]);
 }
 
 /** Take a Bot out: the person who started the conversation, or the Bot's owner. */
@@ -1474,13 +1485,7 @@ export function removeGroupBotMutationOptions(
       });
     },
     onError: (error) => noteSharedRefusal(queryClient, error),
-    onSettled: () =>
-      Promise.all([
-        settleShared(queryClient, channelId),
-        queryClient.invalidateQueries({
-          queryKey: channelKeys.detail(channelId),
-        }),
-      ]),
+    onSettled: () => botsChanged(queryClient, channelId),
   });
 }
 

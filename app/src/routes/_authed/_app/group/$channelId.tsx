@@ -473,10 +473,10 @@ function GroupPrivacy({
 }) {
   const reach = useGroupReach(channelId, audience, shared);
   if (!reach) return null;
+  // Which Bots' people it reaches is the server's to say (audience.sharedBy), never its first Bot.
   return (
     <ConversationPrivacy
       audience={audience}
-      botName={reach.botName}
       conversationId={channelId}
       starter={reach.starter}
       withPeople={shared}
@@ -492,7 +492,7 @@ function useGroupReach(
   channelId: string,
   audience: ConversationAudience | undefined,
   shared: boolean,
-): { starter: boolean; botName: string } | undefined {
+): { starter: boolean } | undefined {
   const botAdmin = useBotAdmin();
   const group = useQuery({
     ...groupQueryOptions(channelId, { shared }),
@@ -508,6 +508,5 @@ function useGroupReach(
       group.data?.people.some(
         (person) => person.creator && person.userId === me?.id,
       ) ?? false,
-    botName: group.data?.bots[0]?.name || "this Bot",
   };
 }

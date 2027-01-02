@@ -1,3 +1,4 @@
+import { NO_WORK, workAfter } from "@openbot/shared/run-work";
 import { EventType, type Message } from "@ag-ui/core";
 import {
   type Attachment,
@@ -280,6 +281,7 @@ import {
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import { askRunFailure } from "@/lib/copilot/run-failure";
+import { hearRun } from "@/lib/copilot/hear-run";
 import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
@@ -290,7 +292,7 @@ import {
   useStoppedTurnDismissal,
 } from "@/lib/copilot/stopped-dismissed";
 import {
-  didSomething,
+  asItsRunSays,
   endingSaying,
   failedRunReason,
   followLastRun,
@@ -298,6 +300,7 @@ import {
   laterRunReason,
   mayHaveStarted,
   type RunFailure,
+  refusedAgain,
   refusedForPerson,
   refusedRun,
   requestNotMade,
@@ -2164,6 +2167,10 @@ export function ChannelChat({
        * reloaded, the replay ended on the run's last words with no end, and nothing was said. The
        * server keeps how the run ended either way, so it is asked here too, and the notice is the same
        * live and after a reload.
+       */
+      /*
+       * NOR WHEN THE JOIN FAILED. One answered with an error is over at once, so it counted as a join
+       * that finished: reloaded, a turn that had failed said nothing at all.
        */
       // And when the join failed, or brought no run at all: one rule (`asksHowLastRunEnded`).
       if (
@@ -4972,8 +4979,8 @@ export function ChannelChat({
     let lastStarted: string | null = null;
     // Whether the run this page last started began (RUN_STARTED heard): see `onRunFailed`.
     let begun = false;
-    // Whether that run did something before it ended (`didSomething`), so may have started on the work.
-    let did = false;
+    // How far that run got before it ended (`workAfter`), so whether it may have started on the work.
+    let work = NO_WORK;
     const fail = (
       message: string,
       laterRun = false,
@@ -5068,11 +5075,12 @@ export function ChannelChat({
         else {
           lastStarted = startedRunId(event) ?? lastStarted;
           begun = true;
-          did = false;
+          // A subagent's start is this run's work, never a run with nothing done (`workAfter`).
+          work = workAfter(NO_WORK, event);
         }
       },
       onEvent: ({ event }) => {
-        if (!quietReplay.current && didSomething(event)) did = true;
+        if (!quietReplay.current) work = workAfter(work, event);
       },
       onRunErrorEvent: ({ event }) => {
         // Brought by the replay that judges a turn this browser stopped hearing: kept, not said.
@@ -5108,7 +5116,7 @@ export function ChannelChat({
           resumesAtOf(event, Date.now()),
           runErrorDetails(event),
           runRefusalKind(event),
-          mayHaveStarted(event, did),
+          mayHaveStarted(event, work),
         );
       },
       onRunFailed: ({ error }) => {
@@ -5834,6 +5842,11 @@ export function ChannelChat({
    * server's sentence for a turn it gave up, from the run that carried the turn on.
    */
   const lastHeard = story?.ending() ?? null;
+  // How a run whose events came after this page stopped waiting for them ended (`hearRun`).
+  const [heardLate, setHeardLate] = useState<{
+    runId: string;
+    ending: TurnEnding;
+  } | null>(null);
   /*
    * THE PERSON PRESSED STOP: THE TURN ENDED STOPPED, whatever was heard of its run afterwards. Found
    * in the ChatGPT parity run on staging (NX-23): Stop on a run the page was following ended with
@@ -5884,7 +5897,15 @@ export function ChannelChat({
               ? { mayHaveStarted: lastHeard.mayHaveStarted }
               : {}),
           }
-        : runError;
+        : runError !== null && !(runError instanceof Error)
+          ? asItsRunSays(
+              runError,
+              heardLate !== null &&
+                heardLate.runId === (runError as TurnEnding).ofRun
+                ? heardLate
+                : { runId: story?.runId() ?? null, ending: lastHeard },
+            )
+          : runError;
   const stoppedTurn: TurnEnding | null =
     /*
      * The server's sentence first: it says what came of the step and why the turn went no further,
@@ -5981,7 +6002,10 @@ export function ChannelChat({
    * on screen (a step, reasoning, state, an event of its own), or its way to the Bot was cut off, or
    * its reason can't tell. OpenBot's server turns such a message away when sent again, so a task is
    * never run twice from the start. Its notice says to check instead (`MAY_HAVE_STARTED`), never a
-   * Try again that would be turned away.
+   * Try again that would be turned away. Nor one whose events haven't reached this page (`unheard`).
+   *
+   * NOR ONE THAT WOULD ONLY BE REFUSED AGAIN (`refusedAgain`): its sentence says the way on, and Try
+   * again took the place of the New conversation it asks for.
    */
   const lastShown = transcript.at(-1);
   /*
@@ -6004,19 +6028,56 @@ export function ChannelChat({
     !shownRefusals.has(lastShown.id)
       ? lastShown
       : null;
+  const sameAgain =
+    shownEnding !== null &&
+    !(shownEnding instanceof Error) &&
+    refusedAgain(shownEnding);
   /*
    * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY BE SENT AGAIN: its events were heard from its start,
    * and none of them was work (`mayHaveStarted` false). One not known either way is said as one
    * that may have started. SEEN IN REAL USE, IN WEBKIT: after a reload whose join failed, the
    * failure came from the server's record alone, with no events to read, and a turn that had run a
    * step said "start a new conversation" with no word to check first.
+   * Nor one that would only be refused again (`sameAgain`).
    */
   const failedTurn =
     failedBeforeWork !== null &&
     shownEnding !== null &&
-    knownToHaveDoneNothing(shownEnding)
+    knownToHaveDoneNothing(shownEnding) &&
+    !sameAgain
       ? failedBeforeWork
       : null;
+  /*
+   * SAID TO CHECK ONLY BECAUSE ITS RUN HASN'T BEEN HEARD: the run is listened for, and its events
+   * decide once they arrive. The join was ended at its deadline, so nothing else would bring them, and
+   * a turn that had done nothing went on saying to check until the page was opened again.
+   * A turn that would only be refused again says to check too while its run is unheard (unlike
+   * main, on purpose):
+   * the page can't tell a run that did nothing from one that did a step, and a missing check line
+   * after a real step risks the person doing it twice.
+   */
+  const unheardRun =
+    failedToSendAgain &&
+    shownEnding !== null &&
+    !(shownEnding instanceof Error) &&
+    shownEnding.unheard === true &&
+    shownEnding.mayHaveStarted === undefined
+      ? (shownEnding.ofRun ?? null)
+      : null;
+  useEffect(() => {
+    if (unheardRun === null) return;
+    const left = new AbortController();
+    void hearRun(copilotkit, {
+      runtimeAgentId,
+      threadId: channel.threadId,
+      runId: unheardRun,
+      signal: left.signal,
+    }).then((ending) => {
+      if (ending !== null && !left.signal.aborted)
+        setHeardLate({ runId: unheardRun, ending });
+    });
+    return () => left.abort();
+  }, [copilotkit, runtimeAgentId, channel.threadId, unheardRun]);
   /*
    * A FAILED TURN THAT MAY HAVE STARTED ON THE WORK SAYS TO CHECK, WHEREVER ITS WORK IS ON SCREEN
    * (`failedTurnWords` below). Decided by the run's own events (`mayHaveStarted`: a step, a tool

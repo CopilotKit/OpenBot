@@ -41,6 +41,10 @@ import {
   UNREADABLE_REPLY,
 } from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
+import {
+  FIRST_MODEL_CALL,
+  RUN_WORK_CASES,
+} from "../../shared/tests/run-work-cases";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
@@ -87,9 +91,11 @@ type RunPlan =
       kind: "fails";
       message: string;
       /** What the run said between its start and its RUN_ERROR, with nothing on screen. */
-      before?: Record<string, unknown>[];
+      before?: readonly Record<string, unknown>[];
       /** The kind of refusal OpenBot's server says it was (`metadata.refusalKind`). */
       refusalKind?: string;
+      /** What its RUN_ERROR said of the failure, as OpenBot's server marks one. */
+      metadata?: Record<string, unknown>;
     }
   /**
    * The plan's usage limit, which says when it resets, as OpenBot's server ends such a run: the
@@ -391,8 +397,13 @@ function run(input: RunAgentInput): Response {
         type: "RUN_ERROR",
         message: plan.message,
         code: "agent_error",
-        ...(plan.refusalKind
-          ? { metadata: { refusalKind: plan.refusalKind } }
+        ...(plan.refusalKind || plan.metadata
+          ? {
+              metadata: {
+                ...(plan.refusalKind ? { refusalKind: plan.refusalKind } : {}),
+                ...plan.metadata,
+              },
+            }
           : {}),
       },
     ];
@@ -1937,6 +1948,100 @@ test("a turn that started a step of its own and then failed says to check, with 
   expect(said.textContent).toContain(MAY_HAVE_STARTED);
 });
 
+/*
+ * FOUND BY THE NIGHTLY JOURNEYS, 2 JAN 2027. A Bot on LangGraph says its run is beginning before its
+ * first model call, and each of those events was counted as work: a call its provider refused outright
+ * said "This may have started", with no Try again.
+ */
+const RATE_LIMITED =
+  "Claude is limiting how often this account can ask. Wait a minute, then try again.";
+const RATE_LIMIT = {
+  refusalKind: "rate_limit",
+  failureReason: "provider_rate_limited",
+};
+/** The notice under the turn, live and then after a reload, each once the turn is over. */
+async function liveAndReloaded(
+  check: (stopped: HTMLElement) => void,
+  words = "Email Friday's plan to the team",
+) {
+  const live = open();
+  await send(live, words);
+  await settled(live, words);
+  check(await live.findByTestId("transcript-stopped"));
+  cleanup();
+  queryClient.clear();
+  const back = open();
+  await settled(back, words);
+  check(await back.findByTestId("transcript-stopped"));
+}
+
+test.each([
+  ["a LangGraph Bot", FIRST_MODEL_CALL],
+  ["a Bot that sends no RAW events", []],
+] as const)(
+  "%s whose first model call was refused did nothing: Try again, and no word of having started",
+  async (_bot, before) => {
+    plans = [
+      { kind: "fails", message: RATE_LIMITED, before, metadata: RATE_LIMIT },
+    ];
+    await liveAndReloaded((stopped) => {
+      within(stopped).getByRole("button", { name: "Try again" });
+      expect(stopped.textContent).not.toContain(MAY_HAVE_STARTED);
+    });
+  },
+);
+
+test.each(
+  RUN_WORK_CASES.filter(({ name }) =>
+    [
+      "two model calls, the second refused, then refused",
+      "a step with nothing showing what happened inside it, then refused",
+      "state, with no RAW events, then refused",
+      "the first model call, and a failure that names nothing",
+    ].includes(name),
+  ).map((run) => [run.name, run] as const),
+)("%s: says to check, with no Try again", async (_name, run) => {
+  plans = [
+    {
+      kind: "fails",
+      message: RATE_LIMITED,
+      before: run.events,
+      metadata: run.metadata,
+    },
+  ];
+  await liveAndReloaded((stopped) => {
+    expect(
+      within(stopped).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(stopped.textContent).toContain(MAY_HAVE_STARTED);
+  });
+});
+
+/* A server from before the same rule turns the second send away: said as it always was, never an error. */
+test("a refused first model call tried again on a server that still turns it away says it wasn't sent again", async () => {
+  plans = [
+    {
+      kind: "fails",
+      message: RATE_LIMITED,
+      before: FIRST_MODEL_CALL,
+      metadata: RATE_LIMIT,
+    },
+    { kind: "busy" },
+  ];
+  const live = open();
+  const user = await send(live, "Email Friday's plan to the team");
+  await settled(live, "Email Friday's plan to the team");
+  const stopped = await live.findByTestId("transcript-stopped");
+  await user.click(within(stopped).getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(
+      within(live.getByTestId("transcript-stopped")).getByRole("alert")
+        .textContent,
+    ).toBe(NOT_SENT_AGAIN),
+  );
+  expect(live.getAllByText("Email Friday's plan to the team")).toHaveLength(1);
+});
+
 test("OpenBot trying the model again is nothing the Bot did: a turn that failed after it still offers Try again", async () => {
   plans = [
     {
@@ -1980,8 +2085,8 @@ test("a Bot's failure beside Try again doesn't also tell the person to send thei
  * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. SEEN IN REAL
  * USE: a provider's refusal told the person to start a new conversation beside the notice's Try
  * again. A conversation the provider turned down as too long or too large offers New conversation
- * alone, since the same conversation sent again is turned down again; a request the provider couldn't
- * answer says so without blaming OpenBot and offers Try again alone. Live and after a reload, whoever
+ * alone, since the same conversation sent again is turned down again; so does a request OpenBot sent
+ * that the provider couldn't read (`malformed_request`, refused again as it was). Live and after a reload, whoever
  * the Bot is: the server says both in the same words for a built-in Bot and a connected one.
  */
 const noticeWays = (notice: HTMLElement) => ({
@@ -2003,8 +2108,8 @@ for (const [refusalKind, message, offered] of [
   ],
   [
     "malformed_request",
-    "Anthropic couldn't answer this request. It has been reported.",
-    { tryAgain: true, newConversation: false },
+    "OpenBot hit an error while sending this conversation to Anthropic. This is a problem in OpenBot, and it has been reported. Start a new conversation to keep going.",
+    { tryAgain: false, newConversation: true },
   ],
 ] as const)
   test(`a ${refusalKind} refusal never offers New conversation beside Try again, live and after a reload`, async () => {
@@ -2016,7 +2121,9 @@ for (const [refusalKind, message, offered] of [
       expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     );
     expect(noticeWays(stopped)).toEqual(offered);
-    expect(stopped.textContent).not.toContain("problem in OpenBot");
+    // Blames OpenBot only where the server's own sentence does (OpenBot's malformed request).
+    if (!message.includes("problem in OpenBot"))
+      expect(stopped.textContent).not.toContain("problem in OpenBot");
 
     cleanup();
     queryClient.clear();

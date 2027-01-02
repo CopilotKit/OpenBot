@@ -69,13 +69,22 @@ beforeAll(() => {
     const method = (init?.method ?? "GET").toUpperCase();
     if (method !== "GET") {
       writes.push([method, url.pathname]);
-      if (method === "DELETE" && url.pathname.endsWith("/bots/grace"))
+      // The conversation's Bots change as the server changes them, so the next read says so.
+      if (url.pathname.endsWith("/bots")) {
+        const { botId } = JSON.parse(String(init?.body)) as { botId: string };
+        if (!group.bots.some((bot) => bot.id === botId))
+          group = {
+            ...group,
+            bots: [...group.bots, { id: botId, name: NAMES[botId] ?? botId }],
+          };
+        return Response.json({ botId }, { status: 201 });
+      }
+      const unbot = url.pathname.match(/\/bots\/([^/]+)$/)?.[1];
+      if (method === "DELETE" && unbot)
         group = {
           ...group,
-          bots: group.bots.filter((bot) => bot.id !== "grace"),
+          bots: group.bots.filter((bot) => bot.id !== unbot),
         };
-      if (url.pathname.endsWith("/bots"))
-        return Response.json({ botId: "grace" }, { status: 201 });
       if (url.pathname.endsWith("/members"))
         return Response.json({ personId: "usr_sam" }, { status: 201 });
       return new Response(null, { status: 204 });
@@ -221,6 +230,43 @@ test("inviting a Bot says everyone here can ask it before it is added", async ()
       ),
     ).toBe(true),
   );
+});
+
+/*
+ * WHILE A BOT IS STILL ANSWERING, a person's own add or take-out shows at once. The transcript's
+ * reads made while a reply runs skip the members, and adding or taking out a Bot never said the
+ * members had changed, so the list kept the old Bots until the page was opened again.
+ */
+test("a Bot invited or taken out while another is still answering is listed so at once", async () => {
+  group = {
+    ...withBots(["ada"]),
+    messages: [
+      {
+        id: "answering",
+        ownerUserId: "",
+        agentId: "ada",
+        text: "",
+        status: "running",
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  };
+  const view = await openDialog(true);
+  await view.findByText("People in this conversation");
+  const titles = () =>
+    [...document.querySelectorAll('[data-slot="item-title"]')].map(
+      (title) => title.textContent,
+    );
+  expect(titles()).toEqual(["You", "Marcus", "Ada"]);
+
+  await pick(view, "gr", /Grace/);
+  fireEvent.click(view.getByRole("button", { name: "Invite" }));
+  await waitFor(() =>
+    expect(titles()).toEqual(["You", "Marcus", "Ada", "Grace"]),
+  );
+
+  fireEvent.click(await view.findByRole("button", { name: "Remove Grace" }));
+  await waitFor(() => expect(titles()).toEqual(["You", "Marcus", "Ada"]));
 });
 
 test("a Bot connected from outside OpenBot says so before it is invited", async () => {

@@ -1,3 +1,9 @@
+import {
+  NO_WORK,
+  type RunWork,
+  mayHaveStarted as runMayHaveStarted,
+  workAfter,
+} from "@openbot/shared/run-work";
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { runCancelled } from "@openbot/shared/turn-stopped";
 import {
@@ -878,78 +884,66 @@ export function endingSaying<T extends object & { message: string }>(
 }
 
 /**
- * OpenBot's own words about a run's way to its model, said while it tries again or moves to another
- * model: nothing the Bot did (the server's `openbot.reconnecting`, `openbot.reconnected`,
- * `openbot.model-fallback`).
+ * Whether a run that ended in this RUN_ERROR, having got as far as `work` (`workAfter`), may have
+ * started on the work: the one rule OpenBot's server reads too (`@openbot/shared/run-work`).
  */
-const OPENBOT_NOTICES: ReadonlySet<string> = new Set([
-  "openbot.reconnecting",
-  "openbot.reconnected",
-  "openbot.model-fallback",
+export function mayHaveStarted(event: unknown, work: RunWork): boolean {
+  const metadata =
+    event && typeof event === "object"
+      ? (event as { metadata?: { failureReason?: unknown } | null }).metadata
+      : undefined;
+  const reason = metadata?.failureReason;
+  const kind = runRefusalKind(event);
+  return runMayHaveStarted(work, {
+    ...(kind ? { kind } : {}),
+    ...(typeof reason === "string" ? { reason } : {}),
+  });
+}
+
+/** The refusals of the conversation as it is: the same message sent again is refused again. */
+const REFUSED_AGAIN_KINDS: ReadonlySet<string> = new Set([
+  "malformed_request",
+  "too_long",
+  "message_too_long",
+  "too_large",
 ]);
 
+/** A sentence that tells the person to start a new conversation, not one that says when they might. */
+const SAYS_START_NEW = /(?:^|[.!?:]\s+)Start a new conversation\b/;
+
 /**
- * Whether one of a run's events is something it did: anything but its start, its end and OpenBot's
- * own notices. A step, reasoning, state or an event of the Bot's own puts nothing on screen, but the
- * Bot may have done anything in it. As the server counts it (analytics/bot-runs.ts `didSomething`).
+ * Whether sending the same message again would only be refused again, so its notice never offers Try
+ * again: its own sentence says the way on (New conversation, where it asks for one). By the refusal's
+ * kind, or by the sentence where a Bot's failure names no kind.
  */
-export function didSomething(event: unknown): boolean {
-  if (!event || typeof event !== "object") return false;
-  const { type, name } = event as { type?: unknown; name?: unknown };
-  if (typeof type !== "string") return false;
-  if (type === "RUN_STARTED" || type === "RUN_ERROR" || type === "RUN_FINISHED")
-    return false;
-  return !(
-    type === "CUSTOM" &&
-    typeof name === "string" &&
-    OPENBOT_NOTICES.has(name)
+export function refusedAgain(ending: RunFailure): boolean {
+  return (
+    (ending.refusalKind !== undefined &&
+      REFUSED_AGAIN_KINDS.has(ending.refusalKind)) ||
+    SAYS_START_NEW.test(ending.message)
   );
 }
 
-/** A way to the Bot or its model that dropped or went quiet: nobody can say what came after. */
-const CUT_OFF_KINDS: ReadonlySet<string> = new Set([
-  "unreachable",
-  "connection_dropped",
-  "no_response",
-  "model_silent",
-  "no_end",
-  "bot_unreachable",
-]);
-
 /**
- * The server's reasons that can't tell a call that was refused from a run that went on without a
- * word reaching anyone, so a run that failed for one may have started (`FAILED_FIRST_DID_NOTHING` on
- * the server, false there).
+ * `ending`, with whether its run may have started as the run's own events say it, where the ending is
+ * the server's word for a run this page had not heard end (`ofRun`). The server says why a run
+ * failed, never what it did first. So until this page has heard that run (`heard`, by its id), the
+ * ending is `unheard`: taken as nothing done, a turn that had done its work offered Try again on a
+ * slow link. Once the events arrive, they decide.
+ * What they know of it is carried (`RunFailure.mayHaveStarted`, false only where they were heard from
+ * the run's start), with either saying it did winning. Where they can't say, it stays unknown, and is
+ * said as one that may have started.
  */
-const MAY_HAVE_GONE_ON: ReadonlySet<string> = new Set([
-  "provider_timeout_or_network",
-  "output_limit",
-  "engine_unreachable",
-  "internal_error",
-  "ended_without_saying",
-  "server_lost_carried_on",
-  "server_lost",
-  "platform_unreached",
-  "run_stalled",
-]);
-
-/**
- * Whether a run that ended in this RUN_ERROR may have started on the work: it did something first
- * (`before`), or its failure names a cut-off connection or a reason that can't tell.
- */
-export function mayHaveStarted(event: unknown, before: boolean): boolean {
-  if (before) return true;
-  const kind = runRefusalKind(event);
-  if (kind !== undefined && CUT_OFF_KINDS.has(kind)) return true;
-  const metadata =
-    event && typeof event === "object"
-      ? (event as { metadata?: unknown }).metadata
-      : undefined;
-  const reason =
-    metadata && typeof metadata === "object"
-      ? (metadata as { failureReason?: unknown }).failureReason
-      : undefined;
-  return typeof reason === "string" && MAY_HAVE_GONE_ON.has(reason);
+export function asItsRunSays(
+  ending: TurnEnding,
+  heard: { runId: string | null; ending: TurnEnding | null },
+): TurnEnding {
+  if (ending.ofRun === undefined) return ending;
+  if (heard.runId !== ending.ofRun || heard.ending === null)
+    return { ...ending, unheard: true };
+  const started = heard.ending.mayHaveStarted;
+  if (started === undefined || ending.mayHaveStarted === true) return ending;
+  return { ...ending, mayHaveStarted: started };
 }
 
 /**
@@ -1070,8 +1064,8 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   let kind: EndingKind | null = null;
   // When the turn goes on by itself, as the RUN_ERROR said (`TurnEnding.resumesAt`).
   let resumes: number | undefined;
-  // Whether the last run did something before it ended, and so whether it may have started.
-  let did = false;
+  // How far the last run got before it ended, and so whether it may have started.
+  let work = NO_WORK;
   /*
    * Whether the run that ended may have started on the work: true, false only where its events were
    * heard from its start and it did nothing, undefined where that isn't known (`RunFailure`).
@@ -1125,13 +1119,14 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       kind = null;
       resumes = undefined;
       said = null;
-      did = false;
+      // A subagent's start is this run's work, never a run with nothing done (`workAfter`).
+      work = workAfter(NO_WORK, event);
       started = undefined;
       running = true;
       runId = startedRunId(event) ?? runId;
     },
     onEvent: ({ event }) => {
-      if (didSomething(event)) did = true;
+      work = workAfter(work, event);
     },
     onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
@@ -1159,7 +1154,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
        * way, or brought only the run's end, can't say what came before it.
        */
       started =
-        !refused && mayHaveStarted(event, did)
+        !refused && mayHaveStarted(event, work)
           ? true
           : running || refused
             ? false
@@ -1230,6 +1225,8 @@ export type TurnEnding = RunFailure & {
   readonly resumesAt?: number;
   /** The run this is the ending of, where the server was asked for it (`run-failure.ts`). */
   readonly ofRun?: string;
+  /** What its run did first hasn't been heard here, so it may have started (`asItsRunSays`). */
+  readonly unheard?: boolean;
 };
 
 // Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).
@@ -1317,8 +1314,8 @@ export function watchStoppedTurn(
   let run = 0;
   // Whether this run began (RUN_STARTED heard): a failure after that is a turn cut off, not one unsent.
   let begun = false;
-  // Whether it did something before it ended (`didSomething`), so may have started on the work.
-  let did = false;
+  // How far it got before it ended (`workAfter`), and so whether it may have started on the work.
+  let work = NO_WORK;
   /*
    * Each failure keeps what is known of whether its run started (`RunFailure.mayHaveStarted`), so the
    * Bot page says it by the same rule a conversation does (`failedTurnWords`).
@@ -1327,21 +1324,22 @@ export function watchStoppedTurn(
     onRunInitialized: () => {
       run += 1;
       begun = false;
-      did = false;
+      work = NO_WORK;
       setStopped(null);
     },
-    onRunStartedEvent: () => {
+    onRunStartedEvent: ({ event }) => {
       begun = true;
-      did = false;
+      // A subagent's start is this run's work, never a run with nothing done (`workAfter`).
+      work = workAfter(NO_WORK, event);
     },
     onEvent: ({ event }) => {
-      if (didSomething(event)) did = true;
+      work = workAfter(work, event);
     },
     onRunErrorEvent: ({ event }) => {
       const sentence = stoppedReason(event?.message);
       const code = runErrorCode(event);
       // Known to have done nothing only where the run's start was heard here.
-      const started = mayHaveStarted(event, did)
+      const started = mayHaveStarted(event, work)
         ? true
         : begun
           ? false
