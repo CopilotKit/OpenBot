@@ -349,7 +349,7 @@ paths:
         - Bots
       operationId: createBot
       summary: Create a Bot
-      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+      description: Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
       security:
         - webSession: []
         - appOAuth:
@@ -21656,7 +21656,7 @@ paths:
         - Bots
       operationId: duplicateBot
       summary: Duplicate a Bot
-      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch.'
+      description: 'Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original''s key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot''s auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller''s Bots switch. The copy carries the original''s instructions only for a caller who may manage the original; anybody else''s copy gets its name, picture and the description they can read, or a plain one, and runs on that.'
       security:
         - webSession: []
         - appOAuth:
@@ -42967,7 +42967,7 @@ components:
           description: The subtitle under its name. May be empty.
         roleDescription:
           type: string
-          description: What it does, in its owner's words.
+          description: 'What it does, in its owner''s words. Empty for a caller who can''t manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot''s instructions reach only whoever may manage it.'
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
@@ -43240,6 +43240,7 @@ components:
           $ref: '#/components/schemas/BotIsolated'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+          description: What a Bot with no endpoint is told, 1 to 5000 characters once trimmed, kept apart from roleDescription, which the people who use it read. Only whoever may manage the Bot reads them back (getBotDetermined). Absent, the Bot runs on its roleDescription, as before, and that roleDescription is then shown only to whoever may manage it. Ignored with an endpoint. A server older than this keeps them only for the starter Bot; getDeployment says botInstructionsOnCreate where every Bot keeps them.
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.
@@ -44447,6 +44448,9 @@ components:
         partialBotChanges:
           type: boolean
           description: 'Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.'
+        botInstructionsOnCreate:
+          type: boolean
+          description: 'Whether createBot keeps instructions as what a Bot with no endpoint is told, apart from its roleDescription. Absent from a server older than it, which keeps them only for the starter Bot and runs every other Bot on its roleDescription: an app there sends what the Bot is told as roleDescription.'
         partialSkillChanges:
           type: boolean
           description: 'Whether updateSkill is served, which changes only the fields it is sent and a skill''s tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.'
@@ -60967,6 +60971,7 @@ components:
           type: string
         roleDescription:
           type: string
+          description: What it does. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as Bot's roleDescription says.
         mine:
           type: boolean
           description: Whether the caller published it.
@@ -74063,6 +74068,10 @@ components:
           type: number
           minimum: 0
           description: Its estimated spend, in US dollars, as BotUsageSpend says.
+        unpricedRequests:
+          type: integer
+          minimum: 0
+          description: 'How many of its model requests added nothing to estimatedUsd, because their model has no known price or they reported no token counts, as BotUsageSpend says. So an estimatedUsd of 0 with some here is not priced, rather than free. Absent from a server older than it: read that as 0.'
         lastActiveAt:
           type: string
           format: date-time
@@ -95199,11 +95208,13 @@ components:
             conversations: 182
             people: 17
             estimatedUsd: 96.46
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T15:02:11Z'
           - botId: research-assistant
             conversations: 120
             people: 23
             estimatedUsd: 61.1
+            unpricedRequests: 0
             lastActiveAt: '2026-12-16T14:40:03Z'
     BotSpendLimitExample:
       value:

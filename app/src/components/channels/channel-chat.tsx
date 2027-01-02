@@ -225,6 +225,7 @@ import { holdPartOfHistory } from "@/lib/copilot/run-parts";
 import { useRunUnheard } from "@/lib/copilot/run-truth";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { watchSnapshotRemovals } from "@/lib/copilot/snapshot-removed";
+import { startRun, turnAsked } from "@/lib/copilot/start-run";
 import {
   lastAsk,
   useStoppedTurnDismissal,
@@ -300,6 +301,7 @@ import {
   cachedVoiceArchive,
   loadVoiceArchive,
   useVoiceArchive,
+  type VoiceChatEntry,
   voiceArchiveContext,
   withVoiceChats,
 } from "@/lib/voice/archive";
@@ -1100,6 +1102,14 @@ export function ChannelChat({
     });
   }
   const joinGatePromise = joinGate.current;
+  /*
+   * How many sends are waiting on the join, and how to end the join's replay for them: see the join
+   * effect's `sendWaiting`. And how many times the join has read the store onto the agent, so a send
+   * that waited through one doesn't read the same store again (`deliver`).
+   */
+  const sendsWaitingForJoin = useRef(0);
+  const cutJoinForSend = useRef<() => void>(() => {});
+  const joinReads = useRef(0);
 
   /**
    * Opened once the join has replayed the thread, or given up, and before history is read. Every
@@ -1446,6 +1456,22 @@ export function ChannelChat({
     const gate = joinedGate();
     joined.current = gate;
     if (previousGate) void gate.promise.then(previousGate.open);
+    /*
+     * A MESSAGE WAITING TO GO ENDS THE REPLAY THEN, NOT AT THE DEADLINE. The store's copy of the
+     * history is what a join cut short is followed by anyway (the read below), and a message waiting
+     * was held for the rest of the replay for nothing: a message sent as a long conversation opened
+     * waited the whole `JOIN_DEADLINE_MS` behind its replay, then the read, before its run left (1.8 s
+     * after Send in Chromium, 2 s in WebKit, measured). A join that has heard a turn the Bot is still
+     * writing, or one the roster lists, is kept as at the deadline (`answering`), and the message
+     * waits as queued behind it. A turn this page hasn't heard of yet (a page just loaded, opened
+     * from a link, a run started on another device) is no longer waited for: the server refuses the
+     * message's run as busy (`lockRefused`), and the message waits as queued and goes once the Bot
+     * is free, after its reply (send-into-unseen-turn.test.tsx). See `deliver`.
+     */
+    const sendWaiting = new Promise<void>((resolve) => {
+      cutJoinForSend.current = resolve;
+      if (sendsWaitingForJoin.current > 0) resolve();
+    });
     // Before the connect: it is handed the subscribers the agent has when it starts.
     const lastRun = followLastRun(agent);
     /*
@@ -1510,7 +1536,7 @@ export function ChannelChat({
         joined = await joinWithin({
           // A turn too: restoring a thread can run the calls it left unanswered.
           connect: whileObserved(agent, () => joinKept(copilotkit, agent)),
-          deadline: afterMs(JOIN_DEADLINE_MS),
+          deadline: Promise.race([afterMs(JOIN_DEADLINE_MS), sendWaiting]),
           detach: () => agent.detachActiveRun(),
           /*
            * A Bot still answering keeps the join, which streams the rest of its reply in. Heard from
@@ -1778,6 +1804,8 @@ export function ChannelChat({
           // Still an unanswered read for the reconnect to ask again about, whatever the retries do.
           unanswered.current = true;
         } else if (isCurrent) {
+          // The store, read just now and on the agent: a send that waited on this join doesn't read it again.
+          joinReads.current += 1;
           setUnreadable(stored.unreadable);
           setHistoryAvailability("ready");
           setHistoryReadFailed(false);
@@ -2420,6 +2448,10 @@ export function ChannelChat({
    * later than what this page last knew, the history is read for what's new.
    */
   useCatchUp(channel.id, () => pullHistoryRef.current?.());
+  /** The conversation read again for what's new (`pull`): for a message the Bot read unseen here. */
+  const readAgainForNews = useCallback(() => {
+    pullHistoryRef.current?.();
+  }, []);
 
   /*
    * A RUN OF A TURN GOING ON IN A CHAT THAT CLOSED, JOINED HERE AS IT STARTS. The join above carries a run only if one
@@ -3279,6 +3311,48 @@ export function ChannelChat({
   const stoppedSince = (stops: number) => () =>
     stopEpoch.current !== stops || !onScreen.current;
 
+  /**
+   * The follow of the run a message was refused for (`followRefusingRun`), while it goes: the
+   * conversation is free for the next message only once it is over (`freeToSend`).
+   */
+  const followingRefused = useRef<Promise<void> | null>(null);
+
+  /**
+   * A RUN REFUSED BECAUSE ANOTHER WAS GOING IS FOLLOWED TO ITS END HERE, AND ITS REPLY READ IN, BEFORE
+   * THE MESSAGE GOES AGAIN. A refusal is the server saying a turn is going that this page hasn't
+   * heard: a page just loaded or opened from a link, whose join was let go before it heard the run
+   * (`sendWaiting`), or a run started on another device. The message waited as queued and went once
+   * the server was free, but nothing here followed the turn it waited for: its reply never reached
+   * the screen, and the message went to the Bot without it, as if the Bot had never answered. So the
+   * run going is joined as a run the server carries on is (`followServerTurn`), streaming its reply
+   * in, and the stored thread is read back after it for anything the stream did not bring. Claude
+   * and ChatGPT, opened on a reply still being written, stream the rest of it in the same way.
+   */
+  const followRefusingRun = (target: typeof agent) => {
+    if (followingRefused.current) return;
+    const stops = stopEpoch.current;
+    const before = new Set(target.messages.map((message) => message.id));
+    const left = () => stoppedSince(stops)() || agentRef.current !== target;
+    const follow = (async () => {
+      try {
+        await followServerTurn({
+          agent: target,
+          conversationId: channel.id,
+          heard: null,
+          join: joinThread(target),
+          quietMs: quietRunPeriod.ms,
+          stopped: left,
+        });
+        if (!left()) await readBackFromThread(target, before);
+      } catch {
+        // Nothing followed or read is no reason to hold the message: the server is asked as before.
+      } finally {
+        followingRefused.current = null;
+      }
+    })();
+    followingRefused.current = follow;
+  };
+
   /** The reply a read-back put right, for the roster, as a run's end would have told it. */
   const reportReadBack = (target: typeof agent) => {
     const reply = runReply(
@@ -3301,6 +3375,30 @@ export function ChannelChat({
     sent?: Message,
     firstTaskRun?: FirstTaskRun,
   ) => {
+    // Whose turn this is, before anything it waits on (lib/copilot/start-run.ts).
+    const askedIn = turnAsked();
+    /*
+     * NO READ WAITS BEHIND ANOTHER IN FRONT OF THE RUN. As Claude and ChatGPT send, the request leaves
+     * as soon as what it carries is known, and everything else the page does catches up beside it.
+     * A message sent as a conversation opened used to wait for the join, then the voice chats, then
+     * the stored thread, one after another. So every read the run needs starts here, together: the voice chats and the
+     * onboarding answer now, beside the join; the join itself is ended for this message rather than
+     * left to replay to its deadline (`sendWaiting`); and the stored thread the join has just read
+     * onto the agent is not read again. What the run carries is exactly what it carried before.
+     * send-leaves-at-once.test.tsx holds it, and send-reads-together.test.ts keeps a read from being
+     * put in front of the run again.
+     */
+    const joinReadsBefore = joinReads.current;
+    // The first message of a conversation just made here: no call has been had in it (`fresh`).
+    const first = firstOfFresh.current;
+    const voiceRead: Promise<VoiceChatEntry[]> | null = first
+      ? null
+      : loadVoiceArchive(channel.id);
+    // Not yet a rejection nobody hears: it is awaited below, or the send has failed before then.
+    voiceRead?.catch(() => undefined);
+    const onboardingRead = firstTaskRun
+      ? sharesOnboardingData()
+      : Promise.resolve(false);
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
       await Promise.race([
@@ -3324,12 +3422,19 @@ export function ChannelChat({
        * goes once the turn is over; otherwise it is said as not sent and its words go back in the box.
        */
       let joinedInTime = false;
-      await Promise.race([
-        joinGatePromise.then(() => {
-          joinedInTime = true;
-        }),
-        afterMs(SEND_WAITS_FOR_JOIN_MS),
-      ]);
+      // The join's replay ends for this message now (`sendWaiting`), unless it carries a turn.
+      sendsWaitingForJoin.current += 1;
+      cutJoinForSend.current();
+      try {
+        await Promise.race([
+          joinGatePromise.then(() => {
+            joinedInTime = true;
+          }),
+          afterMs(SEND_WAITS_FOR_JOIN_MS),
+        ]);
+      } finally {
+        sendsWaitingForJoin.current -= 1;
+      }
       if (!joinedInTime) {
         if (agentRef.current.isRunning) throw new StillWorkingError();
         turnFailure.current = NOT_SENT;
@@ -3345,35 +3450,44 @@ export function ChannelChat({
     // used throughout, so the message, the repair and the run cannot land on two different agents.
     // Give initial voice history time to restore, while keeping ordinary chat usable on failure.
     setVoiceContextNotice(null);
-    // The first message of a conversation just made here: no call has been had in it (`fresh`).
-    const first = firstOfFresh.current;
     firstOfFresh.current = false;
+    /*
+     * Started with the send, above, and given as long from here as it always was: a read that came
+     * in by then is in the run as it was, and one slower than that is left out as it was.
+     */
     let voiceHistoryTimer: ReturnType<typeof setTimeout> | undefined;
-    const priorCalls = first
-      ? []
-      : await Promise.race([
-          loadVoiceArchive(channel.id),
-          new Promise<never>((_resolve, reject) => {
-            voiceHistoryTimer = setTimeout(
-              () => reject(new Error("Voice history timed out")),
-              2000,
-            );
-          }),
-        ])
-          .catch(() => {
-            setVoiceContextNotice(
-              "Couldn’t bring in what was said on the call. You may need to repeat it.",
-            );
-            return cachedVoiceArchive(channel.id);
-          })
-          .finally(() => clearTimeout(voiceHistoryTimer));
+    const priorCalls =
+      voiceRead === null
+        ? []
+        : await Promise.race([
+            voiceRead,
+            new Promise<never>((_resolve, reject) => {
+              voiceHistoryTimer = setTimeout(
+                () => reject(new Error("Voice history timed out")),
+                2000,
+              );
+            }),
+          ])
+            .catch(() => {
+              setVoiceContextNotice(
+                "Couldn’t bring in what was said on the call. You may need to repeat it.",
+              );
+              return cachedVoiceArchive(channel.id);
+            })
+            .finally(() => clearTimeout(voiceHistoryTimer));
     const target = agentRef.current;
     /*
      * A call this screen holds no answer for is answered from the stored thread first, so the repair
      * further down only ever explains a call nothing answered. Before this message is added, so each
      * answer goes in beside its call rather than after the person's words. See `withStoredAnswers`.
+     *
+     * Not when the join this send waited on has just read the store onto the agent: every answer the
+     * store holds is on the agent from that read, and asking again only held the run one more read.
      */
-    if (unansweredToolCalls(target.messages).size > 0) {
+    if (
+      unansweredToolCalls(target.messages).size > 0 &&
+      joinReads.current === joinReadsBefore
+    ) {
       const stored = await readThreadMessages(
         channel.threadId,
         runtimeAgentId,
@@ -3420,7 +3534,7 @@ export function ChannelChat({
      */
 
     const voiceHistory = voiceArchiveContext(priorCalls);
-    const reportOnboarding = firstTaskRun && (await sharesOnboardingData());
+    const reportOnboarding = firstTaskRun && (await onboardingRead);
     // Older development calls used a system row, which built-in agents discard.
     const previousVoiceContextId = `voice-history:${channel.id}`;
     if (
@@ -3644,15 +3758,19 @@ export function ChannelChat({
           voiceHistory,
           () =>
             whileObserved(target, () =>
-              copilotkit.runAgent({
-                agent: target,
-                ...(!carriedOn && firstTaskRun
-                  ? { runId: firstTaskRun.runId }
-                  : {}),
-                ...(!carriedOn && reportOnboarding
-                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
-                  : {}),
-              }),
+              startRun(
+                copilotkit,
+                {
+                  agent: target,
+                  ...(!carriedOn && firstTaskRun
+                    ? { runId: firstTaskRun.runId }
+                    : {}),
+                  ...(!carriedOn && reportOnboarding
+                    ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                    : {}),
+                },
+                askedIn,
+              ),
             ),
         );
         const ended = await Promise.race([
@@ -4018,6 +4136,8 @@ export function ChannelChat({
       target.setMessages(
         target.messages.filter((message) => existingMessageIds.has(message.id)),
       );
+      // The turn it was refused for is followed here, its reply read in (`followRefusingRun`).
+      followRefusingRun(target);
       throw new StillWorkingError();
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
@@ -4105,8 +4225,12 @@ export function ChannelChat({
    * Whether the conversation is free for the next message: at once, unless a Stop or a refused run
    * left a run that may still be going on the server, when the server is asked (`askFreeFirst`).
    * A server that can't be asked counts as free, so a message is never held for want of an answer.
+   * And not while the run a message was refused for is still followed here, its reply not yet in
+   * (`followRefusingRun`): the message waits as queued behind it.
    */
   const freeToSend = (): boolean | Promise<boolean> => {
+    const following = followingRefused.current;
+    if (following) return following.then(freeToSend);
     if (!askFreeFirst.current) return true;
     return askRunGoing(channel.id).then((going) => {
       if (going.liveness === "live") return false;
@@ -4396,8 +4520,9 @@ export function ChannelChat({
    * the agent refused on its own checks reaches no subscriber, and nothing else would say it. One
    * that failed on the way is already said under the transcript, by the same `fail` as any turn.
    */
-  const answerBotWait = (resume: InterruptAnswer[]) =>
-    duringTurn(async () => {
+  const answerBotWait = (resume: InterruptAnswer[]) => {
+    const askedIn = turnAsked();
+    return duringTurn(async () => {
       const target = agentRef.current;
       setRunError(null);
       turnFailure.current = null;
@@ -4425,7 +4550,7 @@ export function ChannelChat({
       setRunsInFlight((count) => count + 1);
       try {
         await whileObserved(target, () =>
-          copilotkit.runAgent({ agent: target, resume }),
+          startRun(copilotkit, { agent: target, resume }, askedIn),
         );
       } finally {
         watching.unsubscribe();
@@ -4441,6 +4566,7 @@ export function ChannelChat({
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
     });
+  };
 
   useEffect(() => {
     /*
@@ -5574,11 +5700,12 @@ export function ChannelChat({
                   agent={agent}
                   ready={isReady && !restoring && !copyShown && channel.active}
                   run={async (input) => {
+                    const askedIn = turnAsked();
                     setRunsInFlight((count) => count + 1);
                     try {
                       // `resume` names the wait the agent holds for the call it answers.
                       await whileObserved(agent, () =>
-                        copilotkit.runAgent({ agent, ...input }),
+                        startRun(copilotkit, { agent, ...input }, askedIn),
                       );
                     } finally {
                       setRunsInFlight((count) => count - 1);
@@ -5698,6 +5825,8 @@ export function ChannelChat({
             queueWhileBusy
             // And kept by the conversation, so it outlives a switch to another one and a reload.
             queueKey={conversationQueueKey(channel.id)}
+            // A message the Bot read that no run here carried: read for, as any news is.
+            onReadAgain={readAgainForNews}
             // Where the server takes one, a queued message also reaches the Bot at its next step.
             midTurnMessages={midTurnMessages}
             // Not while what was kept from last time is up: that is a transcript, drawn as one.

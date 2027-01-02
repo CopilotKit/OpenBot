@@ -18,6 +18,7 @@ import { memoryKeys } from "@/lib/memory";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { proactiveKeys } from "@/lib/proactive";
+import { hintHeld } from "@/lib/refresh-after-writes";
 import { responsibilityKeys } from "@/lib/responsibilities";
 import { routineKeys } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
@@ -229,10 +230,22 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
  * spent: the approvals queue could say a carried-on turn was still going after the server had said it
  * was over, and the conversation stayed as it was until a reload (PX-45 in the parity runs). So a read
  * that was under way when the hint came is read once more after it lands, which is after the change.
+ *
+ * A READ THIS TAB'S OWN WRITES WILL READ AGAIN IS LEFT TO THEM (`hintHeld`), for ten seconds at
+ * most. A write's hint comes while it is out or just after, and read for both, every switch pressed
+ * down a list read the list two or three times. That read starts after the hint came, so it sees
+ * what the hint was about, whoever changed it; any other read the hint names is read now, and the
+ * approvals queue always is (`neverHeld`).
  */
 export function applyHint(queryClient: QueryClient, hint: Hint): void {
   const seen = new Set<string>();
-  const markStale = (filters: InvalidateQueryFilters) => {
+  const markStale = (asked: InvalidateQueryFilters) => {
+    const filters: InvalidateQueryFilters = {
+      ...asked,
+      predicate: (query) =>
+        (asked.predicate?.(query) ?? true) &&
+        (neverHeld(query.queryKey) || !hintHeld(queryClient, query.queryKey)),
+    };
     const underWay = queryClient.isFetching(filters) > 0;
     void queryClient
       .invalidateQueries(filters, { cancelRefetch: false })
@@ -254,6 +267,14 @@ export function applyHint(queryClient: QueryClient, hint: Hint): void {
     }
   markStale({ predicate: fedButUnlisted(hint) });
   tellHint(hint);
+}
+
+/**
+ * Reads a hint reads at once even while this tab's own writes will read them again: the approvals
+ * queue, so a request for a person's approval from anybody else shows the moment it is made.
+ */
+function neverHeld(queryKey: QueryKey): boolean {
+  return partialMatchKey(queryKey, approvalKeys.queue);
 }
 
 /**
