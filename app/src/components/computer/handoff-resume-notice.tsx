@@ -24,10 +24,17 @@ export function HandoffResumeNotice({
   agent,
   ready,
   run,
+  jobEnded = false,
 }: {
   botId: string;
   agent: HandoffAgent;
   ready: boolean;
+  /**
+   * The conversation is a job's, and the job has ended, however it ended: no browser task of it is
+   * paused, so there is nothing to resume (components/computer/job-ended-ask.ts). FOUND ON STAGING
+   * (1.5): a job taken over, handed back and Done still said "A browser task is paused".
+   */
+  jobEnded?: boolean;
   /** Carries the task on: a run of the conversation's agent, with the `resume` it is given. */
   run: (input: HandoffRunInput) => Promise<unknown>;
 }) {
@@ -136,6 +143,7 @@ export function HandoffResumeNotice({
       controller.current = null;
     }
   };
+  if (jobEnded && !busy) return null;
   if (!pending && !busy && !problem) return null;
   return (
     <div

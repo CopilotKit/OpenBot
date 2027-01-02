@@ -36,6 +36,7 @@ import { useToolPlace } from "@/lib/copilot/tool-place";
 import { useRedesign } from "@/lib/deployment/queries";
 import { plainMarkdown } from "@/lib/plain-markdown";
 import { ComputerView } from "./computer-view";
+import { askClosedByJobEnd, JobEndedHere } from "./job-ended-ask";
 import { ComputerRequestCard } from "./redesign-computer";
 
 /**
@@ -68,6 +69,7 @@ type HelpOutcome = {
 type Ending =
   | "completed"
   | "stopped"
+  | "run_ended"
   | "replaced"
   | "cancelled"
   | "expired"
@@ -343,8 +345,12 @@ export function HelpRequestCard({
 }) {
   const place = useToolPlace();
   const ask = useConversation()?.ask;
+  const jobEnd = useContext(JobEndedHere);
   const outcome = outcomeOf(result);
-  const { control } = useComputerControl(botId, outcome === undefined);
+  const { control } = useComputerControl(
+    botId,
+    outcome === undefined && jobEnd === null,
+  );
   /*
    * Answered on the computer, and not here yet: the person handed back in a conversation they had left and come back
    * to, and the turn that took the answer is carrying on elsewhere in this tab. Said as done rather than drawn as a
@@ -359,6 +365,16 @@ export function HelpRequestCard({
       ? endedOnComputer(control?.request, toolCallId)
       : undefined;
   const handedBackHere = onComputer?.handoffStatus === "completed";
+
+  // The job it belongs to has ended, with the call never answered: nothing here asks any more.
+  if (outcome === undefined && !handedBackHere && jobEnd !== null)
+    return (
+      <HelpEnded
+        asked={reason?.trim()}
+        ended={askClosedByJobEnd(jobEnd)}
+        toolCallId={toolCallId}
+      />
+    );
 
   if (outcome === undefined && onComputer === undefined)
     return (
@@ -423,9 +439,19 @@ function BrowserWaitStep({
   botId: string;
   toolCallId: string;
 }) {
+  const jobEnd = useContext(JobEndedHere);
   const { control } = useComputerControl(botId);
   const request = control?.request;
   if (!request) return null;
+  // The job this step belongs to has ended: what it asked is over, whatever the computer last said.
+  if (jobEnd !== null && requestOpen(request))
+    return request.toolCallId === toolCallId ? (
+      <HelpEnded
+        asked={request.reason}
+        ended={askClosedByJobEnd(jobEnd)}
+        toolCallId={toolCallId}
+      />
+    ) : null;
   if (requestOpen(request))
     return (
       <BrowserWaitCard
