@@ -199,8 +199,8 @@ export function subthreadMenu(
       ? {
           id: "remove",
           // What is deleted, as the question it opens names it (deleteKindOf: shared, or several Bots, is a group).
-          title: DELETE_BY_KIND[input.group === true ? "group" : "subthread"]
-            .menu,
+          title:
+            DELETE_BY_KIND[input.group === true ? "group" : "subthread"].menu,
           image: "trash",
           destructive: true,
           group: 2,

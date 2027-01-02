@@ -37,7 +37,7 @@ const drawnAs = (tag: string) => (props: Drawn) =>
     {
       role: props.role ?? props.accessibilityRole,
       "aria-label": props.accessibilityLabel,
-      class: props.className,
+      className: props.className,
       style: props.style ? flat(props.style) : undefined,
     },
     props.children,
@@ -78,7 +78,10 @@ mock.module("uniwind", () => ({
 }));
 mock.module("expo-symbols", () => ({
   SymbolView: (props: { name: string; tintColor?: string }) =>
-    createElement("i", { "data-symbol": props.name, "data-tint": props.tintColor }),
+    createElement("i", {
+      "data-symbol": props.name,
+      "data-tint": props.tintColor,
+    }),
 }));
 const { Text } = await import("../../src/components/text");
 mock.module("../../src/components", () => ({ Text }));
@@ -106,9 +109,7 @@ function sheet(
   owner: boolean,
   { redesign = true } = {},
 ) {
-  const kind = barMenuKind(
-    conversation as Parameters<typeof barMenuKind>[0],
-  );
+  const kind = barMenuKind(conversation as Parameters<typeof barMenuKind>[0]);
   const opens = opensAs(conversation, true);
   const group = opens !== "one";
   const label = chatMenuLabel(kind);
@@ -177,7 +178,10 @@ function expected(rows: readonly { title: string; group?: number }[]) {
   return out;
 }
 
-const SUBTHREAD = { botIds: ["bot_ledger"], originConversationId: "main_ledger" };
+const SUBTHREAD = {
+  botIds: ["bot_ledger"],
+  originConversationId: "main_ledger",
+};
 const SHARED_SUBTHREAD = { ...SUBTHREAD, shared: true };
 const GROUP = { botIds: ["bot_ledger", "bot_atlas"] };
 const OLDER = { botIds: ["bot_ledger"] };
@@ -212,7 +216,9 @@ test("Delete and Leave are the design's orange alert, words and symbol, in light
       const last = rows.at(-1);
       expect(last?.destructive).toBe(true);
       const row = html.match(
-        new RegExp(`<button role="button" aria-label="${last?.title}"[^>]*>(.*?)</button>`),
+        new RegExp(
+          `<button role="button" aria-label="${last?.title}"[^>]*>(.*?)</button>`,
+        ),
       )?.[1];
       expect(row).toContain(`data-tint="${alert}"`);
       expect(row).toMatch(new RegExp(`<span[^>]*style="[^"]*color:${alert}`));

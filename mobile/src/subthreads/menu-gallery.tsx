@@ -98,7 +98,6 @@ export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
             rows={sample.items}
             onPress={() => {}}
           />
-
         </View>
       ))}
     </View>
