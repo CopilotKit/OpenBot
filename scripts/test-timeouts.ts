@@ -133,7 +133,10 @@ export const line = (source: ts.SourceFile, node: ts.Node) =>
   source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
 /** The module a relative import names, as a file of this repository, if it is one. */
-export function resolveLocal(from: string, specifier: string): string | undefined {
+export function resolveLocal(
+  from: string,
+  specifier: string,
+): string | undefined {
   if (!specifier.startsWith(".")) return undefined;
   const base = resolve(dirname(from), specifier);
   for (const candidate of [
