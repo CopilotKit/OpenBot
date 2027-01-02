@@ -3,10 +3,12 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   FigureLink,
   GalleryFrame,
@@ -659,6 +661,59 @@ export const LineChartProps = z.object({
 type LineArgs = z.infer<typeof LineChartProps>;
 
 /**
+ * Keep both ends of the scale and as many complete ticks as fit between them. A year's
+ * months on a phone used to shrink to "J… F… M…". Measure the rendered type, including
+ * after the font loads or the conversation narrows. Hidden ticks still take a measurement.
+ */
+function PlotLabels({ labels }: { labels: string[] }) {
+  const axis = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = axis.current;
+    if (!row || labels.length < 2) return;
+    const ticks = Array.from(row.querySelectorAll("span"));
+    const fit = () => {
+      const bounds = ticks.map((tick) => tick.getBoundingClientRect());
+      const end = bounds.at(-1);
+      if (!end?.width) return;
+      const gap = 5;
+      let right = -Infinity;
+      ticks.forEach((tick, i) => {
+        const box = bounds[i];
+        if (!box) return;
+        const show =
+          i === 0 ||
+          box === end ||
+          (box.left >= right + gap && box.right + gap <= end.left);
+        tick.style.visibility = show ? "visible" : "hidden";
+        if (show) right = box.right;
+      });
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(row);
+    for (const tick of ticks) observer.observe(tick);
+    return () => observer.disconnect();
+  }, [labels]);
+  return (
+    <div aria-hidden className="relative mt-1.5 ml-10 h-4" ref={axis}>
+      {byPosition(labels).map(({ item: label, key }, i) => {
+        const position = `${(100 * i) / Math.max(labels.length - 1, 1)}%`;
+        return (
+          <span
+            className="absolute w-max max-w-[45%] truncate text-xs text-muted-foreground"
+            key={key}
+            style={{ left: position, translate: `-${position}` }}
+          >
+            {label}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * Line and area are the same geometry, so they are the same function.
  *
  * Sharing the scaler keeps line and area charts aligned.
@@ -670,6 +725,7 @@ function Plot({
 }: { labels: string[]; series: { name: string; values: number[] }[] } & {
   filled: boolean;
 }) {
+  const redesign = useRedesignDrawn();
   const width = 520;
   const height = HEIGHT;
   const scale = chartScale(
@@ -718,13 +774,29 @@ function Plot({
           })}
         </svg>
       </div>
-      <div className="mt-1.5 ml-10 flex justify-between gap-2">
-        {byPosition(labels).map(({ item: label, key }) => (
-          <span className="truncate text-xs text-muted-foreground" key={key}>
-            {label}
-          </span>
-        ))}
-      </div>
+      {redesign ? (
+        <>
+          <PlotLabels labels={labels} />
+          <div className="sr-only">
+            {byPosition(series).map(({ item: line, key }) => (
+              <p key={key}>
+                {line.name}.{" "}
+                {labels
+                  .map((label, i) => `${label} ${line.values[i] ?? "—"}`)
+                  .join(", ")}
+              </p>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="mt-1.5 ml-10 flex justify-between gap-2">
+          {byPosition(labels).map(({ item: label, key }) => (
+            <span className="truncate text-xs text-muted-foreground" key={key}>
+              {label}
+            </span>
+          ))}
+        </div>
+      )}
       {series.length > 1 ? (
         <Legend
           items={series.map((line, index) => ({

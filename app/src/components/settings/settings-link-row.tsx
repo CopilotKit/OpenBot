@@ -1,6 +1,7 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { type Icon, IconChevronRight } from "@/components/icons";
+import type { Icon } from "@/components/icons";
+import { RowArrow } from "@/components/layout/row-arrow";
 import {
   Item,
   ItemActions,
@@ -62,7 +63,7 @@ export function SettingsLinkRow({
         {value === undefined || value === null ? null : (
           <span data-slot="item-value">{value}</span>
         )}
-        <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
+        <RowArrow />
       </ItemActions>
     </Item>
   );

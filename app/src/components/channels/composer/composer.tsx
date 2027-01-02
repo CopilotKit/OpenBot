@@ -37,6 +37,7 @@ import {
 } from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
 import { ReadOnlyNotice } from "@/components/licence/read-only";
+import { SCOPE_TYPE } from "@/components/main-chat/type";
 import {
   MessageBoxPlus,
   MessageBoxStack,
@@ -106,6 +107,7 @@ import {
   toDraft,
   wordsToSegments,
 } from "./draft";
+import { DraftMentions } from "./draft-mentions";
 import { CONTROLS_ROW, MESSAGE_BOX_FRAME } from "./frame";
 import { type PutBack, recordPutBack, sentUnderOf } from "./kept-first-message";
 import { keepLinesAsTyped } from "./line-breaks";
@@ -585,7 +587,39 @@ export type ComposerProps = {
   takesPageTyping?: boolean;
   /** The person's words changed: a shared conversation tells the others they are typing. */
   onTyping?: () => void;
+  /**
+   * A line at the top of the box that says why nothing happened, drawn as the design's scope line
+   * (`.scopeLine`) is: a held "yes" (channels/requests/held-hint.ts). The box names it as its
+   * description. Never a live region: what happened is said once, by whoever owns the news.
+   */
+  hint?: ComposerHint | null;
 };
+
+/** What `hint` draws: its own id, for the box to name; its words; and what editing the box does. */
+export type ComposerHint = {
+  id: string;
+  words: string;
+  /** The person changed the words in the box. */
+  onEdit: () => void;
+};
+
+/**
+ * The hint's line, inside the box at its top, as the design's `#scopeDraft` and `.scopeLine` are
+ * drawn (components/main-chat/send-scope-line.tsx): 2px 10px 6px around 12px muted text on a 21px
+ * line. It wraps rather than cuts short, since the sentence is the whole point.
+ */
+function ComposerHintLine({ hint }: { hint: ComposerHint }) {
+  return (
+    <div className="px-2.5 pt-0.5 pb-1.5" data-slot="composer-hint">
+      <p
+        className={`flex min-h-6 items-center text-muted-foreground ${SCOPE_TYPE}`}
+        id={hint.id}
+      >
+        {hint.words}
+      </p>
+    </div>
+  );
+}
 
 /**
  * A draft holding more files than one message may carry.
@@ -744,6 +778,7 @@ function MessageBox({
   oneLine = false,
   glass,
   onTyping,
+  hint = null,
   className,
   editorClassName,
   compact = false,
@@ -1622,9 +1657,8 @@ function MessageBox({
   ]);
 
   /*
-   * KEEP THE MESSAGE AS IT STANDS, on every change: the words, and every file on the strip that has
-   * finished uploading. What a send in flight is carrying is not on `staged`, so pressing Send is
-   * what clears it, and a send that fails puts the words and the files back, which saves them again.
+   * Keep the words, each uploaded file and every file held here. Pressing Send takes what it
+   * carries off `staged`. A failed send puts the words and files back and saves them again.
    * A parked message leaves the strip the same way, and the queue owns it from then on.
    */
   // Undefined until the first save, which so forgets any files a draft no longer lists.
@@ -1645,6 +1679,21 @@ function MessageBox({
     if (!savedKey) {
       return;
     }
+    // Home holds the file locally as soon as its tile appears. Its text check can still
+    // be reading it when the person leaves, before the SDK puts the file in its metadata.
+    // A conversation upload still waits for its stored row.
+    const held = staged
+      .map((attachment) => {
+        if (attachment.status === "ready") return heldFileOf(attachment);
+        if (
+          holdsFilesUntilSent &&
+          !channelId &&
+          attachment.status === "uploading"
+        )
+          return fileOf(attachment);
+        return undefined;
+      })
+      .filter((file): file is File => file !== undefined);
     /*
      * ON A SCREEN WHOSE SEND STARTS A CONVERSATION, THE MESSAGE IS KEPT UNTIL THE CONVERSATION HAS
      * IT. Cleared at Send, a page closed while the conversation was still being made lost the words.
@@ -1660,10 +1709,6 @@ function MessageBox({
       const followUpName = draftKey ? followUpDraftKey(draftKey) : undefined;
       const followUp = followUpName ? savedDraftKey(followUpName) : undefined;
       if (!followUpName || !followUp) return;
-      const held = staged
-        .filter((attachment) => attachment.status === "ready")
-        .map(heldFileOf)
-        .filter((file): file is File => file !== undefined);
       writeSavedDraft(followUp, {
         segments: value,
         staged: [],
@@ -1696,10 +1741,6 @@ function MessageBox({
       return file ? [file] : [];
     });
     const shown = new Set(current.map((file) => file.attachmentId));
-    const held = staged
-      .filter((attachment) => attachment.status === "ready")
-      .map(heldFileOf)
-      .filter((file): file is File => file !== undefined);
     writeSavedDraft(savedKey, {
       segments: value,
       uploadGroup,
@@ -1740,6 +1781,7 @@ function MessageBox({
     savedKey,
     value,
     staged,
+    fileOf,
     uploadGroup,
     draftRestored,
     holdsFilesUntilSent,
@@ -2339,6 +2381,8 @@ function MessageBox({
   const typedText = useRef(toDraft(value).text);
   const typingRef = useRef(onTyping);
   typingRef.current = onTyping;
+  const hintEditRef = useRef(hint?.onEdit);
+  hintEditRef.current = hint?.onEdit;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
@@ -2353,6 +2397,8 @@ function MessageBox({
       if (typed !== typedText.current) {
         typedText.current = typed;
         if (typed.trim() !== "") typingRef.current?.();
+        // The person changed the words: a hint about the words that were held no longer applies.
+        hintEditRef.current?.();
       }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
@@ -3204,6 +3250,8 @@ function MessageBox({
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}
+      // The new design's named + button or menu item is the one stop for Attach a file.
+      hidden={onGlass}
       multiple
       onChange={handlePickedFiles}
       ref={fileInputRef}
@@ -3250,6 +3298,10 @@ function MessageBox({
       : "text-(length:--text-conversation)/(--text-conversation--line-height)",
     editorClassName,
   );
+
+  // Why nothing happened, where a sighted person looks: see `ComposerHintLine`.
+  const hintLine = hint ? <ComposerHintLine hint={hint} /> : null;
+  const describedBy = hint ? { "aria-describedby": hint.id } : {};
 
   const composerHeader = answerPrompt ? (
     <div className="rounded-t-xl border-border border-b bg-muted/35">
@@ -3307,6 +3359,7 @@ function MessageBox({
             ref={glassFormRef}
           >
             {header}
+            {hintLine}
             {filePicker}
             {pasteStatus}
             {/* The files stay in sight while dictating, as the design's `#fileStrip` does. */}
@@ -3359,6 +3412,7 @@ function MessageBox({
                 <div data-slot="composer-input">
                   <PromptArea
                     aria-label={label}
+                    {...describedBy}
                     className={inputClassName}
                     disabled={disabled}
                     maxHeight={COMPACT_MAX_HEIGHT_PX}
@@ -3373,6 +3427,12 @@ function MessageBox({
                     triggers={triggers}
                     value={shownValue}
                   />
+                  {shownValue.some(
+                    (part) =>
+                      part.type === "chip" && part.trigger === AGENT_TRIGGER,
+                  ) ? (
+                    <DraftMentions agents={agents} box={glassFormRef} />
+                  ) : null}
                 </div>
                 {/* After the words, as the design reads them: the message, then who it goes to. */}
                 {recipient ? (
@@ -3442,6 +3502,7 @@ function MessageBox({
           onSubmit={handleFormSubmit}
         >
           {composerHeader}
+          {hintLine}
           <DictationSurface
             dictation={dictation}
             canSend={canSendRecording}
@@ -3465,6 +3526,7 @@ function MessageBox({
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
                 aria-label={label}
+                {...describedBy}
                 className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
@@ -3563,6 +3625,7 @@ function MessageBox({
         onSubmit={handleFormSubmit}
       >
         {composerHeader}
+        {hintLine}
         <DictationSurface
           dictation={dictation}
           canSend={canSendRecording}
@@ -3585,6 +3648,7 @@ function MessageBox({
               <div data-slot="composer-input">
                 <PromptArea
                   aria-label={label}
+                  {...describedBy}
                   autoGrow
                   className={inputClassName}
                   disabled={disabled}

@@ -3,10 +3,12 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   type ComponentType,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -30,13 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
@@ -71,8 +67,10 @@ import {
   serverSearch,
   TRAIT_LABEL,
 } from "@/lib/search/queries";
+import { SearchBotFilter } from "./search-bot-filter";
 import { searchMenuEscape } from "./search-menu-escape";
 import { usePlanOpeners } from "./search-menu-openers";
+import { type SearchResult as Result, SearchOptions } from "./search-options";
 import { type SavedSearch, useSaveSearchForBack } from "./search-return";
 
 /**
@@ -99,9 +97,8 @@ const FIRST_LIMIT = 10;
 const MORE = 15;
 /** How many Bots a search shows before More Bots. */
 const BOTS_FOUND = 8;
+const ALL_BOTS = { id: "", name: "All Bots" };
 const SEARCH_DEBOUNCE_MS = 250;
-/** The Bot filter's choice of no Bot in particular. */
-const ALL_BOTS = "All Bots";
 
 /** The search text, settled for a moment, so a request isn't sent for every keystroke. */
 function useDebounced(value: string, ms: number) {
@@ -113,15 +110,9 @@ function useDebounced(value: string, ms: number) {
   return settled;
 }
 
-type Result = {
-  id: string;
-  label: string;
-  detail?: string;
-  media: ReactNode;
-  /** A number at the row's end (Inbox's For review). */
-  count?: number;
-  run: () => void;
-};
+/** Explicit choices follow the result as earlier groups grow. More gives its place to the
+ * first option after the last conversation, even when that page is still on the way. */
+type Highlight = { id: string; after?: true; pointer?: true };
 
 type Section = { key: string; heading?: string; results: Result[] };
 
@@ -133,7 +124,7 @@ type Action = {
   count?: number;
   /** One of the first seven, listed with nothing typed. */
   first?: boolean;
-  run: () => void;
+  run: Result["run"];
 };
 
 /** A filter as its chip says it, and what removing it leaves. */
@@ -201,12 +192,15 @@ export function SearchMenuBody({
     returnedTo?.filters ?? NO_FILTERS,
   );
   const [facetsOpen, setFacetsOpen] = useState(false);
-  const [limit, setLimit] = useState(FIRST_LIMIT);
-  const [active, setActive] = useState(returnedTo?.active ?? 0);
+  const [limit, setLimit] = useState(returnedTo?.limit ?? FIRST_LIMIT);
+  const [active, setActive] = useState<Highlight | null>(
+    returnedTo ? { id: returnedTo.active } : null,
+  );
   /** Set once the filters are the person's: chosen, cleared, or brought back by Back. */
   const filtersChosen = useRef(Boolean(returnedTo));
   const saveForBack = useSaveSearchForBack();
-  const narrow = useMedia("(max-width: 379px)");
+  // With the magnifier and both buttons, the full hint clips on a 390px phone.
+  const narrow = useMedia("(max-width: 409px)");
   // A new opening hasn't opened anything yet.
   useEffect(() => {
     navigated.current = false;
@@ -237,9 +231,11 @@ export function SearchMenuBody({
   // The Bot the page is about, for "Chat with" and its tasks: else the first the person pinned.
   const scope = useScopeFromUrl();
   const allBots = useQuery(agentListQueryOptions()).data;
-  const myBots = listed.ready
-    ? (allBots ?? []).filter((bot) => listed.shows(bot.id))
-    : [];
+  const myBots = useMemo(
+    () =>
+      listed.ready ? (allBots ?? []).filter((bot) => listed.shows(bot.id)) : [],
+    [allBots, listed],
+  );
   const pageBot =
     (scope.kind === "bot"
       ? myBots.find((bot) => bot.id === scope.botId)
@@ -264,10 +260,10 @@ export function SearchMenuBody({
     enabled: fileSearch && !filtered && isChannelSearchable(settled),
   });
 
-  const go = (run: () => void) => () => {
+  const go = (run: () => void) => (id: string) => {
     navigated.current = true;
     // Back to this page opens this search again, as it is now.
-    saveForBack({ text, filters, active: shown });
+    saveForBack({ text, filters, active: id, limit });
     beforeNavigate();
     onClose();
     run();
@@ -440,12 +436,14 @@ export function SearchMenuBody({
           label: bot.name,
           detail: "Open chat",
           media: (
-            <AbstractAvatar
-              finish={bot.finish}
-              name={bot.name}
-              seed={bot.avatarSeed}
-              size={18}
-            />
+            <span aria-hidden="true" className="contents">
+              <AbstractAvatar
+                finish={bot.finish}
+                name={bot.name}
+                seed={bot.avatarSeed}
+                size={18}
+              />
+            </span>
           ),
           run: go(() =>
             mainChats
@@ -476,16 +474,21 @@ export function SearchMenuBody({
   );
   const shownLimit = trimmed || filtered ? limit : RECENT;
   const conversationRows = found.slice(0, shownLimit);
+  // During debounce the query still belongs to the previous words. Filling its now empty
+  // visible rows would request every old page until the new words settled.
+  const canPage = !settling && (enough || filtered);
   const moreConversations =
-    (trimmed || filtered) &&
-    (found.length > shownLimit || conversations.hasNextPage === true);
-  // A page can hold fewer than are shown: read the next while there are more to show.
+    canPage &&
+    (found.length > shownLimit ||
+      (conversations.hasNextPage && !conversations.isError));
+  // One Show more can cross a page boundary. A failed continuation waits for Retry.
   useEffect(() => {
     if (
+      canPage &&
       found.length < shownLimit &&
       conversations.hasNextPage &&
-      !conversations.isFetchingNextPage &&
-      (trimmed || filtered)
+      !conversations.isFetching &&
+      !conversations.isError
     )
       void conversations.fetchNextPage();
   });
@@ -537,7 +540,12 @@ export function SearchMenuBody({
                 className="search-menu-icon"
               />
             ),
-            run: () => setLimit((shown) => shown + MORE),
+            run: () => {
+              const last = conversationRows.at(-1);
+              if (last)
+                setActive({ id: `conversation-${last.id}`, after: true });
+              setLimit((shown) => shown + MORE);
+            },
           },
         ]
       : []),
@@ -582,7 +590,13 @@ export function SearchMenuBody({
   ].filter((section) => section.results.length > 0);
   const results = sections.flatMap((section) => section.results);
 
-  const shown = Math.min(active, Math.max(0, results.length - 1));
+  const chosenIndex = active
+    ? results.findIndex((result) => result.id === active.id)
+    : -1;
+  const shown =
+    chosenIndex < 0
+      ? 0
+      : Math.min(chosenIndex + (active?.after ? 1 : 0), results.length - 1);
   const activeResult = results[shown];
   // Back to the top whenever the words or the filters change, so Enter opens the best match; not on
   // opening, where a search Back returned to keeps its highlighted row.
@@ -594,14 +608,46 @@ export function SearchMenuBody({
     )
       return;
     searched.current = { trimmed, filters };
-    setActive(0);
+    setActive(null);
   }, [trimmed, filters]);
-  useEffect(() => {
-    if (!activeResult) return;
-    document
-      .getElementById(`${id}-${activeResult.id}`)
-      ?.scrollIntoView?.({ block: "nearest" });
-  }, [activeResult, id]);
+
+  const activeOption = activeResult ? `${id}-${activeResult.id}` : undefined;
+  useLayoutEffect(() => {
+    if (!activeOption || active?.pointer) return;
+    const choice = document.getElementById(activeOption);
+    const view = choice?.closest<HTMLElement>(".search-menu-matches");
+    if (!choice || !view) return;
+    const reveal = () => {
+      // More Bots and Retry live outside the list. While one is focused, its
+      // position takes priority over the option named by the search field.
+      const button = document.activeElement;
+      if (button instanceof HTMLButtonElement && view.contains(button)) {
+        button.scrollIntoView?.({ block: "nearest" });
+        return;
+      }
+      if (shown === 0) view.scrollTop = 0;
+      else choice.scrollIntoView?.({ block: "nearest" });
+    };
+    reveal();
+    // The scroller binds after the first layout on Back, and changes height with the
+    // filters, the phone keyboard and the viewport. A wheel scroll alone must stay put.
+    if (typeof ResizeObserver === "undefined") return;
+    const input = field.current;
+    input?.addEventListener("focus", reveal);
+    let frame = 0;
+    const resized = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      // Reveal after the rows have measured the new layout.
+      frame = requestAnimationFrame(reveal);
+    });
+    resized.observe(view);
+    resized.observe(choice);
+    return () => {
+      input?.removeEventListener("focus", reveal);
+      cancelAnimationFrame(frame);
+      resized.disconnect();
+    };
+  }, [active, activeOption, shown]);
 
   const searchPending =
     listsConversations &&
@@ -664,26 +710,30 @@ export function SearchMenuBody({
       ? `Show ${found.length} ${found.length === 1 ? "conversation" : "conversations"}`
       : "Show results";
 
+  const moveTo = (index: number) => {
+    const result = results[index];
+    if (result) setActive({ id: result.id });
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // An input method's Enter picks a character; it isn't this menu's.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive(results.length ? (shown + 1) % results.length : 0);
+      moveTo(results.length ? (shown + 1) % results.length : 0);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive(
+      moveTo(
         results.length ? (shown - 1 + results.length) % results.length : 0,
       );
     } else if (event.key === "Home" && results.length) {
       event.preventDefault();
-      setActive(0);
+      moveTo(0);
     } else if (event.key === "End" && results.length) {
       event.preventDefault();
-      setActive(results.length - 1);
+      moveTo(results.length - 1);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      activeResult?.run();
+      activeResult?.run(activeResult.id);
     }
   };
 
@@ -710,9 +760,7 @@ export function SearchMenuBody({
       </DialogDescription>
       <div className="search-menu-lookup">
         <SearchInput
-          aria-activedescendant={
-            activeResult ? `${id}-${activeResult.id}` : undefined
-          }
+          aria-activedescendant={activeOption}
           aria-autocomplete="list"
           aria-controls={`${id}-list`}
           aria-expanded="true"
@@ -769,32 +817,14 @@ export function SearchMenuBody({
         >
           <div className="search-menu-scope">
             <div className="search-menu-bot">
-              <Select
-                items={[
-                  { value: null, label: ALL_BOTS },
-                  ...myBots.map((bot) => ({ value: bot.id, label: bot.name })),
-                ]}
-                onValueChange={(next) =>
-                  change({ ...filters, botId: next ?? undefined })
-                }
-                value={filters.botId ?? null}
-              >
-                <SelectTrigger
-                  aria-label="Conversations with a Bot"
-                  className="search-menu-bot-menu"
-                  ref={botField}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectItem value={null}>{ALL_BOTS}</SelectItem>
-                  {myBots.map((bot) => (
-                    <SelectItem key={bot.id} value={bot.id}>
-                      {bot.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchBotFilter
+                all={ALL_BOTS}
+                searchLabel="Search Bots"
+                bots={myBots}
+                trigger={botField}
+                value={filters.botId}
+                onChange={(botId) => change({ ...filters, botId })}
+              />
             </div>
             {personalOrder ? (
               <fieldset className="search-menu-leader">
@@ -880,7 +910,7 @@ export function SearchMenuBody({
       <p aria-live="polite" className="sr-only" role="status">
         {status}
       </p>
-      <div className="search-menu-matches">
+      <div className="search-menu-matches" {...SCROLL_ROOT}>
         <div aria-label="Results" id={`${id}-list`} role="listbox">
           {sections.map((section) => (
             // biome-ignore lint/a11y/useSemanticElements: a group of options inside a listbox, as ARIA spells it.
@@ -890,38 +920,17 @@ export function SearchMenuBody({
                   {section.heading}
                 </div>
               ) : null}
-              {section.results.map((result) => {
-                const isActive = result === activeResult;
-                return (
-                  // biome-ignore lint/a11y/useFocusableInteractive: focus stays in the box; the box names the active option.
-                  // biome-ignore lint/a11y/useKeyWithClickEvents: the box's arrows and Enter are the keyboard path.
-                  <div
-                    aria-selected={isActive}
-                    className="search-menu-row"
-                    data-row=""
-                    id={`${id}-${result.id}`}
-                    key={result.id}
-                    onClick={result.run}
-                    onMouseMove={() => {
-                      if (!isActive) setActive(results.indexOf(result));
-                    }}
-                    role="option"
-                  >
-                    {result.media}
-                    <span className="search-menu-words">
-                      <b>{result.label}</b>
-                      {result.detail ? <em>{result.detail}</em> : null}
-                    </span>
-                    {result.count ? (
-                      <em className="search-menu-count">{result.count}</em>
-                    ) : null}
-                  </div>
-                );
-              })}
+              <SearchOptions
+                id={id}
+                active={activeResult}
+                results={section.results}
+                onHover={(id) => setActive({ id, pointer: true })}
+              />
             </div>
           ))}
         </div>
         <Notes
+          field={field}
           botsFailed={
             !filtered && enough && bots.error && !bots.bots ? bots.error : null
           }
@@ -930,7 +939,11 @@ export function SearchMenuBody({
           empty={empty ? emptyText : null}
           failed={searchFailed ? conversations.error : null}
           onMoreBots={bots.loadMore}
-          onRetry={() => void conversations.refetch()}
+          onRetry={() =>
+            conversations.isFetchNextPageError
+              ? void conversations.fetchNextPage()
+              : void conversations.refetch()
+          }
           onRetryBots={bots.retry}
           pending={searchPending && !conversationRows.length && !!trimmed}
         />
@@ -969,6 +982,7 @@ function Choice({
 
 /** What the list says outside its rows: a failed search with Retry, more Bots, nothing found. */
 function Notes({
+  field,
   pending,
   failed,
   empty,
@@ -979,6 +993,7 @@ function Notes({
   onRetryBots,
   onMoreBots,
 }: {
+  field: RefObject<HTMLInputElement | null>;
   pending: boolean;
   failed: unknown;
   empty: string | null;
@@ -989,18 +1004,35 @@ function Notes({
   onRetryBots: () => void;
   onMoreBots: () => void;
 }) {
+  // A keyboard user can keep pressing More Bots. Once it or Retry goes
+  // away, return focus only if the person was still on that button.
+  const restoreInput = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button)
+          field.current?.focus({ preventScroll: true });
+      };
+    },
+    [field],
+  );
   return (
     <>
       {botsFailed ? (
         <div className="search-menu-note">
           <p>{loadFailure(botsFailed, "Couldn't search your Bots.")}</p>
-          <button onClick={onRetryBots} type="button">
+          <button ref={restoreInput} onClick={onRetryBots} type="button">
             Retry
           </button>
         </div>
       ) : botsMore ? (
         <div className="search-menu-note">
-          <button disabled={botsLoadingMore} onClick={onMoreBots} type="button">
+          <button
+            ref={restoreInput}
+            aria-disabled={botsLoadingMore || undefined}
+            onClick={botsLoadingMore ? undefined : onMoreBots}
+            type="button"
+          >
             {botsLoadingMore ? "Loading…" : "More Bots"}
           </button>
         </div>
@@ -1008,7 +1040,7 @@ function Notes({
       {failed ? (
         <div className="search-menu-note">
           <p>{loadFailure(failed, "Couldn't search conversations.")}</p>
-          <button onClick={onRetry} type="button">
+          <button ref={restoreInput} onClick={onRetry} type="button">
             Retry
           </button>
         </div>

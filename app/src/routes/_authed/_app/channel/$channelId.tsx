@@ -18,6 +18,10 @@ import { ArtifactPanelTitle } from "@/components/artifacts/viewer/panel-title";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { botSettingsAddress } from "@/components/bot-settings/address";
+import {
+  BOT_SETTINGS_PANEL,
+  openBotSettings,
+} from "@/components/bot-settings/open-bot-settings";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   CanvasButton,
@@ -355,7 +359,7 @@ function RouteComponent() {
   // The new design's side panel, where a page of Bot settings an address names opens.
   const sidePanel = useSidePanelIfAny();
   const opensFromHere = useOpensFromHere();
-  const isSettingsOpen = settings === true;
+  const classicSettingsOpen = !sidePanel && settings === true;
   const prefersReducedMotion = useReducedMotion();
   // The heading eases in only when its name arrives after the conversation opened (a cold load).
   // Moving between conversations whose names are already known, often from the keyboard, shows the
@@ -380,14 +384,14 @@ function RouteComponent() {
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
   /*
-   * An earlier address of a page of Bot settings beside the chat (`?botSettings=<page>`): said again
+   * Older links to the conversation's Bot (?settings=true) or a page of its settings are now kept
    * as the side panel's own address (lib/sidebar-layout/panel-address.ts), which opens it, and keeps
    * it through a reload.
    */
   useEffect(() => {
-    if (!sidePanel || !botSettings || !agentId) return;
+    if (!sidePanel || !agentId || (!botSettings && !settings)) return;
     const address = botSettingsAddress(agentId, {
-      page: botSettings,
+      page: botSettings ?? "profile",
       file: botFile,
       item: botSettingsItem,
     });
@@ -397,6 +401,7 @@ function RouteComponent() {
         searchWith(
           {
             ...previous,
+            settings: undefined,
             botSettings: undefined,
             botFile: undefined,
             botSettingsItem: undefined,
@@ -404,7 +409,25 @@ function RouteComponent() {
           address,
         ) as typeof previous,
     });
-  }, [sidePanel, botSettings, botFile, botSettingsItem, agentId, navigate]);
+  }, [
+    sidePanel,
+    settings,
+    botSettings,
+    botFile,
+    botSettingsItem,
+    agentId,
+    navigate,
+  ]);
+  const botSettingsOpen =
+    sidePanel?.current?.name === BOT_SETTINGS_PANEL &&
+    sidePanel.current.bot === agentId &&
+    sidePanel.current.view === null;
+  const toggleSettings = () => {
+    if (!sidePanel) return show(classicSettingsOpen ? null : "settings");
+    if (botSettingsOpen) return sidePanel.close();
+    if (agentId)
+      openBotSettings(sidePanel, { botId: agentId, chatId: channelId });
+  };
   const noComputers = useNoBotComputers() === true;
   // Read with the conversation, as the deployment is: the Computer waits for the Bot to say which
   // computer it works on (Bot.computer), and on a phone a sheet whose content arrives after it opened
@@ -551,7 +574,7 @@ function RouteComponent() {
               isShowingArtifact ||
               isShowingCanvas ||
               isShowingFiles ||
-              ((isSettingsOpen || isWatching || isShowingDetails) &&
+              ((classicSettingsOpen || isWatching || isShowingDetails) &&
                 agentId !== undefined)
             }
             detailWidth={
@@ -844,18 +867,27 @@ function RouteComponent() {
                             onOpenChange={(open) => show(open ? "watch" : null)}
                           />
                         )}
-                        {/* On a phone, a row in Chat options (`tools.conversationBot`). */}
+                        {/* On a phone, Chat options already has Bot settings. */}
                         {toolsInOptions ? null : (
                           <Button
-                            aria-label="This conversation's Bot"
-                            aria-pressed={isSettingsOpen}
+                            aria-label={
+                              sidePanel
+                                ? "Bot settings"
+                                : "This conversation's Bot"
+                            }
+                            aria-expanded={
+                              sidePanel ? botSettingsOpen : undefined
+                            }
+                            aria-pressed={
+                              sidePanel ? undefined : classicSettingsOpen
+                            }
                             className={
-                              isSettingsOpen ? "bg-foreground/5" : undefined
+                              classicSettingsOpen
+                                ? "bg-foreground/5"
+                                : undefined
                             }
                             disabled={agentId === undefined}
-                            onClick={() =>
-                              show(isSettingsOpen ? null : "settings")
-                            }
+                            onClick={toggleSettings}
                             variant="ghost"
                             size="icon"
                           >
@@ -884,12 +916,6 @@ function RouteComponent() {
                                       canvasPanel
                                         ? canvasPanel.setOpen(true)
                                         : void show("canvas"),
-                                    ...(agentId === undefined
-                                      ? {}
-                                      : {
-                                          conversationBot: () =>
-                                            void show("settings"),
-                                        }),
                                     ...(openComputerPanel &&
                                     agentId &&
                                     !noComputers
@@ -919,10 +945,15 @@ function RouteComponent() {
                 {chief && channel.data ? (
                   <ChiefOfStaffOverConversation />
                 ) : null}
-                {workPanels && leadBot ? (
-                  // The chat, and its work panels in a lane beside it while they show.
+                {redesign && channel.data?.main ? (
+                  // Keep the chat mounted while the Bot list arrives or the
+                  // window changes width. Only the panels come and go.
                   <WorkLane
-                    bot={{ id: leadBot.id, name: leadBot.name }}
+                    bot={
+                      workPanels && leadBot
+                        ? { id: leadBot.id, name: leadBot.name }
+                        : null
+                    }
                     chat={channelId}
                   >
                     {body}

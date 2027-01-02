@@ -39,6 +39,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useCheckInPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
@@ -58,9 +59,11 @@ import {
 export function frequencyLine(
   coordinator: Coordinator | null,
   off: string | null,
+  /** Its check-ins paused because nothing it raised got an answer for 14 days (`useCheckInPause`). */
+  checksPaused = false,
 ): string {
   if (off) return "Proactivity off";
-  if (coordinator?.paused) return "Paused";
+  if (coordinator?.paused || checksPaused) return "Paused";
   return coordinator?.intervalMinutes === undefined
     ? "How often your Bots are checked."
     : intervalLabel(coordinator.intervalMinutes);
@@ -190,11 +193,12 @@ function ScheduleSection({
     ...chiefOfStaffWakeUpsQueryOptions(coordinator?.checkInId ?? ""),
     enabled: coordinator !== null,
   });
+  const checksPaused = useCheckInPause(coordinator?.checkInId) !== null;
   return (
     <PageSection title="Schedule">
       <PageRows>
         <NavRow
-          description={frequencyLine(coordinator, off)}
+          description={frequencyLine(coordinator, off, checksPaused)}
           icon={IconClock}
           link={{ to: `${CHECKS_PATH}/frequency` }}
           slot="frequency"
@@ -207,12 +211,16 @@ function ScheduleSection({
               ? failureSaid(brief.error)
               : brief.data
                 ? brief.data.enabled
-                  ? `${briefDays(brief.data.weekdays)} at ${clockOf(brief.data.time)}`
+                  ? // The brief is its first look of the day: while it is paused, none comes.
+                    checksPaused
+                    ? "Paused"
+                    : `${briefDays(brief.data.weekdays)} at ${clockOf(brief.data.time)}`
                   : "Off"
                 : undefined
           }
           icon={IconSun}
           link={{ to: "/settings/notifications/brief" }}
+          paused={checksPaused && brief.data?.enabled === true}
           slot="morning-brief"
           title="Morning brief"
         />
@@ -332,8 +340,10 @@ function RecentSection({
     .flatMap((look) => look.heldBack)
     .filter((item) => !item.raisedAnyway).length;
   const last = coordinator?.lastRun?.startedAt;
+  // Its check-ins paused because nothing it raised got an answer for 14 days: no next check.
+  const checksPaused = useCheckInPause(coordinator?.checkInId) !== null;
   const next =
-    coordinator && !coordinator.paused && !off && !readOnly
+    coordinator && !coordinator.paused && !checksPaused && !off && !readOnly
       ? coordinator.nextSweepAt
       : null;
   return (

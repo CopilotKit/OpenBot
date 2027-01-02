@@ -384,7 +384,7 @@ export function AddServerPage({
   function review() {
     if (!addServerFormSchema.safeParse(form.state.values).success) {
       // Invalid: the same check Add makes marks each field and says what is missing, and sends nothing.
-      void form.handleSubmit();
+      void submitForm(form);
       return;
     }
     setRefusal(null);

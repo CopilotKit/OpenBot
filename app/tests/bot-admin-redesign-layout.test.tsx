@@ -261,6 +261,34 @@ async function strips(page: Page) {
 }
 
 describe.skipIf(!asked)("Bot admin in the new design", () => {
+  test("the current tab stays visible when its neighbors grow on a phone", async () => {
+    await eachBrowser(async (engine, browser) => {
+      const page = await open(browser, "connectors", "admin", "light", PHONE);
+      try {
+        // A font swap or the reader's increased text spacing can widen the tabs without
+        // changing the width of the strip. The selected page must stay within reach.
+        const selected = page.locator(".bot-admin-tabs [aria-current=page]");
+        await selected.waitFor();
+        await page.locator(".bot-admin-tabs [role=tab]").evaluateAll((tabs) => {
+          for (const tab of tabs)
+            if (tab instanceof HTMLElement) tab.style.letterSpacing = "0.15em";
+        });
+        await expectSettled(
+          async () =>
+            (await strips(page)).find((strip) => strip.name === "Bot pages")
+              ?.picked,
+        ).toBe(true);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await page.screenshot({
+            path: join(shots, `bot-admin-spacing-${engine}.png`),
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    });
+  }, 120_000);
   for (const who of WHO)
     for (const theme of THEMES)
       for (const size of [WIDE, MID, PHONE])
@@ -316,6 +344,10 @@ describe.skipIf(!asked)("Bot admin in the new design", () => {
                     expect(scroll.y).toBeCloseTo(SCROLL_WIDE.y, 0);
                     expect(title.x).toBe(TITLE_X);
                   }
+                }
+                if (name === "home" && !phone) {
+                  const body = await look(page, "[data-slot=page-body]");
+                  expect(body.x).toBeCloseTo(title.x, 0);
                 }
                 expect(title.weight).toBe("615");
 

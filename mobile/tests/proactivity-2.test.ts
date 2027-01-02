@@ -20,6 +20,9 @@ import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import {
   briefLine,
+  briefPause,
+  briefSummary,
+  checksPause,
   itemConversationToOpen,
   lookLine,
   proactiveLine,
@@ -643,6 +646,66 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",
     });
+  });
+
+  /*
+   * FOUND ON STAGING (Jan 2027): a Bot paused by its 14 days unanswered still read "Looks every
+   * hour". Its checks carry the pause (`pause`), and its Status line says Paused, never how often.
+   */
+  test("a Bot whose checks carry its pause says it is paused, never how often it looks", () => {
+    const why =
+      "Nothing this Bot raised got an answer in 14 days, so it stopped checking.";
+    const checks = [
+      { botId: "other", pause: null },
+      {
+        botId: "scout",
+        pause: { botId: "scout", pausedAt: "2026-12-25T09:00:00Z", why },
+      },
+    ];
+    const paused = checksPause(checks, "scout");
+    expect(paused?.why).toBe(why);
+    expect(checksPause(checks, "other")).toBeNull();
+    // A server from before `pause` sends none.
+    expect(checksPause([{ botId: "scout" }], "scout")).toBeNull();
+    expect(
+      proactiveLine(true, false, checksWords(true), 60, paused !== null),
+    ).toBe("Paused. It doesn't look until you turn it back on.");
+  });
+
+  /*
+   * DECIDED (Jan 2027): a Chief of Staff paused by its 14 days unanswered sends no morning brief, so
+   * no place that shows the brief says when it comes. Its own check-in carries the pause.
+   */
+  test("the morning brief of a paused Chief of Staff is paused, with its Bot to turn back on", () => {
+    const why =
+      "Nothing this Bot raised got an answer in 14 days, so it stopped checking.";
+    const state = { chiefOfStaff: { botId: "cos", checkInId: "check-cos" } };
+    const checks = [
+      { id: "check-scout", pause: null },
+      {
+        id: "check-cos",
+        pause: { botId: "cos", pausedAt: "2026-12-25T09:00:00Z", why },
+      },
+    ];
+    const paused = briefPause(state, checks);
+    expect(paused?.botId).toBe("cos");
+    expect(paused?.pause.why).toBe(why);
+    // Another Bot's pause is not the brief's; nor is anything before both reads are in.
+    expect(
+      briefPause(state, [
+        { id: "check-cos", pause: null },
+        {
+          id: "check-scout",
+          pause: { botId: "scout", pausedAt: "2026-12-25T09:00:00Z", why },
+        },
+      ]),
+    ).toBeNull();
+    expect(briefPause({ chiefOfStaff: null }, checks)).toBeNull();
+    expect(briefPause(state, undefined)).toBeNull();
+    const brief = { enabled: true, time: "08:00", weekdays: [1, 2, 3, 4, 5] };
+    expect(briefSummary(brief, true)).toBe("Paused");
+    expect(briefSummary(brief, false)).not.toBe("Paused");
+    expect(briefSummary({ ...brief, enabled: false }, true)).toBe("Off");
   });
 });
 

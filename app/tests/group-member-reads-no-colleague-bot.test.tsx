@@ -33,7 +33,10 @@ import {
   SidePanelHost,
   SidePanelProvider,
 } from "@/components/redesign-shell/side-panel/side-panel";
+import { useGoToNewBot } from "@/lib/bot-maker";
+import { useRedesign } from "@/lib/deployment/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
+import { deferred } from "@/lib/older-browsers";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { Route as GroupRoute } from "@/routes/_authed/_app/group/$channelId";
@@ -79,6 +82,7 @@ const asked: string[] = [];
 const uncaught: unknown[] = [];
 const noteUncaught = (reason: unknown) => uncaught.push(reason);
 const originalFetch = globalThis.fetch;
+let holdChat: (() => Promise<void>) | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({
@@ -113,6 +117,10 @@ beforeAll(() => {
       });
     // Any Bot read by id that isn't Jordan's own is refused, as the server refuses it.
     const byId = /\/bots\/([^/]+)\//.exec(url.pathname)?.[1];
+    if (byId === JORDANS_BOT && url.pathname.endsWith("/main-conversation")) {
+      await holdChat?.();
+      return problem(404, "Couldn't find that Bot.", "BOT_NOT_FOUND");
+    }
     if (byId !== undefined && byId !== JORDANS_BOT && byId !== "read")
       return problem(404, "Couldn't find that Bot.", "BOT_NOT_FOUND");
     if (url.pathname === conversationPath(CHANNEL))
@@ -156,6 +164,10 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  setCurrentOrganization("default");
+  holdChat = undefined;
+  goToNewBot = undefined;
+  opener = undefined;
   queryClient.clear();
   asked.length = 0;
   uncaught.length = 0;
@@ -261,8 +273,11 @@ test("a Bot read answered not found is asked once and draws nothing", async () =
 
 /** The hook as a page holds it, inside the router. */
 let opener: ReturnType<typeof useOpenMainChat> | undefined;
+let goToNewBot: ReturnType<typeof useGoToNewBot> | undefined;
 function HoldsOpener() {
   opener = useOpenMainChat();
+  const go = useGoToNewBot();
+  goToNewBot = useRedesign() ? go : undefined;
   return null;
 }
 const openerRoute = createRoute({
@@ -271,11 +286,17 @@ const openerRoute = createRoute({
   component: HoldsOpener,
 });
 
-test("opening the chat of a Bot that isn't found keeps the refusal and throws nothing", async () => {
+const botRoute = createRoute({
+  path: "/bots/$agentId",
+  getParentRoute: () => appRoute,
+  component: () => null,
+});
+
+function drawOpener() {
   const router = createRouter({
     routeTree: rootRoute.addChildren([
       authedRoute.addChildren([
-        appRoute.addChildren([openerRoute, channelRoute]),
+        appRoute.addChildren([openerRoute, channelRoute, botRoute]),
       ]),
     ]),
     history: createMemoryHistory({ initialEntries: ["/opener"] }),
@@ -285,6 +306,11 @@ test("opening the chat of a Bot that isn't found keeps the refusal and throws no
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  return router;
+}
+
+test("opening the chat of a Bot that isn't found keeps the refusal and throws nothing", async () => {
+  const router = drawOpener();
   await waitFor(() => expect(opener).toBeDefined());
   // Pressed as every Back and Bot orb presses it: not awaited by anybody.
   await act(async () => {
@@ -298,6 +324,47 @@ test("opening the chat of a Bot that isn't found keeps the refusal and throws no
   await waitFor(() =>
     expect(opener?.error?.message).toBe("Couldn't find that Bot."),
   );
+  expect(router.state.location.pathname).toBe("/opener");
+  expect(uncaught).toEqual([]);
+});
+
+test.each(["stay", "leave", "leave and return"])(
+  "New Bot falls back to its page only during the same visit (%s)",
+  async (where) => {
+    const router = drawOpener();
+    await waitFor(() => expect(goToNewBot).toBeDefined());
+    const started = deferred<void>();
+    const reply = deferred<void>();
+    holdChat = () => {
+      started.resolve();
+      return reply.promise;
+    };
+    await act(async () => {
+      goToNewBot?.(JORDANS_BOT);
+      await started.promise;
+      if (where !== "stay") setCurrentOrganization("elsewhere");
+      if (where === "leave and return") setCurrentOrganization("default");
+      reply.resolve();
+    });
+    await settleReactWork();
+    expect(readsOf(JORDANS_BOT)).toHaveLength(1);
+    expect(router.state.location.pathname).toBe(
+      where === "stay" ? `/bots/${JORDANS_BOT}` : "/opener",
+    );
+    expect(uncaught).toEqual([]);
+  },
+);
+
+test("a New Bot callback deferred until the sheet closes cannot run in another organization", async () => {
+  const router = drawOpener();
+  await waitFor(() => expect(goToNewBot).toBeDefined());
+  const finished = goToNewBot;
+  await act(async () => {
+    setCurrentOrganization("elsewhere");
+    finished?.(JORDANS_BOT);
+  });
+  await settleReactWork();
+  expect(readsOf(JORDANS_BOT)).toHaveLength(0);
   expect(router.state.location.pathname).toBe("/opener");
   expect(uncaught).toEqual([]);
 });

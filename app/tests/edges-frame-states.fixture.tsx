@@ -11,6 +11,7 @@ import { RedesignFrame } from "@/components/redesign-shell/frame";
 import { noteLeftOrganization } from "@/lib/organizations/left";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
+import { answerNewDesignReads } from "./new-design-api";
 import { OrganizationsServed } from "./organizations-served";
 
 /**
@@ -57,7 +58,10 @@ async function answer(
   const path = url.pathname;
   const listed = ORGANIZATIONS.answer(input, init);
   if (listed) return Response.json(listed);
-  if (path === "/api/v2/organizations/default/deployment")
+  if (
+    path === "/api/v2/organizations/default/deployment" ||
+    path === `/api/v2/organizations/${ORG.id}/deployment`
+  )
     return Response.json({
       generativeUi: true,
       selfHostBanner: banners,
@@ -65,6 +69,8 @@ async function answer(
       edition: "team",
       ...(redesign ? { redesign: true, personalOrder: true } : {}),
     });
+  const frame = answerNewDesignReads(url, redesign, ORG.id);
+  if (frame) return frame;
   if (path === "/api/v2/people/me/invitations")
     return Response.json({ invitations: [], nextCursor: null });
   if (path === `/api/v2/organizations/${ORG.id}/people/me`)

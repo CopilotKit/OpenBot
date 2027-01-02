@@ -3,7 +3,7 @@ import { ME, ORGANIZATION_ID } from "../src/api";
 import type { NotificationTransportOption } from "../src/api/generated/model";
 import { updatePreferences } from "../src/api/generated/people/people";
 import { authClient } from "../src/auth";
-import { ChiefOfStaffSection } from "../src/chief-of-staff";
+import { ChiefOfStaffSection, useBriefPause } from "../src/chief-of-staff";
 import {
   Notice,
   Row,
@@ -164,6 +164,8 @@ function NewDesign({
   const { action, saved, data, save, value } = routing;
   const brief = useLoad(queries.morningBrief());
   const checks = useLoad(queries.chiefOfStaff());
+  // Its Chief of Staff paused itself: the brief's row says Paused, never its days and time.
+  const briefPaused = useBriefPause() !== null;
   const hearsRequests = useHearsConnectorRequests(true);
   const open = (kind: string) =>
     router.push({ pathname: "/notification-kind", params: { kind } });
@@ -195,7 +197,7 @@ function NewDesign({
             {...(brief.data
               ? {
                   brief: {
-                    summary: briefSummary(brief.data),
+                    summary: briefSummary(brief.data, briefPaused),
                     onPress: () => router.push("/morning-brief"),
                   },
                 }

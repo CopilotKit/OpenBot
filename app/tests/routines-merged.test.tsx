@@ -29,6 +29,7 @@ import { Route as BotGoalsRoute } from "@/routes/_authed/_app/bots.$agentId.resp
 import { Route as ResponsibilitiesRoute } from "@/routes/_authed/_app/responsibilities";
 import { answerBotsList } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { redirectedBy } from "./legacy-address";
 import {
   answerScheduleLists,
   GOALS_PATH,
@@ -436,22 +437,24 @@ test("the empty state gives one example and one way in", async () => {
   ).toBeGreaterThan(0);
 });
 
-function redirectOf(route: { options: { beforeLoad?: unknown } }, input = {}) {
-  try {
-    (route.options.beforeLoad as (input: unknown) => void)(input);
-  } catch (thrown) {
-    return (thrown as { options?: { to?: string; params?: unknown } }).options;
-  }
-  return undefined;
-}
-
-test("the old Routines and Goals addresses open the Routines lists", () => {
-  expect(redirectOf(ResponsibilitiesRoute as never)?.to).toBe("/routines");
-  expect(
-    redirectOf(BotGoalsRoute as never, { params: { agentId: "expenses" } }),
-  ).toMatchObject({
+test("the old Routines and Goals addresses open the Routines lists", async () => {
+  expect(await redirectedBy(ResponsibilitiesRoute)).toMatchObject({
+    to: "/routines",
+    replace: true,
+  });
+  const params = { agentId: "expenses" };
+  expect(await redirectedBy(BotGoalsRoute, { params })).toMatchObject({
     to: "/bots/$agentId/routines",
-    params: { agentId: "expenses" },
+    params,
+    replace: true,
+  });
+  expect(
+    await redirectedBy(BotGoalsRoute, { params, redesign: true }),
+  ).toMatchObject({
+    to: "/bots/$agentId",
+    params,
+    search: { settings: "routines" },
+    replace: true,
   });
 });
 
