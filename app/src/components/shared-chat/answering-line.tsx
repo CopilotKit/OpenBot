@@ -102,7 +102,9 @@ function TakeOverButton({
 /**
  * Above the message box in a shared conversation another person drives: "{Person} is driving", with
  * Take over, as anyone in a Google Meet call can present instead of the person presenting. One person
- * drives at a time, its owner until somebody takes it over. Taking it over changes who drives and
+ * drives at a time, its owner until somebody takes it over. Before anything is said in it nobody does
+ * (the server names no driver), so nothing is drawn, as Meet names no presenter until somebody
+ * presents. Taking it over changes who drives and
  * nothing else: everyone still writes, and a Bot's reply carries on. Drawn in the answering line's
  * look, with the person's face where a Bot has its orb. Nothing is drawn while the reader drives.
  * Someone who can only read gets no Take over (`onTakeOver` absent).

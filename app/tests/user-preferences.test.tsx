@@ -101,7 +101,7 @@ test("shows loading and read errors without enabling a save", async () => {
     Response.json({ error: "Storage unavailable" }, { status: 503 }),
   );
   expect((await view.findByRole("alert")).textContent).toBe(
-    "Storage unavailable",
+    "Couldn't load your message list emphasis. Try again in a moment.",
   );
   expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
