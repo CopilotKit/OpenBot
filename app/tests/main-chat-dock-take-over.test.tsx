@@ -101,7 +101,7 @@ const request = (id: string, conversationId: string, subject: string) => {
     responseSchema: null,
     source: { kind: "question", id },
     job: {
-      taskId: null,
+      taskId: null as string | null,
       runId: null,
       title: subject,
       state: "running",

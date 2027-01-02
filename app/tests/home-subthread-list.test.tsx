@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { MutationObserver, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -25,6 +25,10 @@ import {
 import { SidePanelProvider } from "@/components/redesign-shell/side-panel/side-panel";
 import { SubthreadList } from "@/components/redesign-shell/subthread-list/subthread-list";
 import { applyToLists } from "@/lib/channels/use-channel-events";
+import {
+  handBackMutationOptions,
+  takeOverMutationOptions,
+} from "@/lib/main-chat/mutations";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -188,6 +192,24 @@ function listed(url: URL): Response {
 }
 
 /**
+ * Take over and hand back, as the server answers them (takeOverConversation, handBackConversation):
+ * the run named must be the one it holds, and the answer says who drives it now, with the new run.
+ */
+function driverChange(id: string | undefined, how: string | undefined) {
+  const held = subthreads.find((one) => one.id === id);
+  if (!held) return problem(404, "Not found.", "NOT_FOUND");
+  const driver = how === "take-over" ? "person" : "bot";
+  held.driver = driver;
+  held.run = (held.run ?? 0) + 1;
+  return Response.json({
+    conversationId: held.id,
+    driver,
+    tookOver: driver === "person",
+    run: held.run,
+  });
+}
+
+/**
  * happy-dom lays nothing out, so the list's virtual rows would draw none: its scroller gets the size
  * a desktop window gives it (the design's 310px column, 900px high).
  */
@@ -253,6 +275,10 @@ beforeAll(() => {
         url.pathname === `${ORGANIZATION_PATH}/conversations`
       )
         return listed(url);
+      const change = url.pathname.match(
+        /\/conversations\/([^/]+)\/(take-over|hand-back)$/,
+      );
+      if (method === "POST" && change) return driverChange(change[1], change[2]);
       return problem(404, "Not served here.", "NOT_FOUND");
     },
     { preconnect: originalFetch.preconnect },
@@ -527,6 +553,64 @@ test("a take over heard on the socket moves the subthread to the person's choice
  * Bots in it, left nothing chosen in the rail. Opened from Home, it keeps Home's list and Home chosen
  * (the frame's one "opened from Home" rule, `useHomeChosen`), as a subthread opened there does.
  */
+/*
+ * YOU'RE DRIVING, LIVE, BOTH WAYS (staging, 2 Jan 2027): after Take over of a job, the E2E read
+ * found no sign the person drove it. The design: "After takeover ... Show the conversation in You're
+ * driving", "a subthread now eligible for You're driving joins its proper bucket", and You're
+ * driving is the filter on the Subthreads heading, applied before sectioning and counting. The
+ * answer to this tab's own Take over (the dock's, the composer's: one mutation) moves the job into
+ * You're driving and its count, with no socket and no reload; its Hand back moves it out.
+ */
+test("this tab's own Take over moves a Bot's job into You're driving and its count, and Hand back moves it out", async () => {
+  queryClient.clear();
+  const { container } = home();
+  await waitFor(() => expect(filterButton(container)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  if (filterButton(container)?.dataset.driverFilter !== "you") {
+    await openFilter(container);
+    await choose("You're driving");
+  }
+  await waitFor(() => expect(shownIds(container)).toContain("sub_1"), {
+    timeout: 3000,
+  });
+  const job = subthreads.find((one) => one.id === "sub_14") as Wire;
+  expect(job.driver).toBe("bot");
+  expect(shownIds(container)).not.toContain(job.id);
+  const counted = async () => {
+    await openFilter(container);
+    const said = choices();
+    await choose("You're driving");
+    return said;
+  };
+  const before = await counted();
+
+  await act(() =>
+    new MutationObserver(
+      queryClient,
+      takeOverMutationOptions(queryClient),
+    ).mutate({ conversationId: job.id, expectedRun: job.run ?? 0 }),
+  );
+  await waitFor(() => expect(shownIds(container)).toContain(job.id));
+  await waitFor(async () =>
+    expect(await counted()).toEqual({
+      "You're driving": String(Number(before["You're driving"]) + 1),
+      "Bots are driving": String(Number(before["Bots are driving"]) - 1),
+      "All subthreads": before["All subthreads"] ?? null,
+    }),
+  );
+
+  await act(() =>
+    new MutationObserver(
+      queryClient,
+      handBackMutationOptions(queryClient),
+    ).mutate({ conversationId: job.id, expectedRun: job.run ?? 0 }),
+  );
+  await waitFor(() => expect(shownIds(container)).not.toContain(job.id));
+  await waitFor(async () => expect(await counted()).toEqual(before));
+  cleanup();
+});
+
 test("a shared group chat opened from Home keeps Home chosen and Home's list", async () => {
   sendsGroup = true;
   queryClient.clear();
