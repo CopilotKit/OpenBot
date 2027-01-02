@@ -159,6 +159,7 @@ import {
   stoppedBefore,
   stoppedNote,
 } from "../src/live-run";
+import { useSayLiveStop } from "../src/live-stop";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
 import {
@@ -1370,6 +1371,13 @@ function PlainConversation({
         : "Couldn't stop the Bot. Try again.",
     );
   }
+  // The box's Stop, for the Bot's computer when it opens over this conversation (../src/live-stop.ts).
+  useSayLiveStop(
+    channelId,
+    isGroup ? undefined : agentId,
+    offer ? { stopping: Boolean(offer.stopping) } : null,
+    () => void stop(),
+  );
   // Something is drawn: what was read, the person's message, a decision, or a live run while nothing is being sent.
   const anyLive = useLive(store, anyRun);
   const drawnAnything =
@@ -2190,7 +2198,11 @@ const Transcript = memo(function Transcript({
             onTakeControl={() =>
               router.push({
                 pathname: "/computer",
-                params: { botId: wait.botId },
+                // The conversation it opens over, whose Stop the computer offers while its run is live.
+                params: {
+                  botId: wait.botId,
+                  ...(channelId ? { channelId } : {}),
+                },
               })
             }
             {...(requestId
@@ -2262,6 +2274,7 @@ const Transcript = memo(function Transcript({
       endedWaits,
       stoppedSteps,
       toolNames,
+      channelId,
     ],
   );
   const drawnFrom = useMemo(

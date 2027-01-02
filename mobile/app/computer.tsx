@@ -8,8 +8,8 @@ import {
   AppState,
   Dimensions,
   Image,
-  Pressable,
   PixelRatio,
+  Pressable,
   View,
 } from "react-native";
 import {
@@ -28,12 +28,14 @@ import {
 } from "../src/api/generated/computers/computers";
 import type { ComputerHumanInput } from "../src/api/generated/model";
 import { authClient, serverUrl } from "../src/auth";
-import { frameUri, screenshotAsk } from "../src/screenshot-ask";
 import { cn, Notice, ScrollScreen, Text } from "../src/components";
+import { useLiveStop } from "../src/live-stop";
 import { KINDS } from "../src/queries";
 import { queryClient } from "../src/query-client";
 import { clientHeaders } from "../src/release";
+import { frameUri, screenshotAsk } from "../src/screenshot-ask";
 import { fullJitter } from "../src/shared-copy/retry-wait";
+import { useSwapPress } from "../src/swap-press";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
@@ -285,7 +287,12 @@ const HANDOVER_ASK_MS = [1_000, 2_000, 4_000, 8_000];
  * on a timer.
  */
 export default function ComputerScreen() {
-  const { botId = "" } = useLocalSearchParams<{ botId: string }>();
+  const { botId = "", channelId } = useLocalSearchParams<{
+    botId: string;
+    /** The conversation this opened over: its Stop is offered here while its run is live (../src/live-stop.ts). */
+    channelId?: string;
+  }>();
+  const liveStop = useLiveStop(channelId, botId);
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
   const [requestId, setRequestId] = useState("");
@@ -319,6 +326,21 @@ export default function ComputerScreen() {
     [controlKey],
   );
   const driving = control?.holder === "human" && !control.transitioning;
+  /*
+   * STOP BESIDE THE WHEEL, ON THE ONE RULE (./src/swap-press.ts). This screen covers the conversation's box, so while
+   * its run is live it offers the box's own Stop. A tap of Stop and one of Take control (or Return control) a moment
+   * apart never do both: each waits while the other's tap is going and for the second after it.
+   */
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  const [wheelAt, setWheelAt] = useState<number | null>(null);
+  const wheel = useSwapPress(driving ? "release" : "take", {
+    pending: Boolean(action.busy),
+    turnedAt: stoppedAt,
+  });
+  const stopGate = useSwapPress(liveStop ? "stop" : undefined, {
+    pending: wheel.busy,
+    turnedAt: wheelAt,
+  });
   // A person has the wheel (Take control, which starts the computer): its screen may open even while it comes up.
   const live = useLiveFrame(
     botId,
@@ -553,31 +575,53 @@ export default function ComputerScreen() {
           </View>
           <Button
             variant="secondary"
-            isDisabled={Boolean(action.busy)}
-            onPress={() => {
-              void action.run("release", async () => {
-                keepControl(
-                  requestId,
-                  await releaseComputerControl(ORGANIZATION_ID, botId, {
+            isDisabled={wheel.inert}
+            onPress={() =>
+              wheel.press(() => {
+                setWheelAt(Date.now());
+                return action.run("release", async () => {
+                  keepControl(
                     requestId,
-                  }),
-                );
-              });
-            }}
+                    await releaseComputerControl(ORGANIZATION_ID, botId, {
+                      requestId,
+                    }),
+                  );
+                });
+              })
+            }
           >
             Return control to the Bot
           </Button>
         </View>
       ) : (
         <Button
-          isDisabled={Boolean(action.busy) || control?.transitioning}
-          onPress={() => {
-            void take();
-          }}
+          isDisabled={wheel.inert || control?.transitioning}
+          onPress={() =>
+            wheel.press(() => {
+              setWheelAt(Date.now());
+              return take();
+            })
+          }
         >
           Take control
         </Button>
       )}
+      {/* Stacked under the wheel's button, never crammed beside it: the words of both stay whole on a small phone. */}
+      {liveStop ? (
+        <Button
+          variant="outline"
+          accessibilityLabel="Stop the Bot"
+          isDisabled={stopGate.inert || liveStop.stopping}
+          onPress={() =>
+            stopGate.press(() => {
+              setStoppedAt(Date.now());
+              liveStop.stop();
+            })
+          }
+        >
+          {liveStop.stopping ? "Stopping…" : "Stop"}
+        </Button>
+      ) : null}
     </ScrollScreen>
   );
 }

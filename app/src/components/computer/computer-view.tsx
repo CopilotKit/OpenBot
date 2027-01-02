@@ -82,6 +82,7 @@ import {
   ComputerStarting,
   ComputerTrouble,
 } from "./computer-starting";
+import { ComputerStopButton, useComputerStop } from "./computer-stop";
 import { ComputerTerminal } from "./computer-terminal";
 import {
   LiveScreen,
@@ -655,7 +656,16 @@ export function ComputerView({
     someoneElse,
     refused: controlRefused,
     changing: changingTo,
+    turnedAt,
   } = useComputerControl(computerId, !settled);
+  /*
+   * STOP OVER THE WHOLE PAGE. The live screen full size covers the message box at every width: while a run is live it
+   * offers that box's Stop beside Take control (./computer-stop.tsx). A turn that is over is a record, with no Stop.
+   */
+  const stop = useComputerStop(computerId, redesign && expanded && !settled, {
+    pending: changingControl,
+    turnedAt,
+  });
   // What a press of the wheel that is going asks for, said where the wheel's state is said (Handing back…).
   const underWay = changingTo ? WHEEL_CHANGING_WORDS[changingTo] : null;
   /** The screenshot was refused: this person may not see the Bot's computer (lib/computers/access.ts). */
@@ -1923,12 +1933,18 @@ export function ComputerView({
                 }
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
-                  startBlocked ? null : (
-                    <ComputerControlButton
-                      computerId={computerId}
-                      // Signed in: back to the conversation, where the Bot carries on (ChatGPT, Gemini, Chrome).
-                      onSignedIn={() => setExpanded(false)}
-                    />
+                  startBlocked ? (
+                    <ComputerStopButton look="toolbar" stop={stop} />
+                  ) : (
+                    <>
+                      <ComputerStopButton look="toolbar" stop={stop} />
+                      <ComputerControlButton
+                        computerId={computerId}
+                        // Signed in: back to the conversation, where the Bot carries on (ChatGPT, Gemini, Chrome).
+                        onSignedIn={() => setExpanded(false)}
+                        pressedBeside={stop.stoppedAt}
+                      />
+                    </>
                   )
                 }
                 notice={wheelNotice}

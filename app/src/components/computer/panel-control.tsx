@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { IconDeviceDesktop, IconEye, IconPointer } from "@/components/icons";
+import { useMedia } from "@/components/redesign-shell/shell-state";
+import { COMPACT_PANEL } from "@/components/redesign-shell/side-panel/side-panel";
 import { SwapLabel } from "@/components/swap-label";
 import { Button } from "@/components/ui/button";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
@@ -21,6 +23,11 @@ import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
 import { useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
+import {
+  ComputerStopButton,
+  laterTurn,
+  useComputerStop,
+} from "./computer-stop";
 
 /** Who the Bot is, by name, or "The Bot" when it can't be named. */
 export function useWho(botId: string, name?: string): string {
@@ -62,13 +69,22 @@ export function ComputerPanelControl({
   const signIn = useSignInAtWheel(control, holding);
   const computer = useQuery(computerStatusQueryOptions(botId)).data;
   /*
+   * STOP, WHERE THE PANEL COVERS THE MESSAGE BOX. Below the width the panel opens over the page at (a phone, a narrow
+   * window), the box and its Stop are under it: while a run is live the panel offers that same Stop beside Take
+   * control or Hand back (./computer-stop.tsx). Beside the page, the box's own Stop is in view, and the panel adds none.
+   */
+  const stop = useComputerStop(botId, useMedia(COMPACT_PANEL), {
+    pending: busy,
+    turnedAt,
+  });
+  /*
    * The block's main button is Hand back while the person holds the wheel and Take control once the Bot does, in the
    * same place at the block's end: one gate for both (shared/swap-press.ts), drawn above whichever is shown, so the
    * second click of a double click on one never lands on the other. Busy from the press until the wheel answers.
    */
   const primary = useSwapPress(
     holding ? "release" : control?.requested ? "answer" : "take",
-    { pending: busy, turnedAt },
+    { pending: busy, turnedAt: laterTurn(turnedAt, stop.stoppedAt) },
   );
   // While a press is going, the status line says what is under way, as the button does.
   const underWay = changing ? WHEEL_CHANGING_WORDS[changing] : null;
@@ -103,6 +119,7 @@ export function ComputerPanelControl({
           >
             Open computer
           </Button>
+          <ComputerStopButton look="panel-quiet" stop={stop} />
           <Button
             className="computer-button"
             data-primary=""
@@ -171,6 +188,7 @@ export function ComputerPanelControl({
           >
             Cancel request
           </Button>
+          <ComputerStopButton look="panel-quiet" stop={stop} />
         </div>
       </div>
     );
@@ -197,6 +215,7 @@ export function ComputerPanelControl({
         )}
         {status}
       </span>
+      <ComputerStopButton look="panel" stop={stop} />
       {someoneElse || !offersTakeControl(standing) ? null : (
         <Button
           className="computer-button"

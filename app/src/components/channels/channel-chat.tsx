@@ -189,6 +189,7 @@ import { readWorkAgain } from "@/lib/channels/work-read-again";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { publishedPlaygroundQueryOptions } from "@/lib/components/queries";
 import { useConversationActivity } from "@/lib/computers/activity";
+import { useSayLiveStop } from "@/lib/computers/live-stop";
 import { showComputerView } from "@/lib/computers/panel-view";
 import {
   channelAgentId,
@@ -6040,6 +6041,16 @@ export function ChannelChat({
   const computerStepHere = useComputerStepHere(
     channel.originConversationId ? botItSitsUnder(channel) : undefined,
     transcript,
+  );
+  /*
+   * THE BOX'S STOP, FOR WHAT COVERS THE BOX. While it shows, the Computer panel over the page (a phone, a narrow
+   * window) and the full-size screen offer this same Stop beside Take control (lib/computers/live-stop.ts).
+   */
+  useSayLiveStop(
+    channel.id,
+    channel.originConversationId ? botItSitsUnder(channel) : runtimeAgentId,
+    stopShown,
+    stopTask,
   );
   /*
    * A Bot's main chat or one of its subthreads, in the redesign: what it leaves out, its unread line,

@@ -9,6 +9,7 @@ import { useSignInAtWheel } from "@/lib/passwords/at-wheel";
 import { passwordKeys } from "@/lib/passwords/queries";
 import { useSwapPress } from "@/lib/swap-press";
 import { queryClient } from "@/query-client";
+import { laterTurn } from "./computer-stop";
 import { useComputerInUse } from "./use-computer-in-use";
 
 /** The same ownership action appears in chat, the computer sidebar, and the full-size viewer. */
@@ -17,6 +18,7 @@ export function ComputerControlButton({
   onTakeControl,
   onSignedIn,
   prominent = false,
+  pressedBeside = null,
 }: {
   computerId: string;
   onTakeControl?: () => void;
@@ -24,6 +26,8 @@ export function ComputerControlButton({
   onSignedIn?: () => void;
   /** Take control drawn solid rather than outlined: where it is the one action offered, over the Bot's screen. */
   prominent?: boolean;
+  /** When a control beside it was pressed (Stop): this one waits out the rest of that second (shared/swap-press.ts). */
+  pressedBeside?: number | null;
 }) {
   const { control, busy, changing, turnedAt, problem, change, someoneElse } =
     useComputerControl(computerId);
@@ -39,7 +43,7 @@ export function ComputerControlButton({
    */
   const swap = useSwapPress(human ? "release" : "take", {
     pending: busy,
-    turnedAt,
+    turnedAt: laterTurn(turnedAt, pressedBeside),
     disabled: !control || control.transitioning || someoneElse,
   });
   return (

@@ -8,6 +8,7 @@ import {
   swapRefuses,
   swapSettlesIn,
   swapShows,
+  swapTurned,
 } from "./shared-copy/swap-press";
 
 /**
@@ -29,7 +30,12 @@ export type SwapPress = {
 
 export function useSwapPress(
   action: string | undefined,
-  options: { pending?: boolean; disabled?: boolean } = {},
+  options: {
+    pending?: boolean;
+    disabled?: boolean;
+    /** When a tap made elsewhere last turned what this control stands for (Stop beside Take control). */
+    turnedAt?: number | null;
+  } = {},
 ): SwapPress {
   const now = Date.now();
   // Drawn for the first time within a second of a tap of any control on the rule: it appeared under that tap.
@@ -37,11 +43,15 @@ export function useSwapPress(
   // A tap going elsewhere when last drawn: what it turned the control into settles too.
   const pendingBefore = useRef(false);
   // Settled as it is drawn, so the tap that lands next reads it. The same action again changes nothing.
-  gate.current = swapShows(
-    gate.current,
-    action,
+  gate.current = swapTurned(
+    swapShows(
+      gate.current,
+      action,
+      now,
+      pendingBefore.current || options.pending === true,
+    ),
+    options.turnedAt ?? null,
     now,
-    pendingBefore.current || options.pending === true,
   );
   pendingBefore.current = options.pending === true;
   const [, redraw] = useReducer((count: number) => count + 1, 0);
