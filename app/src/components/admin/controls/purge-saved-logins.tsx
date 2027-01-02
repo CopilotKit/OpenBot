@@ -22,6 +22,7 @@ import {
   passwordKeys,
   unusableSavedLoginsQueryOptions,
 } from "@/lib/passwords/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 const savedLogins = (count: number) =>
@@ -109,7 +110,14 @@ export function PurgeSavedLogins() {
                   ? "Delete saved logins nobody may use?"
                   : `Delete ${savedLogins(found)}?`}
             </DialogTitle>
-            {counts.isPending ? null : counts.error ? (
+            {counts.isPending ? (
+              <NotReadYet
+                loading="Counting the saved logins"
+                read={counts}
+                said="Couldn't count the saved logins. Try again."
+                shape="line"
+              />
+            ) : counts.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {loadFailure(
                   counts.error,
@@ -133,7 +141,10 @@ export function PurgeSavedLogins() {
           </DialogHeader>
           {purge.error ? (
             <p className="text-destructive text-sm" role="alert">
-              {failureSaid(purge.error)}
+              {failureSaid(
+                purge.error,
+                "The saved logins couldn't be deleted. Try again.",
+              )}
             </p>
           ) : null}
           <DialogFooter>

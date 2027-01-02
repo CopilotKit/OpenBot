@@ -24,6 +24,7 @@ import {
 import { SEARCH_GROUPS, SEARCH_HINTS } from "../shared-copy/search-covers";
 import { SectionHeading } from "../subthreads/parts";
 import { openBotSubthreads } from "../subthreads/use-scope";
+import { pressSaid } from "../unsent";
 import { useListedBots, useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
@@ -169,9 +170,7 @@ export function RedesignedBots({ offer }: { offer: RedesignOffer }) {
       });
     } catch (error) {
       setChatError(
-        error instanceof Error && error.message
-          ? error.message
-          : `Couldn't open the chat with ${nameOf(botId)}.`,
+        pressSaid(error, `Couldn't open the chat with ${nameOf(botId)}.`),
       );
     }
   };

@@ -12,6 +12,7 @@ import { ORGANIZATION_ID } from "../api";
 import { updateConversation } from "../api/generated/conversations/conversations";
 import type { ConversationSummary } from "../api/generated/model";
 import { placePinnedConversation } from "../api/generated/personal-order/personal-order";
+import { authClient } from "../auth";
 import { finishOf, finishPaint } from "../bot-finish";
 import {
   closeSweptRow,
@@ -43,12 +44,13 @@ import {
 import { deleteKindOf } from "../shared-copy/conversation-actions";
 import { INBOX_WORDS } from "../shared-copy/inbox-words";
 import { mentionsUnread, unseen } from "../shared-copy/unread";
+import { pressSaid } from "../unsent";
 import { useListedBots, useListedConversation } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useLoadPages } from "../use-load-pages";
 import { useNewestPages } from "../use-newest-pages";
 import { usePull } from "../use-pull";
-import { confirmDelete, openRename } from "./actions";
+import { confirmDelete, confirmLeave, openRename } from "./actions";
 import { BotSubthreadsHeader } from "./bot-header";
 import { rowPaint } from "./paint";
 import {
@@ -169,6 +171,7 @@ export function SubthreadList({
   refreshOrganizations: () => Promise<unknown>;
 }) {
   const scheme = useColorScheme();
+  const me = authClient.useSession().data?.user.id;
   const personal = offer.personalOrder;
   const [filter, setFilter] = useState<DriverFilter>(personal ? "you" : "all");
   const shownFilter: DriverFilter = personal ? filter : "all";
@@ -289,7 +292,7 @@ export function SubthreadList({
   );
 
   const failed = (failure: unknown, fallback: string) =>
-    setError(failure instanceof Error ? failure.message : fallback);
+    setError(pressSaid(failure, fallback));
 
   /** Write a subthread's change into every list that shows it, then read them again for what the server made of it. */
   const changed = (id: string, change: Partial<ConversationSummary>) => {
@@ -432,6 +435,20 @@ export function SubthreadList({
         failed: setError,
       });
     },
+    // Leave, for a conversation somebody else owns, and beside Delete for the owner of a shared one (`endingsOf`).
+    ...(me
+      ? {
+          leave: (row: ListRow) => {
+            setError("");
+            confirmLeave({
+              id: row.id,
+              title: row.title,
+              me,
+              failed: setError,
+            });
+          },
+        }
+      : {}),
   };
 
   const paintOf = (botId: string | undefined): RowPaint | undefined => {

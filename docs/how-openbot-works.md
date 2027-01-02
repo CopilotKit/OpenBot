@@ -306,7 +306,7 @@ none.
   person taken out loses the conversation at once. The conversation says who added or took out whom,
   who left, and who made whom the owner, in a short line between the messages.
   - **In the new design.** Press **N people · M Bots** at the top of the conversation to open
-    **People in this conversation** beside it: **People**, with you first, then **Bots**. Press
+    **People in this group** beside it: **People**, with you first, then **Bots**. Press
     **Add someone**, tick people (type a name or an email address to find them), and press **Add**.
     Press **Add a Bot**, tick your Bots, and press **Add**. The owner sees **Make owner** beside
     everyone who has signed in and can post there, not beside someone who can only read it: press

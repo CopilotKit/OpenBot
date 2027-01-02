@@ -12,6 +12,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { backBotOf } from "../src/main-chat/back-bot";
 import { chatExtraPlace } from "../src/main-chat/chat-extras";
 import {
   barMenuKind,
@@ -20,6 +21,8 @@ import {
   peopleRowScreen,
 } from "../src/main-chat/chat-menu";
 import { newSubthreadHref } from "../src/main-chat/new-subthread";
+import { PARTICIPANTS_WORDS } from "../src/shared-copy/participants";
+import { PEOPLE_IN_GROUP } from "../src/shared-copy/people-actions";
 
 // It reads a directory tree: 5x its slowest test, at least 15 s, not bun's default 5 s (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -77,6 +80,62 @@ test("a subthread's menu leads back to its Bot by name, and has no New subthread
   ]);
   expect(rows[0]?.title).toBe("Back to Research");
   expect(chatMenuLabel("subthread")).toBe("Subthread options");
+});
+
+/*
+ * SEEN IN REAL USE: a member of a shared subthread whose Bots were all the owner's (the owner's private Bot, then the
+ * owner's own General Assistant) was offered Back to the owner's Bot, into a main chat only the owner can open. Back
+ * only ever leads somewhere this person can open (../src/shared-copy/way-back.ts, the web app's rule too): the Bot it
+ * was started with for its owner, the first of its Bots a member can use, and where none is theirs no row names a Bot
+ * (the bar's own back goes where they came from).
+ */
+test("a shared subthread's Back names only a Bot this person can use: owner, member with one, member with none", () => {
+  const PRIVATE = { id: "agent_private", name: "Atlas" };
+  const OWNERS_GENERAL = {
+    id: "agent_general_owner",
+    name: "General Assistant",
+  };
+  const KNOWLEDGE = { id: "agent_knowledge", name: "Knowledge" };
+  const MEMBERS_GENERAL = {
+    id: "agent_general_member",
+    name: "General Assistant",
+  };
+  const menuFor = (botIds: string[], mine: { id: string; name: string }[]) => {
+    const back = backBotOf({ botIds }, mine);
+    const rows = chatMenuRows({
+      kind: "subthread",
+      botName: back?.name ?? null,
+      addPeople: false,
+      shared: true,
+      group: true,
+    });
+    return {
+      back: back?.id ?? null,
+      rows: rows
+        .filter((row) => row.id === "back-to-bot" || row.id === "bot-settings")
+        .map((row) => row.title),
+    };
+  };
+  // Its owner: the Bot they started it with.
+  expect(
+    menuFor([PRIVATE.id, OWNERS_GENERAL.id], [PRIVATE, OWNERS_GENERAL]),
+  ).toEqual({
+    back: PRIVATE.id,
+    rows: ["Back to Atlas", "Bot settings"],
+  });
+  // A member who can use one of its Bots: that one, never the owner's private Bot.
+  expect(
+    menuFor([PRIVATE.id, KNOWLEDGE.id], [MEMBERS_GENERAL, KNOWLEDGE]),
+  ).toEqual({
+    back: KNOWLEDGE.id,
+    rows: ["Back to Knowledge", "Bot settings"],
+  });
+  // A member who can use none of them: no row names a Bot.
+  expect(
+    menuFor([PRIVATE.id, OWNERS_GENERAL.id], [MEMBERS_GENERAL, KNOWLEDGE]),
+  ).toEqual({ back: null, rows: [] });
+  // While their Bots are read, nothing is named on a guess.
+  expect(backBotOf({ botIds: [PRIVATE.id] }, undefined)).toBeUndefined();
 });
 
 test("every row has words and a system symbol, and none is a job the phone can't do", () => {
@@ -178,7 +237,9 @@ const KINDS = {
 } as const;
 
 /** A subthread's own rows' input, as the lists the phone holds say it. */
-const own = (owner: boolean, group: boolean) => ({
+const own = (owner: boolean, group: boolean, shared: boolean) => ({
+  main: false,
+  shared,
   owner,
   pinned: false,
   archived: false,
@@ -197,9 +258,8 @@ test("every conversation that isn't a main chat has options with Pin, Rename, Ar
     const kind = barMenuKind(conversation);
     expect({ name, kind }).not.toEqual({ name, kind: "main" });
     expect(chatMenuLabel(kind)).toBe("Subthread options");
-    const group =
-      conversation.botIds.length > 1 ||
-      ("shared" in conversation && conversation.shared === true);
+    const shared = "shared" in conversation && conversation.shared === true;
+    const group = conversation.botIds.length > 1 || shared;
     for (const owner of [true, false]) {
       const rows = ids(
         chatMenuRows({
@@ -207,10 +267,16 @@ test("every conversation that isn't a main chat has options with Pin, Rename, Ar
           botName: "Research",
           addPeople: true,
           group,
-          shared: "shared" in conversation,
-          subthread: own(owner, group),
+          shared,
+          subthread: own(owner, group, shared),
         }),
       );
+      // The owner of a shared one has Leave group beside Delete (the one rule, conversationEndings).
+      expect({ name, owner, leave: rows.includes("leave") }).toEqual({
+        name,
+        owner,
+        leave: !owner || shared,
+      });
       expect({ name, owner, pin: rows.includes("pin") }).toEqual({
         name,
         owner,
@@ -277,6 +343,55 @@ test("only a subthread leads back to its Bot and lists its Participants, and nev
       "participants",
     );
   }
+});
+
+/*
+ * A ROW NAMES THE SCREEN IT OPENS. SEEN IN REAL USE (2 Jan 2027): People in this group opened a panel titled "People
+ * in this conversation". Each row of the bar's menu that opens a titled sheet says the sheet's title, from one wording
+ * the row and the sheet both read, the design's words (PEOPLE_IN_GROUP is the web app's too).
+ */
+test("each row of the bar's menu that opens a titled sheet names it as the sheet's title", () => {
+  const rows = chatMenuRows({
+    kind: "subthread",
+    botName: "Research",
+    addPeople: false,
+    group: true,
+  });
+  const read = (...path: string[]) =>
+    readFileSync(join(import.meta.dir, "..", ...path), "utf8");
+  // Row, the words it says, and where each screen it opens takes its title from.
+  const opens = [
+    {
+      id: "people-in-group",
+      words: PEOPLE_IN_GROUP,
+      constant: "PEOPLE_IN_GROUP",
+      screens: [
+        // A shared conversation's people (peopleRowScreen(true)), the new design's sheet.
+        ["src", "shared-conversation", "people-sheet.tsx"],
+        // A plain group's details (peopleRowScreen(false)), titled so in the new design.
+        ["app", "conversation-info.tsx"],
+      ],
+    },
+    {
+      id: "participants",
+      words: PARTICIPANTS_WORDS.title,
+      constant: "PARTICIPANTS_WORDS.title",
+      screens: [["app", "participants.tsx"]],
+    },
+  ];
+  for (const open of opens) {
+    expect(rows.find((row) => row.id === open.id)?.title).toBe(open.words);
+    for (const screen of open.screens)
+      expect({ screen, title: read(...screen) }).toMatchObject({
+        title: expect.stringMatching(
+          new RegExp(
+            `(SheetTitle title=\\{|title: )${open.constant.replace(".", "\\.")}\\b`,
+          ),
+        ),
+      });
+  }
+  expect(peopleRowScreen(true)).toBe("/conversation-people");
+  expect(peopleRowScreen(false)).toBe("/conversation-info");
 });
 
 test("People in this group opens a shared conversation's people, and a plain group's details", () => {

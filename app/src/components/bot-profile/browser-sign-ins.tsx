@@ -24,6 +24,7 @@ import { signOutOfBotBrowserSiteMutationOptions } from "@/lib/bot-browser/mutati
 import { botBrowserSignInsQueryOptions } from "@/lib/bot-browser/queries";
 import { useOffersBotBrowserSignIns } from "@/lib/deployment/queries";
 import { FailureNotice } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** A site's host, as a person reads it: `admin.example.com` for `https://admin.example.com`. */
@@ -79,7 +80,15 @@ export function BotBrowserSignIns({ agentId }: { agentId: string }) {
       learnMore="Signing out of a site doesn't sign the Bot out of Google or another account the site signed you in with."
       title="Signed in"
     >
-      {sites.isPending ? null : sites.error ? (
+      {sites.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the sites this Bot is signed in to"
+          read={sites}
+          rows={2}
+          said="Couldn't load the sites this Bot is signed in to. Try again in a moment."
+        />
+      ) : sites.error ? (
         <FailureNotice
           className="mt-4"
           error={sites.error}

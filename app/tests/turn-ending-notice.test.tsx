@@ -25,6 +25,7 @@ import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * EVERY WAY A TURN ENDS IS SAID ONCE, UNDER THE TURN: the model declined, the run failed, the
@@ -666,7 +667,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       const live = open();
       const user = await send(live, ASK);
       await user.click(
-        await live.findByRole("button", { name: "Stop the Bot" }),
+        await whenReady(live.findByRole("button", { name: "Stop the Bot" })),
       );
       const view = await by(path, live);
       await view.findAllByText(ASK);
@@ -771,7 +772,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       endUnheard = true;
       const user = userEvent.setup({ document: view.container.ownerDocument });
       await user.click(
-        await view.findByRole("button", { name: "Stop the Bot" }),
+        await whenReady(view.findByRole("button", { name: "Stop the Bot" })),
       );
       live?.end();
       says(await endedOnce(view), "stopped", "status");
@@ -832,10 +833,12 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       endUnheard = true;
       const user = userEvent.setup({ document: view.container.ownerDocument });
       await user.click(
-        await view.findByRole(
-          "button",
-          { name: "Stop the Bot" },
-          { timeout: 10_000 },
+        await whenReady(
+          view.findByRole(
+            "button",
+            { name: "Stop the Bot" },
+            { timeout: 10_000 },
+          ),
         ),
       );
       answerJoin();
@@ -887,7 +890,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       const live14 = open();
       const user = await send(live14, ASK);
       await user.click(
-        await live14.findByRole("button", { name: "Stop the Bot" }),
+        await whenReady(live14.findByRole("button", { name: "Stop the Bot" })),
       );
       const nx14 = described(await endedOnce(live14));
       await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
@@ -908,7 +911,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
         document: view.container.ownerDocument,
       });
       await clicker.click(
-        await view.findByRole("button", { name: "Stop the Bot" }),
+        await whenReady(view.findByRole("button", { name: "Stop the Bot" })),
       );
       live?.end();
       const nx23 = described(await endedOnce(view));

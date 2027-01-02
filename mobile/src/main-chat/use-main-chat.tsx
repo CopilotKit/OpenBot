@@ -37,6 +37,7 @@ import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
+import { backBotOf } from "./back-bot";
 import type { ChatMenuRowId } from "./chat-menu";
 import {
   canHandBack,
@@ -184,6 +185,13 @@ export function useMainChat(input: MainChatInput): MainChat {
     setDivider(null);
   }
   const on = place !== null;
+  /*
+   * Where a subthread's Back goes for this person (the one rule, ../shared-copy/way-back.ts): the Bot it was started
+   * with for whoever started it, else the first of its Bots they can use; null where none is theirs, and the bar's
+   * own back goes where they came from. SEEN IN REAL USE: a member of a shared subthread whose Bots were all the
+   * owner's was offered "Back to" the owner's private Bot, into a main chat only the owner can open.
+   */
+  const back = conversation ? backBotOf(conversation, bots) : undefined;
   // A subthread's own rows of its bar menu: Rename, Pin, Move to…, Schedule a routine, Archive, Delete or Leave.
   const ownMenu = useSubthreadMenu({
     conversation,
@@ -191,13 +199,9 @@ export function useMainChat(input: MainChatInput): MainChat {
     enabled: place?.kind === "subthread",
     // Deleted or left, it is gone from under the person: back to its Bot's main chat first, as Back to {Bot} goes.
     leave: () =>
-      router.dismissTo({
-        pathname: "/conversation",
-        params: {
-          channelId: conversation?.originConversationId ?? "",
-          agentId: place?.lead ?? "",
-        },
-      }),
+      conversation && back
+        ? backToBotOf(conversation, back.id)
+        : router.dismissTo("/"),
   });
   // Files and links is offered where the server lists a conversation's files.
   const { data: session } = authClient.useSession();
@@ -402,12 +406,17 @@ export function useMainChat(input: MainChatInput): MainChat {
   const backToBot = () =>
     lead.checks
       ? router.push({ pathname: "/approvals" })
-      : backToBotOf(conversation, lead.id);
+      : back && backToBotOf(conversation, back.id);
+  // The Bot its menu's Back to and Bot settings name: a main chat's own, else the one Back goes to, or none.
+  const menuBot =
+    place.kind === "main" || lead.checks
+      ? { id: lead.id, name: lead.name }
+      : back;
   // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
   const menuPressed = (row: ChatMenuRowId) =>
     runChatRow(row, {
       conversation,
-      leadId: lead.id,
+      leadId: menuBot?.id ?? lead.id,
       runOwn: ownMenu.run,
       appUrl: deployment?.appUrl,
       organizationId,
@@ -499,11 +508,12 @@ export function useMainChat(input: MainChatInput): MainChat {
       ) : (
         <SubthreadTitle title={title} />
       ),
-    ...(inSubthread
+    // With none of its Bots the person's, no Back to {Bot}: the bar's own back goes where they came from.
+    ...(inSubthread && (lead.checks || back)
       ? {
           back: (
             <BackToBot
-              botName={lead.checks ? "Inbox" : lead.name}
+              botName={lead.checks ? "Inbox" : (back?.name ?? lead.name)}
               onPress={backToBot}
             />
           ),
@@ -515,7 +525,7 @@ export function useMainChat(input: MainChatInput): MainChat {
           actions: (
             <ChatMenu
               kind={kind}
-              botName={lead.name}
+              botName={menuBot?.name ?? null}
               addPeople={Boolean(input.addPeople)}
               files={files}
               group={opensAs(conversation, false) === "group"}

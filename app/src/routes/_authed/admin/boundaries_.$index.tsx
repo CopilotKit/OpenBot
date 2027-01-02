@@ -40,9 +40,9 @@ import {
   forbidRules,
   needsRewrite,
   ruleAt,
+  ruleChangeOf,
   ruleIs,
   ruleLabel,
-  ruleChangeOf,
   ruleOnItsOwn,
   ruleText,
   withoutRule,
@@ -56,6 +56,7 @@ import {
 } from "@/lib/computers/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { useDraft } from "@/lib/use-draft";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /** How long the rule has to rest before it is replayed, as on Add rule. */
 const PREVIEW_DELAY_MS = 400;
@@ -170,7 +171,15 @@ function RuleDetail({
       </PageSection>
 
       <PageSection title="Recently stopped">
-        {reach.isPending ? null : reach.error ? (
+        {reach.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading what it stopped"
+            read={reach}
+            rows={2}
+            said="Couldn't load what it stopped. Try again in a moment."
+          />
+        ) : reach.error ? (
           <p className="mt-4 text-muted-foreground text-sm">
             {failureSaid(reach.error)}
           </p>
@@ -363,7 +372,7 @@ function RuleEditor({
         });
       else takeWritten({ ...translation, text: rule.english });
     } catch (thrown) {
-      setProblem(failureOf(thrown, String(thrown)));
+      setProblem(failureOf(thrown, "Couldn't do that. Try again."));
     } finally {
       setRewriting(false);
     }
