@@ -77,12 +77,23 @@ const PROBLEM_503 = JSON.stringify({
   status: 503,
   detail: SAID_503,
 });
-/** The same, as a problem that names no type of OpenBot's own (`about:blank`, RFC 9457). */
+/**
+ * A plain problem (`about:blank`, RFC 9457): the backend passing on its own words, written for whoever
+ * debugs it, never OpenBot's sentence for the person.
+ */
 const PLAIN_PROBLEM_503 = JSON.stringify({
   type: "about:blank",
   title: "Service Unavailable",
   status: 503,
-  detail: SAID_503,
+  detail: "Failed to resolve Learning Container",
+});
+/** OpenBot's unexpected server error: nothing the person can act on. */
+const INTERNAL_500 = JSON.stringify({
+  type: "https://open.bot/errors/internal-server-error",
+  title: "Unexpected server error.",
+  status: 500,
+  detail: "Unexpected server error.",
+  code: "INTERNAL_SERVER_ERROR",
 });
 const PROBLEM_403 = JSON.stringify({
   type: "https://open.bot/errors/model-not-allowed",
@@ -98,28 +109,28 @@ describe("a first run the runtime refused", () => {
    * said the sentence. Now every send says it (`unsentSaid`, lib/channels/unsent.ts).
    */
   test("the server refused it with a sentence for the person: that sentence, with Try again, whichever way it travelled", async () => {
-    for (const body of [PROBLEM_503, PLAIN_PROBLEM_503]) {
-      const refused = await refusedOverHttp(
-        503,
-        body,
-        "application/problem+json",
-      );
-      expect(stoppedReason(refused)).toBe(SAID_503);
-      expect(stoppedReason(overIntelligence(body))).toBe(SAID_503);
-      const reason = await failedRunReason(
-        refused,
-        "general-assistant",
-        async () => false,
-      );
-      expect(reason.message).toBe(SAID_503);
-      expect(sendsAgain(reason)).toBe(true);
-    }
+    const refused = await refusedOverHttp(
+      503,
+      PROBLEM_503,
+      "application/problem+json",
+    );
+    expect(stoppedReason(refused)).toBe(SAID_503);
+    expect(stoppedReason(overIntelligence(PROBLEM_503))).toBe(SAID_503);
+    const reason = await failedRunReason(
+      refused,
+      "general-assistant",
+      async () => false,
+    );
+    expect(reason.message).toBe(SAID_503);
+    expect(sendsAgain(reason)).toBe(true);
   });
 
   test("the backend answered with nothing for the person: said as a message not sent, with Try again, as on Cloud", async () => {
     for (const [status, body] of [
       [500, '{"error":"Failed to resolve Learning Container"}'],
       [502, '{"error":{"code":"RUNNER_UNAVAILABLE"}}'],
+      [503, PLAIN_PROBLEM_503],
+      [500, INTERNAL_500],
     ] as const) {
       const refused = await refusedOverHttp(status, body);
       const said = stoppedReason(refused);

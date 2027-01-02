@@ -504,6 +504,9 @@ function agentNotFound(reported: unknown): boolean {
   );
 }
 
+/** OpenBot's own code for a server error it didn't expect: no sentence a person can act on. */
+const INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR";
+
 /**
  * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
  * (`unsentSaid`, lib/channels/unsent.ts): the server's sentence, or its refusal for good by its code.
@@ -515,6 +518,11 @@ function agentNotFound(reported: unknown): boolean {
  * the app's client would have thrown it: the status AG-UI's HTTP agent keeps, or the problem's own
  * through Intelligence's, its code, and the problem itself.
  *
+ * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) is a sentence for the person.
+ * A plain problem (`about:blank`) on this path is the backend passing on its own words ("Failed to
+ * resolve Learning Container"), written for whoever debugs it, and OpenBot's unexpected server error
+ * says nothing the person can act on: both are said as the backend not starting the turn.
+ *
  * FOUND ON STAGING E2E (build 328): a Bot's main chat whose run the server refused 503 with its own
  * sentence said "OpenBot's backend couldn't start this turn..." in its place, while a group and Home,
  * whose sends go through the app's client, said the sentence.
@@ -525,6 +533,12 @@ function runUnsent(reported: unknown): RunFailure | undefined {
   if (!body || typeof body !== "object" || Array.isArray(body))
     return undefined;
   const problem = body as Record<string, unknown>;
+  if (
+    typeof problem.type !== "string" ||
+    !problem.type.startsWith(OPENBOT_PROBLEM) ||
+    problem.code === INTERNAL_SERVER_ERROR
+  )
+    return undefined;
   const detail =
     typeof problem.detail === "string" ? problem.detail.trim() : "";
   const kept =

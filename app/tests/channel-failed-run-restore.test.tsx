@@ -252,7 +252,11 @@ function run(input: RunAgentInput): Response {
   if (plan.kind === "said")
     return NativeResponse.json(
       {
-        type: "about:blank",
+        // OpenBot's own problem, as the server refuses a run for now.
+        type:
+          plan.status === 429
+            ? "https://open.bot/errors/too-many-requests"
+            : "https://open.bot/errors/service-unavailable",
         title:
           plan.status === 429 ? "Too Many Requests" : "Service Unavailable",
         status: plan.status,
