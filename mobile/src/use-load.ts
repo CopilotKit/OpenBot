@@ -15,6 +15,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { pressSaid } from "./unsent";
 
 export type Load<T> = {
   queryKey: QueryKey;
@@ -40,9 +41,7 @@ export function useLoad<T>(load: Load<T>, enabled = true) {
     data: enabled ? query.data : undefined,
     error:
       enabled && query.error
-        ? query.error instanceof Error
-          ? query.error.message
-          : "Could not load this screen."
+        ? pressSaid(query.error, "Could not load this screen.")
         : undefined,
     pending: query.isFetching,
     updatedAt: query.dataUpdatedAt,

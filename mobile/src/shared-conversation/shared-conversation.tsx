@@ -135,7 +135,7 @@ import { mentionableIds } from "../shared-copy/mentionable";
 import { readToolName } from "../shared-copy/tool-name";
 import { StepCard } from "../step-card";
 import { useToolNames } from "../tool-names";
-import { unsentSaid } from "../unsent";
+import { pressSaid, unsentSaid } from "../unsent";
 import { useShowsBot } from "../use-listed-bots";
 import { useLoad } from "../use-load";
 import { useRedesign } from "../use-redesign";
@@ -254,8 +254,8 @@ function PersonMark({ name, size }: { name: string; size: number }) {
 /** A failure in the person's words: a shared refusal by its code, else the server's own. */
 function said(error: unknown, fallback: string): string {
   if (error instanceof ApiError)
-    return sharedFailureSaid(error.code, error.message);
-  return error instanceof Error ? error.message : fallback;
+    return sharedFailureSaid(error.code, pressSaid(error, fallback));
+  return pressSaid(error, fallback);
 }
 
 /** A write whose answer may say it was over already: a turn ended, or a wait someone else answered. */
@@ -856,8 +856,11 @@ export function SharedConversation({
                     message={
                       error ||
                       (attaching ? chatFiles.error : "") ||
-                      (lines.error instanceof Error
-                        ? lines.error.message
+                      (lines.error
+                        ? pressSaid(
+                            lines.error,
+                            "Couldn't load this conversation. Try again in a moment.",
+                          )
                         : "") ||
                       undefined
                     }

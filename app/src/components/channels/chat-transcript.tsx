@@ -3472,12 +3472,13 @@ function carriedOnAtEnd<
   atEnd = true,
 ): Step[] | null {
   /*
-   * And a step the person's take over cut (`heldSteps`), whatever its run left as its answer and
-   * wherever it sits: after Hand back the job carries it on, so it reads under way again, not held
-   * and never "interrupted". Any other cut-off step only at the conversation's end.
+   * Never a step the person's take over cut (`heldSteps`): it reads held for good, live, after a
+   * reload and after Hand back (`cutOffWordFor`). The turn the hand back queues answers it as cut
+   * off and the Bot takes its next step afresh, so it is not under way again. FOUND IN 1.5: after
+   * Hand back the step a take over cut read running beside the Bot's next step, then interrupted.
    */
   const cut = (step: Step) =>
-    (atEnd && cutOffStep(step.result)) || held.has(step.toolCall.id);
+    atEnd && !held.has(step.toolCall.id) && cutOffStep(step.result);
   if (!steps.some(cut)) return null;
   return steps.map((step) => {
     if (!cut(step)) return step;
@@ -3493,6 +3494,11 @@ type ToolRowProps = {
   /** The row's turn is still running. See `TurnInFlightContext`. */
   inFlight: boolean;
   latest: boolean;
+  /**
+   * The row is after the person's last message, even while a run there still winds down: where a
+   * take over cut the job, its steps read held (`cutOffWordFor`). Absent: `latest`.
+   */
+  sinceLastMessage?: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
   expanded?: boolean;
@@ -3527,6 +3533,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.active === b.active &&
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
+    a.sinceLastMessage === b.sinceLastMessage &&
     a.spokeAfter === b.spokeAfter &&
     a.expanded === b.expanded &&
     a.folds === b.folds &&
@@ -3594,6 +3601,7 @@ export const ToolRow = memo(function ToolRow({
   active,
   inFlight,
   latest,
+  sinceLastMessage,
   spokeAfter,
   expanded,
   folds,
@@ -3625,6 +3633,7 @@ export const ToolRow = memo(function ToolRow({
   const word = cutOffWordFor({
     stepIds: steps.map((step) => step.toolCall.id),
     latest,
+    ...(sinceLastMessage === undefined ? {} : { sinceLastMessage }),
     stoppedByYou,
     held,
   });
@@ -5404,6 +5413,7 @@ export function ChatTranscript({
                 drawn.some((step) => carriedCalls.includes(step.toolCall.id))))
           }
           latest={index >= latestIndex}
+          sinceLastMessage={index >= turnStart}
           spokeAfter={lastBotWords > index}
           steps={steps}
           recovered={recovered}
@@ -5749,7 +5759,23 @@ export function ChatTranscript({
                       // The intro arrives with the earliest row so it counts as part of that prepend.
                       intro={pages.from === 0 && !older ? intro : null}
                       aria-busy={busy}
-                      className={cn("py-6", column)}
+                      /*
+                       * ITS END INCLUDES THE ROOM UNDER THE MESSAGE BOX (`--underlap`, use-underlap.ts),
+                       * as padding, the one part of the content the scroller measures. So everything
+                       * the scroller works out from where the conversation ends counts the box: the
+                       * room it makes below a turn it lifts ends above the box, so an answer streaming
+                       * in fills it above the box and, once it is used up, the scroller follows the
+                       * answer down with its last line above the box; and it reads the view as at the
+                       * end only once the last line is above the box. Held as a spacer after the
+                       * content instead, it was invisible to the scroller: the room ran on under the
+                       * box, an answer streaming in ended under the glass with room still to fill, and
+                       * nothing followed it or offered the way down (found on staging, with the
+                       * notifications banner above; the same in Chrome and Safari at every width).
+                       */
+                      className={cn(
+                        "pt-6 pb-[calc(1.5rem+var(--underlap,0px))]",
+                        column,
+                      )}
                       {...(reportScroller
                         ? { "data-phone-transcript-content": "" }
                         : {})}

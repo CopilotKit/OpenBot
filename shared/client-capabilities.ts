@@ -72,6 +72,16 @@ export const BROWSER_TICKET = "browser-ticket";
  */
 export const REQUEST_HELD = "request-held";
 
+/**
+ * The conversation events socket's messages carry a `cursor`, it is sent `conversationCursor`, and it
+ * may be opened with `resumeFrom` to be sent again what the app missed while it was closed. Without
+ * it, a socket is sent what it was before and never resumes. The socket's alone.
+ */
+export const RESUME_CURSOR = "resume-cursor";
+
+/** The conversation events socket's query parameter naming the cursor to pick up from. */
+export const RESUME_FROM_QUERY = "resumeFrom";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -81,6 +91,7 @@ export const KNOWN_CAPABILITIES: readonly string[] = [
   SHARED_CONVERSATIONS,
   BROWSER_TICKET,
   REQUEST_HELD,
+  RESUME_CURSOR,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */
