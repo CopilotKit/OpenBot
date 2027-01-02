@@ -110,6 +110,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    botInstructionsOnCreate: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createBot keeps instructions as what a Bot with no endpoint is told, apart from its roleDescription. Absent from a server older than it, which keeps them only for the starter Bot and runs every other Bot on its roleDescription: an app there sends what the Bot is told as roleDescription.",
+      ),
     partialSkillChanges: zod
       .boolean()
       .optional()
