@@ -1758,6 +1758,10 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
 - The width is kept on this device for each kind of panel, after a reload too: widening the
   Computer doesn't widen the canvas.
 
+Where your organization has the new design, the panel's edge has a grip (**Toggle wider panel**)
+instead: drag it to make the panel wider or narrower, press it to switch between a wide panel and
+the usual width, or focus it and use the left and right arrows.
+
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
 
