@@ -116,6 +116,10 @@ function silentWhilePending(source: string): string[] {
       new RegExp(
         `if \\((?:[^(){};]*\\|\\|\\s*)?${read}\\.isPending\\)\\s*return null`,
       ),
+      // if (read.isPending || read.error) return null: silent while it waits, and once it failed.
+      new RegExp(
+        `if \\(${read}\\.isPending\\s*\\|\\|\\s*${read}\\.(?:error|isError)\\)\\s*return null`,
+      ),
       // {read.isPending ? null : …}  {read.isPending || other.isPending ? null : …}
       new RegExp(
         `\\b${read}\\.isPending(?:\\s*\\|\\|[^?;{}()]*)?\\s*\\?\\s*null\\s*:`,
@@ -178,4 +182,82 @@ test("the sections' exceptions still name a read drawn as nothing in that file",
     const found = silentWhilePending(readFileSync(join(SRC, name), "utf8"));
     for (const read of reads) expect(found).toContain(read);
   }
+});
+
+/*
+ * A SECTION THAT WAITS FOR THE EDITION SAYS SO. Admin's sections draw one thing in the team edition
+ * and another in the personal one, so they wait for the read that says which (`useEdition`). One
+ * that drew nothing meanwhile (`if (edition === undefined) return null`) vanished offline without a
+ * word, as the Controls sections did. Each such section draws that read (`useEditionRead`).
+ */
+test("every section that waits for the edition says whether it is loading or couldn't load", () => {
+  const silent: string[] = [];
+  for (const place of [...PLACES, "components/edition"])
+    for (const file of sources(join(SRC, place))) {
+      const source = readFileSync(file, "utf8");
+      const waits =
+        /if \(edition === undefined\) return null/.test(source) ||
+        /if \(edition !== "team"[^)]*\) return null/.test(source);
+      if (!waits) continue;
+      // Nothing at all while it waits, or no line for the edition read where it is drawn in one only.
+      if (
+        /if \(edition === undefined\) return null/.test(source) ||
+        !/read=\{editionRead\}/.test(source)
+      )
+        silent.push(relative(SRC, file));
+    }
+  expect(silent).toEqual([]);
+});
+
+/*
+ * A SUMMARY NEVER DRAWS A STAND-IN AS ITS VALUE. A row that says a value read from the server with a
+ * stand-in until it answers (`read.data?.value ?? DEFAULT`) says the stand-in as if it were the
+ * value, while the read is on its way, offline or failing: a Bot's Proactivity said its connectors'
+ * keys and "Nothing it raised is waiting on you" before they were read, as a bare Off switch says Off.
+ * A read drawn that way must be looked at before it is drawn: whether it has answered (`read.data ===
+ * undefined`, `read.isPending`), or its state drawn (`NotReadYet`, `ValueUnknownLine`).
+ */
+function standInsBeforeAnswered(source: string): string[] {
+  const names = [
+    ...source.matchAll(/const (\w+) = use(?:Infinite)?Query\(/g),
+  ].map((found) => found[1]);
+  return names.filter((read) => {
+    // A stand-in value, not "nothing yet": [], null, undefined, {} and false draw nothing.
+    const standIn = new RegExp(
+      `\\b${read}\\.data(?:\\?\\.[\\w.?]+(?:\\([^)]*\\))?)*\\s*\\?\\?(?!\\s*(?:\\[\\]|null\\b|undefined\\b|\\{\\}|false\\b))`,
+    );
+    if (!standIn.test(source)) return false;
+    const looked = new RegExp(
+      `\\b${read}\\.(?:isPending|isSuccess|isLoading|isError|error|status|fetchStatus|failureCount|isFetched)\\b|\\b${read}\\.data\\s*[!=]==?\\s*undefined|!${read}\\.data\\b|\\(${read}\\)|read=\\{${read}\\}|\\b${read}\\.data\\s*\\?(?![.?])`,
+    );
+    return !looked.test(source);
+  });
+}
+
+test("no settings summary draws a stand-in for a value its read hasn't answered", () => {
+  const found: string[] = [];
+  for (const place of PLACES)
+    for (const file of sources(join(SRC, place)))
+      for (const read of standInsBeforeAnswered(readFileSync(file, "utf8")))
+        found.push(`${relative(SRC, file)}: ${read}`);
+  expect(found).toEqual([]);
+});
+
+test("the stand-in scan finds the shape it was written for", () => {
+  const before = [
+    "const chief = useQuery(chiefOfStaffQueryOptions());",
+    "const every = chief.data?.chiefOfStaff?.intervalMinutes ?? DEFAULT.intervalMinutes;",
+  ].join("\n");
+  expect(standInsBeforeAnswered(before)).toEqual(["chief"]);
+  expect(
+    standInsBeforeAnswered(
+      `${before}\nif (chief.data === undefined) return <NotReadYet read={chief} />;`,
+    ),
+  ).toEqual([]);
+  // "Nothing yet" is not a stand-in value.
+  expect(
+    standInsBeforeAnswered(
+      "const list = useQuery(listOptions());\nconst rows = list.data ?? [];",
+    ),
+  ).toEqual([]);
 });

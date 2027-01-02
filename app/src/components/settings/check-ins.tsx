@@ -20,7 +20,7 @@ import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
-import { ValueUnknownLine } from "@/lib/value-unknown";
+import { NotReadYet, ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -76,15 +76,25 @@ export function CheckInsSection() {
           <Item size="sm">
             <ItemContent>
               <ItemTitle>Proactivity from all your Bots</ItemTitle>
-              <ItemDescription>
-                {byAdmin
-                  ? "Turned off by your admin."
-                  : on && readOnly
-                    ? "On, but none of your Bots look while OpenBot is read-only."
-                    : on
-                      ? `On. Your Chief of Staff looks ${scheduleWords(interval)} and tells you when something needs you.`
-                      : "Off. None of your Bots look for what needs you."}
-              </ItemDescription>
+              {/* How often it looks is the Chief of Staff's: never the default before that answers. */}
+              {on && !byAdmin && !readOnly && chief.data === undefined ? (
+                <NotReadYet
+                  loading="Loading how often your Chief of Staff looks"
+                  read={chief}
+                  said="Couldn't load how often your Chief of Staff looks. Try again in a moment."
+                  shape="line"
+                />
+              ) : (
+                <ItemDescription>
+                  {byAdmin
+                    ? "Turned off by your admin."
+                    : on && readOnly
+                      ? "On, but none of your Bots look while OpenBot is read-only."
+                      : on
+                        ? `On. Your Chief of Staff looks ${scheduleWords(interval)} and tells you when something needs you.`
+                        : "Off. None of your Bots look for what needs you."}
+                </ItemDescription>
+              )}
             </ItemContent>
             <ItemActions>
               <Switch

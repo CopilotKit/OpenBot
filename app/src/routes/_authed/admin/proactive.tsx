@@ -7,7 +7,7 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import { ForATeam, useEdition } from "@/components/edition/for-a-team";
+import { ForATeam, useEditionRead } from "@/components/edition/for-a-team";
 import { IconChevronRight, IconRadar } from "@/components/icons";
 import {
   PageEmpty,
@@ -140,7 +140,7 @@ export function CheckInsPage() {
    * The switch and the limit are settings the personal edition fixes (check-ins on, 24 a day), so
    * there they say they are for a team. How check-ins went is the one person's own, and shows.
    */
-  const edition = useEdition();
+  const { edition, read: editionRead } = useEditionRead();
   const overview = useQuery({
     ...enterpriseOverviewQueryOptions(),
     enabled: edition === "team",
@@ -160,7 +160,14 @@ export function CheckInsPage() {
       description="Bots check activity from connected accounts and say when something needs them, without acting on their own."
       title="Proactivity"
     >
-      {edition === "personal" ? (
+      {edition === undefined ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading proactivity settings"
+          read={editionRead}
+          said="Couldn't load proactivity settings. Try again in a moment."
+        />
+      ) : edition === "personal" ? (
         <PageSection title="For everybody">
           <ForATeam />
         </PageSection>

@@ -18,7 +18,9 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type * as React from "react";
 import { ArtifactCollaborationSection } from "@/components/admin/controls/artifact-collaboration-section";
+import { ControlsSection } from "@/components/admin/controls/controls-section";
 import { AllowlistPreview } from "@/components/admin/controls/network-describe";
+import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { BotKeyPage } from "@/components/bot-profile/key-page";
 import { ModelGatewayRow } from "@/components/bot-profile/model-gateway-row";
 import { BotSectionPage } from "@/components/bot-settings/bot-pages";
@@ -26,6 +28,7 @@ import { BotsToIncludePage } from "@/components/checks-across-bots/bots-page";
 import { NotificationsChecksRows } from "@/components/checks-across-bots/notifications-rows";
 import { ClosedSection } from "@/components/chief-of-staff/closed-section";
 import { AppsSection } from "@/components/chief-of-staff/sees-more";
+import { TeamPage } from "@/components/edition/for-a-team";
 import { CheckInsSection } from "@/components/settings/check-ins";
 import { NativeDevices } from "@/components/settings/devices";
 import { ConversationListRows } from "@/components/settings/message-list-preference";
@@ -33,6 +36,11 @@ import { SessionsPage } from "@/components/settings/sessions";
 import { UpdateKindChannels } from "@/components/settings/update-routing";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
+import {
+  type ChiefOfStaffAnswer,
+  chiefOfStaffKeys,
+} from "@/lib/chief-of-staff/queries";
+import { type ProactiveSetting, proactiveKeys } from "@/lib/proactive";
 import { CONVERSATION_VIEW_STORAGE_KEY } from "@/lib/settings/conversation-view";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
@@ -322,6 +330,26 @@ const SECTIONS: readonly {
     said: /Couldn't load your devices/,
     loading: "Loading your devices",
   },
+  {
+    name: "Admin, Controls: a section that waits for the edition",
+    node: () => (
+      <ControlsSection title="Who can use it">
+        {() => <p>Drawn once the edition is known</p>}
+      </ControlsSection>
+    ),
+    said: /Couldn't load these settings/,
+    loading: "Loading these settings",
+  },
+  {
+    name: "Admin: a page for a team, while the edition is read",
+    node: () => (
+      <TeamPage description="Who can use what." title="Controls">
+        <p>Drawn once the edition is known</p>
+      </TeamPage>
+    ),
+    said: /Couldn't load this page/,
+    loading: "Loading this page",
+  },
 ];
 
 for (const section of SECTIONS) {
@@ -345,3 +373,108 @@ for (const section of SECTIONS) {
     expect(view.container.querySelector("[data-value-unknown]")).toBeNull();
   });
 }
+
+/*
+ * A SUMMARY ROW NEVER SAYS A STAND-IN AS ITS VALUE. A Bot's Proactivity tab sums up whether it is
+ * paused, who it reports to, its connectors and what it raised. Each is a read of its own: until it
+ * answers, the row says loading, then couldn't load, never the default it would fall back on ("Reports
+ * to your Chief of Staff", "Nothing it raised is waiting on you", a blank), which reads as the value.
+ *
+ * FOUND ON THE NEW DESIGN'S BOT PAGE: the rows showed their default descriptions until the real ones
+ * loaded, and offline kept showing them, as a bare Off switch says Off.
+ */
+const NOW = new Date().toISOString();
+const ITS_CHECK: ProactiveSetting = {
+  id: "check-1",
+  botId: BOT.id,
+  conversationId: "own-inbox",
+  subject: "",
+  focus: "",
+  sourceLink: null,
+  enabled: true,
+  intervalMinutes: 60,
+  followsChiefOfStaff: false,
+  nextRunAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+  lastRunAt: null,
+  lastStatus: "idle",
+  lastError: null,
+  lastRun: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+const CHIEF: ChiefOfStaffAnswer = {
+  chiefOfStaff: {
+    botId: "cos",
+    name: "Chief of Staff",
+    conversationId: "conv_cos",
+    checkInId: "chk_cos",
+    createdAt: NOW,
+    lastRun: null,
+    nextSweepAt: new Date(Date.now() + 3_600_000).toISOString(),
+    intervalMinutes: 60,
+    covered: 1,
+    apps: 1,
+    paused: false,
+    hasLooked: true,
+    builtIn: true,
+  },
+  off: null,
+};
+
+/** The tab as a person opens it with the Bot looking: its check is read, the rest is not yet. */
+function proactivityTab() {
+  queryClient.setQueryData(proactiveKeys.settings, {
+    settings: [ITS_CHECK],
+    allowed: true,
+  });
+  return inRouter(<ProactivityTab agent={BOT} />);
+}
+
+test("offline: a Bot's Proactivity summary says what it couldn't load, never a stand-in", async () => {
+  onlineManager.setOnline(false);
+  const view = proactivityTab();
+  for (const said of [
+    /Couldn't load whether this Bot is paused/,
+    /Couldn't load who this Bot reports to/,
+    /Couldn't load its connectors/,
+  ]) {
+    const line = await view.findByText(said);
+    expect(line.closest("[data-value-unknown]")?.getAttribute("role")).toBe(
+      "alert",
+    );
+  }
+  expect(view.queryByText(/Nothing it raised is waiting on you/)).toBeNull();
+  expect(view.queryByText(/None OpenBot can see|No connectors yet/)).toBeNull();
+});
+
+test("offline, with a Chief of Staff: who the Bot reports to says it couldn't load, not the default", async () => {
+  queryClient.setQueryData(chiefOfStaffKeys.state, CHIEF);
+  onlineManager.setOnline(false);
+  const view = proactivityTab();
+  const line = await view.findByText(/Couldn't load who this Bot reports to/);
+  expect(line.closest("[data-value-unknown]")?.getAttribute("role")).toBe(
+    "alert",
+  );
+  expect(view.queryByText(/Reaches you directly/)).toBeNull();
+  expect(view.queryByText(/It tells you itself/)).toBeNull();
+  expect(view.queryByText(/Nothing it raised is waiting on you/)).toBeNull();
+});
+
+test("slow first read: a Bot's Proactivity summary shows it is loading, not a stand-in", async () => {
+  queryClient.setQueryData(chiefOfStaffKeys.state, CHIEF);
+  holdReads = true;
+  const view = proactivityTab();
+  for (const loading of [
+    "Loading whether this Bot is looking",
+    "Loading who this Bot reports to",
+    "Loading its connectors",
+  ])
+    expect(
+      (await view.findByRole("status", { name: loading })).closest(
+        "[data-value-loading]",
+      ),
+    ).not.toBeNull();
+  expect(view.container.querySelector("[data-value-unknown]")).toBeNull();
+  expect(view.queryByText(/Nothing it raised is waiting on you/)).toBeNull();
+  expect(view.queryByText(/None OpenBot can see|No connectors yet/)).toBeNull();
+});

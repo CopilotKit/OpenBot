@@ -2161,6 +2161,11 @@ says so in its place, for example "Couldn't load the Bots you use. Try again in 
 section means there's nothing there; a section that couldn't load always says so. It fills in by
 itself once OpenBot answers.
 
+A summary line works the same way. A row that sums up a setting, such as who a Bot reports to, its
+connectors, or how often your Chief of Staff looks, shows a grey bar until it's read, then "Couldn't
+load..." if it can't be. It never shows a usual value in the meantime, so what you read is what's
+set.
+
 ## When your free Bot runs are used up
 
 On OpenBot Cloud everyone gets a number of free Bot runs. Your count is your own, across every

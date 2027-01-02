@@ -17,6 +17,15 @@ import {
  * that couldn't be read is not waited for while it is asked again: the answer is the checks' own.
  */
 export function useBotLooking(botId: string): BotLooking | null {
+  return useBotLookingRead(botId).looking;
+}
+
+/**
+ * {@link useBotLooking}, with the pause read it waits for, and whether it is asked: a row that says
+ * whether the Bot looks draws that read until it has answered (`NotReadYet`), never the checks' own
+ * answer in its place while the pause can't be read.
+ */
+export function useBotLookingRead(botId: string) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const off = useProactivityOff();
   const readOnly = useReadOnly();
@@ -26,7 +35,10 @@ export function useBotLooking(botId: string): BotLooking | null {
     ...proactivityPauseQueryOptions(botId),
     enabled: asks,
   });
-  if (!settings.isSuccess) return null;
-  if (asks && pause.isPending && pause.failureCount === 0) return null;
-  return botLooking({ checks, off, pause: pause.data ?? null, readOnly });
+  const looking: BotLooking | null = !settings.isSuccess
+    ? null
+    : asks && pause.isPending && pause.failureCount === 0
+      ? null
+      : botLooking({ checks, off, pause: pause.data ?? null, readOnly });
+  return { looking, pause, asks };
 }

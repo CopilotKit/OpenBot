@@ -643,12 +643,12 @@ function Setup({ bot, at: here }: { bot: AgentProfile; at: BotAt }) {
         )}
         {/* Which other Bots it may ask, where it is chosen per Bot (the team edition), as today's
             Setup has it: nothing for somebody who can't change it and has nothing to read. */}
-        {!personal && showsHandoffs(handoff.data) ? (
+        {!personal && handoff.data && showsHandoffs(handoff.data) ? (
           <PageRow
             at={here}
             icon={IconArrowsExchange}
             screen="handoffs"
-            sub={handoffCount(handoff.data?.reachable.length ?? 0)}
+            sub={handoffCount(handoff.data.reachable.length)}
             title={HANDOFF_TITLE}
           />
         ) : null}

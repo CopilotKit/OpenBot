@@ -1,14 +1,15 @@
-import { IconUsersGroup } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 import { Trademark } from "@/components/edition/brand-name";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
+import { IconUsersGroup } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /** The sentence an Admin setting that needs a team shows in the personal edition. */
 export const FOR_A_TEAM = "This applies when OpenBot runs for a team.";
@@ -58,9 +59,20 @@ export function ForATeam({ children }: { children?: ReactNode }) {
  * A server that could not say is the team edition, as everywhere else.
  */
 export function useEdition(): "team" | "personal" | undefined {
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
-  return capabilities.data?.edition ?? "team";
+  return useEditionRead().edition;
+}
+
+/**
+ * The edition, with the read that says it: a section that waits for the edition draws that read
+ * (`NotReadYet`, or `ValueUnknownLine` where it is drawn only in one edition), so while it waits
+ * offline or is asked again the section says it couldn't load rather than nothing.
+ */
+export function useEditionRead() {
+  const read = useQuery(deploymentCapabilitiesQueryOptions());
+  const edition: "team" | "personal" | undefined = read.isPending
+    ? undefined
+    : (read.data?.edition ?? "team");
+  return { edition, read };
 }
 
 /**
@@ -82,8 +94,24 @@ export function TeamPage({
   more?: ReactNode;
   children: ReactNode;
 }) {
-  const edition = useEdition();
-  if (edition === undefined) return null;
+  const { edition, read } = useEditionRead();
+  // The page's own title while the edition is read, and why it is empty when it can't be.
+  if (edition === undefined)
+    return (
+      <PageShell
+        backButton={backButton}
+        description={description}
+        title={title}
+      >
+        <NotReadYet
+          className="mt-6"
+          loading="Loading this page"
+          read={read}
+          rows={3}
+          said="Couldn't load this page. Try again in a moment."
+        />
+      </PageShell>
+    );
   if (edition === "team") return children;
   return (
     <PageShell backButton={backButton} description={description} title={title}>

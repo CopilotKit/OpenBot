@@ -2,7 +2,7 @@ import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { useEdition } from "@/components/edition/for-a-team";
+import { useEdition, useEditionRead } from "@/components/edition/for-a-team";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { TeamCombobox } from "@/components/teams/team-combobox";
@@ -73,7 +73,11 @@ import {
 } from "@/lib/teams/queries";
 import { useDraft } from "@/lib/use-draft";
 import { cn } from "@/lib/utils";
-import { NotReadYet } from "@/lib/value-unknown";
+import {
+  NotReadYet,
+  ValueUnknownLine,
+  valueUnknown,
+} from "@/lib/value-unknown";
 import {
   beingRemoved,
   createWindowsMachineMutationOptions,
@@ -211,7 +215,7 @@ const WINDOWS_ALLOWLIST_TITLE = "Programs Bots may use on Windows computers";
  * A program is added in a dialog from the last row, as an address is under Apps, Connectors.
  */
 export function WindowsAllowlistSection() {
-  const edition = useEdition();
+  const { edition, read: editionRead } = useEditionRead();
   const allowlist = useQuery({
     ...windowsAllowlistQueryOptions(),
     enabled: edition === "team",
@@ -220,6 +224,17 @@ export function WindowsAllowlistSection() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [refused, setRefused] = useState(false);
+  // Drawn only in the team edition: nothing while that is read, its line if it can't be.
+  if (edition === undefined)
+    return valueUnknown(editionRead) ? (
+      <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+        <ValueUnknownLine
+          className="mt-4"
+          read={editionRead}
+          said={ALLOWLIST_UNREAD}
+        />
+      </PageSection>
+    ) : null;
   if (edition !== "team") return null;
   if (allowlist.isPending)
     return (
@@ -422,7 +437,7 @@ export function WindowsAllowlistSection() {
  * make them anymore, the ones it made are listed with Forget instead, which leaves the VM in Azure.
  */
 export function WindowsComputersSection() {
-  const edition = useEdition();
+  const { edition, read: editionRead } = useEditionRead();
   // Only where the server says it keeps them (the deployment's `managedWindowsComputers`): nothing
   // is asked anywhere else.
   const managed = useManagesWindowsComputers();
@@ -430,6 +445,17 @@ export function WindowsComputersSection() {
     ...windowsMachinesQueryOptions(),
     enabled: edition === "team" && managed,
   });
+  // The edition and `managed` are one read: drawn only once it says so, its line if it can't.
+  if (edition === undefined)
+    return valueUnknown(editionRead) ? (
+      <PageSection title={WINDOWS_COMPUTERS_TITLE}>
+        <ValueUnknownLine
+          className="mt-4"
+          read={editionRead}
+          said={MACHINES_UNREAD}
+        />
+      </PageSection>
+    ) : null;
   if (edition !== "team" || !managed) return null;
   if (machines.isPending)
     return (

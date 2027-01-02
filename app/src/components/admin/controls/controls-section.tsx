@@ -1,6 +1,6 @@
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ForATeam, useEdition } from "@/components/edition/for-a-team";
+import { ForATeam, useEditionRead } from "@/components/edition/for-a-team";
 import { PageSection } from "@/components/layout/page-shell";
 import {
   type AllowlistChange,
@@ -99,7 +99,7 @@ export function ControlsSection({
   description?: ReactNode | ((data: EnterpriseOverview) => ReactNode);
   children: (controls: Controls) => ReactNode;
 }) {
-  const edition = useEdition();
+  const { edition, read: editionRead } = useEditionRead();
   const overview = useQuery({
     ...enterpriseOverviewQueryOptions(),
     enabled: edition === "team",
@@ -109,7 +109,18 @@ export function ControlsSection({
     setEnterpriseSettingMutationOptions(queryClient),
   );
   const writes = useEnterpriseWrites();
-  if (edition === undefined) return null;
+  // Which edition decides what it draws: loading, and couldn't load, as its own read is said below.
+  if (edition === undefined)
+    return (
+      <PageSection title={title}>
+        <NotReadYet
+          className="mt-4"
+          loading="Loading these settings"
+          read={editionRead}
+          said={COULD_NOT_LOAD}
+        />
+      </PageSection>
+    );
   if (edition === "personal")
     return title ? (
       <PageSection

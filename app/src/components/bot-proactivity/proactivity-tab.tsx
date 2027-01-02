@@ -77,11 +77,20 @@ import {
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { NotReadYet, type SettingRead } from "@/lib/value-unknown";
+import {
+  NotReadYet,
+  type SettingRead,
+  ValueUnknownLine,
+  valueUnknown,
+} from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { RecentLooks } from "./recent-looks";
-import { useBotLooking } from "./use-bot-looking";
+import { useBotLookingRead } from "./use-bot-looking";
 import { WakesWhenRows } from "./wakes-when";
+
+const REPORTS_UNREAD =
+  "Couldn't load who this Bot reports to. Try again in a moment.";
+const RAISED_UNREAD = "Couldn't load what it raised. Try again in a moment.";
 
 /**
  * A Bot's Proactivity tab: everything about how this Bot watches and tells you, on one screen.
@@ -96,7 +105,7 @@ import { WakesWhenRows } from "./wakes-when";
 export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const off = useProactivityOff();
-  const looking = useBotLooking(agent.id);
+  const { looking, pause, asks: asksPause } = useBotLookingRead(agent.id);
   const checks = botChecks(settings.data, agent.id);
   const on = isProactive(checks);
   // The new design lists what it raised as its Findings, each with where it stands.
@@ -115,6 +124,7 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
         agent={agent}
         checks={checks}
         looking={looking}
+        pause={asksPause ? pause : undefined}
         read={settings}
       />
       {settings.isSuccess && !on ? null : settings.isSuccess ? (
@@ -178,12 +188,15 @@ function StatusSection({
   agent,
   checks,
   looking,
+  pause,
   read,
 }: {
   agent: AgentProfile;
   checks: ProactiveSetting[];
   /** Whether it looks now, and if not why: the sentence under the switch. */
   looking: BotLooking | null;
+  /** Whether it is paused, where that is asked: the sentence waits for it, never guesses it. */
+  pause: SettingRead | undefined;
   read: SettingRead & { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
@@ -214,12 +227,21 @@ function StatusSection({
             <Item data-proactivity-setting="proactive" size="sm">
               <ItemContent>
                 <ItemTitle>Proactive</ItemTitle>
-                <ItemDescription
-                  className="line-clamp-none"
-                  data-looking={looking?.state}
-                >
-                  {looking ? lookingLine(looking, words) : ""}
-                </ItemDescription>
+                {pause && pause.data === undefined ? (
+                  <NotReadYet
+                    loading="Loading whether this Bot is looking"
+                    read={pause}
+                    said="Couldn't load whether this Bot is paused. Try again in a moment."
+                    shape="line"
+                  />
+                ) : (
+                  <ItemDescription
+                    className="line-clamp-none"
+                    data-looking={looking?.state}
+                  >
+                    {looking ? lookingLine(looking, words) : ""}
+                  </ItemDescription>
+                )}
               </ItemContent>
               <ItemActions>
                 <Switch
@@ -276,8 +298,19 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
     enabled: Boolean(chiefOfStaff),
   });
   const words = useCoordinatorWords();
-  if (state.isPending || state.error) return null;
+  /*
+   * Not drawn on the Chief of Staff itself, which isn't known until this is read: nothing while it
+   * is on its way, and the section's line once it can't be read (offline, asked again, failed).
+   */
+  if (state.data === undefined)
+    return valueUnknown(state) ? (
+      <PageSection title="Reports to">
+        <ValueUnknownLine className="mt-4" read={state} said={REPORTS_UNREAD} />
+      </PageSection>
+    ) : null;
   if (chiefOfStaff?.botId === agent.id) return null;
+  // Which way it reports is its place in the coverage list: never the default before that answers.
+  const coverageUnread = Boolean(chiefOfStaff) && coverage.data === undefined;
   const covered = coverage.data?.find((bot) => bot.botId === agent.id);
   // A Bot the list doesn't hold yet joins switched on and reporting, as the server does.
   const reports =
@@ -297,16 +330,27 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
           size="sm"
         >
           <ItemContent>
-            <ItemTitle>
-              {reports ? words.reportsTitle : "Reaches you directly"}
-            </ItemTitle>
-            <ItemDescription>
-              {reports
-                ? words.reportsLine
-                : chiefOfStaff
-                  ? "It tells you itself."
-                  : words.directNoneLine}
-            </ItemDescription>
+            {coverageUnread ? (
+              <NotReadYet
+                loading="Loading who this Bot reports to"
+                read={coverage}
+                said={REPORTS_UNREAD}
+                shape="line"
+              />
+            ) : (
+              <>
+                <ItemTitle>
+                  {reports ? words.reportsTitle : "Reaches you directly"}
+                </ItemTitle>
+                <ItemDescription>
+                  {reports
+                    ? words.reportsLine
+                    : chiefOfStaff
+                      ? "It tells you itself."
+                      : words.directNoneLine}
+                </ItemDescription>
+              </>
+            )}
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -332,7 +376,10 @@ function WatchesSection({
   const plugins = useBotPlugins(agent.id);
   // Each app by the name its Apps page gives it; the grants alone carry only its key.
   const named = useQuery(botAppsQueryOptions(agent.id));
-  const apps = plugins.data ? connectorNames(plugins.data, named.data) : null;
+  // Named as its Apps page names them once that answers; a failed names read leaves their keys.
+  const namesRead = named.data !== undefined || named.isError;
+  const apps =
+    plugins.data && namesRead ? connectorNames(plugins.data, named.data) : null;
   const addFocus = (
     <Button
       render={
@@ -369,15 +416,22 @@ function WatchesSection({
         >
           <ItemContent>
             <ItemTitle>Connectors</ItemTitle>
-            <ItemDescription>
-              {apps === null
-                ? ""
-                : apps.length > 0
+            {apps === null ? (
+              <NotReadYet
+                loading="Loading its connectors"
+                read={plugins.data === undefined ? plugins : named}
+                said="Couldn't load its connectors. Try again in a moment."
+                shape="line"
+              />
+            ) : (
+              <ItemDescription>
+                {apps.length > 0
                   ? apps.join(", ")
                   : agent.endpoint
                     ? "None OpenBot can see. It looks with its own agent's data."
                     : "No connectors yet. It has nothing to read."}
-            </ItemDescription>
+              </ItemDescription>
+            )}
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -543,8 +597,28 @@ function RaisedSection({
         (suggestion) => suggestion.botId === agent.id,
       )
     : [];
+  /*
+   * What the Chief of Staff closed is known once it is read, or once there is no Chief of Staff:
+   * before that, "Nothing it raised is waiting on you" would be a guess.
+   */
+  const closedRead =
+    state.data === undefined
+      ? state
+      : state.data.chiefOfStaff && closed.data === undefined
+        ? closed
+        : null;
   const weighed = closed.data ?? [];
   const words = useCoordinatorWords();
+  if (!openRows && closedRead)
+    return valueUnknown(closedRead) ? (
+      <PageSection title="What it raised">
+        <ValueUnknownLine
+          className="mt-4"
+          read={closedRead}
+          said={RAISED_UNREAD}
+        />
+      </PageSection>
+    ) : null;
   if (!openRows && weighed.length === 0) return null;
   return (
     <PageSection
@@ -557,12 +631,20 @@ function RaisedSection({
           loading="Loading what it raised"
           read={suggestions}
           rows={2}
-          said="Couldn't load what it raised. Try again in a moment."
+          said={RAISED_UNREAD}
         />
       ) : openRows && suggestions.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(suggestions.error)}
         </p>
+      ) : closedRead ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what it raised"
+          read={closedRead}
+          rows={2}
+          said={RAISED_UNREAD}
+        />
       ) : open.length === 0 && weighed.length === 0 ? (
         <p className="mt-2 text-muted-foreground text-sm">
           Nothing it raised is waiting on you.
