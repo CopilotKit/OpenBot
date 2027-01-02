@@ -4,8 +4,8 @@ import { queryClient } from "@/query-client";
 
 /**
  * The first of three files run in one process by query-client-put-back.test.ts: it changes the
- * app's query client in a test and leaves it changed, as learning-offered.test.tsx and
- * memory-paging.test.tsx did. Not named `.test`: it means something only beside the other two.
+ * app's query client in a test and leaves it changed, as memory-paging.test.tsx and
+ * memory-prompt-import.test.tsx did. Not named `.test`: it means something only beside the other two.
  */
 test("a test changes the app's query client and leaves it so", () => {
   // Replaced whole, the app's `queryKeyHashFn` with it, as `setDefaultOptions` does.

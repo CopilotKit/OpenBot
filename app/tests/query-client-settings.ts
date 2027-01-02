@@ -13,9 +13,9 @@ import {
  * process, so a setting one file gave it stood for every file after it. TanStack Query's
  * `setDefaultOptions` replaces the client's settings whole (it does not merge), so a file that set
  * `{ queries: { retry: false } }` took away the app's own `queryKeyHashFn` as well, the rule that
- * keeps each organization's answers apart, and its `staleTime` and retry rule with it. Four files did
- * it and never put it back (learning-offered, memory-paging, memory-prompt-import and
- * bot-browser-sign-ins), and organizations.test.tsx's "every cached answer is kept under the
+ * keeps each organization's answers apart, and its `staleTime` and retry rule with it. Three files did
+ * it and never put it back (memory-paging, memory-prompt-import and bot-browser-sign-ins; a fourth,
+ * learning-offered, was fixed by itself alone), and organizations.test.tsx's "every cached answer is kept under the
  * organization it was asked in" failed after any of them, while passing alone. CI never saw it: its
  * shards give each file a process of its own (scripts/test-ci.ts).
  *
@@ -63,16 +63,37 @@ export function noteEveryClientsKeyDefaults(): void {
   };
   if (prototype[NOTING]) return;
   prototype[NOTING] = true;
-  const setQueryDefaults = prototype.setQueryDefaults;
-  const setMutationDefaults = prototype.setMutationDefaults;
-  prototype.setQueryDefaults = function (this: QueryClient, key, options) {
+  // Each method's own generics made concrete: what is noted is handed back unchanged.
+  const setQueryDefaults = prototype.setQueryDefaults as (
+    this: QueryClient,
+    key: QueryKey,
+    options: QueryDefaults,
+  ) => void;
+  const setMutationDefaults = prototype.setMutationDefaults as (
+    this: QueryClient,
+    key: MutationKey,
+    options: MutationDefaults,
+  ) => void;
+  function notingQueryDefaults(
+    this: QueryClient,
+    key: QueryKey,
+    options: QueryDefaults,
+  ): void {
     notedFor(this).queries.set(hashKey(key), { key, options });
     setQueryDefaults.call(this, key, options);
-  };
-  prototype.setMutationDefaults = function (this: QueryClient, key, options) {
+  }
+  function notingMutationDefaults(
+    this: QueryClient,
+    key: MutationKey,
+    options: MutationDefaults,
+  ): void {
     notedFor(this).mutations.set(hashKey(key), { key, options });
     setMutationDefaults.call(this, key, options);
-  };
+  }
+  prototype.setQueryDefaults =
+    notingQueryDefaults as QueryClient["setQueryDefaults"];
+  prototype.setMutationDefaults =
+    notingMutationDefaults as QueryClient["setMutationDefaults"];
 }
 
 /** A client's settings at one moment. */

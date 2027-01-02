@@ -11,7 +11,7 @@ setDefaultTimeout(60_000);
  * The app has one query client, and a plain `bun test` runs every file in one process. A file that
  * replaced its settings with `{ queries: { retry: false } }` took the app's `queryKeyHashFn` from
  * every file after it, and organizations.test.tsx ("every cached answer is kept under the
- * organization it was asked in") failed after learning-offered.test.tsx or memory-paging.test.tsx
+ * organization it was asked in") failed after memory-paging.test.tsx or memory-prompt-import.test.tsx
  * while passing alone. CI's shards give each file a process of its own (scripts/test-ci.ts), so only
  * a run in one process shows it, which is what this is: three files, in this order, as a plain
  * `bun test` runs them.

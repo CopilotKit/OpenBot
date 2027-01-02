@@ -156,7 +156,7 @@ beforeEach(() => queryClient.clear());
  * AND WITH THE CLIENT'S OWN SETTINGS. `setDefaultOptions` replaces them whole, so a file that set
  * `{ queries: { retry: false } }` and never put them back took the app's `queryKeyHashFn` from every
  * file after it: organizations.test.tsx, which holds each organization's answers apart, passed alone
- * and failed after learning-offered.test.tsx or memory-paging.test.tsx. They are read here as the
+ * and failed after memory-paging.test.tsx or memory-prompt-import.test.tsx. They are read here as the
  * app made them, and put back after every test (./query-client-settings.ts). A test sets what it
  * wants in the test or in `beforeEach`; a change made at a file's top or in its `beforeAll` is put
  * back too, and fails the test it would have reached, so it is moved rather than silently lost.
