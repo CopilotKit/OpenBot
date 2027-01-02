@@ -73,7 +73,13 @@ function gmail(): TodayServer {
 }
 
 /** What OpenBot has recorded, and what the broker confirms when asked on arrival. */
-function install({ recorded = true, confirmed = recorded } = {}) {
+function install({
+  recorded = true,
+  confirmed = recorded,
+}: {
+  recorded?: boolean;
+  confirmed?: boolean;
+} = {}) {
   const page: AppsFixture = {
     catalogue: [],
     servers: [gmail()],
