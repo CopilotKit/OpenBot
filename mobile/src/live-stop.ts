@@ -50,19 +50,20 @@ export function sayLiveStop(conversationId: string, stop: LiveStop | null) {
   for (const listener of listeners) listener();
 }
 
-/** The Stop of the conversation the computer screen was opened from, while its run on `botId`'s computer is live. */
-export function useLiveStop(
-  conversationId: string | undefined,
-  botId: string,
-): LiveStop | null {
+/**
+ * The Stop for the computer screen of `botId`: the one conversation under it whose run works on that computer. Two
+ * live conversations on one computer and no way to tell which: none, rather than stopping the wrong one.
+ */
+export function useLiveStop(botId: string): LiveStop | null {
   useSyncExternalStore(
     subscribe,
     () => version,
     () => version,
   );
-  if (!conversationId) return null;
-  const named = live.get(conversationId);
-  return named?.botId === botId ? named : null;
+  const onThisComputer = [...live.values()].filter(
+    (entry) => entry.botId === botId,
+  );
+  return onThisComputer.length === 1 ? (onThisComputer[0] ?? null) : null;
 }
 
 /** For the conversation: says its Stop while it offers one, for its Bot, and takes it back once it doesn't. */

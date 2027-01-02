@@ -100,6 +100,8 @@ let going: {
   stream: ReadableStreamDefaultController<Uint8Array>;
 } | null = null;
 let holder: "bot" | "human" = "bot";
+/** A take's request is open on the computer. */
+let asked = false;
 let originalFetch: typeof fetch;
 
 function controlState(): ComputerControl {
@@ -110,11 +112,12 @@ function controlState(): ComputerControl {
     transitioning: false,
     resumeSnapshotRequired: false,
     recoveryRequired: false,
-    ...(holder === "human"
+    // A take is a request, then the take of it by id (lib/computers/control.ts): the request stands between.
+    ...(holder === "human" || asked
       ? {
           request: {
             id: "take-1",
-            status: "taken",
+            status: holder === "human" ? "taken" : "waiting",
             reason: "",
             source: "manual",
           },
@@ -229,6 +232,7 @@ beforeAll(() => {
       const computer = `/api/v2/organizations/default/computers/${bot}`;
       if (url.pathname.startsWith(`${computer}/control`)) {
         if (method !== "GET") wheel.push(`${method} ${url.pathname}`);
+        if (url.pathname.endsWith("/control/request")) asked = true;
         if (url.pathname.endsWith("/control/take")) holder = "human";
         if (url.pathname.endsWith("/control/release")) holder = "bot";
         return NativeResponse.json(controlState());
@@ -293,6 +297,7 @@ afterEach(() => {
   stops = [];
   wheel = [];
   holder = "bot";
+  asked = false;
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -343,6 +348,15 @@ function open(which: Case) {
   };
 }
 
+/**
+ * A control that takes a press now: drawn within a second of Send's press, it waits that second out first
+ * (shared/swap-press.ts), as it does for a person.
+ */
+function ready(button: HTMLElement): HTMLElement {
+  expect(button.getAttribute("aria-disabled")).toBeNull();
+  return button;
+}
+
 async function sendAndRun(view: ReturnType<typeof open>["view"]) {
   const user = userEvent.setup({ document: view.container.ownerDocument });
   const box = await view.findByRole("textbox", { name: "Message" });
@@ -369,11 +383,10 @@ for (const which of CASES) {
           expect(
             panel().getByRole("button", { name: "Take control" }),
           ).toBeTruthy();
-          return panel().getByRole("button", { name: "Stop the Bot" });
+          return ready(panel().getByRole("button", { name: "Stop the Bot" }));
         },
         { timeout: 8000 },
       );
-      expect(stopHere.getAttribute("aria-disabled")).toBeNull();
 
       fireEvent.click(stopHere);
       // The one Stop: the runtime's stop route for this conversation's thread, as the box's Stop goes.
@@ -412,11 +425,13 @@ for (const which of CASES) {
     test("Stop then Take control a moment apart does only the Stop", async () => {
       const { view, panel } = open(which);
       await sendAndRun(view);
-      const stopHere = await waitFor(
-        () => panel().getByRole("button", { name: "Stop the Bot" }),
+      const [stopHere, take] = await waitFor(
+        () => [
+          ready(panel().getByRole("button", { name: "Stop the Bot" })),
+          ready(panel().getByRole("button", { name: "Take control" })),
+        ],
         { timeout: 8000 },
       );
-      const take = panel().getByRole("button", { name: "Take control" });
       fireEvent.click(stopHere);
       // The second click of the double click, once the page has drawn the first.
       await act(async () => {});
@@ -431,8 +446,8 @@ for (const which of CASES) {
       await sendAndRun(view);
       const take = await waitFor(
         () => {
-          panel().getByRole("button", { name: "Stop the Bot" });
-          return panel().getByRole("button", { name: "Take control" });
+          ready(panel().getByRole("button", { name: "Stop the Bot" }));
+          return ready(panel().getByRole("button", { name: "Take control" }));
         },
         { timeout: 8000 },
       );
@@ -442,6 +457,7 @@ for (const which of CASES) {
       fireEvent.click(panel().getByRole("button", { name: "Stop the Bot" }));
       await waitFor(() =>
         expect(wheel).toEqual([
+          `POST /api/v2/organizations/default/computers/${which.bot}/control/request`,
           `POST /api/v2/organizations/default/computers/${which.bot}/control/take`,
         ]),
       );

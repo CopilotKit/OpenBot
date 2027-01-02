@@ -1926,6 +1926,10 @@ Where your organization has the new design, the card shows a picture of the Bot'
   top bar has the Bot's name, **Screen** and **Terminal** to switch between its browser and its
   terminal, and **Close**. Where your organization has Learning, **Record** is there too, and works
   once you have control.
+- **Stop while you watch.** While the Bot is working, **Stop** sits beside **Take control** (or
+  **Hand back**) wherever the computer covers the message box: in the full-size screen, and in the
+  Computer panel on a phone or a narrow window, where the panel covers the conversation. It is the
+  same Stop as the message box's, and it goes as soon as the Bot has stopped.
 - **The canvas.** When a Bot draws an analysis, the **Canvas** button at the top of the
   conversation opens it in the side panel. Press it again to close it.
 - **Leaving while you have control.** Close the Bot's screen while you have control, by **Close**,
@@ -1992,7 +1996,9 @@ is off as off, and it stays off.
 - Or ask your Bot to turn its computer on. It asks you first, showing the computer going from
   **Off** to **Starting**, and its card says when it's starting, or why it couldn't start.
 - On your phone, the Bot's computer opens for you to watch. Press **Take control** to take it over,
-  which starts it if it's off. Going back hands control back to the Bot.
+  which starts it if it's off. Going back hands control back to the Bot. While the Bot's run in the
+  conversation is going, **Stop** is there too, under **Take control**, and stops it as the message
+  box's Stop does.
 - On **Teach a Bot**, your browser opens when you press **Open browser**, not when you arrive.
 
 ## Restore a Bot's computer from a saved copy

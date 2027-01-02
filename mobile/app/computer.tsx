@@ -287,12 +287,9 @@ const HANDOVER_ASK_MS = [1_000, 2_000, 4_000, 8_000];
  * on a timer.
  */
 export default function ComputerScreen() {
-  const { botId = "", channelId } = useLocalSearchParams<{
-    botId: string;
-    /** The conversation this opened over: its Stop is offered here while its run is live (../src/live-stop.ts). */
-    channelId?: string;
-  }>();
-  const liveStop = useLiveStop(channelId, botId);
+  const { botId = "" } = useLocalSearchParams<{ botId: string }>();
+  // The conversation under this screen, while its run on this computer is live: its box's Stop (../src/live-stop.ts).
+  const liveStop = useLiveStop(botId);
   const { data: session, isPending } = authClient.useSession();
   const action = useAction();
   const [requestId, setRequestId] = useState("");

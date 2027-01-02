@@ -2198,11 +2198,7 @@ const Transcript = memo(function Transcript({
             onTakeControl={() =>
               router.push({
                 pathname: "/computer",
-                // The conversation it opens over, whose Stop the computer offers while its run is live.
-                params: {
-                  botId: wait.botId,
-                  ...(channelId ? { channelId } : {}),
-                },
+                params: { botId: wait.botId },
               })
             }
             {...(requestId
@@ -2274,7 +2270,6 @@ const Transcript = memo(function Transcript({
       endedWaits,
       stoppedSteps,
       toolNames,
-      channelId,
     ],
   );
   const drawnFrom = useMemo(
