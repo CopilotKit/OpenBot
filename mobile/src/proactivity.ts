@@ -365,8 +365,12 @@ export function proactiveLine(
   follows: boolean,
   words: ChecksWords,
   intervalMinutes?: number,
+  /** Its Proactivity paused: nothing it raised got an answer for 14 days (`checksPause`). */
+  paused = false,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
+  // The web app's Status line for a paused Bot: never how often it looks, which it doesn't.
+  if (paused) return "Paused. It doesn't look until you turn it back on.";
   // On the shared schedule it says what the web app's Proactivity tab says, in either design.
   if (follows) return words.looksOnSchedule;
   const when =
@@ -374,6 +378,19 @@ export function proactiveLine(
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
   return `Looks ${when} and tells you when something needs your input.`;
+}
+
+/**
+ * A Bot's Proactivity pause as its checks carry it (`pause`, on every check of the Bot), or null:
+ * none, or a server from before it, where the Bot's own pause read still says it.
+ */
+export function checksPause<Pause>(
+  checks: readonly { botId: string; pause?: Pause | null }[],
+  botId: string,
+): Pause | null {
+  return (
+    checks.find((check) => check.botId === botId && check.pause)?.pause ?? null
+  );
 }
 
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */
