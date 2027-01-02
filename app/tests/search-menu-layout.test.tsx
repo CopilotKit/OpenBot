@@ -302,7 +302,7 @@ describe.skipIf(!asked)("the new design's search menu", () => {
     const search = async (words: string, title: RegExp) => {
       const page = await open(engines[0] ?? "chromium", "light", WIDE);
       await openSearch(page, "keys");
-      const box = page.locator("[data-search-menu] [role=combobox]");
+      const box = page.locator("[data-search-menu] input[role=combobox]");
       await box.fill(words);
       const row = page.getByRole("option", { name: title });
       await expectSettled(() => row.getAttribute("aria-selected")).toBe("true");
@@ -406,7 +406,7 @@ describe.skipIf(!asked)("words find every leader's conversations", () => {
         const page = await open(engine, "light", size);
         try {
           await openSearch(page, "keys");
-          const box = page.locator("[data-search-menu] [role=combobox]");
+          const box = page.locator("[data-search-menu] input[role=combobox]");
           /*
            * Found end to end (1.5), typed exactly as the sidebar titles them: work a Bot handed out
            * and a thread its routine began, both its to drive, said "No matches", with its chip or
@@ -428,14 +428,22 @@ describe.skipIf(!asked)("words find every leader's conversations", () => {
           const bot = page.getByRole("combobox", {
             name: "Conversations with a Bot",
           });
-          await bot.selectOption({ label: "Growth Analyst" });
+          // The app's Select, whose options are in its own popup, apart from the search's.
+          const chooseBot = async (name: string) => {
+            await bot.click();
+            await page
+              .locator('[data-slot="select-content"]')
+              .getByRole("option", { name, exact: true })
+              .click();
+          };
+          await chooseBot("Growth Analyst");
           for (const title of botDriven) {
             await box.fill(title);
             await expectSettled(() => conversationTitles(page)).toContain(
               title,
             );
           }
-          await bot.selectOption({ label: "All Bots" });
+          await chooseBot("All Bots");
 
           await box.fill("venues");
           // The thread its Bot leads, by its title, and one the person leads, by its last message.

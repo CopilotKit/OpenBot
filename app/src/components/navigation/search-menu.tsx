@@ -783,6 +783,7 @@ export function SearchMenuBody({
                   aria-label="Conversations with a Bot"
                   className="search-menu-bot-menu"
                   ref={botField}
+                  variant="filter"
                 >
                   <SelectValue />
                 </SelectTrigger>

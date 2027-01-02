@@ -240,7 +240,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   button a pill, redraws every screen at once. A new look is a new variant, agreed first. A size
   of our own goes beside shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is
   for a page's own menu, Settings and Admin, and the app's main sidebar keeps `default` (32px).
-  `SelectTrigger`'s `row` (44px) is the menu in one of the new design's settings rows.
+  `SelectTrigger`'s `row` (44px) is the menu in one of the new design's settings rows, and its
+  `filter` variant, beside shadcn's boxed `default`, is the new design's compact filter menu: its
+  words and a plain down chevron, no box, and the same focus ring.
 - **A menu is the app's `Select`, never a native `<select>`.** Safari draws a native one about 22px
   tall whatever its height and padding say, and opens the system's list, not ours.
 - **A button's label is semibold** before the new design and the design's weight in it, and its
