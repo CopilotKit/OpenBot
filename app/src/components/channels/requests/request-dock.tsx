@@ -1,5 +1,10 @@
 import { heldAnnouncement } from "@openbot/shared/affirmation-words";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
@@ -40,9 +45,14 @@ import {
   type AgentChannel,
   channelQueryOptions,
   heldRow,
+  rankingConversationQueryOptions,
+  waitingOnQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
-import { useRedesign } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
@@ -142,6 +152,13 @@ export type RequestDockOptions = {
    * a Bot's main chat, where its subthreads' requests are answered too.
    */
   allWork?: boolean;
+  /**
+   * List only what this conversation's own Bot asks, never a request a Bot it handed work to raised
+   * through it (`handedOn`): a subthread, as the design has it ("keep this out of Subthreads"). Those
+   * are answered in the main chat's dock and the Inbox, where they are listed with every other request
+   * of the Bot's work; the subthread's own Bot's questions stay in its dock.
+   */
+  ownAsksOnly?: boolean;
   /**
    * A reply written to an approval, or to work that isn't a question: a message to the work's
    * conversation, never an answer. The request stays waiting.
@@ -298,13 +315,25 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     enabled: on,
   });
   /*
-   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read whole, so the
-   * dock keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
+   * A READ THAT FAILED IS NEVER AN ALL-CLEAR (R49). The query keeps the list it last read, so the dock
+   * keeps the requests it knows and says some may be missing, with Retry; on a first failure, with
    * nothing known, it still stands, saying it couldn't load them, rather than vanishing as if nothing
-   * waited.
+   * waited. A read that stopped after its first page (`complete: false`) is said the same way: what it
+   * read is shown, with what was known, and Retry reads every page again.
    */
-  const loadFailed = on && open.isError;
-  const requests = useMemo(() => open.data ?? [], [open.data]);
+  const loadFailed = on && (open.isError || open.data?.complete === false);
+  /*
+   * A HELPER'S QUESTION IS NOT THE SUBTHREAD'S (R72). Raised through the subthread's Bot by a Bot it
+   * handed work to, it is answered in the main chat's dock and the Inbox, and left out here: of the
+   * dock, of what the driver bar says waits, and of what the transcript leads to (`WorkDock`).
+   */
+  const ownAsksOnly = options.ownAsksOnly === true;
+  const requests = useMemo(() => {
+    const listed = open.data?.requests ?? [];
+    return ownAsksOnly
+      ? listed.filter((request) => !handedOn(request))
+      : listed;
+  }, [open.data, ownAsksOnly]);
   /*
    * A BOT ANOTHER HANDED WORK TO ASKS IN THIS DOCK TOO, through this conversation's Bot. Where the
    * conversation doesn't name its Bots itself (`nameOf`, a conversation with one Bot), each is named
@@ -432,8 +461,32 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    */
   const ranks = Boolean(options.allWork && options.canTakeOver);
   /*
+   * Where the server narrows lists (`listFilters`), the conversations of the Bot's where something
+   * waits on the person are read in one list (`waitingOnQueryOptions`), whose rows the socket keeps
+   * live: a take over in another tab moves the order here at once. Nothing is read by its id until
+   * that list is in.
+   */
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled: on && ranks,
+  });
+  const narrows = capabilities.data?.listFilters === true;
+  const listsWaiting = on && ranks && narrows && options.botId !== null;
+  const waitingOn = useInfiniteQuery({
+    ...waitingOnQueryOptions(options.botId ?? ""),
+    enabled: listsWaiting,
+  });
+  /*
+   * Until the list is in. What the server serves is known by then in a main chat: Take over is
+   * offered there only once the server says it serves main chats (`useDockTakeOver`).
+   */
+  const listing =
+    listsWaiting && waitingOn.isPending && waitingOn.fetchStatus !== "idle";
+  const listed = waitingOn.data;
+  /*
    * A conversation a list already holds is ranked from its row there (driver and origin ride on
-   * every row, kept live by the socket): only one no list holds is read by its id.
+   * every row, kept live by the socket): only one no list holds is read by its id, a request saved
+   * for Later's or one on a server that doesn't narrow lists.
    *
    * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
    * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
@@ -448,22 +501,25 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ),
     ];
     const rows = ids.flatMap((id) => {
-      const row = heldRow(queryClient, id);
+      const row =
+        listed?.find((one) => one.id === id) ?? heldRow(queryClient, id);
       return row ? [row] : [];
     });
     return {
       held: rows,
-      unheld: ids.filter((id) => !rows.some((row) => row.id === id)),
+      unheld: listing
+        ? []
+        : ids.filter((id) => !rows.some((row) => row.id === id)),
     };
-  }, [requests]);
+  }, [requests, listed, listing]);
   const readDriven = useQueries({
     queries: unheld.map((id) => ({
-      ...channelQueryOptions(id),
+      ...rankingConversationQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
   });
-  const reading = readDriven === READING;
+  const reading = listing || readDriven === READING;
   const botDriven = useMemo(
     () =>
       [
@@ -722,13 +778,23 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * WHO DRIVES THE CONVERSATION THE SHOWN REQUEST WAS RAISED IN, read by its id: the one read the
    * driver bar and a work item's menu read too, which the socket keeps live (a take over in any tab
    * moves it at once). Never a page of a list, which left Take over out for work older than its page
-   * or handed out since it was read.
+   * or handed out since it was read. Its row in the list of what waits on the person is as good, and
+   * as live (that list holds every conversation something waits in): it is read by its id only when
+   * that list doesn't hold it.
    */
   const raisedIn = selected?.conversationId ?? null;
-  const raisedInRead = useQuery({
-    ...channelQueryOptions(raisedIn ?? ""),
-    enabled: on && Boolean(options.onTakeOver) && raisedIn !== null,
-  }).data;
+  const raisedInRow = raisedIn
+    ? listed?.find((one) => one.id === raisedIn)
+    : undefined;
+  const raisedInRead =
+    useQuery({
+      ...channelQueryOptions(raisedIn ?? ""),
+      enabled:
+        on &&
+        Boolean(options.onTakeOver) &&
+        raisedIn !== null &&
+        raisedInRow === undefined,
+    }).data ?? raisedInRow;
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(

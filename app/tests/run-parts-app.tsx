@@ -168,6 +168,12 @@ export function answerRunsWith(
   answerRun = answer;
 }
 
+/** The server's answer to each read of the deployment: by default none (404). */
+let answerDeployment: (() => Response) | undefined;
+export function answerDeploymentWith(answer: (() => Response) | undefined) {
+  answerDeployment = answer;
+}
+
 let originalFetch: typeof fetch;
 let originalSocket: typeof WebSocket;
 let added: typeof EVERY_COMPONENT = [];
@@ -227,6 +233,8 @@ export function setUpApp() {
           ],
           tools: [],
         });
+      if (answerDeployment && /\/deployment$/.test(url.pathname))
+        return answerDeployment();
       if (url.pathname === MY_CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: {}, enforced: false });
       if (url.pathname.endsWith("/info"))
@@ -287,26 +295,32 @@ export async function openConversation(options: {
   runPartsByReference: boolean | undefined;
   runStateByReference?: boolean;
   runHistoryByReference?: boolean;
+  /**
+   * False: what the server can do was never read, as when the signed-in gate's read of it failed
+   * (this server answers the deployment with 404). By default it is in, as the gate leaves it.
+   */
+  capabilitiesRead?: boolean;
 }) {
   cleanup();
   queryClient.clear();
   runs.length = 0;
   joins.length = 0;
   threadReads.length = 0;
-  queryClient.setQueryData(deploymentKeys.capabilities(), {
-    generativeUi: true,
-    selfHostBanner: false,
-    localEvaluation: false,
-    ...(options.runPartsByReference === undefined
-      ? {}
-      : { runPartsByReference: options.runPartsByReference }),
-    ...(options.runStateByReference === undefined
-      ? {}
-      : { runStateByReference: options.runStateByReference }),
-    ...(options.runHistoryByReference === undefined
-      ? {}
-      : { runHistoryByReference: options.runHistoryByReference }),
-  } as never);
+  if (options.capabilitiesRead !== false)
+    queryClient.setQueryData(deploymentKeys.capabilities(), {
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      ...(options.runPartsByReference === undefined
+        ? {}
+        : { runPartsByReference: options.runPartsByReference }),
+      ...(options.runStateByReference === undefined
+        ? {}
+        : { runStateByReference: options.runStateByReference }),
+      ...(options.runHistoryByReference === undefined
+        ? {}
+        : { runHistoryByReference: options.runHistoryByReference }),
+    } as never);
   const view = render(
     <QueryClientProvider client={queryClient}>
       <CopilotProvider>

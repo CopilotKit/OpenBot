@@ -3,6 +3,6 @@
  */
 
 /**
- * Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.
+ * Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.
  */
 export type ConversationOwnedByCaller = boolean;

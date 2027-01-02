@@ -207,9 +207,9 @@ people are in, deleting takes only you out, as leaving does: everyone else keeps
 said in it, and is told you left.
 
 Where your OpenBot shows its new look, **Delete** is last in a subthread row's **...** (or a
-right-click on the row), and only on a subthread you own. A shared conversation you own has **Delete
-for everyone** instead, which first names everyone who loses it, then deletes it for all of them. One
-someone else owns has **Leave conversation** and no Delete. See [Leave or delete a shared
+right-click on the row), and only on a subthread you own. In a shared conversation you own, **Delete**
+takes it off your list only: everyone else keeps it. One someone else owns has **Leave
+conversation** and no Delete. See [Leave or delete a shared
 conversation](#leave-or-delete-a-shared-conversation).
 
 Your main chat with a Bot has no **Delete**, and a Bot can't delete it for you either. Resetting the
@@ -331,8 +331,9 @@ on a phone). New Bot opens over the page you're on; close it and you're back whe
   **Leave conversation** asks first; everyone else keeps it, with everything said in it, and it goes
   from your list.
 - A shared conversation you own, whether you started it or were made its owner, has **Rename**,
-  **Leave conversation** and **Delete for everyone**. **Delete for everyone** first names everyone
-  who loses it with you, then deletes it and all its messages for all of them. You can't undo it.
+  **Leave conversation** and **Delete**. **Delete** asks first, then takes it off your list only:
+  everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
+  You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
   owner in **People in this conversation** first.
 
@@ -783,7 +784,10 @@ started that has nothing in it yet opens as its draft does (see **Start a subthr
 - **Take over.** A subthread a Bot started for its work is the Bot's: the message box says the Bot
   **is driving**. Press **Take over** to write in it yourself. Every message, file and Bot stays, and
   anything the Bot asked you stays open until you answer it on its card. Your chat with the Bot lists,
-  above the message box, everything its work is waiting on you for, its subthreads' included. Beside
+  above the message box, everything its work is waiting on you for, its subthreads' included. A
+  question from a Bot it handed part of the work to (shown as "Research via Ledger") is answered
+  there and in Inbox, never in the subthread's own list, which holds only what the subthread's Bot
+  asks. Beside
   a question from a subthread the Bot is driving, **Take over** takes that subthread over and opens
   it. While you drive, the Bot does nothing there: what it was about to do, and carrying on from an
   answer you give to something it asked before you took over, waits until you hand the subthread
@@ -1176,7 +1180,8 @@ is in every message box, on Home, in a conversation and in a new subthread, even
 only one model you can use: it then says **Auto**, and Auto stays on, because there is nothing else
 to pick. A Bot that hands its work out to agents (the General Assistant, unless you set it
 otherwise) takes your choice too: the model you pick is the one it answers you on in its chat and
-its subthreads, and the agents it hands work to keep their own models. With no choice, it answers on
+its subthreads. An agent it hands work to keeps the model chosen for it; one with no model of its own
+works on the model you picked in the chat that handed it the work. With no choice, it answers on
 the model set under how it works, or the Bot's default. On a narrow window, Home's **+** opens it
 under **Model**. A Bot connected from outside OpenBot runs its own model, so its box has no model
 button, unless it hands its work out: OpenBot then answers you for it, on the model you pick.
@@ -2366,7 +2371,7 @@ renaming it) may ask you to **Confirm it's you to continue**. You're still signe
 stays where it is, with what you typed. Press **Continue**: your CopilotKit sign-in opens in a small
 window of its own. If you're still signed in there, it closes by itself; otherwise sign in, and it
 closes. Your change then goes through on its own, and the page shows it, for example **Invitation
-sent**. Close the notice instead and nothing changes. If your browser blocks the window, the page
+sent**. Press **Cancel** instead and nothing changes. If your browser blocks the window, the page
 goes to the sign-in and comes back, and your change goes through then.
 
 ## Report a bug
@@ -3194,8 +3199,9 @@ shows what the prompt cache did: **Cache read**, **Cache write**, **Input** (nei
 written) and **Output**, with the share read from the cache, and, after the conversation's first
 call, why the cache held or started over: **Prompt kept, only added to**, **Tools changed**, **System
 prompt changed**, **Model changed**, **Call settings changed**, or **Earlier messages changed, as
-when compacted**. A Bot someone connected that calls its model itself shows the tokens it reported
-for the run, without a reason.
+when compacted**. A dash is a count the AI provider didn't report, and a screen reader and the
+dash's tooltip both say **Not reported**. It never means 0. A Bot someone connected that calls its
+model itself shows the tokens it reported for the run, without a reason.
 
 **Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
 what it learned from each person (their personal memories it formed), and what the Bot itself

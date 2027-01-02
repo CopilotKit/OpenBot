@@ -11,6 +11,8 @@ import {
   lastCheckInLine,
   lastCheckInState,
   lastCheckInTone,
+  PausedWhy,
+  TurnBackOnButton,
 } from "@/components/suggestions/proactive-panel";
 import {
   Item,
@@ -25,6 +27,7 @@ import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useCheckInPause } from "@/lib/proactive";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -73,6 +76,8 @@ export function ChiefOfStaffScheduleScreen() {
   const update = useMutation(
     updateChiefOfStaffScheduleMutationOptions(queryClient),
   );
+  // Its check-ins paused because nothing it raised got an answer for 14 days, or null.
+  const checksPaused = useCheckInPause(chief?.checkInId);
   const saved = chief?.intervalMinutes;
   // The pick shows while it is saved, and what the server saved after.
   const shown = update.isPending ? update.variables : saved;
@@ -128,18 +133,31 @@ export function ChiefOfStaffScheduleScreen() {
               }
             />
             <Separator />
-            <Fact
-              title="Next look"
-              value={
-                chief.paused
-                  ? "None while it's paused."
-                  : readOnly && off === null
-                    ? `${NOT_WHILE_READ_ONLY}.`
-                    : chief.nextSweepAt
-                      ? lookWhen(chief.nextSweepAt, clock)
-                      : "None while proactivity is off."
-              }
-            />
+            {checksPaused && !chief.paused && off === null ? (
+              // Nothing it raised got an answer for 14 days: no next look until it is turned back on.
+              <Item data-paused="" size="sm">
+                <ItemContent>
+                  <ItemTitle>Next look</ItemTitle>
+                  <PausedWhy botId={chief.botId} pause={checksPaused} />
+                </ItemContent>
+                <ItemActions>
+                  <TurnBackOnButton botId={chief.botId} />
+                </ItemActions>
+              </Item>
+            ) : (
+              <Fact
+                title="Next look"
+                value={
+                  chief.paused || checksPaused
+                    ? "None while it's paused."
+                    : readOnly && off === null
+                      ? `${NOT_WHILE_READ_ONLY}.`
+                      : chief.nextSweepAt
+                        ? lookWhen(chief.nextSweepAt, clock)
+                        : "None while proactivity is off."
+                }
+              />
+            )}
           </PageRows>
         ) : state.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">

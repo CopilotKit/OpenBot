@@ -100,6 +100,7 @@ import {
 } from "../src/icons";
 import { ImportGallery } from "../src/imports/gallery";
 import { InboxGallery } from "../src/inbox/inbox-gallery";
+import { REPLY_STOPPED } from "../src/live-run";
 import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import {
@@ -833,7 +834,7 @@ export default function Gallery() {
             <MessageEvent
               icon={IconAlertCircle}
               tone="danger"
-              text="This reply stopped before it finished."
+              text={REPLY_STOPPED}
             />
           </View>
         </Part>

@@ -4777,7 +4777,7 @@ paths:
         - Conversations
       operationId: deleteConversation
       summary: Delete a conversation
-      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Its owner may delete it for everyone in it instead, with forEveryone: each of them loses it, with everything said in it and its files. Anybody else asking forEveryone is refused with 403 PERMISSION_DENIED and nothing changes. Only a conversation nobody else is in, or one its owner deletes for everyone, is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
+      description: 'Remove the conversation from the caller''s list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller''s main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.'
       security:
         - webSession: []
         - appOAuth:
@@ -4788,12 +4788,6 @@ paths:
         - name: discardFailedStart
           in: query
           description: true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it and no Bot started on it. Otherwise 409 CONVERSATION_HAS_MESSAGES.
-          schema:
-            type: boolean
-            default: false
-        - name: forEveryone
-          in: query
-          description: true when the conversation's owner deletes it for everyone in it, rather than taking only themselves out. Refused with 403 PERMISSION_DENIED for anybody who doesn't own it. In a conversation nobody else is in, it changes nothing.
           schema:
             type: boolean
             default: false
@@ -49178,7 +49172,7 @@ components:
       description: 'For a shared conversation: which member drives it (its owner, until somebody takes it over with takeOverConversation). A person always drives a shared conversation. Absent for a conversation that isn''t shared, where the person driving it is the caller, and from a server that predates it, where an app reads the caller as driving whatever driver says a person drives.'
     ConversationOwnedByCaller:
       type: boolean
-      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot, takes others out, and deletes a shared conversation for everyone in it (deleteConversation forEveryone); anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
+      description: 'Whether the caller owns the conversation: the person who started it, until somebody else is made its owner (setConversationOwner), and from then the one made the owner last. The same owner listConversationMembers marks creator. Its owner alone renames it, changes its Bot and takes others out; anybody else in it archives it or leaves it. Absent from a server that predates it, which an app reads as canRename, where the list has it.'
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -56880,6 +56874,24 @@ components:
           maxLength: 4096
           pattern: ^[A-Za-z0-9_-]+$
           description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    CheckInPause:
+      type: object
+      description: A Bot's check-ins, paused because nothing it raised got an answer.
+      required:
+        - botId
+        - pausedAt
+        - why
+      properties:
+        botId:
+          type: string
+          description: The Bot whose check-ins are paused.
+        pausedAt:
+          type: string
+          format: date-time
+          description: When they were paused.
+        why:
+          type: string
+          description: Why, in one sentence written for the person.
     CheckInSkipReason:
       type: string
       enum:
@@ -57002,6 +57014,11 @@ components:
         followsChiefOfStaff:
           type: boolean
           description: 'True while its Bot reports to the person''s Chief of Staff: it runs when the Chief of Staff runs, on the Chief of Staff''s schedule, not every `intervalMinutes`, and `nextRunAt` is the Chief of Staff''s next run. False, or absent from a server that predates it, when it keeps its own schedule.'
+        pause:
+          oneOf:
+            - $ref: '#/components/schemas/CheckInPause'
+            - type: 'null'
+          description: Its Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days, or null while they aren't. While paused it doesn't run and `nextRunAt` is not a time it will run; turning it back on (deleteCheckInPause) runs it once at its next pass, then on its interval. Absent from a server that predates it.
         nextRunAt:
           type: string
           format: date-time
@@ -57565,24 +57582,6 @@ components:
           type: string
           maxLength: 2000
           description: The whole note, in the person's words. Empty clears it.
-    CheckInPause:
-      type: object
-      description: A Bot's check-ins, paused because nothing it raised got an answer.
-      required:
-        - botId
-        - pausedAt
-        - why
-      properties:
-        botId:
-          type: string
-          description: The Bot whose check-ins are paused.
-        pausedAt:
-          type: string
-          format: date-time
-          description: When they were paused.
-        why:
-          type: string
-          description: Why, in one sentence written for the person.
     CheckInPauseAnswer:
       type: object
       required:
