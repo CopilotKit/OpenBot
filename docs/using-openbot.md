@@ -174,7 +174,19 @@ settings**, and that Bot's tasks and routines. Type two characters or more and i
 conversations (each naming its Bot and where the words were), files in your conversations by name,
 where your OpenBot offers it, and the pages and actions whose name, or another word for them,
 matches: **brief**, **morning brief**, **needs you** or **to-dos** finds **Inbox**, where your morning
-brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more.
+
+Typing also finds the other places Settings and Bot settings hold, each under its name and the words
+people use for it, and only where you can open it: **Home**, **Workspace**, **Billing** ("payment
+methods"), **Usage** ("run usage"), **Connectors** ("global connectors"), **Add a card** (an admin
+whose Bots wait for a card), **Import** ("chatgpt", "history"), **Help**, **Notifications**,
+**Approvals**, **AI providers** ("model connections"), **Where you're signed in** ("signed-in
+devices"), **Invitations**, **Every Bot**, and for an admin **Monthly spend** ("budget"), **Support
+access** and **Admin settings**. For the Bot you're looking at: its **Proactivity** ("proactive
+checks"), its settings, its **Plugins** and its **Computer**; in a conversation, its **Files and
+links**. **Enter focus mode** (or **Exit focus mode**) hides the sidebars as Shift+⌘B or
+Shift+Ctrl+B does, **Keyboard shortcuts** opens them in Help, and **New Bot** ("create bot") starts
+a new Bot. A conversation found by its first
 message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
 and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
 usual.
