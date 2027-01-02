@@ -18,22 +18,39 @@ import { askAgainAfterMs } from "@/lib/load-failure";
  * Query's own retry, which doubles each wait up to a ceiling; HTTP's `Retry-After`, RFC 9110): each
  * failure in a row doubles the wait, up to a ceiling, drawn at random so many pages don't come back
  * on the same beat (`equalJitter`, since a poll must not ask again at once); never sooner than the
- * server's `Retry-After`; and a refusal that asking again can't change (a 4xx other than 408 and
- * 429) is not asked again on a timer at all.
+ * server's `Retry-After`; and a refusal that asking again can't change (OpenBot's own 4xx, other
+ * than 408 and 429) is not asked again on a timer at all. A 4xx that is not OpenBot's own answer (a
+ * company proxy's sign-in page, a gateway's refusal) says nothing about the read, so it is a missed
+ * read and asked again later on the same rule. Found in review (1 Jan 2027): a proxy's 401 page
+ * stopped the wheel's read for good.
  */
 
 /** The longest a failed read waits before asking again, whatever failed. */
 export const LONGEST_FAILURE_WAIT_MS = 60_000;
 
-/** Whether asking again later can change the answer: no answer at all, a timeout, a 429 or a 5xx. */
+/**
+ * Whether asking again later can change the answer: no answer at all, a timeout, a 429, a 5xx, or a
+ * refusal OpenBot didn't give itself ({@link openBotsOwnRefusal}).
+ */
 export function passingFailure(error: unknown): boolean {
   if (!(error instanceof ClientError)) return true;
   return (
     error.status === 0 ||
     error.status === 408 ||
     error.status === 429 ||
-    error.status >= 500
+    error.status >= 500 ||
+    !openBotsOwnRefusal(error)
   );
+}
+
+/**
+ * Whether OpenBot itself gave a refusal: its own answer names the refusal (a problem's `code`) or
+ * says it in its own words (`error`, or a problem's `detail`). A proxy's or a gateway's page in
+ * between (an HTML sign-in page, a bare JSON `message`) carries neither, and says nothing about the
+ * read itself.
+ */
+export function openBotsOwnRefusal(error: ClientError): boolean {
+  return error.code !== undefined || error.said !== undefined;
 }
 
 /**
