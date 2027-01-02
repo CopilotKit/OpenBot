@@ -14,7 +14,7 @@ import {
 import { ClientError, NoAnswerError } from "@/lib/client";
 import { failedRunReason, stoppedReason } from "@/lib/copilot/stopped-turn";
 import { answerFailure } from "@/lib/copilot/use-send-answer";
-import { failureOf, failureSaid } from "@/lib/load-failure";
+import { failureOf } from "@/lib/load-failure";
 
 // It starts a server and runs the real AG-UI HTTP agent against it.
 setDefaultTimeout(15_000);
@@ -247,11 +247,9 @@ async function messageWords(
 function answerWords(status: number, body: string): Record<string, string> {
   const api = overApi(status, body);
   return {
-    "the dock, the Inbox, a group, a task": failureSaid(answerLine(api)),
-    "a question's card in the chat": failureSaid(answerFailure(api)),
-    "an approval's notice in the chat": failureSaid(
-      answerLine(failureOf(api, "x")),
-    ),
+    "the dock, the Inbox, a group, a task": answerLine(api).message,
+    "a question's card in the chat": answerFailure(api).message,
+    "an approval's notice in the chat": answerLine(failureOf(api, "x")).message,
   };
 }
 
@@ -269,7 +267,7 @@ test("an answer refused as answered elsewhere: the dock says OpenBot's sentence,
       "conflict",
     ),
   );
-  expect({
+  const said: Record<string, string | undefined> = {
     "the dock, over the answer to copy": serverSentence(api),
     ...answerWords(
       409,
@@ -279,7 +277,8 @@ test("an answer refused as answered elsewhere: the dock says OpenBot's sentence,
         "conflict",
       ),
     ),
-  }).toEqual({
+  };
+  expect(said).toEqual({
     "the dock, over the answer to copy":
       "This question was already answered somewhere else.",
     "the dock, the Inbox, a group, a task":
@@ -349,16 +348,13 @@ for (const place of ["browser", "desktop"] as const) {
             lost(),
             failureOf(lost(), "Couldn't send your message. Try again."),
           ).reason.message,
-        },
+        } as Record<string, string>,
         answer: {
-          "the dock, the Inbox, a group, a task": failureSaid(
-            answerLine(lost()),
-          ),
-          "a question's card in the chat": failureSaid(answerFailure(lost())),
-          "an approval's notice in the chat": failureSaid(
-            answerLine(failureOf(lost(), "x")),
-          ),
-        },
+          "the dock, the Inbox, a group, a task": answerLine(lost()).message,
+          "a question's card in the chat": answerFailure(lost()).message,
+          "an approval's notice in the chat": answerLine(failureOf(lost(), "x"))
+            .message,
+        } as Record<string, string>,
       }));
       expect(said).toEqual({
         message: sameFor(said.message, message),

@@ -61,11 +61,11 @@
  */
 
 import { asParagraphs } from "../bot-prompt/format";
-import { SEND_WITHOUT_A_TOOL } from "../bot-prompt/unsent";
 import {
   DEFAULT_PROMPT_FORM,
   type PromptForm,
 } from "../bot-prompt/prompt-form";
+import { SEND_WITHOUT_A_TOOL } from "../bot-prompt/unsent";
 
 /** Claude starts from the default form's lines (written against Claude), said once each. */
 const BASE = DEFAULT_PROMPT_FORM;
