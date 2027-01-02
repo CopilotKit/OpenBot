@@ -30,53 +30,15 @@ import { noteBusyHere } from "./held-busy";
 import {
   type AgentChannel,
   type ChannelPage,
-  type ChannelSummary,
   channelKeys,
   channelOf,
 } from "./queries";
 import { refreshConversations, refreshRoster } from "./roster-head";
+import { patchRows } from "./row-lists";
 import { noteUnreadChange, rowUnread } from "./unread";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
-/** Every place a conversation's row is listed: the roster, its searches and the Bots panel's lists. */
-const ROW_LISTS = [
-  channelKeys.list(),
-  channelKeys.searches(),
-  channelKeys.byBots(),
-  channelKeys.subthreadLists(),
-] as const;
-
-/**
- * One conversation's row changed (or, with `null`, taken away) in every list that holds it, so the
- * screen a write leaves on shows it at once. The refetch that follows (`inBackground`) corrects
- * whatever else the server decided.
- */
-export function patchRows(
-  queryClient: QueryClient,
-  channelId: string,
-  change: Partial<ChannelSummary> | null,
-) {
-  const patch = (data: InfiniteData<ChannelPage> | undefined) =>
-    data && {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        channels:
-          change === null
-            ? page.channels.filter((row) => row.id !== channelId)
-            : page.channels.map((row) =>
-                row.id === channelId ? { ...row, ...change } : row,
-              ),
-      })),
-    };
-  const before = rowUnread(queryClient, channelId);
-  for (const queryKey of ROW_LISTS)
-    queryClient.setQueriesData<InfiniteData<ChannelPage>>({ queryKey }, patch);
-  // A deleted unread conversation is one fewer for each of its Bots (`lib/channels/unread.ts`).
-  if (before !== null) noteUnreadChange(queryClient, channelId, before);
-}
 
 /**
  * Start a new channel with one or more coworkers.
