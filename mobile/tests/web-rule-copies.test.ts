@@ -212,6 +212,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "It draws the conversation state line from the generated copy of shared/conversation-state.ts.",
   "mobile/src/gallery/announce.ts":
     "It sends the phone's cards through the generated client; the cards it sends are held to the web's by gallery-parity.test.ts.",
+  // Markdown.
+  "mobile/src/plain-markdown.ts":
+    "plain-markdown.test.ts holds it to the same lines app/tests/plain-markdown.test.ts holds the web's to. No one test can load both, since each reads markdown through its own app's packages.",
   // Imports.
   "mobile/src/imports/import-result.tsx":
     "It draws the web's import screen in the phone's own components; its one rule, the line under the title, is in import-line.ts, which import-line-parity holds to the web's.",
