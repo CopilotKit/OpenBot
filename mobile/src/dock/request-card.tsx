@@ -19,6 +19,7 @@ import {
   approvalCaption,
   approvalCard,
 } from "../approval-words";
+import { BotMarkdown } from "../components/bot-markdown";
 import { cn } from "../components/cn";
 import { Icon } from "../components/icon";
 import { Text } from "../components/text";
@@ -411,15 +412,16 @@ export function RequestCard({
         >
           {request.subject}
         </Text>
+        {/* What the Bot wrote, drawn as the chat draws its reply (line breaks, lists, bold), as the web app's dock. */}
         {request.message ? (
-          <Text className="mt-1 text-[13.5px] leading-[19px]">
-            {request.message}
-          </Text>
+          <View className="mt-1">
+            <BotMarkdown size="card" text={request.message} />
+          </View>
         ) : null}
         {pausedLine ? (
-          <Text tone="muted" className="mt-1 text-[12px] leading-4">
-            {pausedLine}
-          </Text>
+          <View className="mt-1">
+            <BotMarkdown size="card-muted" text={pausedLine} />
+          </View>
         ) : null}
         {card ? (
           <View className="mt-2">

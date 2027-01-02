@@ -48,6 +48,14 @@ export type Turn =
       thinking?: Thinking[];
       reasoning?: Reasoning[];
       /**
+       * Responses API: a message marked `phase: "commentary"` (a line about the work, such as a
+       * preamble before a call), after the reasoning and before the step's words and calls, as
+       * OpenAI's models answer.
+       */
+      commentary?: string;
+      /** Responses API: the `phase` the step's words (`text`) are marked with; none by default. */
+      phase?: "commentary" | "final_answer";
+      /**
        * The connection is reset part way (a TCP RST, so the engine's fetch reads `ECONNRESET`, as on
        * OpenBot Cloud when a provider's stream broke under a call): the stream is sent up to and
        * including the first frame that carries a call's arguments, or half its frames where there
@@ -311,6 +319,8 @@ function responses(
     text?: string;
     calls?: Call[];
     reasoning?: Reasoning[];
+    commentary?: string;
+    phase?: "commentary" | "final_answer";
     cut?: Cut;
     cutWith?: unknown;
     argumentsOnlyOnDone?: boolean;
@@ -359,13 +369,34 @@ function responses(
     });
     output.push(item);
   }
-  if (turn.text) {
+  const messages: { id: string; text: string; phase?: string }[] = [
+    ...(turn.commentary
+      ? [
+          {
+            id: "msg_fake_commentary",
+            text: turn.commentary,
+            phase: "commentary",
+          },
+        ]
+      : []),
+    ...(turn.text
+      ? [
+          {
+            id: "msg_fake",
+            text: turn.text,
+            ...(turn.phase ? { phase: turn.phase } : {}),
+          },
+        ]
+      : []),
+  ];
+  for (const message of messages) {
     const item = {
-      id: "msg_fake",
+      id: message.id,
       type: "message",
       role: "assistant",
       status: "completed",
-      content: [{ type: "output_text", text: turn.text, annotations: [] }],
+      content: [{ type: "output_text", text: message.text, annotations: [] }],
+      ...(message.phase ? { phase: message.phase } : {}),
     };
     const index = output.length;
     events.push({
@@ -376,23 +407,23 @@ function responses(
     events.push({
       type: "response.content_part.added",
       output_index: index,
-      item_id: "msg_fake",
+      item_id: message.id,
       content_index: 0,
       part: { type: "output_text", text: "", annotations: [] },
     });
     events.push({
       type: "response.output_text.delta",
       output_index: index,
-      item_id: "msg_fake",
+      item_id: message.id,
       content_index: 0,
-      delta: turn.text,
+      delta: message.text,
     });
     events.push({
       type: "response.output_text.done",
       output_index: index,
-      item_id: "msg_fake",
+      item_id: message.id,
       content_index: 0,
-      text: turn.text,
+      text: message.text,
     });
     events.push({
       type: "response.output_item.done",

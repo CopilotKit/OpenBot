@@ -11,7 +11,7 @@ setDefaultTimeout(15_000);
  * In OpenBot 1.5 the Chief of Staff became the Inbox (docs/proactivity.md, "Where the Chief of Staff
  * went"), but the server still makes its Bot, named "Chief of Staff", for everyone who uses a Bot.
  * The lists hid it through one rule (shared/coordinator.ts, read in by
- * app/src/lib/chief-of-staff/coordinator.ts), yet on staging (1.5, build 328) a finding's subthread
+ * app/src/lib/chief-of-staff/coordinator.ts), yet in real use a finding's subthread
  * said "Chief of Staff is driving", with Back to Chief of Staff over it: the driver bar and the
  * heading took the name straight from the Bot list, past the rule. Fixing the two screens would
  * leave the next one to do the same.
@@ -42,7 +42,7 @@ const SCANNED = [
   "app/src/components/channels",
   "app/src/components/settings-tools",
   // The Tasks list's entries and a look's card in chat, the plan panel and Routines & triggers in it,
-  // and the checks' suggestions: found naming "Chief of Staff" in 1.5 (E2E, build 357).
+  // and the checks' suggestions: found naming "Chief of Staff" in 1.5 (seen in real use).
   "app/src/components/tasks-list",
   "app/src/components/planning",
   "app/src/components/plan-admin",

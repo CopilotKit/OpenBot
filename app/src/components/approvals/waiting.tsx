@@ -80,6 +80,7 @@ import {
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { useAppTitleOf } from "@/lib/apps/app-titles";
+import { answerLine } from "@/lib/channels/unsent";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
@@ -154,7 +155,7 @@ function QuestionRow({
         </WorkButton>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
-            {failureSaid(answer.error)}
+            {failureSaid(answerLine(answer.error))}
           </p>
         ) : null}
       </ItemFooter>
@@ -555,7 +556,7 @@ export function AnswerDialog({
           <InputGroupAddon align="block-end">
             {answer.error ? (
               <InputGroupText className="text-destructive text-xs" role="alert">
-                {failureSaid(answer.error)}
+                {failureSaid(answerLine(answer.error))}
               </InputGroupText>
             ) : (
               <InputGroupText className="gap-1 font-normal text-xs">

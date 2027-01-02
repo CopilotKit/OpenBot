@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { CANT_SEND_HERE, SEND_REFUSED_SAID } from "@/lib/channels/send-refused";
 import * as unsent from "@/lib/channels/unsent";
 import * as brokenStream from "@/lib/copilot/broken-stream";
-import { FAILURE_WORDS, type FailureWay } from "@/lib/copilot/failure-words";
+import {
+  FAILURE_WORDS,
+  type FailureWay,
+  type FailureWords,
+} from "@/lib/copilot/failure-words";
 import * as quietRun from "@/lib/copilot/quiet-run";
 import * as stoppedTurn from "@/lib/copilot/stopped-turn";
 
@@ -73,20 +77,26 @@ const SENTENCE = /^[A-Z][\s\S]* [\s\S]*\.$/;
 const NOT_A_FAILURE = new Set<string>([quietRun.TURN_STOPPED]);
 
 const entries = Object.entries(FAILURE_WORDS);
-const inTheMap = new Set(entries.map(([, entry]) => entry.words as string));
+/** An entry's words in a browser, and in OpenBot Desktop where they differ there. */
+const saidBy = (entry: FailureWords): string[] =>
+  entry.inDesktop ? [entry.words, entry.inDesktop] : [entry.words];
+const inTheMap = new Set(entries.flatMap(([, entry]) => saidBy(entry)));
 
 describe("the chat's failure notices", () => {
   test.each(entries)("%s is plain and says what to do", (_name, entry) => {
-    const { words, way } = entry;
-    // No word for OpenBot's own parts.
-    expect(words.match(JARGON_WORD)?.[0] ?? null).toBeNull();
-    // The one thing the person can do, as the entry says it offers.
-    expect(words).toMatch(SAYS_THE_WAY[way]);
-    // The style's own marks of text explaining itself, and the reload a Desktop window doesn't have.
-    expect(words).not.toMatch(/—|\brather than\b|\breload the page\b/i);
-    // Short sentences: none over 25 words.
-    for (const sentence of words.split(/(?<=\.)\s+/))
-      expect(sentence.split(/\s+/).length).toBeLessThanOrEqual(25);
+    for (const words of saidBy(entry)) {
+      // No word for OpenBot's own parts.
+      expect(words.match(JARGON_WORD)?.[0] ?? null).toBeNull();
+      // The one thing the person can do, as the entry says it offers.
+      expect(words).toMatch(SAYS_THE_WAY[entry.way]);
+      // The style's own marks of text explaining itself, and the reload a Desktop window doesn't have.
+      expect(words).not.toMatch(/—|\brather than\b|\breload the page\b/i);
+      // Short sentences: none over 25 words.
+      for (const sentence of words.split(/(?<=\.)\s+/))
+        expect(sentence.split(/\s+/).length).toBeLessThanOrEqual(25);
+    }
+    // Nothing to quit in a browser tab: only OpenBot Desktop's words may ask for it.
+    expect(entry.words).not.toMatch(/\bquit\b|\breopen OpenBot\b/i);
   });
 
   test("every failure sentence the chat exports comes from the map", () => {

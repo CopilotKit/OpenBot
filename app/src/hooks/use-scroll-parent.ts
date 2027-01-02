@@ -9,7 +9,7 @@ import { type RefObject, useLayoutEffect, useState } from "react";
  * (a phone's Subthreads opened with its rows already read) bound to nothing, measured a 0px window
  * and drew no rows, whatever was scrolled, until something else made it draw again.
  *
- * FOUND ON STAGING (the 1.5 redesign, build 293): a phone's list showed For review and an empty
+ * SEEN IN REAL USE: a phone's list showed For review and an empty
  * Subthreads, while a computer beside it listed the same five subthreads from the same read. The
  * sidebar's roster read its scroller the same way.
  *

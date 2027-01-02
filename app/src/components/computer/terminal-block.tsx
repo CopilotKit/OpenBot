@@ -51,7 +51,7 @@ function linesOf(text: string): string[] {
  * How it ended, in the header: clear at a glance, and in words a person reads. A command cut off under
  * way says the word its line says (`useCutOffWord`): "Stopped" where the person's Stop cut it, "Held"
  * where their take over did, and else "Not completed", as a Claude Code command left by a stopped
- * turn says (`OutcomeStatus`). FOUND ON STAGING (1.5, build 358): the header read "Ran a command ·
+ * turn says (`OutcomeStatus`). SEEN IN REAL USE: the header read "Ran a command ·
  * Not completed" over a line that said the step was stopped.
  */
 function StatusBadge({ status }: { status: TerminalBlockStatus }) {

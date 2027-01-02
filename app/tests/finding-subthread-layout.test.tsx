@@ -246,7 +246,7 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
 });
 
 /*
- * FOUND ON STAGING (1.5, candidate 290, 2 Jan 2027): a helper's thread opened with "sent by General
+ * SEEN IN REAL USE (2 Jan 2027): a helper's thread opened with "sent by General
  * Assistant to OpenBot" under "General Assistant is driving". "OpenBot" was the agent General Assistant
  * runs the work on, named as if another Bot had been sent it. The request is sent by the Bot that
  * handed the work out and does it, in its finish, leading back to the conversation that asked, and
@@ -300,7 +300,7 @@ describe.skipIf(!asked)("a helper's thread", () => {
 });
 
 /*
- * FOUND ON STAGING (1.5, E2E 277): a finding's subthread whose turn never named the finding opened as
+ * SEEN IN REAL USE: a finding's subthread whose turn never named the finding opened as
  * an empty new subthread with the Bot's starter. Headed by the finding from its task's link, and a turn
  * that couldn't finish says so under it with Try again, inside the column at every width.
  */
@@ -364,7 +364,7 @@ describe.skipIf(!asked)(
 );
 
 /*
- * FOUND ON STAGING (1.5, E2E 297): the turn named the finding, then the AI provider refused it with a
+ * SEEN IN REAL USE: the turn named the finding, then the AI provider refused it with a
  * 400, and the subthread said nothing of it: the worker ran the turn, so the browser never heard it
  * fail. Couldn't finish, why, and Try again sit over the box, read from the task itself, in the
  * composer's column at every width, and the alert is never drawn twice.
@@ -422,7 +422,7 @@ describe.skipIf(!asked)(
 );
 
 /*
- * FOUND ON STAGING (1.5, E2E 302): with task threads off the item became no task, its turn failed,
+ * SEEN IN REAL USE: with task threads off the item became no task, its turn failed,
  * and the subthread offered only New conversation while the finding said "This is done." The server
  * puts the item back on the lists with why (`workFailure`), and the subthread reads it from there:
  * Couldn't finish, why, and Try again over the box, once, in the composer's column.

@@ -88,7 +88,7 @@ export function conversationTitle(channel: {
  * conversation was headed "General Assistant, Courier" and its Leave asked about losing "General
  * Assistant".
  *
- * FOUND ON STAGING (1.5, 269): For review titled a row the Bot was waiting in with its question
+ * SEEN IN REAL USE: For review titled a row the Bot was waiting in with its question
  * ("I've asked you which day to che..."), beside its siblings called by their task, because the
  * title fell through to the last message.
  */

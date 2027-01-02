@@ -174,7 +174,7 @@ export function deleteKindOf({
  * Delete, in the new design: its question, its button, what the list says once it's gone, and a refusal we word
  * ourselves, by what is deleted. The design asks "Delete subthread?" (P:8324); a group is asked about as a group.
  *
- * FOUND ON STAGING (1.5, 351): deleting a group chat asked "Delete subthread?".
+ * SEEN IN REAL USE: deleting a group chat asked "Delete subthread?".
  */
 export const DELETE_BY_KIND = {
   confirm: "Delete",

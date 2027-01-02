@@ -20,7 +20,7 @@ setDefaultTimeout(180_000);
 /**
  * A MESSAGE SENT FROM HOME, AND THE PAGE RELOADED A MOMENT LATER, IS NEVER LOST, IN A REAL BROWSER.
  *
- * FOUND ON STAGING (1.5, build 323), WebKit only: sent from Home and reloaded at set moments after
+ * SEEN IN REAL USE, WebKit only: sent from Home and reloaded at set moments after
  * the address became the Bot's chat (0, 150, 400 and 1000 ms) or after Send (100 and 300 ms), the
  * message was gone in 9 reloads of 18: not in the chat, the Bot never asked, the box empty, nothing
  * said. The kept copy was there as the next page loaded, and the page being reloaded deleted it: its

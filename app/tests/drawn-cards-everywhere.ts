@@ -1,4 +1,5 @@
 import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
+import { CONNECTOR_CARDS } from "@/components/connector-cards";
 import {
   drawnSettingsToolRefs,
   SETTINGS_REF_PREFIX,
@@ -39,8 +40,10 @@ export function cardsWhereNothingMoreIsOffered(): {
         onlyWhereOffered.has(ref.slice(SETTINGS_REF_PREFIX.length))
       ),
   );
+  // Every kind of app answer the app draws a card for (`CONNECTOR_CARDS`), whichever app answered.
+  const results = Object.keys(CONNECTOR_CARDS).map((kind) => `result/${kind}`);
   return {
-    tools: [...new Set([...DRAWN_TOOL_CARDS, ...everywhere])],
+    tools: [...new Set([...DRAWN_TOOL_CARDS, ...everywhere, ...results])],
     appAccess: true,
   };
 }
