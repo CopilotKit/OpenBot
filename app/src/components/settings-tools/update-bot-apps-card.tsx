@@ -1,8 +1,7 @@
 import { appToolName, connectorName } from "@openbot/shared/tool-name";
-import { useQuery } from "@tanstack/react-query";
 import { IconRobot } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -128,7 +127,8 @@ export function UpdateBotAppsCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const declared = useDeclaredBotId();
   const answered = botOf(output);
   const title =

@@ -23,6 +23,11 @@ Asked about the Chief of Staff, a Bot answers the same way: what needs you is in
 checks across your Bots are under Settings → Notifications → Checks across Bots. Links to the old
 Chief of Staff pages open the Inbox or Checks across Bots.
 
+What your checks across Bots find, and work on, is theirs, never a Bot's: an Inbox row and a
+finding's page say **Checks across Bots**, and a subthread they work a finding in says **Run by your
+checks across Bots** in place of the message box, with **Take over**, and **Back to Inbox** above it.
+No Bot list, Bot picker or search shows a Chief of Staff Bot.
+
 ## Turn proactivity on or off
 
 Proactivity has one switch for all your Bots: **Settings → Notifications → Proactivity**. On, your

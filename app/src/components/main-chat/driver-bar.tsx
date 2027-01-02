@@ -1,3 +1,4 @@
+import { CHECKS_SAID } from "@openbot/shared/coordinator";
 import { useId } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconArrowUp } from "@/components/icons";
@@ -36,7 +37,17 @@ export function DriverBar({
   onTakeOver,
   onReview,
 }: {
-  bot: { name: string; seed: string | null; finish: string | null | undefined };
+  /**
+   * The Bot as `Listed.shown` names it. `checks`: the coordinator's Bot in the new design, whose work
+   * is the Inbox's: the line says "Run by your checks across Bots", with no orb, never "{Bot} is
+   * driving".
+   */
+  bot: {
+    name: string;
+    seed: string | null;
+    finish: string | null | undefined;
+    checks?: boolean;
+  };
   waiting: Waiting;
   /** The Bot is working on its computer: the bar names the subthread, which is all Take over takes. */
   computerStep?: boolean;
@@ -76,16 +87,18 @@ export function DriverBar({
           >
             {question ? (
               <span className={cn("min-w-0 truncate", DRIVER_INFO_NARROW_TYPE)}>
-                {bot.name} is driving
+                {bot.checks ? CHECKS_SAID.driving : `${bot.name} is driving`}
               </span>
             ) : (
               <>
-                <BotOrb
-                  finish={bot.finish ?? null}
-                  name={bot.name}
-                  seed={bot.seed}
-                  size={24}
-                />
+                {bot.checks ? null : (
+                  <BotOrb
+                    finish={bot.finish ?? null}
+                    name={bot.name}
+                    seed={bot.seed}
+                    size={24}
+                  />
+                )}
                 <span
                   className={cn(
                     "min-w-0",
@@ -93,10 +106,14 @@ export function DriverBar({
                     DRIVER_INFO_NARROW_TYPE,
                   )}
                 >
-                  <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
-                    {bot.name}
-                  </bdi>
-                  {review ? (
+                  {bot.checks && !review ? (
+                    CHECKS_SAID.driving
+                  ) : (
+                    <bdi className={cn("text-foreground", DRIVER_NAME_TYPE)}>
+                      {bot.name}
+                    </bdi>
+                  )}
+                  {bot.checks && !review ? null : review ? (
                     <button
                       // The Bot's colour, kept readable (`bot-signal`).
                       className={cn(
