@@ -404,18 +404,6 @@ async function sendTyped(page: Page, words: string) {
   await page.keyboard.press("Enter");
 }
 
-const FIRST = "Hello";
-
-/** The conversation's first turn, sent and answered: the runs a test holds open come after it. */
-async function firstTurnOver(page: Page) {
-  await sendTyped(page, FIRST);
-  await expectSettled(() => server.scene().runs).toEqual([FIRST]);
-  await expectSettled(() =>
-    page.locator('[data-slot="composer-stop"]').count(),
-  ).toBe(0);
-  await expectSettled(async () => (await typed(page)).trim()).toBe("");
-}
-
 /** A question closed because the conversation went on, with the receipt the server writes on it. */
 const movedOn = (one: Request) => {
   one.state = "withdrawn";
@@ -583,7 +571,6 @@ describe.skipIf(!asked)("the dock's control", () => {
       const page = await opened(engine);
       const said = consoleErrors(page);
       await dock(page).waitFor({ timeout: 20_000 });
-      await firstTurnOver(page);
       // The Bot's turn: under way, and kept so.
       server.holdsRuns(true);
       await sendTyped(page, "Book the room");
@@ -623,7 +610,6 @@ describe.skipIf(!asked)("the dock's control", () => {
       // Only what the person sends on purpose goes: the "yes" never does.
       await sendTyped(page, "Use the small room");
       await expectSettled(() => server.scene().runs).toEqual([
-        FIRST,
         "Book the room",
         "Use the small room",
       ]);
@@ -632,7 +618,6 @@ describe.skipIf(!asked)("the dock's control", () => {
 
     test(`"yes" queued before a request came is held when the turn ends, back in the box, never posted nor joined to the next message, in ${engine}`, async () => {
       const page = await opened(engine);
-      await firstTurnOver(page);
       server.holdsRuns(true);
       await sendTyped(page, "Book the room");
       await page
@@ -661,11 +646,10 @@ describe.skipIf(!asked)("the dock's control", () => {
       await expectSettled(() => heard(page)).toContain("Which room?");
       // at once: held on the page before it was sent (the box has it back, above).
       expect(api.held).toBe(0);
-      expect(server.scene().runs).toEqual([FIRST, "Book the room"]);
+      expect(server.scene().runs).toEqual(["Book the room"]);
       // What the person sends next goes alone, never with the held "yes" in front of it.
       await sendTyped(page, "use EMEA");
       await expectSettled(() => server.scene().runs).toEqual([
-        FIRST,
         "Book the room",
         "use EMEA",
       ]);
