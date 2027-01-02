@@ -158,6 +158,15 @@
   display: block;
   overflow: visible;
 }
+/* The offer to turn notifications on says what it is for, or what to do first on an iPhone: whole. */
+:root[data-redesign]
+  [data-notifications-offer]
+  .bot-settings-row
+  .bot-settings-text
+  em {
+  display: block;
+  overflow: visible;
+}
 :root[data-redesign] .bot-settings-value {
   flex: none;
   max-width: 44%;
