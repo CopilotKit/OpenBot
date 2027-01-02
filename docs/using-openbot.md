@@ -91,8 +91,10 @@ to start a conversation with it. **All Bots** opens the Bots page, with the rest
 
 In the new design, Home is OpenBot's name and the message box, whose button at the bottom names the
 Bot it goes to (see **Send from Home** in [Your chat with a Bot, and its
-subthreads](#your-chat-with-a-bot-and-its-subthreads)). If you have no Bots yet, **Explore Bots**
-under the box opens the Bots page. The greeting and a Bot's starter tasks are in your chat with that
+subthreads](#your-chat-with-a-bot-and-its-subthreads)). Home shows no Bots under the box: to find
+one, press **Workspace** at the top right, then **Explore Bots** (see [Workspace, and Explore Bots
+from anywhere](#workspace-and-explore-bots-from-anywhere)). If you have no Bots yet, **Explore Bots**
+under the box opens it too. The greeting and a Bot's starter tasks are in your chat with that
 Bot while it is empty. **OpenBot for Business** is in your account menu, at the bottom of the left
 edge, and what is working now shows as a dot on the Bot's button at the left edge and in the Inbox.
 
@@ -172,8 +174,21 @@ type, it lists your four most recent conversations and the places you go most: a
 you're looking at, **New Subthread**, **Inbox**, **All routines**, **Explore Bots**, **Global
 settings**, and that Bot's tasks and routines. Type two characters or more and it finds Bots, your
 conversations (each naming its Bot and where the words were), files in your conversations by name,
-where your OpenBot offers it, and the pages and actions whose name matches. Use the arrow keys and
-Enter, or press a row. **Show more conversations** lists more. A conversation found by its first
+where your OpenBot offers it, and the pages and actions whose name, or another word for them,
+matches: **brief**, **morning brief**, **needs you** or **to-dos** finds **Inbox**, where your morning
+brief's items are. Use the arrow keys and Enter, or press a row. **Show more conversations** lists more.
+
+Typing also finds the other places Settings and Bot settings hold, each under its name and the words
+people use for it, and only where you can open it: **Home**, **Workspace**, **Billing** ("payment
+methods"), **Usage** ("run usage"), **Connectors** ("global connectors"), **Add a card** (an admin
+whose Bots wait for a card), **Import** ("chatgpt", "history"), **Help**, **Notifications**,
+**Approvals**, **AI providers** ("model connections"), **Where you're signed in** ("signed-in
+devices"), **Invitations**, **Every Bot**, and for an admin **Monthly spend** ("budget"), **Support
+access** and **Admin settings**. For the Bot you're looking at: its **Proactivity** ("proactive
+checks"), its settings, its **Plugins** and its **Computer**; in a conversation, its **Files and
+links**. **Enter focus mode** (or **Exit focus mode**) hides the sidebars as Shift+⌘B or
+Shift+Ctrl+B does, **Keyboard shortcuts** opens them in Help, and **New Bot** ("create bot") starts
+a new Bot. A conversation found by its first
 message or its last one quotes the words it found ("Research · Last message · …the launch numbers")
 and, where your OpenBot offers it, opens at that message, marked. One found by its name opens as
 usual.
@@ -357,7 +372,7 @@ the list to continue from the first new row.
   everyone else keeps it, with everything said in it, and someone else in it owns it from then on.
   You can't undo it. Nobody can delete a shared conversation for everyone in it.
   **Leave conversation** asks first, and while others are in it, tells you to make someone else the
-  owner in **People in this conversation** first.
+  owner in **People in this group** first.
 - Inside the conversation, **Conversation options** (the **...** at the end of its top bar) opens
   **Subthread options**: **Back to** its Bot (the first Bot it was started with, or the first of its
   Bots you can use when that one isn't yours, or **Back to Home** when none of its Bots is yours),
@@ -1774,6 +1789,10 @@ reflow as you drag. The conversation keeps at least 400 pixels and the panel 320
   Home and End take it as far as it goes either way.
 - The width is kept on this device for each kind of panel, after a reload too: widening the
   Computer doesn't widen the canvas.
+
+Where your organization has the new design, the panel's edge has a grip (**Toggle wider panel**)
+instead: drag it to make the panel wider or narrower, press it to switch between a wide panel and
+the usual width, or focus it and use the left and right arrows.
 
 On a window too narrow for both, the panel opens over the conversation instead, and has no line to
 drag.
@@ -3683,10 +3702,12 @@ folds away on its own, without a line.
 hides **For review**: a subthread that waits on you is there whoever drives it. Pins keep your own
 order: sort them with the grip, or **Move up** and **Move down** in a row's menu (up to 50 pins). Every row, on Home,
 under a Bot and on your phone, is called by the subthread's name: the one you gave it, or the one OpenBot wrote, or
-for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
+for work a Bot took on, the name of that work. Until it has one, it shows your first words, or, for a conversation
+you share with others, who else is in it and you ("Jordan Rivera, General Assistant, and you"), or **New subthread**,
 never a message a Bot sent. Swipe a row left to
-show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**. On your phone, the search at the top of **Subthreads** (**Search Bots
+show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds.
+Open search to see **Show only**: tick **Shared** for the conversations you share with other people or other Bots,
+and **Archived** for the ones you archived. On your phone, the search at the top of **Subthreads** (**Search Bots
 and subthreads**) finds the same things as Search on the web: the Bots whose name matches, then, under
 **Conversations**, your chat with a Bot as well as your subthreads. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
@@ -3743,7 +3764,7 @@ A Bot someone else brought in is drawn in its own colour, even if it isn't one o
 deleted their account says **Deleted user**; **Someone who left** appears only where your OpenBot can't say who it was,
 such as an OpenBot from before names were kept.
 
-In **People in this conversation**, the person who owns a shared conversation sees "Owner" under their name. If you
+In **People in this group**, the person who owns a shared conversation sees "Owner" under their name. If you
 own it, each person in it has **Make owner** beside their name. Tap it, then **Make owner** again to confirm, and they
 own it from then on: they decide who is in the conversation, and you stay in it like anyone else, so you can now leave
 it. The sheet says who the owner is now, and everyone in the conversation sees a line saying who made whom the owner.

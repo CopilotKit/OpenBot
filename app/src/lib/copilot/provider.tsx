@@ -6,6 +6,7 @@ import {
 import { type ReactNode, useEffect, useMemo } from "react";
 import { preloadSettingsCards } from "@/components/settings-tools/lazy-cards";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { noteRuntimeError } from "@/lib/channels/unsent-record";
 import { withClientName } from "@/lib/client";
 import { useDeploymentCapabilities } from "@/lib/deployment/capabilities-read";
 import { useRedesign } from "@/lib/deployment/queries";
@@ -204,6 +205,8 @@ export function reportCopilotError(event: {
   context: Record<string, unknown>;
 }): void {
   if (heldRunReport(event)) return;
+  // Kept a moment, so a send the client turned down is recorded with why (channels/unsent-record.ts).
+  noteRuntimeError(event.code, event.error?.name);
   console.error(
     `[CopilotKit] Error (${event.code}):`,
     event.error,

@@ -11,7 +11,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -20,8 +19,10 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AdminAppsRoute } from "@/routes/_authed/admin/plugins/index";
 import { Route as AdminAddServerRoute } from "@/routes/_authed/admin/plugins/new";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import {
   APPS_PATH,
   answerAppsApi,
@@ -33,6 +34,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
+import { real, routeTreeWith, under } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -102,48 +104,20 @@ function draw(role: "admin" | "member", at = "/admin/plugins") {
     role,
   } as never);
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const admin = createRoute({
-    path: "/admin",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const apps = (
-    AdminAppsRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/plugins/",
-    path: "/plugins/",
-    getParentRoute: () => admin,
-  });
-  const add = (
-    AdminAddServerRoute as unknown as { update: (o: unknown) => unknown }
-  ).update({
-    id: "/plugins/new",
-    path: "/plugins/new",
-    getParentRoute: () => admin,
-  });
-  // Where a server's own page would open: reaching it means the form went to the wrong place.
-  const serverPage = createRoute({
-    path: "/plugins/$key",
-    getParentRoute: () => admin,
-    component: () => <p>A server's page</p>,
-  });
-  // Connections, where the form went back to before it could be opened from Apps.
-  const connections = createRoute({
-    path: "/connections",
-    getParentRoute: () => authed,
-    component: () => <p>Connections</p>,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        admin.addChildren([apps as never, add as never, serverPage]),
-        connections,
-      ]),
+    routeTree: routeTreeWith(root, [
+      real(AdminAppsRoute, { take: "all" }),
+      real(AdminAddServerRoute, { take: "all" }),
+      // Where a server's own page would open: reaching it means the form went to the wrong place.
+      under(AdminRoute, {
+        path: "/plugins/$key",
+        component: () => <p>A server's page</p>,
+      }),
+      // Connections, where the form went back to before it could be opened from Apps.
+      under(AuthedRoute, {
+        path: "/connections",
+        component: () => <p>Connections</p>,
+      }),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });

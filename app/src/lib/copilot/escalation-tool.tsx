@@ -9,6 +9,7 @@ import { ToolLine } from "@/components/channels/tool-line";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { FileRequestCard } from "@/components/requests/file-request";
 import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
+import { plainMarkdown } from "@/lib/plain-markdown";
 import {
   asText,
   flaggedFailure,
@@ -126,7 +127,8 @@ function AskPerson({
   return (
     <ToolLine
       label="Asked you"
-      detail={given?.question}
+      // The line names the question in one line, in its plain words; it opens onto it in full.
+      detail={plainMarkdown(given?.question) || undefined}
       running={running}
       refused={!running && !reached(result)}
       interrupted={stopped}

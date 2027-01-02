@@ -7,7 +7,6 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -18,6 +17,8 @@ import { Route as AuditRoute } from "@/routes/_authed/admin/audit";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
+import { Route as AdminRoute } from "@/routes/_authed/admin/route";
+import { real, routeTreeWith } from "./real-route-ids";
 
 /**
  * Boundaries (the list, a rule, Add rule) and Admin's Activity, as a page of their own for
@@ -30,48 +31,29 @@ import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
  */
 setCurrentOrganization("default");
 
-const component = (route: { options: { component?: unknown } }) =>
-  route.options.component as () => ReactNode;
-
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
-const adminRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/admin",
-  component: () => (
-    <SidebarShell className="h-svh overflow-hidden">
-      <AdminSidebar />
-      <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-        <Outlet />
-      </SidebarInset>
-    </SidebarShell>
-  ),
-});
-
 /*
- * The Boundaries screens read their own params and navigate by their own route, so they are wired
- * into this tree under their own ids, as the screens' unit tests wire them.
+ * The Boundaries screens read their own params and navigate by their own route, so they are mounted
+ * under their own ids, with everything their route files give them.
  */
-const wire = (route: unknown, id: string, path: string) =>
-  (route as { update: (options: unknown) => never }).update({
-    id,
-    path,
-    getParentRoute: () => adminRoute,
-  });
-
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([
-    adminRoute.addChildren([
-      wire(BoundariesRoute, "/boundaries", "/boundaries"),
-      wire(NewRuleRoute, "/boundaries_/new", "/boundaries/new"),
-      wire(RuleRoute, "/boundaries_/$index", "/boundaries/$index"),
-      createRoute({
-        getParentRoute: () => adminRoute,
-        path: "/audit",
-        component: component(AuditRoute),
-      }),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AdminRoute, {
+      component: () => (
+        <SidebarShell className="h-svh overflow-hidden">
+          <AdminSidebar />
+          <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </SidebarShell>
+      ),
+    }),
+    real(BoundariesRoute, { take: "all" }),
+    real(NewRuleRoute, { take: "all" }),
+    real(RuleRoute, { take: "all" }),
+    real(AuditRoute),
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/",

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  type AnyRoute,
   createMemoryHistory,
   createRootRoute,
   createRouter,
@@ -18,6 +19,7 @@ import { SETTINGS_SIDEBAR_ITEMS } from "@/components/settings/settings-sidebar";
 import { queryClient } from "@/query-client";
 import { ProvidersPage as AdminProvidersPage } from "@/routes/_authed/admin/providers";
 import { Route as SettingsProvidersRoute } from "@/routes/_authed/settings/providers";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -54,9 +56,21 @@ function serverAnswers(how: "nothing" | "never") {
 }
 
 async function draw(Page: ComponentType) {
+  return drawRouter(createRootRoute({ component: () => <Page /> }), "/");
+}
+
+/** Settings' AI providers, the real page at its real address. */
+async function drawSettingsProviders() {
+  return drawRouter(
+    routeTreeWith(createRootRoute(), [real(SettingsProvidersRoute)]),
+    "/settings/providers",
+  );
+}
+
+async function drawRouter(routeTree: AnyRoute, at: string) {
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Page /> }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [at] }),
   });
   await router.load();
   return render(
@@ -81,9 +95,7 @@ test("Settings and Admin list it as AI providers, at the addresses it always had
 
 test("Settings' page is headed AI providers", async () => {
   serverAnswers("nothing");
-  const view = await draw(
-    SettingsProvidersRoute.options.component as ComponentType,
-  );
+  const view = await drawSettingsProviders();
   const heading = await view.findByRole("heading", { level: 1 });
   expect(heading.textContent).toBe(NAME);
 });

@@ -2,7 +2,6 @@ import { QueryClientProvider, useMutation } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRouteWithContext,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -22,6 +21,7 @@ import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as WindowSignedInRoute } from "@/routes/desktop.signed-in";
 import { Route as SignRoute } from "@/routes/sign";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The signed-in gate, the sign-in screen and `/desktop/signed-in`, for desktop-window-sign-in.test.tsx
@@ -42,30 +42,6 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
     </>
   ),
 });
-
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  beforeLoad: async (options) => {
-    await (
-      AuthedRoute.options.beforeLoad as unknown as (
-        given: typeof options,
-      ) => Promise<void>
-    )(options);
-  },
-  // The gate's own pending state, which draws the connection line while its checks wait for OpenBot.
-  pendingComponent: AuthedRoute.options.pendingComponent as never,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  component: () => <Outlet />,
-});
-
-const own = <T,>(route: T, path: string) =>
-  (route as unknown as { update: (options: unknown) => T }).update({
-    id: path,
-    path,
-    getParentRoute: () => rootRoute,
-  });
 
 /** A write an admin makes, through the app's one transport, with its Idempotency-Key. */
 const saveName = () =>
@@ -100,40 +76,41 @@ const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   parseSearch: parseSearchText,
-  routeTree: rootRoute.addChildren([
-    own(SignRoute, "/sign") as never,
-    own(WindowSignedInRoute, "/desktop/signed-in") as never,
-    authedRoute.addChildren([
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/channel/$id",
-        // With the connection line at its top, as the app's frame draws it.
-        component: () => (
-          <div className="flex h-dvh flex-col">
-            <ConnectionBanner />
-            <main className="flex flex-1 items-center justify-center">
-              <h1 className="font-medium text-2xl">Conversation</h1>
-            </main>
-          </div>
-        ),
-      }),
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/settings",
-        component: SignOutPage,
-      }),
-      createRoute({
-        getParentRoute: () => authedRoute,
-        path: "/",
-        component: () => (
-          <main className="flex h-dvh items-center justify-center">
-            <h1 className="font-medium text-2xl" data-app-home="">
-              Home
-            </h1>
+  routeTree: routeTreeWith(rootRoute, [
+    // The app's own sign-in and the window's signed-in page, everything their route files give them.
+    real(SignRoute, { take: "all" }),
+    real(WindowSignedInRoute, { take: "all" }),
+    // The gate, with its own pending state, which draws the connection line while its checks wait
+    // for OpenBot.
+    real(AuthedRoute, {
+      take: ["beforeLoad", "pendingComponent"],
+      pendingMs: 0,
+      pendingMinMs: 0,
+      component: () => <Outlet />,
+    }),
+    under(AuthedRoute, {
+      path: "/channel/$id",
+      // With the connection line at its top, as the app's frame draws it.
+      component: () => (
+        <div className="flex h-dvh flex-col">
+          <ConnectionBanner />
+          <main className="flex flex-1 items-center justify-center">
+            <h1 className="font-medium text-2xl">Conversation</h1>
           </main>
-        ),
-      }),
-    ]),
+        </div>
+      ),
+    }),
+    under(AuthedRoute, { path: "/settings", component: SignOutPage }),
+    under(AuthedRoute, {
+      path: "/",
+      component: () => (
+        <main className="flex h-dvh items-center justify-center">
+          <h1 className="font-medium text-2xl" data-app-home="">
+            Home
+          </h1>
+        </main>
+      ),
+    }),
   ]),
 });
 

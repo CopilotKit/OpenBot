@@ -82,7 +82,16 @@ function freshServer(): SharingServer {
         access: "read_reply",
       },
     ],
-    audiences: new Map([["conv-budget", { private: false, shareable: true }]]),
+    audiences: new Map([
+      [
+        "conv-budget",
+        {
+          private: false,
+          shareable: true,
+          sharedBy: [{ id: BOT.id, name: "Atlas" }],
+        },
+      ],
+    ]),
     writes: [],
   };
 }
@@ -484,13 +493,11 @@ test("the private marker: a private chat says so, and the starter keeps a shared
     <>
       <ConversationPrivacy
         audience={{ private: true, shareable: false }}
-        botName="Atlas"
         conversationId="conv-private"
         starter
       />
       <ConversationPrivacy
         audience={server.audiences.get("conv-budget") as never}
-        botName="Atlas"
         conversationId="conv-budget"
         starter
       />

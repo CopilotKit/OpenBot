@@ -41,6 +41,7 @@ import {
   answerConnectorPages,
   CONNECTOR_BOTS as BOTS,
 } from "./connector-pages-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -91,53 +92,18 @@ function serving(): string[] {
   return writes;
 }
 
-/*
- * The connector's page at its real id under decoy parents, as connection-page-arrival.test.tsx draws
- * it; `.update()` merges into the shared Route, so it is put back after each test.
- */
-const pristine = {
-  ...ConnectorRoute,
-  options: { ...(ConnectorRoute as unknown as { options: object }).options },
-};
-afterEach(() => {
-  for (const key of Object.keys(ConnectorRoute))
-    if (!(key in pristine))
-      delete (ConnectorRoute as unknown as Record<string, unknown>)[key];
-  Object.assign(ConnectorRoute, pristine);
-});
-
+/* The connector's page under its real id (real-route-ids.ts), a copy, never the shared Route moved. */
 function drawConnector(at: string) {
   const root = createRootRoute({ component: Outlet });
-  const authed = createRoute({
-    id: "/_authed",
-    getParentRoute: () => root,
-    component: Outlet,
-  });
-  const app = createRoute({
-    id: "/_app",
-    getParentRoute: () => authed,
-    component: Outlet,
-  });
-  const connections = createRoute({
-    path: "/connections",
-    getParentRoute: () => app,
-    component: Outlet,
-  });
   const index = createRoute({
-    path: "/",
-    getParentRoute: () => connections,
+    path: "/connections/",
+    getParentRoute: () => root,
     component: () => null,
   });
-  const wired = (
-    ConnectorRoute as unknown as {
-      update: (options: unknown) => typeof ConnectorRoute;
-    }
-  ).update({ id: "/$key", path: "/$key", getParentRoute: () => connections });
   const router = createRouter({
-    routeTree: root.addChildren([
-      authed.addChildren([
-        app.addChildren([connections.addChildren([index, wired])]),
-      ]),
+    routeTree: routeTreeWith(root, [
+      index,
+      real(ConnectorRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });

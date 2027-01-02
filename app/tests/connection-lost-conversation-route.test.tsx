@@ -22,7 +22,6 @@ import {
 import {
   createMemoryHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -33,6 +32,7 @@ import { type ChannelPage, channelKeys } from "@/lib/channels/queries";
 import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { Route as ChannelRoute } from "@/routes/_authed/_app/channel/$channelId";
+import { real, routeTreeWith } from "./real-route-ids";
 
 const NativeResponse = globalThis.Response;
 const originalFetch = globalThis.fetch;
@@ -77,31 +77,6 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-/*
- * TanStack's generated tree wires a file route with update({ id, path, getParentRoute })
- * (app/src/routeTree.gen.ts); the update type tests see leaves those fields out, hence the cast.
- */
-const rootRoute = createRootRoute({ component: Outlet });
-const authedRoute = createRoute({
-  id: "/_authed",
-  getParentRoute: () => rootRoute,
-  component: Outlet,
-});
-const appRoute = createRoute({
-  id: "/_app",
-  getParentRoute: () => authedRoute,
-  component: Outlet,
-});
-const conversationRoute = ChannelRoute.update({
-  id: "/channel/$channelId",
-  path: "/channel/$channelId",
-  getParentRoute: () => appRoute,
-} as Parameters<typeof ChannelRoute.update>[0] & {
-  id: string;
-  path: string;
-  getParentRoute: () => typeof appRoute;
-});
-
 /** The sidebar's list, as the app holds it from before OpenBot stopped answering. */
 function listed(name: string) {
   queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
@@ -133,8 +108,9 @@ function listed(name: string) {
 function opened(channelId: string) {
   const router = createRouter({
     context: { queryClient },
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([appRoute.addChildren([conversationRoute])]),
+    // The conversation's real route, under its real id (real-route-ids.ts).
+    routeTree: routeTreeWith(createRootRoute({ component: Outlet }), [
+      real(ChannelRoute, { take: "all" }),
     ]),
     history: createMemoryHistory({
       initialEntries: [`/channel/${channelId}`],

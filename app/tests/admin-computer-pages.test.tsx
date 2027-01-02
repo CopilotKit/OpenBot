@@ -20,7 +20,6 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
 import { z } from "zod";
 import {
   ComputerChangePage,
@@ -36,6 +35,7 @@ import {
   deploymentBody,
   overviewResponse,
 } from "./admin-settings-api";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -136,18 +136,10 @@ function serve({
   return { writes };
 }
 
-const AdminComputers = AdminComputersRoute.options
-  .component as () => ReactElement;
-
 const bot = z.object({ bot: z.string().min(1).optional() });
 
 function renderAt(path: string) {
   const root = createRootRoute({ component: Outlet });
-  const list = createRoute({
-    getParentRoute: () => root,
-    path: "/admin/computers",
-    component: AdminComputers,
-  });
   const one = createRoute({
     getParentRoute: () => root,
     path: "/admin/computers/$computer",
@@ -182,7 +174,12 @@ function renderAt(path: string) {
   });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
-    routeTree: root.addChildren([list, one, change, audit]),
+    routeTree: routeTreeWith(root, [
+      real(AdminComputersRoute),
+      one,
+      change,
+      audit,
+    ]),
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

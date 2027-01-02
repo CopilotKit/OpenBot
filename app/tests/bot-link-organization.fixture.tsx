@@ -3,12 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
-  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PageShell } from "@/components/layout/page-shell";
 import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
@@ -19,6 +17,7 @@ import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as AppRoute } from "@/routes/_authed/_app";
 import { Route as NewConversationRoute } from "@/routes/_authed/_app/channel/new";
+import { real, routeTreeWith, under } from "./real-route-ids";
 
 /**
  * The app as bot-link-organization-browser.test.tsx loads it: the signed-in gate itself (`_authed`'s
@@ -35,45 +34,26 @@ const rootRoute = createRootRoute({
   ),
 });
 
-const authedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: "_authed",
-  beforeLoad: (args) => AuthedRoute.options.beforeLoad?.(args as never),
-  errorComponent: AuthedRoute.options.errorComponent,
-  component: Outlet,
-});
-
-const appRoute = createRoute({
-  getParentRoute: () => authedRoute,
-  id: "_app",
-  component: AppRoute.options.component as () => ReactNode,
-});
-
-const homeRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/",
-  component: () => (
-    <PageShell title="Home">
-      <p>Start a conversation.</p>
-    </PageShell>
-  ),
-});
-
-// The app's own route, at its own path, under the frame.
-const newConversationRoute = NewConversationRoute.update({
-  id: "/channel/new",
-  path: "/channel/new",
-  getParentRoute: () => appRoute,
-} as never) as never;
-
 const router = createRouter({
   history: createBrowserHistory(),
   context: { queryClient },
   defaultErrorComponent: ReportedErrorComponent,
-  routeTree: rootRoute.addChildren([
-    authedRoute.addChildren([
-      appRoute.addChildren([homeRoute, newConversationRoute]),
-    ]),
+  routeTree: routeTreeWith(rootRoute, [
+    real(AuthedRoute, {
+      take: ["beforeLoad", "errorComponent"],
+      component: Outlet,
+    }),
+    real(AppRoute),
+    under(AppRoute, {
+      path: "/",
+      component: () => (
+        <PageShell title="Home">
+          <p>Start a conversation.</p>
+        </PageShell>
+      ),
+    }),
+    // The app's own route, at its own path, under the frame.
+    real(NewConversationRoute, { take: "all" }),
   ]),
 });
 

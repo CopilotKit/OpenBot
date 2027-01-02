@@ -34,6 +34,7 @@ import { type ComputerMode, enterpriseKeys } from "@/lib/enterprise/queries";
 import { Route as PersonalSettingsRoute } from "@/routes/_authed/settings/_personal";
 import { Route as LearningRoute } from "@/routes/_authed/settings/learning";
 import { seedAppReads } from "./apps-api";
+import { real } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
@@ -109,7 +110,10 @@ describe("the Settings sidebar", () => {
     }
     let thrown: unknown;
     try {
-      (LearningRoute.options.beforeLoad as unknown as () => void)();
+      (
+        real(LearningRoute, { take: ["beforeLoad"] }).options
+          .beforeLoad as () => void
+      )();
     } catch (error) {
       thrown = error;
     }
@@ -129,8 +133,9 @@ describe("the personal pages under Settings", () => {
   type BeforeLoad = (input: {
     context: { queryClient: QueryClient };
   }) => Promise<unknown> | unknown;
-  const beforeLoad = PersonalSettingsRoute.options
-    .beforeLoad as unknown as BeforeLoad;
+  // The route's own check, called as the router calls it (read through real-route-ids.ts).
+  const beforeLoad = real(PersonalSettingsRoute, { take: ["beforeLoad"] })
+    .options.beforeLoad as BeforeLoad;
 
   async function outcome(client: QueryClient) {
     try {

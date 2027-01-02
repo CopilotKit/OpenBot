@@ -46,6 +46,7 @@ import { followHistory } from "@/lib/history-trail";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { Route as ReportRoute } from "@/routes/_authed/_app/report-a-bug";
 import { Route as HelpRoute } from "@/routes/_authed/settings/help";
+import { real, routeTreeWith } from "./real-route-ids";
 import { settleReactWork } from "./settle-react-work";
 
 const ORGANIZATION = "Kd8fJ2pQ".repeat(4);
@@ -129,17 +130,14 @@ function draw(at: string) {
   });
   const route = (path: string, component: () => React.ReactNode) =>
     createRoute({ path, getParentRoute: () => root, component });
-  const HelpPage = HelpRoute.options.component as () => React.ReactNode;
   const router = createRouter({
-    routeTree: root.addChildren([
+    routeTree: routeTreeWith(root, [
       // A conversation, with the way into Settings, Help.
       route("/channel/abc", () => <Link to="/settings/help">Help</Link>),
-      route("/settings/help", () => <HelpPage />),
+      real(HelpRoute),
       // The report's screen, reading its address by the app's own rule.
-      createRoute({
-        path: "/report-a-bug",
-        getParentRoute: () => root,
-        validateSearch: ReportRoute.options.validateSearch,
+      real(ReportRoute, {
+        take: ["validateSearch"],
         component: () => {
           const { from, at, back } = useSearch({ strict: false }) as {
             from?: string;
