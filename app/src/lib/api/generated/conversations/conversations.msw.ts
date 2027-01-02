@@ -531,8 +531,8 @@ export const getListConversationReplyModelsResponseMock =
         runId: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
         askedMessageId: "msg_8a2f",
         lastMessageId: "msg_9c3d",
-        model: "anthropic/claude-sonnet-4-5",
-        name: "Claude Sonnet 4.5",
+        model: "anthropic/claude-sonnet-4-6",
+        name: "Claude Sonnet 4.6",
         startedAt: "2026-11-14T12:04:02.000Z",
       },
       {

@@ -102,8 +102,9 @@ export function offersLeave(row: ListRow): boolean {
 }
 
 /**
- * Whether Delete is in its menu: never for somebody who doesn't own it (which would only take them
- * out, as Leave says plainly); for the owner of a shared conversation it deletes it for everyone.
+ * Whether Delete is in its menu: never for somebody who doesn't own it (Leave says plainly what that
+ * does). In a shared conversation its owner's Delete, like anybody's, takes only them out: the others
+ * keep it (deleteConversation). Nobody deletes a shared conversation for everyone in it.
  */
 function offersDelete(row: ListRow): boolean {
   return !ownedByOther(row) && mayDeleteConversation(row.channel);
@@ -203,7 +204,7 @@ export function rowOptions({
       ruleBefore: true,
     },
     // Leave, asking first (the design's row and Subthread options menus for a group somebody else
-    // owns), and for a shared conversation's owner beside Delete for everyone.
+    // owns), and for a shared conversation's owner beside Delete.
     offersLeave(row) && {
       key: "leave",
       icon: <ListIcon.leave />,
@@ -215,8 +216,8 @@ export function rowOptions({
     offersDelete(row) && {
       key: "remove",
       icon: <ListIcon.remove />,
-      // A shared conversation its owner deletes goes for everyone in it, and says so.
-      label: row.channel.shared === true ? "Delete for everyone" : "Delete",
+      // One Delete for every conversation: in a shared one it takes only the person out.
+      label: "Delete",
       run: () => actions.remove(row),
       danger: true,
       ruleBefore: !archive && !offersLeave(row),
@@ -322,20 +323,29 @@ export const SubthreadRowView = memo(function SubthreadRowView({
   // What it waits on the person for, with what is asked ("Needs a reply", the question): the mark
   // stands in for the working dots and the draft flag, as the design's does.
   const waiting = row.wait && !row.dismissed ? row.wait : undefined;
-  const mark = waiting?.attention;
+  // The conversation can report an approval or question before Inbox has its details.
+  const mark =
+    waiting?.attention ?? (inReview(row) ? row.attention : undefined);
   const Mark = mark ? WAIT_MARK[mark] : undefined;
   const flag = draft && !pinned && !current && !unread && !mentions && !mark;
   const dismissable = inReview(row) && actions.dismiss !== undefined;
+  // Keep the phone's visible title and Bot line together in the name a person can speak.
+  const secondLine =
+    botLine && botName
+      ? [botName, mark ? ATTENTION_WORDS[mark] : draft ? "Draft" : ""]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined;
   const name = [
     row.title,
-    botName ?? "",
+    secondLine ?? botName ?? "",
     unread ? "Unread" : "",
     mentions ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}` : "",
     pinned ? "Pinned" : "",
-    mark ? ATTENTION_WORDS[mark] : "",
+    mark && !secondLine ? ATTENTION_WORDS[mark] : "",
     waiting?.lead.title ?? "",
     working && !mark ? (status ?? "Working") : "",
-    flag ? "Draft" : "",
+    flag && !secondLine ? "Draft" : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -394,17 +404,15 @@ export const SubthreadRowView = memo(function SubthreadRowView({
         title={name}
         type="button"
       >
-        {botLine && botName ? (
+        {secondLine ? (
           // The design's phone row (prototype chatRow): the title, and under it the Bot's name with
           // what the row waits on, or Draft; a working row's dots say the rest.
           <span className="topic-text">
             <span className="topic-title" dir="auto">
               {row.title}
-            </span>
+            </span>{" "}
             <small aria-hidden="true" className="topic-bot" dir="auto">
-              {[botName, mark ? ATTENTION_WORDS[mark] : draft ? "Draft" : ""]
-                .filter(Boolean)
-                .join(" · ")}
+              {secondLine}
             </small>
           </span>
         ) : (
@@ -432,9 +440,11 @@ export const SubthreadRowView = memo(function SubthreadRowView({
             {Mark ? <Mark /> : null}
             {flag ? <ListIcon.draft /> : null}
             {mentions ? (
-              <span className="mention-count" data-mentions={mentions}>
-                {countSaid(mentions)}
-              </span>
+              <span
+                className="mention-count"
+                data-mentions={mentions}
+                data-shown-count={countSaid(mentions)}
+              />
             ) : unread ? (
               <span className="unread-dot" />
             ) : null}

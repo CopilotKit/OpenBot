@@ -19,6 +19,9 @@ import { useRedesign } from "@/lib/deployment/queries";
 import {
   type BotTask,
   jobStateOf,
+  TASK_DONE_LABEL,
+  TASK_FAILED_LABEL,
+  TASK_STOPPED_LABEL,
   taskQueryOptions,
 } from "@/lib/tasks/queries";
 import {
@@ -71,9 +74,9 @@ const STATE_WORDS: Record<JobState, string> = {
   accepted: "Queued",
   at_work: "Working",
   waiting_for_you: "Waiting for you",
-  succeeded: "Done",
-  failed: "Couldn't finish",
-  stopped: "Stopped",
+  succeeded: TASK_DONE_LABEL,
+  failed: TASK_FAILED_LABEL,
+  stopped: TASK_STOPPED_LABEL,
 };
 
 /** A job that had already ended when the stop reached it, in words. */
@@ -217,17 +220,30 @@ function StandingLine({
   made: boolean;
 }) {
   if (made) {
-    // What this stop did, as the server recorded it: a reload says the same.
+    /*
+     * Where the job stands now, from its own record: Stopped once the stop has landed on it, live
+     * and after a reload, never a word the card wrote down while the job was still going. A job that
+     * had already ended when the stop reached it says so. Until its record is read, what the server
+     * recorded for this stop stands in.
+     */
     const said =
-      row.outcome === "stopped"
-        ? STATE_WORDS.stopped
-        : row.said
-          ? row.outcome === "already_over"
-            ? OVER_WORDS[row.said]
-            : STATE_WORDS[row.said]
-          : null;
+      row.outcome === "already_over" && row.said
+        ? OVER_WORDS[row.said]
+        : now
+          ? STATE_WORDS[now]
+          : row.outcome === "stopped"
+            ? STATE_WORDS.stopped
+            : row.said
+              ? STATE_WORDS[row.said]
+              : null;
     return said ? (
-      <span className="text-muted-foreground text-xs">{said}</span>
+      <span
+        className="text-muted-foreground text-xs"
+        data-slot="stop-job-standing"
+        data-state={now ?? row.outcome ?? row.said}
+      >
+        {said}
+      </span>
     ) : null;
   }
   // Waiting: a job that ended while the card waits is told as over, never as one it will stop.
@@ -259,6 +275,7 @@ function HandJobRow({ row, made }: { row: JobRow; made: boolean }) {
     >
       <HandRow
         citation
+        endedWord={false}
         taskId={row.taskId}
         title={title}
         {...(row.channelId ? { channelId: row.channelId } : {})}

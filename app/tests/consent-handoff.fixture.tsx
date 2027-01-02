@@ -96,6 +96,8 @@ const browseRoute = createRoute({
 
 const router = createRouter({
   history: createBrowserHistory(),
+  // /connecting and /desktop-return read the deployment in beforeLoad.
+  context: { queryClient },
   routeTree: rootRoute.addChildren([
     authedRoute.addChildren([
       appRoute.addChildren([

@@ -37,11 +37,11 @@ import { useRedesign } from "@/lib/deployment/queries";
 import { useNow } from "@/lib/elapsed";
 import {
   type BotTask,
+  jobEnded,
+  jobEndedLabel,
   successLimitLabel,
   successLine,
-  TASK_STOPPED_LABEL,
   taskQueryOptions,
-  taskStateLabel,
 } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
 
@@ -202,6 +202,11 @@ export type HandRowProps = {
    * while the work is active, waiting, failed or stopped.
    */
   retireOnSuccess?: boolean;
+  /**
+   * Whether an ended job's row says how it ended beside its title (`jobEndedLabel`). Off only where
+   * the row's own line under it already says it (the Stop card's rows).
+   */
+  endedWord?: boolean;
   /** What sits directly under the row and belongs to it. */
   children?: ReactNode;
 };
@@ -219,6 +224,7 @@ export function HandRow({
   helper,
   citation = false,
   retireOnSuccess = false,
+  endedWord = true,
   children,
 }: HandRowProps) {
   const task = useQuery({
@@ -240,13 +246,15 @@ export function HandRow({
   const title = data?.title ?? given;
   const to = data?.channelId ?? channelId;
   const live = !citation && !refusal && isLive(state);
+  // How its job ended, by the one rule (`jobEnded`): said beside the title, as the design marks a
+  // step that ended ("Stopped", "Couldn't finish" beside a step in a computer's history).
+  const ended = refusal || !taskId ? null : jobEnded(data);
+  const endedLabel = ended ? jobEndedLabel(data) : null;
   const caption = refusal
     ? refusal
     : state === "working" && !taskId
       ? "Starting…"
-      : state === "stopped_short" && data
-        ? (taskStateLabel(data) ?? TASK_STOPPED_LABEL)
-        : labelOf(state);
+      : (endedLabel ?? labelOf(state));
   // What the job was handed out to achieve, and the limit OpenBot holds it to.
   const goal = refusal ? null : successLine(data);
   // A safety limit is never only in a hover: the row says it too, as its quiet meta words.
@@ -280,6 +288,16 @@ export function HandRow({
           data-slot="hand-row-limit"
         >
           {limit}
+        </span>
+      ) : null}
+      {endedWord && endedLabel ? (
+        // Said once to a screen reader, in the row's description (`caption`).
+        <span
+          aria-hidden="true"
+          className="shrink-0 whitespace-nowrap font-[430] text-11.5 tabular-nums"
+          data-slot="hand-row-ended"
+        >
+          {endedLabel}
         </span>
       ) : null}
       {state === "working" && live ? <WorkingDots /> : null}
@@ -321,6 +339,7 @@ export function HandRow({
   return (
     <div
       className={cn("w-full", live ? "mt-[5px]" : "mt-1")}
+      data-job-ended={ended ?? undefined}
       data-live={live ? "" : undefined}
       data-slot="hand-row"
       data-state={state}

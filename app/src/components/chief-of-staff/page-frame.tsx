@@ -31,6 +31,7 @@ import {
   seesApps,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { useCheckInPause } from "@/lib/proactive";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { lookRunning, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { queryClient } from "@/query-client";
@@ -80,6 +81,11 @@ export function statusLine(
   clock: ScheduleClock = {},
   /** Whether OpenBot is read-only for want of a payment, when it doesn't look. */
   readOnly = false,
+  /**
+   * Whether its check-ins paused because nothing it raised got an answer for 14 days
+   * (`useCheckInPause`): Paused, as when the person paused it, and never a next look.
+   */
+  checksPaused = false,
 ): string {
   const run = chief.lastRun;
   const bots = `${chief.covered} ${chief.covered === 1 ? "Bot" : "Bots"}`;
@@ -91,7 +97,7 @@ export function statusLine(
         : run.outcome === "running"
           ? "Looking now"
           : `Last looked ${clockTime(run.startedAt, clock)}`,
-    chief.paused
+    chief.paused || checksPaused
       ? "Paused"
       : readOnly
         ? OFF_WHILE_READ_ONLY
@@ -251,6 +257,8 @@ export function useLookNow(chief: Configured | null | undefined) {
 /** When it last looked, when it looks next and what it covers, under the settings' sentence. */
 export function StatusLine({ chief }: { chief: Configured }) {
   const clock = usePersonClock();
+  const readOnly = useReadOnly();
+  const checksPaused = useCheckInPause(chief.checkInId) !== null;
   return (
     <span
       className="mt-1 block text-muted-foreground text-xs tabular-nums"
@@ -258,7 +266,7 @@ export function StatusLine({ chief }: { chief: Configured }) {
       data-last-look-at={chief.lastRun?.startedAt}
       data-slot="chief-of-staff-status"
     >
-      {statusLine(chief, clock, useReadOnly())}
+      {statusLine(chief, clock, readOnly, checksPaused)}
     </span>
   );
 }

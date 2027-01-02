@@ -314,7 +314,7 @@ export function setPluginGrantMutationOptions(queryClient: QueryClient) {
           drawing.onError(error, variables, kept?.[index] as never);
         });
       else for (const one of kept ?? []) if (one.drawn) pressTaken(one.drawn);
-      drawings[0]?.onSettled();
+      drawings[0]?.onSettled(undefined, error);
     },
   });
 }

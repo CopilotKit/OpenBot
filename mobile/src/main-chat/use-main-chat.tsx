@@ -29,13 +29,19 @@ import type {
   ComposerMenuRow,
   ComposerTags,
 } from "../components/composer";
+import { CHECKS_SAID, type ShownName } from "../coordinator";
 import { queries } from "../queries";
 import { opensAs } from "../shared-conversation/offered";
 import { useSubthreadMenu } from "../subthreads/use-subthread-menu";
 import { useLoad } from "../use-load";
 import { readThroughOf, refusalSaid, takeOver } from "./api";
 import type { ChatMenuRowId } from "./chat-menu";
-import { canHandBack, composerLocked, type Waiting } from "./driver";
+import {
+  canHandBack,
+  composerLocked,
+  handBackWork,
+  type Waiting,
+} from "./driver";
 import { DriverBar } from "./driver-bar";
 import { BackToBot, ChatMenu, MainChatTitle, SubthreadTitle } from "./heading";
 import { type ChatPaint, useChatPaint } from "./paint";
@@ -78,6 +84,11 @@ export type MainChatInput = {
   pickable: readonly ListedBot[] | undefined;
   /** The transcript as drawn, newest first. */
   messages: readonly ConversationMessage[];
+  /**
+   * How a screen names a Bot, by the one rule (../use-listed-bots.ts `shown`): the coordinator's Bot, in the new design,
+   * is the checks across Bots, never "Chief of Staff", on the driver bar, Back and Hand back.
+   */
+  shown: (botId: string, name: string) => ShownName;
   /** What waits on the person here: an approval on its card. */
   waiting: Waiting;
   /** Shows the waiting card, for the driver bar's Review button. */
@@ -186,6 +197,17 @@ export function useMainChat(input: MainChatInput): MainChat {
     queries.organizations(),
     on && Boolean(session),
   ).data?.currentId;
+  // The job done in this subthread, newest first, for the name Hand back gives the work (`handBackWork`).
+  const jobTitle = useLoad(
+    queries.tasks(),
+    place?.kind === "subthread" && Boolean(session),
+  )
+    .data?.filter((task) => task.conversationId === conversation?.id)
+    .reduce<{ title: string; updatedAt: string } | null>(
+      (last, task) =>
+        last === null || task.updatedAt > last.updatedAt ? task : last,
+      null,
+    )?.title;
 
   // Oldest first, as the rules read them: the people's and the Bots' messages, each with its work tag.
   const read = useMemo(
@@ -271,15 +293,19 @@ export function useMainChat(input: MainChatInput): MainChat {
   };
   if (!place || !conversation) return off;
 
-  const named = (id: string): ScopeBot => {
+  const named = (id: string): ScopeBot & { checks: boolean } => {
     const bot = bots?.find((one) => one.id === id);
-    // No record of the Bot: the neutral orb, never a colour worked out from its id.
-    return {
-      id,
-      name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || null,
-      finish: bot?.finish,
-    };
+    const said = input.shown(id, bot?.name ?? "Bot");
+    // No record of the Bot, or the checks across Bots: the neutral orb, never a colour worked out from its id.
+    return said.checks
+      ? { id, name: said.name, seed: null, finish: null, checks: true }
+      : {
+          id,
+          name: said.name,
+          seed: bot?.avatarSeed || null,
+          finish: bot?.finish,
+          checks: false,
+        };
   };
   const lead = named(place.lead);
   const chat = drivenChat(conversation);
@@ -314,7 +340,11 @@ export function useMainChat(input: MainChatInput): MainChat {
 
   const openBotSettings = () =>
     router.push({ pathname: "/bot", params: { botId: lead.id } });
-  const backToBot = () => backToBotOf(conversation, lead.id);
+  // The checks across Bots have no chat to go back to: what they found is in the Inbox (the phone's /approvals).
+  const backToBot = () =>
+    lead.checks
+      ? router.push({ pathname: "/approvals" })
+      : backToBotOf(conversation, lead.id);
   // Every row's press, the same as on a row's options sheet (./run-chat-row.ts).
   const menuPressed = (row: ChatMenuRowId) =>
     runChatRow(row, {
@@ -373,16 +403,23 @@ export function useMainChat(input: MainChatInput): MainChat {
           menu: [
             {
               id: "hand-back",
-              title: `Hand back to ${lead.name}`,
+              title: lead.checks
+                ? CHECKS_SAID.handBack
+                : `Hand back to ${lead.name}`,
               image: "arrow.uturn.backward",
+              // The + says so: "Attach a file or hand back to {Bot}", as the web app's does.
+              named: true,
               onPress: () =>
                 router.push({
                   pathname: "/hand-back",
                   params: {
                     channelId: conversation.id,
                     bot: lead.name,
-                    // The Bot and the work first (shared/hand-back-words.ts).
-                    work: conversation.name,
+                    // The Bot and the work first: the job's own name, else the subthread's, never the Bot's
+                    // (`handBackWork`, shared/hand-back-words.ts).
+                    work:
+                      handBackWork(lead.name, jobTitle, conversation.name) ??
+                      "",
                     waiting:
                       input.waiting.kind === "none" ? "" : input.waiting.kind,
                     // The work waits at the Bot's computer: Hand back leaves it, and says so.
@@ -401,7 +438,14 @@ export function useMainChat(input: MainChatInput): MainChat {
         <SubthreadTitle title={title} />
       ),
     ...(inSubthread
-      ? { back: <BackToBot botName={lead.name} onPress={backToBot} /> }
+      ? {
+          back: (
+            <BackToBot
+              botName={lead.checks ? "Inbox" : lead.name}
+              onPress={backToBot}
+            />
+          ),
+        }
       : {}),
     // A subthread whose main chat the phone can't name has no Back to its Bot, so its menu is left out with it.
     ...(kind === "main" || inSubthread

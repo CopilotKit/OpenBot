@@ -23,11 +23,8 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * A SIGN-IN THAT NEEDS RENEWING NEVER SENDS THE PAGE AWAY.
  *
- * Seen on staging, 1 Jan 2027, in a real account: Invite sent the whole tab to the hosted sign-in
- * (the admin's hourly proof from OpenBot by CopilotKit had run out), which asked for a sign-in there,
- * and the person was left on a sign-in page with no invitation made. It read as being signed out.
- *
- * Now the page stays and asks in place, as Clerk's reverification does (a modal over the page, then
+ * When an admin's proof from OpenBot by CopilotKit has run out, Invite is refused for renewal. The
+ * page stays and asks in place, as Clerk's reverification does (a modal over the page, then
  * the request retried) and GitHub's sudo mode (the action goes on once confirmed): Continue opens the
  * hosted sign-in in a window of its own, and once that window is back signed in, the invitation is
  * sent again where it was made, with its own Idempotency-Key, and Invite gets the answer.
@@ -161,11 +158,8 @@ test("an invitation refused for renewal never sends the page away: it asks in pl
     },
   );
 
-  // Asked in place (the toast is still sliding in, so the tree has it hidden for now).
-  const button = await view.findByRole("button", {
-    name: "Continue",
-    hidden: true,
-  });
+  // Asked in place, where a person and a screen reader reach it.
+  const button = await view.findByRole("button", { name: "Continue" });
   // The page never left: leaving is what stranded the person on a sign-in page.
   expect(sentTo).toEqual([]);
   expect(window.location.href).toBe(PAGE);

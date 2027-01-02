@@ -44,7 +44,7 @@ function imports(file: string): Map<string, string[]> {
 
 const banners = [...imports(STRIP).entries()];
 
-test("the strip lists every banner the new frame draws: twelve", () => {
+test("the strip lists the twelve global banners the new frame draws", () => {
   const names = banners.flatMap(([, names]) => names);
   expect(names.length).toBe(12);
   const text = readFileSync(STRIP, "utf8");
@@ -56,7 +56,7 @@ test("the new frame draws its banners through the strip alone", () => {
     join(SRC, "components", "redesign-shell", "frame.tsx"),
     "utf8",
   );
-  expect(frame).toContain("<TopBanners />");
+  expect(frame).toContain("<TopBanners>");
   for (const [, names] of banners)
     for (const name of names) expect(frame).not.toContain(`<${name}`);
 });

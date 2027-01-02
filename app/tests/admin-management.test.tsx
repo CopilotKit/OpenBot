@@ -284,7 +284,12 @@ test("waiting for approval shows the code, the install's name, its page and when
   expect(await view.findByText("Not connected")).toBeTruthy();
 });
 
-test("waiting for the agent shows the Helm command to copy, and nothing secret", async () => {
+// A published release and an unpublished build are different installations.
+// Give each one its own session so neither can reuse the other's fresh answer.
+const HELM_NOTE =
+  "This OpenBot isn't a published release, so the command installs the newest published agent.";
+
+test("waiting for the agent on a release shows the Helm command without a build note or any secret", async () => {
   answer = {
     status: 200,
     body: {
@@ -295,6 +300,7 @@ test("waiting for the agent shows the Helm command to copy, and nothing secret",
   };
   const view = await draw(ManagementPage);
   await view.findByText("Step 2 of 2: install the management agent");
+  expect(view.queryByText(HELM_NOTE)).toBeNull();
   // One flag per line with backslash line endings, which still pastes as one command.
   const shown = document.querySelector("[data-management-helm]")?.textContent;
   expect(shown).toBe(
@@ -314,33 +320,23 @@ test("waiting for the agent shows the Helm command to copy, and nothing secret",
 });
 
 test("on a build that isn't a release, the server's note sits beside the command, and only then", async () => {
-  const NOTE =
-    "This OpenBot isn't a published release, so the command installs the newest published agent.";
   answer = {
     status: 200,
     body: {
       state: "waiting-for-agent",
       installId: "6f1d2c3b-8a4e-4b5f-9c7d-0e1f2a3b4c5d",
       helmCommand: HELM,
-      helmCommandNote: NOTE,
+      helmCommandNote: HELM_NOTE,
     },
   };
   const view = await draw(ManagementPage);
-  expect(await view.findByText(NOTE)).toBeTruthy();
-  // Beside the command, in the same card: not an error at the top of the page.
+  const note = await view.findByText(HELM_NOTE);
+  expect(
+    note
+      .closest("[data-slot=page-card]")
+      ?.querySelector("[data-management-helm]"),
+  ).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
-  view.unmount();
-  answer = {
-    status: 200,
-    body: {
-      state: "waiting-for-agent",
-      installId: "6f1d2c3b-8a4e-4b5f-9c7d-0e1f2a3b4c5d",
-      helmCommand: HELM,
-    },
-  };
-  const release = await draw(ManagementPage);
-  await release.findByText("Step 2 of 2: install the management agent");
-  expect(release.queryByText(NOTE)).toBeNull();
 });
 
 test("connected shows the last heartbeat, the agent's version and how to disconnect", async () => {

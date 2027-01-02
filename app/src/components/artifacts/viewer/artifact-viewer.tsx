@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import { commentThreadsQueryOptions } from "@/lib/artifacts/comments/queries";
 import { accessEndedSentence, useArtifactEvents } from "@/lib/artifacts/events";
 import { VIEWER_REFRESH_MS } from "@/lib/artifacts/live";
@@ -73,7 +74,7 @@ import { sourceFiles } from "@/lib/artifacts/source";
 import { kindName, sourceTabName, visibilityName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { conversationAt } from "@/lib/channels/conversation-at";
-import { subthreadTitle } from "@/lib/channels/label";
+import { conversationBotNames, sidebarTitle } from "@/lib/channels/label";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -248,6 +249,8 @@ function Opened({
     ...channelQueryOptions(artifact.source?.conversationId ?? ""),
     enabled: handoff && inApp && artifact.source !== null,
   });
+  // Follow a Bot rename in the sidebar's cached list without requesting a list for the viewer.
+  const bots = useQuery({ ...agentListQueryOptions(), enabled: false });
 
   // The version list follows the record: a newer version named means the list is read again.
   const listed = versions.data?.[0]?.number;
@@ -615,9 +618,9 @@ function Opened({
 
   if (handoff) {
     const openCount = openThreads.data?.length ?? 0;
-    // The conversation as the new design names it (its title), never its Bots' names.
-    const conversationName = conversation.data
-      ? subthreadTitle(conversation.data)
+    const source = conversation.data;
+    const conversationName = source
+      ? sidebarTitle(source, conversationBotNames(source, bots.data))
       : null;
     return (
       <div className="artifact-panel" data-slot="artifact-viewer">
@@ -1176,22 +1179,5 @@ function ViewerTitle({
         {about}
       </p>
     </div>
-  );
-}
-
-/** The panel's own title for an artifact: its kind and its title, beside the panel's close button. */
-export function ArtifactPanelTitle({ artifactId }: { artifactId: string }) {
-  const artifact = useQuery(artifactQueryOptions(artifactId));
-  if (!artifact.data) return <span className="px-2 text-sm">Artifact</span>;
-  return (
-    <span className="flex min-w-0 items-center gap-2 px-2">
-      <KindIcon
-        className="size-4 shrink-0 text-muted-foreground"
-        kind={artifact.data.kind}
-      />
-      <span className="truncate font-medium text-sm">
-        {artifact.data.title}
-      </span>
-    </span>
   );
 }

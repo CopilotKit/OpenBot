@@ -116,7 +116,6 @@
 body {
   margin: 0;
   position: relative;
-  min-width: 20rem;
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);

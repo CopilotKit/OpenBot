@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { useCSSVariable } from "uniwind";
+import { boxHintOf } from "../dock/held-hint";
 import { sendWaitsOn } from "../held-files";
 import {
   IconArrowUp,
@@ -25,6 +26,7 @@ import {
   IconPlus,
   IconX,
 } from "../icons";
+import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import type { SkipApprovals } from "../skip-approvals";
 import { useRedesignColors } from "../use-redesign-colors";
 import { cn } from "./cn";
@@ -99,6 +101,8 @@ export type ComposerMenuRow = {
   /** An SF Symbol on iOS. */
   image?: MenuAction["image"];
   onPress: () => void;
+  /** The + says it offers this row (Hand back): "Attach a file or hand back to {Bot}", as the web app's does. */
+  named?: boolean;
 };
 
 /**
@@ -151,6 +155,7 @@ export function Composer({
   autoFocus,
   look,
   scope,
+  hint,
   inPlace,
   tags,
   menu,
@@ -159,6 +164,11 @@ export function Composer({
   look?: ComposerLook;
   /** The line at the top that says what Send will do, while Bots are tagged. */
   scope?: ReactNode;
+  /**
+   * Why nothing happened, in a line at the top drawn as the scope line is: a held "yes" (../dock/held-hint.ts). The
+   * box says it as its accessibility hint. New design only.
+   */
+  hint?: string | null;
   /** Drawn in place of the text and its buttons: the driver bar in a subthread a Bot drives. */
   inPlace?: ReactNode;
   tags?: ComposerTags;
@@ -217,6 +227,7 @@ export function Composer({
         autoFocus={autoFocus}
         canSend={canSend}
         scope={scope}
+        hint={hint ?? null}
         inPlace={inPlace}
         tags={tags}
         menu={menu}
@@ -383,6 +394,7 @@ function NewComposer({
   autoFocus,
   canSend,
   scope,
+  hint,
   inPlace,
   tags,
   menu,
@@ -408,6 +420,7 @@ function NewComposer({
   autoFocus?: boolean;
   canSend: boolean;
   scope?: ReactNode;
+  hint: string | null;
   inPlace?: ReactNode;
   tags?: ComposerTags;
   menu?: readonly ComposerMenuRow[];
@@ -429,6 +442,7 @@ function NewComposer({
       }),
     ),
   ];
+  const named = menu?.find((row) => row.named);
   const reply = look.reply;
   const ready = canSend && (reply ? reply.sendable : true);
   // The box takes the focus each time the dock opens a reply in it.
@@ -454,6 +468,15 @@ function NewComposer({
       )}
     >
       {scope}
+      {hint && !inPlace ? (
+        // The scope line's place and type (../main-chat/scope-line.tsx), wrapping rather than cut short. Read as the
+        // box's hint, so it is no live region, and on its own it is plain text.
+        <View className="px-2.5 pt-0.5 pb-1.5" testID="composer-hint">
+          <Text className="min-h-6 py-px text-[12px] leading-[21px] text-muted">
+            {hint}
+          </Text>
+        </View>
+      ) : null}
       {inPlace ?? (
         <>
           <DraftChips
@@ -465,6 +488,7 @@ function NewComposer({
           <TextInput
             ref={input}
             accessibilityLabel={reply?.label ?? label}
+            {...boxHintOf(reply ? null : hint)}
             multiline
             maxLength={16000}
             autoFocus={autoFocus}
@@ -486,7 +510,18 @@ function NewComposer({
                     else menu?.find((row) => `row:${row.id}` === id)?.onPress();
                   }}
                 >
-                  <BarButton label="Add" disabled={disabled}>
+                  <BarButton
+                    label="Add"
+                    {...(named
+                      ? {
+                          hint: plusOffersHandBack(
+                            named.title,
+                            Boolean(onAttach),
+                          ),
+                        }
+                      : {})}
+                    disabled={disabled}
+                  >
                     <Icon icon={IconPlus} size={21} />
                   </BarButton>
                 </MenuView>

@@ -23,7 +23,7 @@ import {
   getRequest,
 } from "../api/generated/requests/requests";
 import type { AnswerBotRequestBody, BotRequest } from "../api/generated/model";
-import { KINDS, queries } from "../queries";
+import { KINDS, queries, withRequestNow } from "../queries";
 
 /** One of: a decision on an approval, the person's words on a question, a choice on a paused run. */
 export type RequestAnswer = Omit<AnswerBotRequestBody, "version">;
@@ -73,16 +73,9 @@ export const lostOnTheWay = (error: unknown) => !(error instanceof ApiError);
 
 /** The request, as the server now has it, in every list of open requests that holds it. */
 export function settle(client: QueryClient, request: BotRequest) {
-  client.setQueriesData<BotRequest[]>(
+  client.setQueriesData<unknown>(
     { queryKey: [...KINDS.requests, "open"] },
-    (list) =>
-      list?.flatMap((one) =>
-        one.id !== request.id
-          ? [one]
-          : request.state === "open"
-            ? [request]
-            : [],
-      ),
+    (held: unknown) => withRequestNow(held, request.id, request),
   );
   client.setQueryData(queries.request(request.id).queryKey, request);
 }
@@ -102,9 +95,9 @@ async function current(client: QueryClient, id: string) {
     return request;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
-      client.setQueriesData<BotRequest[]>(
+      client.setQueriesData<unknown>(
         { queryKey: [...KINDS.requests, "open"] },
-        (list) => list?.filter((one) => one.id !== id),
+        (held: unknown) => withRequestNow(held, id, undefined),
       );
       return undefined;
     }

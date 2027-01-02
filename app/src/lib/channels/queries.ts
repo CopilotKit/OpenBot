@@ -30,6 +30,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -272,6 +273,13 @@ export const channelKeys = {
     match
       ? (["channels", "search", { query, limit, match }] as const)
       : (["channels", "search", { query, limit }] as const),
+  /**
+   * The conversations where something of one Bot's waits on the person, as the server narrows them
+   * (`waitingOnQueryOptions`). Among the searches: rows the server matched, patched in place by every
+   * event, never read in or read again for a line said.
+   */
+  waitingOn: (botId: string) =>
+    ["channels", "search", "waiting-on", botId] as const,
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -737,6 +745,50 @@ export function subthreadListInfiniteQueryOptions(
   });
 }
 
+/** The most conversations one page of listConversations holds. */
+const WAITING_ON_PAGE = 200;
+
+/**
+ * Every conversation of one Bot's where something waits on the person (listConversations
+ * `subthreads` and `needsInput`, one page of the most it holds): the request dock's way to know who
+ * drives each conversation a request was raised in, in one read. Sent only where getDeployment says
+ * `listFilters`. A request saved for Later, or past this page, leaves its conversation off it: the
+ * dock reads that one by its id.
+ *
+ * FOUND ON STAGING (build 345, 1 Jan 2027): a Bot's main chat, opened cold with requests from eight
+ * older subthreads, read each of them by its id, eight reads on top of the screen's own.
+ *
+ * Under the searches' key (`channelKeys.waitingOn`), so every event patches its rows in place (a take
+ * over's new driver, a name, a deletion, `applyToSearches`) and every write of the person's does
+ * (`patchRows`), and a line said never reads it again. Sent after what the screen shows (the read
+ * lanes' `later`): nobody looks at the order until the dock is drawn.
+ */
+export function waitingOnQueryOptions(botId: string) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.waitingOn(botId),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    meta: { readLane: "later" },
+    initialPageParam: "",
+    queryFn: async ({ signal }): Promise<ChannelPage> =>
+      channelPageOf(
+        await listConversations(
+          organizationId(),
+          {
+            subthreads: true,
+            botId,
+            needsInput: true,
+            limit: WAITING_ON_PAGE,
+          },
+          { fallback: "Couldn't load your requests' conversations.", signal },
+        ),
+      ),
+    // One page: a conversation past it is read by its id.
+    getNextPageParam: () => undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
 /** How many results one page of a search asks for: the server's own default. */
 export const CHANNEL_SEARCH_PAGE = 20;
 
@@ -833,6 +885,15 @@ export function channelQueryOptions(channelId: string) {
         ).conversation,
       ),
   });
+}
+
+/**
+ * A conversation read only to rank what it raised, not to show it: the request dock's read of each
+ * conversation a request came from that no list holds. After what the screen shows, as a Bot's main
+ * chat opens with requests from a dozen of them (lib/request-lanes.ts).
+ */
+export function rankingConversationQueryOptions(channelId: string) {
+  return queryOptions(afterFirstContent(channelQueryOptions(channelId)));
 }
 
 /**

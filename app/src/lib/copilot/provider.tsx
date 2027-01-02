@@ -3,20 +3,18 @@ import {
   deviceTimeZone,
   PERSON_TIME_ZONE_PROP,
 } from "@openbot/shared/person-time-zone";
-import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { preloadSettingsCards } from "@/components/settings-tools/lazy-cards";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { withClientName } from "@/lib/client";
-import {
-  deploymentCapabilitiesQueryOptions,
-  useRedesign,
-} from "@/lib/deployment/queries";
+import { useDeploymentCapabilities } from "@/lib/deployment/capabilities-read";
+import { useRedesign } from "@/lib/deployment/queries";
 import { apiUrl } from "@/lib/embed/config";
 import {
   organizationHeaders,
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
+import { heldRunReport } from "@/lib/requests/held-for";
 import { generativeUiProviderOptions } from "./a2ui";
 import { ActiveBotProvider } from "./active-bot";
 import { ArtifactCommentTools } from "./artifact-comment-tools";
@@ -63,7 +61,9 @@ import { SurfaceLifecycle } from "./surface-lifecycle";
  * from, is a projection of the runtime rather than the runtime itself).
  */
 export function CopilotProvider({ children }: { children: ReactNode }) {
-  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  // Read again by itself after a failure, so a failed read at load never costs the visit OpenBot's
+  // generated interfaces or their design guidance (capabilities-read.ts).
+  const { data: capabilities } = useDeploymentCapabilities();
   /*
    * Bot Admin's cards and the license's are declared only where the server offers them
    * (`drawn-cards.ts`): everywhere else a run carries what it always carried. Each changes once at
@@ -97,17 +97,20 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   return (
     <CopilotKitProvider
       enableInspector={false}
+      onError={reportCopilotError}
       runtimeUrl={apiUrl("/api/copilotkit")}
       credentials="include"
       headers={headers}
       properties={properties}
+      // OpenBot's catalog, on every run unless the server has said no: while the answer isn't in
+      // too, so a read of it that failed never leaves a turn unable to draw (a2ui.ts).
       {...generativeUiProviderOptions(capabilities?.generativeUi)}
       // A generated interface is drawn by OpenBot's own frame, which loads no picture from another
       // host (sandboxed-frame.tsx). Ahead of the SDK's renderer, so it is the one used.
       renderActivityMessages={SANDBOXED_FRAME_RENDERERS}
       /*
-       * Passed only when this deployment actually has the capability, and this is the load-bearing
-       * part rather than a tidiness. The SDK reads generative UI as on when EITHER the runtime says
+       * Unlike the catalog above, passed only when this deployment is known to have the capability,
+       * and this is the load-bearing part rather than a tidiness. The SDK reads generative UI as on when EITHER the runtime says
        * so OR this prop is present at all, so passing it unconditionally would switch the browser
        * half on in a deployment that had switched the server half off. The Bot would then be offered
        * the tool, generate a whole interface, and nothing would draw it, because the events that
@@ -186,6 +189,25 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <FirstRunSourceProvider>{children}</FirstRunSourceProvider>
       </ActiveBotProvider>
     </CopilotKitProvider>
+  );
+}
+
+/**
+ * What CopilotKit reports as an error, logged as its own handler logs it (the same line), except a run
+ * the server held for a request waiting on the person (REQUEST_WAITING, lib/requests/held-for.ts): an
+ * expected outcome, answered on the page with the request brought forward and the words kept in the
+ * box, never an error in the console.
+ */
+export function reportCopilotError(event: {
+  error: Error;
+  code: string;
+  context: Record<string, unknown>;
+}): void {
+  if (heldRunReport(event)) return;
+  console.error(
+    `[CopilotKit] Error (${event.code}):`,
+    event.error,
+    event.context ?? {},
   );
 }
 

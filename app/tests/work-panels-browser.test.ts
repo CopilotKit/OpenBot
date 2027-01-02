@@ -285,8 +285,8 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
    * A ROUTINE THAT WAITS ON THE PERSON IS NEVER SILENT. Its run waits on their approval, so its times
    * are skipped until they answer, and its newest run is a skipped one. Before 1 Jan 2027 its row read
    * its schedule, and nothing about the question that was waiting. Now the row says it waits and how
-   * many times were skipped, with Review run beside it, and its view has Review run in place of Run
-   * now, which opens the conversation the question is in.
+   * many times were skipped, ending in its one chevron as every row does, and its view has Review run
+   * in place of Run now, which opens the conversation the question is in.
    */
   for (const engine of engines)
     test(`a routine whose run waits on the person says so on Routines, and Review run opens its question, on a laptop and a phone, in ${engine}`, async () => {
@@ -322,21 +322,11 @@ describe.skipIf(!asked)("a Bot's work panels", () => {
           await expectSettled(() =>
             row.locator("#plan-routine-rt_expenses em").textContent(),
           ).toContain("2 runs skipped");
-          const review = row.getByRole("link", {
-            name: "Review run: Send the expense report",
-          });
-          await expectSettled(() => review.getAttribute("href")).toBe(
-            "/channel/conv_expenses_asking",
+          // Its row ends in its one chevron, as every row does: Review run is on its view.
+          await expectSettled(() => row.getByRole("link").count()).toBe(0);
+          await expectSettled(() => row.locator(".plan-row-end").count()).toBe(
+            1,
           );
-          // A routine nothing waits on has no Review run.
-          await expectSettled(() =>
-            all
-              .locator(".plan-record", {
-                has: page.locator("#plan-routine-rt_pipeline"),
-              })
-              .getByRole("link")
-              .count(),
-          ).toBe(0);
           await style(page);
           await save(page, `${engine}-${name}-light-routine-waiting`);
 

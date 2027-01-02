@@ -1,4 +1,7 @@
+import { CancelledError } from "@tanstack/react-query";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { anySignal } from "@/lib/older-browsers";
+import { organizationSignal } from "@/lib/organizations/current";
 import { organizationScopedHash, queryClient } from "@/query-client";
 
 /**
@@ -21,6 +24,36 @@ import { organizationScopedHash, queryClient } from "@/query-client";
  * again) forgets it, and so does an answer that says nobody is signed in.
  */
 let lastAnswered: string | undefined;
+let person = new AbortController();
+let visit: AbortSignal | undefined;
+
+/**
+ * Capture before starting work on a person's behalf. A late result belongs to neither another
+ * account on this tab nor a later visit to the same one. A fresh read of the same person, on the
+ * other hand, leaves their work alone. Share one signal per visit across all the screens using it.
+ */
+export function personalSignal(): AbortSignal {
+  if (!visit || visit.aborted) {
+    // The gate may have answered before this module loaded.
+    lastAnswered = signedInPersonId();
+    visit = anySignal([person.signal, organizationSignal()]);
+  }
+  return visit;
+}
+
+function answeredAs(id: string | undefined): void {
+  if (lastAnswered === id) return;
+  lastAnswered = id;
+  const left = person;
+  person = new AbortController();
+  left.abort(new CancelledError({ silent: true }));
+}
+
+/*
+ * WHOSE THE PAGE'S MEMORY IS, and what another person answered as signed in here forgets, is
+ * lib/auth/person-change.ts's: the page's person (lib/page-person.ts), and one step for a sign-out
+ * and a switch alike (`forgetThePerson`).
+ */
 
 function isWhoIsSignedIn(queryKey: readonly unknown[]): boolean {
   const [root, which] = authKeys.currentUser();
@@ -34,7 +67,7 @@ queryClient.getQueryCache().subscribe((event) => {
       | AuthenticatedUser
       | null
       | undefined;
-    lastAnswered = answered?.id || undefined;
+    answeredAs(answered?.id || undefined);
     return;
   }
   // Dropped where the person works now: not a move, so nobody is known until the next answer.
@@ -42,7 +75,7 @@ queryClient.getQueryCache().subscribe((event) => {
     event.type === "removed" &&
     event.query.queryHash === organizationScopedHash(authKeys.currentUser())
   )
-    lastAnswered = undefined;
+    answeredAs(undefined);
 });
 
 /**

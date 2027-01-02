@@ -75,8 +75,15 @@ function answered(operation: Operation): string[] {
     );
 }
 
-test("the area has its 47 operations", () => {
-  expect(operations).toHaveLength(47);
+test("the area has its 50 operations", () => {
+  expect(operations).toHaveLength(50);
+  expect(operations.map((operation) => operation.operationId)).toEqual(
+    expect.arrayContaining([
+      "markCheckInItemOpened",
+      "listBotCheckInItems",
+      "runGoalTriggerSample",
+    ]),
+  );
 });
 
 test("only the operations that make, replace or read a trigger's secret answer one", () => {

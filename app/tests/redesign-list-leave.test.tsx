@@ -46,9 +46,15 @@ import { settleReactWork } from "./settle-react-work";
  * list's own components on a stand-in server that answers as the spec says: a conversation somebody
  * else owns says so (`owner` false), so its row offers Archive and Leave, never Rename or Delete;
  * leaving takes the person out with their own id (removeConversationMember), and the server stops
- * listing it. A shared conversation the person owns, started by them or handed to them, offers Delete
- * for everyone, naming who else loses it, and Leave. Start a group starts a shared conversation with this Bot, the people and the
- * other Bots ticked, and opens it.
+ * listing it. A shared conversation the person owns, started by them or handed to them, offers Leave
+ * and the one Delete every conversation has, which takes only them out: the others keep it (David:
+ * "shared is only for you"). Start a group starts a shared conversation with this Bot, the people
+ * and the other Bots ticked, and opens it.
+ *
+ * The stand-in server keeps who is in each conversation and lists a conversation only to the people
+ * in it, as the real one does. A delete takes only the caller out while anybody else is in it, and
+ * deletes it once nobody else is; it reads nothing else from the request, as the real one reads
+ * nothing that deletes a conversation for everyone.
  */
 const HERE = ORGANIZATION_PATH.split("/").at(-1) as string;
 const OPS = "bot_ops";
@@ -97,10 +103,17 @@ let conversations: Wire[] = [];
 const writes: [string, string, unknown][] = [];
 /** Each write's Idempotency-Key, in the order written. */
 const keys: (string | null)[] = [];
+/** Each delete's query string, as sent: empty when it asks for nothing beyond the delete. */
+const deletesAsked: string[] = [];
 const DANA = { userId: "dana", email: "dana@example.test", name: "Dana" };
 const MAYA = { userId: "maya", email: "maya@example.test", name: "Maya" };
 const THEO = { userId: "theo", email: "theo@example.test", name: "Theo" };
 let started: Wire | undefined;
+/** Who is signed in. The rows are written as Dana reads them; anybody else owns none of them. */
+let me = DANA.userId;
+/** Who is in each conversation; one not named here has only Dana in it. */
+let members: Record<string, string[]> = {};
+const peopleIn = (id: string) => members[id] ?? [DANA.userId];
 
 const bots = [
   { id: OPS, name: "Operations", avatarSeed: "operations", mine: true },
@@ -112,7 +125,10 @@ const attention = {
 
 function listed(url: URL): Response {
   const query = url.searchParams;
-  let rows = conversations;
+  // Only the conversations the caller is in, as the caller reads them.
+  let rows = conversations
+    .filter((one) => peopleIn(one.id).includes(me))
+    .map((one) => (me === DANA.userId ? one : { ...one, owner: false }));
   const botId = query.get("botId");
   if (botId) rows = rows.filter((one) => one.botIds.includes(botId));
   // The ranked subthread list leaves shared conversations out.
@@ -124,19 +140,28 @@ function listed(url: URL): Response {
   return Response.json({ conversations: rows, nextCursor: null });
 }
 
+/** The caller out of a conversation: the others stay in it. */
+function takeOut(id: string) {
+  members = { ...members, [id]: peopleIn(id).filter((one) => one !== me) };
+}
+
 /** The server's side of the writes, as the spec answers them. */
-function write(method: string, path: string, body: unknown): Response {
+function write(method: string, url: URL, body: unknown): Response {
+  const path = url.pathname;
   writes.push([method, path, body]);
   const out = path.match(/\/conversations\/([^/]+)\/members\/([^/]+)$/);
   if (method === "DELETE" && out) {
     const [, id, member] = out.map(decodeURIComponent);
-    if (member !== DANA.userId) return problem(403, "Not yours.", "FORBIDDEN");
-    conversations = conversations.filter((one) => one.id !== id);
+    if (member !== me) return problem(403, "Not yours.", "FORBIDDEN");
+    takeOut(id as string);
     return noContent();
   }
   const gone = conversations.find((one) => path === conversationPath(one.id));
   if (method === "DELETE" && gone) {
-    conversations = conversations.filter((one) => one !== gone);
+    deletesAsked.push(url.search);
+    // deleteConversation: only the caller out while anybody else is in it; deleted once nobody is.
+    if (peopleIn(gone.id).some((one) => one !== me)) takeOut(gone.id);
+    else conversations = conversations.filter((one) => one !== gone);
     return noContent();
   }
   if (method === "POST" && path === CONVERSATIONS_PATH) {
@@ -146,6 +171,7 @@ function write(method: string, path: string, body: unknown): Response {
       ...(asked.shared ? { shared: true as const } : {}),
     });
     conversations = [...conversations, started];
+    members = { ...members, [started.id]: [me] };
     return Response.json({ conversation: started }, { status: 201 });
   }
   return problem(404, "Not served here.", "NOT_FOUND");
@@ -206,7 +232,7 @@ beforeAll(() => {
         keys.push(new Headers(init?.headers).get("Idempotency-Key"));
         return write(
           method,
-          url.pathname,
+          url,
           init?.body ? JSON.parse(String(init.body)) : undefined,
         );
       }
@@ -222,7 +248,11 @@ beforeAll(() => {
         });
       if (url.pathname === ME_PATH)
         return meResponse({
-          user: { id: DANA.userId, role: "user", email: DANA.email },
+          user: {
+            id: me,
+            role: "user",
+            email: me === MAYA.userId ? MAYA.email : DANA.email,
+          },
         });
       if (url.pathname === MEMBERS_PATH)
         return membersResponse(String(input), [
@@ -266,7 +296,8 @@ beforeAll(() => {
       const one = conversations.find(
         (each) => url.pathname === conversationPath(each.id),
       );
-      if (one) return Response.json({ conversation: { ...one, members: [] } });
+      if (one && peopleIn(one.id).includes(me))
+        return Response.json({ conversation: { ...one, members: [] } });
       return problem(404, "Not served here.", "NOT_FOUND");
     },
     { preconnect: originalFetch.preconnect },
@@ -278,7 +309,9 @@ afterEach(async () => {
   queryClient.clear();
   writes.length = 0;
   keys.length = 0;
+  deletesAsked.length = 0;
   started = undefined;
+  me = DANA.userId;
   await settleReactWork();
 });
 
@@ -343,6 +376,11 @@ function setUp() {
     row(OURS, 2, { shared: true, canRename: true, owner: true }),
     row(THEIRS, 3, { shared: true, canRename: false, owner: false }),
   ];
+  members = {
+    [OURS]: [DANA.userId, MAYA.userId, THEO.userId],
+    [THEIRS]: [MAYA.userId, DANA.userId],
+    [HANDED]: [DANA.userId, MAYA.userId],
+  };
 }
 
 test("a conversation somebody else started offers Archive and Leave, never Rename or Delete; one the person started keeps Delete", async () => {
@@ -413,11 +451,11 @@ test("Leave asks first, takes the person out with their own id, and the row leav
   expect(rowButton(container, MINE)).toBeTruthy();
 });
 
-test("owner, not starter: made the owner of a shared conversation somebody else started, the row offers Delete for everyone and Leave, never a plain Delete, and Leave is the People panel's own question", async () => {
+test("owner, not starter: made the owner of a shared conversation somebody else started, the row offers Delete and Leave, and Leave is the People panel's own question", async () => {
   /*
    * Found on staging (2026-12-31): Ines, made the owner of a conversation Morgan started, had Rename
-   * and Delete for everyone and no Leave, as the menu read `canRename` for who owns it. `owner` is the
-   * one field; the People panel marks the same person creator (the group read below).
+   * and Delete and no Leave, as the menu read `canRename` for who owns it. `owner` is the one field;
+   * the People panel marks the same person creator (the group read below).
    */
   setUp();
   conversations = [
@@ -432,9 +470,8 @@ test("owner, not starter: made the owner of a shared conversation somebody else 
   expect(handed).toContain("archive");
   expect(handed).toContain("leave");
   expect(handed).toContain("remove");
-  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
-    "Delete for everyone",
-  );
+  expect(ui().getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+  expect(ui().queryByRole("menuitem", { name: /everyone/i })).toBeNull();
   press("leave");
   const ask = await ui().findByRole("dialog", {
     name: "Leave this conversation?",
@@ -478,35 +515,58 @@ test("a member, not the owner: Archive and Leave, never Rename or Delete", async
   expect(theirs).not.toContain("remove");
 });
 
-test("a shared conversation the person owns offers Delete for everyone, naming who else loses it, then deletes it", async () => {
+test("a shared conversation's owner deletes it with the one Delete: it leaves only their list, and the others keep it", async () => {
+  /*
+   * FOUND ON STAGING (1.5, candidate 337): the owner's menu offered "Delete for everyone", its
+   * question said the others lose it too, and afterwards the other person's conversation was gone
+   * (404). David's rule is "shared is only for you": in a shared conversation Delete takes only the
+   * person who pressed it out, the owner included, and everybody else keeps it.
+   */
   setUp();
-  const { container } = view(`/bot?agent=${OPS}`);
-  await waitFor(() => expect(rowButton(container, OURS)).toBeTruthy(), {
+  const first = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(first.container, OURS)).toBeTruthy(), {
     timeout: 3000,
   });
-  const ours = await menuOf(container, OURS);
-  expect(ours).toContain("remove");
+  const ours = await menuOf(first.container, OURS);
   // The owner leaves too, once they hand it over: Leave asks and says so (Slack, Google Chat).
   expect(ours).toContain("leave");
-  expect(document.querySelector('[data-action="remove"]')?.textContent).toBe(
-    "Delete for everyone",
-  );
+  // One Delete, the same as every conversation's, and nothing that deletes it for everyone.
+  expect(ui().getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+  expect(ui().queryByRole("menuitem", { name: /everyone/i })).toBeNull();
   press("remove");
 
-  const ask = await ui().findByRole("dialog", {
-    name: "Delete for everyone?",
-  });
-  await waitFor(() =>
-    expect(ask.textContent).toContain("Maya and Theo lose it too"),
-  );
-  expect(ask.textContent).not.toContain("Dana");
-  act(() => ui().getByRole("button", { name: "Delete for everyone" }).click());
+  const ask = await ui().findByRole("dialog", { name: "Delete subthread?" });
+  expect(within(ask).queryByRole("button", { name: /everyone/i })).toBeNull();
+  act(() => within(ask).getByRole("button", { name: "Delete" }).click());
   await waitFor(() =>
     expect(writes).toEqual([["DELETE", conversationPath(OURS), undefined]]),
   );
-  await waitFor(() => expect(rowButton(container, OURS)).toBeNull(), {
+  // The request asks for nothing beyond the delete.
+  expect(deletesAsked).toEqual([""]);
+  await waitFor(() => expect(rowButton(first.container, OURS)).toBeNull(), {
     timeout: 3000,
   });
+
+  // Read again from the server: the owner no longer has it.
+  cleanup();
+  queryClient.clear();
+  const again = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(again.container, MINE)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  expect(rowButton(again.container, OURS)).toBeNull();
+
+  // Maya, who was in it with them, still has it in her list and may leave it.
+  cleanup();
+  queryClient.clear();
+  me = MAYA.userId;
+  const maya = view(`/bot?agent=${OPS}`);
+  await waitFor(() => expect(rowButton(maya.container, OURS)).toBeTruthy(), {
+    timeout: 3000,
+  });
+  const hers = await menuOf(maya.container, OURS);
+  expect(hers).toContain("leave");
+  expect(hers).not.toContain("remove");
 });
 
 test("on Home a subthread's row offers Delete and a main chat's row doesn't; Delete asks, deletes it once with a key of its own, takes the row out and says so", async () => {

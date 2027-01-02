@@ -1,11 +1,11 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { inBackground } from "@/lib/in-background";
 import {
   type Drawn,
   drawPress,
   pressTaken,
   takeBackPress,
 } from "@/lib/optimistic";
+import { expectRefresh, refreshWhenSettled } from "@/lib/refresh-after-writes";
 
 /**
  * `optimistically` (lib/optimistic.ts) for a value drawn from several reads at once: a list read
@@ -17,7 +17,8 @@ import {
  * A refusal takes back that press in each, and only it (`takeBackPress`), so another press made
  * meanwhile keeps its value. Once the write is settled, either
  * way, `refresh` (everything under `queryKey` when not given) is read again behind the screen, after
- * the last write of `among` in flight, and the write does not wait for it.
+ * the last write of `among` in flight, with writes that follow within a moment gathered into one read
+ * after the last (lib/refresh-after-writes.ts), and the write does not wait for it.
  *
  * `apply` returning `undefined` leaves that read alone: the pressed value isn't drawn there, or this
  * press isn't one to draw before the server answers.
@@ -46,6 +47,7 @@ export function optimisticallyAcross<Variables>(
   return {
     mutationKey,
     onMutate: async (variables: Variables) => {
+      expectRefresh(queryClient, among, refresh(variables));
       const filters = { queryKey: queryKey(variables) };
       await queryClient.cancelQueries(filters);
       const before = queryClient.getQueriesData(filters);
@@ -74,13 +76,12 @@ export function optimisticallyAcross<Variables>(
       kept?: { drawn?: Drawn[] },
     ) => {
       if (!error) for (const drawn of kept?.drawn ?? []) pressTaken(drawn);
-      // This write is still counted while it settles, so 1 means no other is in flight.
-      if (queryClient.isMutating({ mutationKey: among }) === 1)
-        inBackground(
-          ...refresh(variables).map((key) =>
-            queryClient.invalidateQueries({ queryKey: key }),
-          ),
-        );
+      refreshWhenSettled(
+        queryClient,
+        among,
+        refresh(variables),
+        Boolean(error),
+      );
     },
   };
 }

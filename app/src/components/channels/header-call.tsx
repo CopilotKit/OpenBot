@@ -9,7 +9,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ChatIcon } from "@/components/icons";
 import { WorkButton } from "@/components/licence/work-button";
 import { finishAttributes } from "@/lib/finish";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, HeldNotice, isHeld } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import type { VoiceSession } from "@/lib/voice/session";
 import { type CallSlot, type HeaderCall, useCallSlot } from "./voice-call-slot";
@@ -106,19 +106,28 @@ function CallPanel({ call }: { call: HeaderCall }) {
   if (!on) return null;
   const connecting = state.phase === "connecting";
   const failed = state.phase === "error";
-  const status = failed
-    ? "Call unavailable"
-    : connecting
-      ? "Connecting…"
-      : state.speaking
-        ? `${call.name} is speaking`
-        : call.taskRunning
-          ? "Working on your request"
-          : state.muted
-            ? "Your microphone is muted"
-            : state.listening
-              ? "Listening to you"
-              : "Ready when you are";
+  // OpenBot holding off (busy): said calmly, with its own Try again, never as a failed call.
+  const held = failed && isHeld(state.error);
+  const callAgain = () => {
+    // Bots can't run until a card is added: the dialog says why, in place of a call.
+    if (stopIfNeedsCard()) return;
+    void call.session.start();
+  };
+  const status = held
+    ? "Try again in a moment"
+    : failed
+      ? "Call unavailable"
+      : connecting
+        ? "Connecting…"
+        : state.speaking
+          ? `${call.name} is speaking`
+          : call.taskRunning
+            ? "Working on your request"
+            : state.muted
+              ? "Your microphone is muted"
+              : state.listening
+                ? "Listening to you"
+                : "Ready when you are";
   const words = failed
     ? null
     : state.reply ||
@@ -196,18 +205,20 @@ function CallPanel({ call }: { call: HeaderCall }) {
           <div className="head-call-caption-head">
             <strong>{call.name}</strong>
           </div>
-          {failed ? (
+          {held ? (
+            <HeldNotice
+              className="items-start text-left"
+              error={state.error}
+              onTryAgain={callAgain}
+            />
+          ) : failed ? (
             <>
               <p className="head-call-failed" role="alert">
                 {failureSaid(state.error)}
               </p>
               <WorkButton
                 className="mt-2"
-                onClick={() => {
-                  // Bots can't run until a card is added: the dialog says why, in place of a call.
-                  if (stopIfNeedsCard()) return;
-                  void call.session.start();
-                }}
+                onClick={callAgain}
                 size="sm"
                 variant="ghost"
               >

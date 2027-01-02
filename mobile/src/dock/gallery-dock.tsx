@@ -30,7 +30,10 @@ export function GalleryDock({
       });
       client.setQueryData(queryKey, data);
     };
-    hold(queries.openRequests(botId, null).queryKey, requests);
+    hold(queries.openRequests(botId, null).queryKey, {
+      requests,
+      complete: true,
+    });
     hold(queries.conversation(conversationId).queryKey, {
       conversation: {
         id: conversationId,

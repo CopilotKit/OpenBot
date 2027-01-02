@@ -1,8 +1,13 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import { localStore, sessionStore } from "@openbot/shared/browser-storage";
-import { type Segment, segmentsToPlainText } from "prompt-area/helpers";
+import {
+  mergeAdjacentTextSegments,
+  type Segment,
+  segmentsToPlainText,
+} from "prompt-area/helpers";
 import type { PersonRecipient } from "@/components/channels/compose-state";
 import type { ConversationModelInput } from "@/lib/models/queries";
+import { organizationSignal } from "@/lib/organizations/current";
 import { keptByThePage } from "@/lib/page-memory";
 import { personalKey } from "@/lib/personal-memory";
 import { stagedRowId } from "./attachments";
@@ -201,6 +206,40 @@ export function writeTabDraft(key: string, draft: SavedDraft | undefined) {
 /** The name a conversation's box keeps its unsent message under. */
 export function conversationDraftKey(conversationId: string): string {
   return `conversation:${conversationId}`;
+}
+
+/**
+ * Send has cleared the editor, but the message can't leave until the tagged Bots have joined.
+ * Leaving the organization unmounts the editor, so its usual put-back cannot run. Keep the
+ * original storage key and put the chips and words ahead of anything typed meanwhile. Release
+ * this before dispatch: once the message has gone out the server may already have it.
+ */
+export function keepWhileAddingBots(channelId: string) {
+  const visit = organizationSignal();
+  const key = savedDraftKey(conversationDraftKey(channelId));
+  const sent = key && readSavedDraft(key);
+  const restore = () => {
+    if (!key || !sent) return;
+    const later = readSavedDraft(key);
+    if (!later) return writeSavedDraft(key, sent);
+    if (JSON.stringify(later) === JSON.stringify(sent)) return;
+    const ids = new Set(sent.staged.map((file) => file.attachmentId));
+    writeSavedDraft(key, {
+      ...sent,
+      segments: mergeAdjacentTextSegments([
+        ...sent.segments,
+        { type: "text", text: " " },
+        ...later.segments,
+      ]),
+      staged: [
+        ...sent.staged,
+        ...later.staged.filter((file) => !ids.has(file.attachmentId)),
+      ],
+      savedAt: Date.now(),
+    });
+  };
+  visit.addEventListener("abort", restore, { once: true });
+  return { visit, release: () => visit.removeEventListener("abort", restore) };
 }
 
 /** Whether the box kept under `draftKey` holds something unsent: words, a chip or a file. */
@@ -627,6 +666,23 @@ function isStoredFile(value: unknown): value is StoredFile {
   );
 }
 
+/**
+ * Forget every held file kept under a key `mine` says is one person's: on this device and in this
+ * visit's memory (lib/auth/device-copies.ts, when another person is here).
+ */
+export async function forgetHeldFilesWhere(
+  mine: (key: string) => boolean,
+): Promise<void> {
+  for (const key of [...heldInMemory.keys()])
+    if (mine(key)) heldInMemory.delete(key);
+  const keys = await inStore<IDBValidKey[]>("readonly", (store) =>
+    store.getAllKeys(),
+  );
+  for (const key of keys ?? [])
+    if (typeof key === "string" && mine(key))
+      await inStore("readwrite", (store) => store.delete(key));
+}
+
 /** For a test: forget this visit's memory, as a reload would. */
 export function forgetHeldFilesInMemory() {
   heldInMemory.clear();
@@ -653,6 +709,19 @@ keptByThePage(forgetHeldFilesInMemory);
 /** Where a keyless box keeps what is typed after its Send, while that Send is making the conversation. */
 export function followUpDraftKey(draftKey: string): string {
   return `${draftKey}:then`;
+}
+
+/**
+ * A box whose next words stay in that box (Home opening a main chat). Take both keys at Send:
+ * by the time the person leaves, the active organization may already be a different one. If the
+ * send was interrupted the later words and files go after the original ones, as on a failed Send.
+ */
+export function returnFollowUpTo(draftKey: string): () => void {
+  const box = savedDraftKey(draftKey);
+  const later = savedDraftKey(followUpDraftKey(draftKey));
+  return () => {
+    if (box && later && readSavedDraft(later)) carryDraft(later, box);
+  };
 }
 
 /** The drafts handed on to each box, by the box's own name, waiting for that box to open. */

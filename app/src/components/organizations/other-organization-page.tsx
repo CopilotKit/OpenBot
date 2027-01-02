@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Link,
   useCanGoBack,
-  useLocation,
   useNavigate,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
@@ -39,15 +39,22 @@ const SAYS_IT_ITSELF = new Set(["/channel/new"]);
  * (lib/organizations/link-organization.ts), so a name still in the address is one it couldn't follow.
  */
 export function OtherOrganizationGate({ children }: { children: ReactNode }) {
-  const location = useLocation();
-  const linked = linkedOrganizationOf(location.search ?? {});
+  // The address changes before the outlet. Dropping the gate on that first
+  // change can mount the old conversation on the way Home. Its 404 would
+  // then look through the person's other organizations and switch to one.
+  const linked = useRouterState({
+    select: (s) => linkedOrganizationOf(s.matches.at(-1)?.search ?? {}),
+  });
+  const pathname = useRouterState({
+    select: (s) => s.matches.at(-1)?.pathname ?? "",
+  });
   const own = useQuery({
     ...ownOrganizationsQueryOptions(),
     enabled: linked !== undefined,
   }).data;
   const here = useCurrentOrganizationId();
   if (
-    !SAYS_IT_ITSELF.has(location.pathname) &&
+    !SAYS_IT_ITSELF.has(pathname) &&
     linkNamesOtherOrganization(linked, own, here)
   )
     return <OtherOrganizationPage />;

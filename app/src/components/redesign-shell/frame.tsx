@@ -247,30 +247,31 @@ function Shell({ list }: { list?: ReactNode }) {
           {/* A skin's own chrome over the page (skins/types.ts `SkinVariant.Top`), above the banners. */}
           {Top ? <Top /> : null}
           {/* Every top banner, in one strip above the lane (components/layout/top-banners.tsx). */}
-          <TopBanners />
-          {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
-          <div className="shell-lane">
-            {railsHidden ? null : (
-              <>
-                {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
-                {shell.toggleInHead ? null : <RailsToggle />}
-                <HiddenRailOpeners />
-              </>
-            )}
-            <div className="flex min-h-0 flex-1">
-              {/*
-               * The page's one main landmark: the content column only. The rails, the Needs you panel and
-               * the side panel beside it are not the page's main content, and no page draws its own.
-               */}
-              <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <PageArrival>
-                  <Outlet />
-                </PageArrival>
-              </main>
-              <NeedsYouPanel />
-              <ItemDialog />
+          <TopBanners>
+            {/* The content lane: the rails toggle and the page, under the strip, so no banner is under the toggle. */}
+            <div className="shell-lane">
+              {railsHidden ? null : (
+                <>
+                  {/* The page's head draws it in its own row where it has one (`SidebarToggle`). */}
+                  {shell.toggleInHead ? null : <RailsToggle />}
+                  <HiddenRailOpeners />
+                </>
+              )}
+              <div className="flex min-h-0 flex-1">
+                {/*
+                 * The page's one main landmark: the content column only. The rails, the Needs you panel and
+                 * the side panel beside it are not the page's main content, and no page draws its own.
+                 */}
+                <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <PageArrival>
+                    <Outlet />
+                  </PageArrival>
+                </main>
+                <NeedsYouPanel />
+                <ItemDialog />
+              </div>
             </div>
-          </div>
+          </TopBanners>
           {Bottom ? <Bottom /> : null}
         </div>
         <SidePanelHost />
