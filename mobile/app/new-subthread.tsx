@@ -70,7 +70,7 @@ export default function NewSubthread() {
       });
     } catch (failure) {
       // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
-      setError(unsentSaid(failure, "Couldn't start the subthread. Try again."));
+      setError(unsentSaid(failure));
       setBusy(false);
     }
   }
