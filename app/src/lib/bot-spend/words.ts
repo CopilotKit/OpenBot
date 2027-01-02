@@ -1,5 +1,5 @@
 import { dateTimeFormat } from "@openbot/shared/time-text";
-import { usd } from "@/lib/bot-usage/words";
+import { NOT_PRICED, notPriced, usd } from "@/lib/bot-usage/words";
 
 /**
  * A Bot's monthly spend limit in words, for its Overview row, its limit form and
@@ -32,8 +32,20 @@ export function spentPercent(
   return Math.min(100, Math.max(0, (spentUsd / limitUsd) * 100));
 }
 
-/** "$12.40 of $50.00", or "$12.40" with no limit. */
-export function spendLine(spentUsd: number, limitUsd: number | null): string {
+/**
+ * "$12.40 of $50.00", or "$12.40" with no limit. A month of only requests with no known price (an
+ * organization's own models, which don't count toward the limit) is "Not priced", never "$0.00":
+ * "Not priced · $50.00 limit".
+ */
+export function spendLine(
+  spentUsd: number,
+  limitUsd: number | null,
+  unpricedRequests = 0,
+): string {
+  if (notPriced(spentUsd, unpricedRequests))
+    return limitUsd === null
+      ? NOT_PRICED
+      : `${NOT_PRICED} · ${usd(limitUsd)} limit`;
   return limitUsd === null
     ? usd(spentUsd)
     : `${usd(spentUsd)} of ${usd(limitUsd)}`;
@@ -43,10 +55,11 @@ export function spendLine(spentUsd: number, limitUsd: number | null): string {
 export function spendSummary(
   spentUsd: number,
   limitUsd: number | null,
+  unpricedRequests = 0,
 ): string {
   return limitUsd === null
-    ? `${spendLine(spentUsd, null)} · No limit`
-    : spendLine(spentUsd, limitUsd);
+    ? `${spendLine(spentUsd, null, unpricedRequests)} · No limit`
+    : spendLine(spentUsd, limitUsd, unpricedRequests);
 }
 
 /**

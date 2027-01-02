@@ -51,6 +51,17 @@ export function usd(amount: number): string {
   return DOLLARS.format(Math.max(0, amount));
 }
 
+/** What spend shows when none of it had a price: an organization's own models aren't priced. */
+export const NOT_PRICED = "Not priced";
+
+/**
+ * Whether a spend is only requests with no known price: an organization's own or self-hosted models,
+ * whose cost is their host's, not a list price. Shown as {@link NOT_PRICED}, never as $0.00.
+ */
+export function notPriced(amount: number, unpricedRequests: number): boolean {
+  return amount <= 0 && unpricedRequests > 0;
+}
+
 const COUNT = new Intl.NumberFormat("en-US");
 
 /** A count as a tile shows it: "1,204". */
@@ -217,6 +228,9 @@ function spendTile(
   days: number,
   modelName: (id: string) => string,
 ): Tile {
+  // Only requests with no known price: no sum to show, and nothing to compare with the days before.
+  if (notPriced(spend.estimatedUsd, spend.unpricedRequests))
+    return { label: "Estimated spend", value: NOT_PRICED, notes: [] };
   return {
     label: "Estimated spend",
     value: usd(spend.estimatedUsd),
