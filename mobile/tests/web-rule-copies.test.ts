@@ -48,8 +48,9 @@ const NOT_A_RULE: Readonly<Record<string, string>> = {
 };
 
 /**
- * A phone file's export that shares only its name with a web file's, as "file#name", with what each one is. The phone's
- * `isRunning` about an import is not the web's `isRunning` about a routine.
+ * A phone file's export that shares only its name with a web file's, or passes straight to the generated copy of the
+ * same rule, as "file#name", with what each one is. The phone's `isRunning` about an import is not the web's
+ * `isRunning` about a routine.
  */
 const SAME_NAME_ONLY: Readonly<Record<string, string>> = {};
 
@@ -115,9 +116,13 @@ function resolved(from: string, specifier: string): string | null {
   return null;
 }
 
-const IMPORTED = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g;
+/**
+ * A relative path in a test: an import, or a file a test loads by its path from the test's own folder
+ * (`join(import.meta.dir, "../../app/src/lib/requests/dock-order.ts")`) to run it beside the phone's.
+ */
+const IMPORTED = /["'](\.\.?\/[^"'\s]+)["']/g;
 
-/** Every file each phone test imports, directly. */
+/** Every file each phone test imports or loads, by a path written out in it. */
 function testImports(): Map<string, Set<string>> {
   const imports = new Map<string, Set<string>>();
   for (const file of files(TESTS, /^$/)) {
