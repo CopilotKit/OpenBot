@@ -27,6 +27,7 @@ import {
   suspendedHere,
 } from "@/lib/auth/held-out";
 import { cancelledRead, withCancellationNoted } from "@/lib/cancelled-reads";
+import { ClientError } from "@/lib/client";
 import {
   askWhetherOpenBotAnswers,
   deploymentKeys,
@@ -133,6 +134,16 @@ const LONGEST_ASK_AGAIN_MS = 60_000;
  * and is asked again quietly for as long as it is refused.
  */
 export const QUIET_WHILE_BUSY_MS = 30_000;
+
+/**
+ * NOT FOUND IS AN ANSWER, NOT A FAILURE: the Bot, the conversation or the thing read is not there for
+ * this person, and asking again at once only says the same. Every read the server answers 404 is
+ * given that answer once, and the screen draws it calmly (lib/load-failure.tsx); it is read again
+ * when something says it changed, as any answered read is. FOUND ON STAGING (1.5, E2E 337): a Bot
+ * read refused 404 BOT_NOT_FOUND was asked a second time by the default retry.
+ */
+const notFound = (error: unknown) =>
+  error instanceof ClientError && error.status === 404;
 
 /** One read's run of 429s since it was last answered: when it began, how many, and the wait after the last. */
 type Refusals = { since: number; times: number; waitMs: number };
@@ -280,6 +291,7 @@ class OpenBotQueryClient extends QueryClient {
           );
         }
         if (
+          notFound(error) ||
           inNoOrganization(error) ||
           heldOutBySso(error) ||
           suspendedHere(error) ||

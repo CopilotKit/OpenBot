@@ -785,7 +785,7 @@
 
 /*
  * A TAB STRIP (ui/tabs.tsx) too wide for its place, a phone's above all: it never widens the page.
- * It is no wider than its place, and when its tabs don't fit (`data-overflows`, components/ui/tabs.tsx)
+ * It is no wider than its place, and when its tabs don't fit (`data-overflows`, ui/tab-strip.ts)
  * it scrolls sideways with no bar, from its first tab, the picked tab kept in view, and fades out at
  * each edge with more tabs behind it, as the design fades an edge that has more (its `--edge-mask`,
  * prototype line 82, turned sideways). A strip that fits is drawn as before.

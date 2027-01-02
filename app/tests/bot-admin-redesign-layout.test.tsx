@@ -217,7 +217,7 @@ async function broken(page: Page) {
 
 /**
  * Every tab strip on the page, by its name (its own label, else its nav's), held to the one rule
- * every strip keeps on a phone (redesign-page.css, components/ui/tabs.tsx): the strip stays inside the
+ * every strip keeps on a phone (redesign-page.css, ui/tab-strip.ts): the strip stays inside the
  * window, the picked tab is in view as the page opens, and scrolling the strip reaches its last
  * tab. `scrolls` says whether its tabs didn't fit, so the test knows it went down the scroll path.
  */

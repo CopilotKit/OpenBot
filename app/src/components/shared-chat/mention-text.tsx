@@ -8,6 +8,7 @@ import {
   useMemo,
 } from "react";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { isUsableBot } from "@/lib/agents/usable";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import {
   type MentionTarget,
@@ -87,9 +88,7 @@ function OpensBotsHere({ children }: { children: ReactNode }) {
   const usable = useMentionBots();
   const open = useCallback(
     (botId: string) =>
-      usable?.some((bot) => bot.id === botId)
-        ? () => void openMainChat.open(botId)
-        : null,
+      isUsableBot(usable, botId) ? () => void openMainChat.open(botId) : null,
     [openMainChat.open, usable],
   );
   return (
