@@ -62,10 +62,15 @@ export function RunLimitDecision({
       <h3 id={headingId} tabIndex={-1}>
         {PAUSE_HEADINGS[args.verdict]}
       </h3>
-      {/* Each part that can scroll where room is short (the dock) fades at an edge with more. */}
-      <p className="run-limit-said" ref={edgeFades}>
-        {args.summary}
-      </p>
+      {/* Each part that can scroll where room is short (the dock) fades at an edge with more. How far
+          it got is in the run's own words, drawn as the chat draws a Bot's reply. */}
+      {args.summary ? (
+        <div className="run-limit-said" ref={edgeFades}>
+          <GalleryMarkdown className="card-words">
+            {args.summary}
+          </GalleryMarkdown>
+        </div>
+      ) : null}
       {found ? (
         <section
           aria-label="What it found"

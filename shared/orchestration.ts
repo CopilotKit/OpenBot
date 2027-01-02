@@ -568,6 +568,28 @@ export function supersededAcknowledgements(
 }
 
 /**
+ * WHERE "YOU TOLD IT" IS DRAWN, on the web and the phone: at each task's latest steer, in a
+ * conversation's message ids in order. A steer is the message the server says in the conversation
+ * that asked at the moment the person told the task something in its thread, so the line sits where
+ * it happened among the task's other lines (a take-over's notice, its result), as every other line
+ * there does, live and after a reload. One line per task, moved down to the next thing they tell it.
+ *
+ * FOUND ON STAGING (1.5): drawn under the task's card, the line sat above the take-over notice it
+ * came after; the phone drew the person's words as the Bot's.
+ */
+export function latestSteers(messageIds: readonly string[]): Set<string> {
+  const latest = new Map<string, string>();
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer") latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+
+/** The words before what the person told a task, on its steer's line. */
+export const TOLD_IT = "You told it:";
+
+/**
  * The words in front of the brief, in the task thread's first message.
  *
  * Addressed to the model doing the work: it is in a thread of its own, and what it says last is

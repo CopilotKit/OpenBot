@@ -507,7 +507,7 @@ describe.skipIf(!asked)("a send that fails, whichever way it travels", () => {
     });
 
     /*
-     * FOUND ON STAGING E2E (build 317): a group's send that failed said "Couldn't reach OpenBot..." as
+     * SEEN IN REAL USE: a group's send that failed said "Couldn't reach OpenBot..." as
      * red text over the box, with no notice and no Try again, on both engines. It reads as a
      * conversation with one Bot's does (lib/channels/unsent.ts).
      */

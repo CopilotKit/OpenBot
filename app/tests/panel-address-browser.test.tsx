@@ -238,7 +238,7 @@ describe.skipIf(!asked)("The side panel in the address", () => {
   }, 120_000);
 
   /*
-   * STAGING, BUILD 282: a canvas opened in one conversation went with the person to the Inbox and
+   * SEEN IN REAL USE: a canvas opened in one conversation went with the person to the Inbox and
    * into every other conversation (the whole screen, on a phone). A conversation's own panel stays
    * with it.
    */

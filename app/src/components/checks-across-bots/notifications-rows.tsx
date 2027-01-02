@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { PAUSED_LABEL } from "@/lib/bot-proactivity/looking";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, unavailableSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
 import {
   saveUserPreferencesMutationOptions,
@@ -93,6 +93,11 @@ function ProactivityRow() {
     preferences.data?.proactive;
   const byAdmin = allowed.data === false;
   const on = chosen === "on" && !byAdmin;
+  /*
+   * As today's switch: while the person's own choice couldn't be read, the row says so and its switch
+   * can't be pressed, rather than showing Off and saving On over a choice nobody saw.
+   */
+  const unread = preferences.error !== null && !preferences.data;
   return (
     <Item data-checks-row="proactivity" size="sm">
       <ItemContent>
@@ -102,6 +107,11 @@ function ProactivityRow() {
             ? "Turned off by your admin."
             : "Let your Bots look for work that needs you."}
         </ItemDescription>
+        {unread && !unavailableSaid(preferences.error) ? (
+          <p className="text-destructive text-sm" role="alert">
+            Couldn't load your proactivity settings. Try again in a moment.
+          </p>
+        ) : null}
         {save.error ? (
           <p className="text-destructive text-sm" role="alert">
             {failureSaid(save.error)}
@@ -113,7 +123,9 @@ function ProactivityRow() {
           aria-label="Proactivity for all your Bots"
           checked={on}
           data-proactivity-setting="proactivity"
-          disabled={byAdmin || save.isPending || preferences.isPending}
+          disabled={
+            byAdmin || save.isPending || preferences.isPending || unread
+          }
           onCheckedChange={(next) =>
             save.mutate({ proactive: next ? "on" : "off" })
           }

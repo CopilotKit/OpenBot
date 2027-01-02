@@ -13,11 +13,16 @@ import { NOT_SENT, unsentSentence } from "./shared-copy/unsent-words";
  */
 export function unsentSaid(failure: unknown, own: string = NOT_SENT): string {
   if (failure instanceof ApiError)
-    return unsentSentence({
-      reached: true,
-      status: failure.status,
-      ...(failure.said ? { said: failure.said } : {}),
-    });
-  if (failure instanceof TypeError) return unsentSentence({ reached: false });
+    return unsentSentence(
+      {
+        reached: true,
+        status: failure.status,
+        ...(failure.said ? { said: failure.said } : {}),
+      },
+      "phone",
+    );
+  // OpenBot Mobile has nothing to quit for it: the connection is the thing to check.
+  if (failure instanceof TypeError)
+    return unsentSentence({ reached: false }, "phone");
   return failure instanceof Error && failure.message ? failure.message : own;
 }

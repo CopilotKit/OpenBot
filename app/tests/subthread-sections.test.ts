@@ -82,7 +82,7 @@ test("the driver filter applies to all three sections, and asks the server for t
 });
 
 /*
- * FOUND ON STAGING (1.5, 258): a task a Bot handed out asked the person which day; Inbox counted it,
+ * SEEN IN REAL USE: a task a Bot handed out asked the person which day; Inbox counted it,
  * and You're driving, the list's default, showed it nowhere, For review included. "A filter controls
  * discovery. It ... cannot suppress a Bot's explicit requests."
  */
@@ -121,7 +121,7 @@ test("a pin with no place yet goes after the placed ones, newest first", () => {
 });
 
 /*
- * FOUND ON STAGING (1.5, 293): one account's list of subthreads, as the server sent it to both a phone
+ * SEEN IN REAL USE: one account's list of subthreads, as the server sent it to both a phone
  * and a computer (13 rows under You're driving: 8 asking for a reply, 4 of those driven by a Bot,
  * and 5 the person drives). The computer listed 8 for review and 5 subthreads; the phone drew the 8
  * and nothing under Subthreads. Both draw from this one rule, so what it gives is what each shows.

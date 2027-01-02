@@ -38,7 +38,7 @@ export const CURRENT_TIME_TOOL = "openbot_current_time";
  * What the Bot is told on the tool itself: when to call it, and when the date it was already told is
  * enough.
  *
- * FOUND IN THE SPEED BUILD (candidate 3, PX-53 and PX-57, 12 Dec 2026). Every run called the clock in
+ * FOUND IN THE SPEED BUILD (PX-53 and PX-57, 12 Dec 2026). Every run called the clock in
  * its first step, beside its plan and its first search, and again a few minutes later: "is anything
  * behind schedule as of today?" read as "an 'as of' time", and "what is due or late" as needing the
  * time now, though the note on the person's message had said the day and the hour. Twice a task, for

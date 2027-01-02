@@ -17,7 +17,7 @@
  * - Anything else (today's conversations, or any conversation where the new design's main chats are off): the Bot's
  *   introduction, as today.
  *
- * FOUND ON STAGING (1.5, candidate 252): a subthread a Bot started opened with the Bot's big introduction (its orb, name
+ * SEEN IN REAL USE: a subthread a Bot started opened with the Bot's big introduction (its orb, name
  * and what it does) above its first message. The web app drew the introduction on every conversation with one Bot, and
  * only the main chat's first view was keyed on where the conversation sits.
  */
