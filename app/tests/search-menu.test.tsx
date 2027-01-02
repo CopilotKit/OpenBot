@@ -485,23 +485,19 @@ test("a shared conversation nobody named or wrote in is found by a member's name
   await waitFor(() => expect(options("Recent")).toHaveLength(4));
   const typing = userEvent.setup({ document });
   await typing.type(box(), "jordan");
-  await waitFor(
-    () =>
-      expect(options("Conversations")).toEqual([
-        "Jordan Rivera, Courier, and you",
-      ]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual([
+      "Jordan Rivera, Courier, and you",
+    ]),
   );
   expect(lastRead().get("subthreads")).toBe("true");
   expect(lastRead().get("q")).toBe("jordan");
   // A Bot after its first is one of the names it is called by.
   await typing.type(box(), "{Backspace>6/}courier");
-  await waitFor(
-    () =>
-      expect(options("Conversations")).toEqual([
-        "Jordan Rivera, Courier, and you",
-      ]),
-    { timeout: 2000 },
+  await waitFor(() =>
+    expect(options("Conversations")).toEqual([
+      "Jordan Rivera, Courier, and you",
+    ]),
   );
 });
 
@@ -543,9 +539,7 @@ test.each([
     ];
     const router = await openSearch();
     await userEvent.setup({ document }).type(box(), words);
-    await waitFor(() => expect(options("Conversations")).toHaveLength(1), {
-      timeout: 2000,
-    });
+    await waitFor(() => expect(options("Conversations")).toHaveLength(1));
     const listed = screen().getAllByRole("option");
     const inbox = screen().getByRole("option", { name: /^Inbox/ });
     const mention = screen().getByRole("option", {
@@ -570,9 +564,7 @@ test("a conversation titled by the words stays above the places, one that only m
   ];
   await openSearch();
   await userEvent.setup({ document }).type(box(), "brief");
-  await waitFor(() => expect(options("Conversations")).toHaveLength(2), {
-    timeout: 2000,
-  });
+  await waitFor(() => expect(options("Conversations")).toHaveLength(2));
   const listed = screen().getAllByRole("option");
   const at = (name: RegExp) =>
     listed.indexOf(screen().getByRole("option", { name }));
