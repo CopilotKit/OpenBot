@@ -8,13 +8,20 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
+import { ClientError } from "@/lib/client";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import {
   sharedConversationsSettingQueryOptions,
   updateSharedConversationsSettingMutationOptions,
 } from "@/lib/shared-conversations/setting";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+/** A server that predates the setting, or doesn't offer it here: it has no such address. */
+function notServed(error: unknown): boolean {
+  return error instanceof ClientError && error.status === 404;
+}
 
 /**
  * Admin, People: Working together. Whether the organization's members may use shared conversations,
@@ -30,7 +37,23 @@ export function SharedConversationsSection() {
   const update = useMutation(
     updateSharedConversationsSettingMutationOptions(queryClient),
   );
-  if (!setting.data || (!offered && setting.data.enabled)) return null;
+  /*
+   * Not read yet: an admin it is offered to is shown why the switch isn't there (couldn't load, or
+   * loading). Anyone else has nothing here until it reads Off, and a server that predates the setting
+   * answers no once (`retry: false`): today's page, as before.
+   */
+  if (setting.data === undefined)
+    return offered && !notServed(setting.error) ? (
+      <PageSection title="Working together">
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the shared conversations setting"
+          read={setting}
+          said="Couldn't load the shared conversations setting. Try again in a moment."
+        />
+      </PageSection>
+    ) : null;
+  if (!offered && setting.data.enabled) return null;
   return (
     <PageSection title="Working together">
       {update.error ? (

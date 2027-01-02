@@ -10,6 +10,7 @@ import {
 } from "@/lib/computers/queries";
 import { startComputer } from "@/lib/computers/screen";
 import { computerLive } from "@/lib/computers/state-words";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { hinted, hintedInterval } from "@/lib/live/hinted";
 import { loadFailure } from "@/lib/load-failure";
@@ -63,6 +64,7 @@ export function ComputerTerminal({
     control,
     someoneElse,
     refused: controlRefused,
+    changing,
   } = useComputerControl(computerId);
   /** The signed-in person holds the wheel. Someone else holding it on a shared Bot is not them typing. */
   const driving =
@@ -241,7 +243,8 @@ export function ComputerTerminal({
             <div
               className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? statusFill.warning : ""}`}
             >
-              {driving ? (
+              {/* While a press of the wheel is going, what is under way, as its button says (Handing back…). */}
+              {driving && !changing ? (
                 <span className="text-sm">
                   <strong className="font-medium">You have control</strong> of
                   the terminal and the screen. Click the terminal and type. The
@@ -251,11 +254,13 @@ export function ComputerTerminal({
                 <span className="text-muted-foreground text-xs">
                   {!control
                     ? "Checking who has control…"
-                    : control.transitioning
-                      ? "Finishing the current action…"
-                      : someoneElse
-                        ? "Someone else has control."
-                        : "The Bot has control."}
+                    : changing
+                      ? WHEEL_CHANGING_WORDS[changing]
+                      : control.transitioning
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : "The Bot has control."}
                 </span>
               )}
               <ComputerControlButton

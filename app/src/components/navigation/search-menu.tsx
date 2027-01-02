@@ -1,3 +1,4 @@
+import { SEARCH_GROUPS, searchResults } from "@openbot/shared/search-covers";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
@@ -16,6 +17,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { useBotPicks } from "@/components/agents/bot-typeahead";
 import {
   ChatIcon,
+  IconBug,
   IconFile,
   IconInbox,
   IconSearch,
@@ -34,6 +36,7 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { SCROLL_ROOT } from "@/hooks/use-scroll-parent";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { reportedFrom } from "@/lib/bug-reports/from";
 import { conversationAt } from "@/lib/channels/conversation-at";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationBotNames } from "@/lib/channels/label";
@@ -42,6 +45,7 @@ import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
   useMainChats,
+  useOffersBugReports,
   usePersonalOrder,
 } from "@/lib/deployment/queries";
 import { useInboxCount } from "@/lib/inbox/queries";
@@ -240,9 +244,11 @@ export function SearchMenuBody({
     (scope.kind === "bot"
       ? myBots.find((bot) => bot.id === scope.botId)
       : undefined) ?? myBots.find((bot) => bot.pinned);
-  const chatId = /^\/(?:channel|group)\/([^/]+)/.exec(
-    useRouterState({ select: (state) => state.location.pathname }),
-  )?.[1];
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const chatId = /^\/(?:channel|group)\/([^/]+)/.exec(pathname)?.[1];
+  const reports = useOffersBugReports();
 
   const conversations = useInfiniteQuery({
     ...conversationSearchQueryOptions(serverSearch(settled, chosen, serves)),
@@ -393,6 +399,27 @@ export function SearchMenuBody({
         icon: item.icon,
         run: go(() => void navigate({ to: item.to })),
       })),
+    /*
+     * Report a bug, as today's palette and account menu offer it: from the page under the search, so
+     * the report says where it happened. Not where whoever runs this OpenBot switched reports off.
+     */
+    ...(reports
+      ? [
+          {
+            id: "report-a-bug",
+            label: "Report a bug",
+            aliases: ["bug", "problem", "feedback", "something went wrong"],
+            icon: IconBug,
+            run: go(
+              () =>
+                void navigate({
+                  to: "/report-a-bug",
+                  search: reportedFrom(pathname),
+                }),
+            ),
+          },
+        ]
+      : []),
   ];
 
   const botName = (botId: string) =>
@@ -458,20 +485,19 @@ export function SearchMenuBody({
 
   // A word of one character finds no conversation unless a filter narrows the list.
   const listsConversations = !trimmed || enough || filtered;
-  // A main chat whose Bot is listed above already opens from that Bot's row: listed once.
-  const botListed = new Set((bots.bots ?? []).map((bot) => bot.id));
-  const found = (
-    listsConversations && !settling ? (conversations.data ?? []) : []
-  ).filter(
-    (channel) =>
-      listed.ready &&
-      listed.showsConversation(channel) &&
-      !(
-        channel.main === true &&
-        botResults.length > 0 &&
-        channel.agentIds.some((id) => botListed.has(id))
-      ),
-  );
+  /*
+   * What every search covers (shared/search-covers.ts): the Bots, then every conversation, main
+   * chats and subthreads alike. A main chat whose Bot is listed above already opens from that Bot's
+   * row: listed once.
+   */
+  const found = searchResults({
+    bots: botResults.length > 0 ? (bots.bots ?? []) : [],
+    conversations: (listsConversations && !settling
+      ? (conversations.data ?? [])
+      : []
+    ).filter((channel) => listed.ready && listed.showsConversation(channel)),
+    botIdsOf: (channel) => channel.agentIds,
+  }).conversations;
   const shownLimit = trimmed || filtered ? limit : RECENT;
   const conversationRows = found.slice(0, shownLimit);
   // During debounce the query still belongs to the previous words. Filling its now empty
@@ -578,11 +604,11 @@ export function SearchMenuBody({
     results: actionResults,
   };
   const sections: Section[] = [
-    { key: "bots", heading: "Bots", results: botResults },
+    { key: "bots", heading: SEARCH_GROUPS.bots, results: botResults },
     ...(direct ? [actionSection] : []),
     {
       key: "conversations",
-      heading: trimmed || filtered ? "Conversations" : "Recent",
+      heading: trimmed || filtered ? SEARCH_GROUPS.conversations : "Recent",
       results: conversationResults,
     },
     { key: "files", heading: "Files and artifacts", results: fileResults },

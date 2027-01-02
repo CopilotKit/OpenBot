@@ -123,7 +123,8 @@ export function ChatMenu({
   /** It opens as a shared conversation: no Participants. */
   shared?: boolean;
   kind: ChatPlaceKind;
-  botName: string;
+  /** The Bot Back goes to; null where none of its Bots is the person's (./chat-menu.ts). */
+  botName: string | null;
   addPeople: boolean;
   /** The server lists a conversation's files and links. */
   files?: boolean;

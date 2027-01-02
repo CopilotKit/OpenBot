@@ -18,14 +18,15 @@ import {
   botLooksQueryOptions,
   type ProactivityLook,
 } from "@/lib/bot-proactivity/queries";
-import type { ProactiveSetting } from "@/lib/proactive";
 import {
   COORDINATOR_WORDS,
   type CoordinatorWords,
   useCoordinatorWords,
 } from "@/lib/inbox/design-words";
+import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 
 /**
  * Recent looks: this Bot's slice of the proactivity activity log, newest first, as Notion lists an
@@ -41,15 +42,27 @@ export function RecentLooks({
 }) {
   const looks = useQuery(botLooksQueryOptions(agent.id));
   const words = useCoordinatorWords();
-  if (looks.isPending) return null;
-  const rows = looks.error
-    ? lastLooks(checks)
-    : looks.data.map((look) => ({
-        id: look.id,
-        title: lookTitle(look),
-        description: lookDescription(look, words),
-        waiting: lookWaitsOnYou(activityLookRun(look)),
-      }));
+  // On its way: loading. Offline or asked again, as when it can't be read: each focus's last look.
+  if (looks.isPending && !valueUnknown(looks))
+    return (
+      <PageSection title="Recent looks">
+        <NotReadYet
+          loading="Loading its recent looks"
+          read={looks}
+          rows={3}
+          said="Couldn't load its recent looks. Try again in a moment."
+        />
+      </PageSection>
+    );
+  const rows =
+    looks.error || looks.data === undefined
+      ? lastLooks(checks)
+      : looks.data.map((look) => ({
+          id: look.id,
+          title: lookTitle(look),
+          description: lookDescription(look, words),
+          waiting: lookWaitsOnYou(activityLookRun(look)),
+        }));
   return (
     <PageSection title="Recent looks">
       {rows.length === 0 ? (

@@ -31,9 +31,12 @@ import {
   type ReadApp,
 } from "@/lib/chief-of-staff/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { useCoordinator } from "./coordinator";
 import { BACK_TO_CHECKS, NavRow, SetUpSection } from "./parts";
+
+const APPS_UNREAD = "Couldn't load your connectors. Try again in a moment.";
 
 /**
  * CONNECTORS TO READ, opened from Checks across Bots → Connectors: each account the person connected,
@@ -65,12 +68,16 @@ export function ConnectorsToReadPage() {
       {settled && !known ? <SetUpSection /> : null}
       {known ? (
         <PageSection>
-          {apps.isPending ? null : apps.error ? (
+          {apps.isPending ? (
+            <NotReadYet
+              loading="Loading your connectors"
+              read={apps}
+              rows={3}
+              said={APPS_UNREAD}
+            />
+          ) : apps.error ? (
             <p className="text-destructive text-sm" role="alert">
-              {loadFailure(
-                apps.error,
-                "Couldn't load your connectors. Try again in a moment.",
-              )}
+              {loadFailure(apps.error, APPS_UNREAD)}
             </p>
           ) : list.length === 0 ? (
             <PageEmpty

@@ -45,6 +45,7 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { ONLY_ORGANIZATION } from "@/lib/organizations/queries";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/identity-providers")({
@@ -174,7 +175,14 @@ function IdentityProvidersPage() {
             {failureSaid(failure)}
           </p>
         ) : null}
-        {providers.isPending ? null : providers.error ? (
+        {providers.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading identity providers"
+            read={providers}
+            said="Couldn't load identity providers. Try again in a moment."
+          />
+        ) : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               providers.error,

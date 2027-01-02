@@ -23,8 +23,8 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * THE CHIEF OF STAFF'S PAGES ARE OLD ADDRESSES WHERE THE NEW DESIGN IS ON, AND OPENING THEM STARTS
  * NOTHING. With the new design Inbox is the person's work list across their Bots, so the Chief of
- * Staff's page, All tasks and Made send people to Inbox (All tasks on the same row), and a found
- * item's page to its own page in Inbox. Today's Chief of Staff read can set one up and its first visit
+ * Staff's page and All tasks send people to Inbox (All tasks on the same row), Made to the Made page
+ * of Checks across Bots, and a found item's page to its own page in Inbox. Today's Chief of Staff read can set one up and its first visit
  * can start a look, a paid run, so the redirect happens before any of those pages' loaders run: with
  * the switch on, the only request is the one that asks whether it's on, and nothing is ever sent.
  * Where it's off, today's pages open as they always have.
@@ -121,6 +121,9 @@ function drawn(at: string) {
       from("/", { component: stub("Home") }),
       from("/inbox", { component: stub("Inbox") }),
       from("/inbox/findings/$itemId", { component: stub("A finding") }),
+      from("/settings/notifications/checks/made", {
+        component: stub("Made, in Checks across Bots"),
+      }),
       from("/channel/$channelId", { component: stub("A conversation") }),
       from("/routines", { component: stub("Routines page") }),
     ]),
@@ -142,7 +145,8 @@ test("with the new design on, each old address lands where the new design puts i
   redesign = true;
   const cases: [string, string, Record<string, unknown>][] = [
     ["/chief-of-staff", "/inbox", {}],
-    ["/chief-of-staff/made", "/inbox", {}],
+    // What its Bots made: the Made page of Checks across Bots, a list of its own, never the Inbox.
+    ["/chief-of-staff/made", "/settings/notifications/checks/made", {}],
     ["/chief-of-staff/tasks", "/inbox", {}],
     [
       "/chief-of-staff/tasks?entry=paused_run%3Apr_1",

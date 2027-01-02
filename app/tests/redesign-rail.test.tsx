@@ -357,13 +357,13 @@ describe.skipIf(!asked)("the Bot rail", () => {
             .getAttribute("aria-description"),
         ).toBeTruthy();
         // Pin Bot is on the Bot itself, even when the Bot settings panel is closed.
-        await rail.getByRole("button", { name: "Scout" }).press("Shift+F10");
+        await rail.getByRole("link", { name: "Scout" }).press("Shift+F10");
         const pin = page.getByRole("menuitem", { name: "Pin Bot" });
         await pin.waitFor();
         await page.keyboard.press("Escape");
         await pin.waitFor({ state: "hidden" });
         // A Bot opens to its main chat with you.
-        await rail.getByRole("button", { name: "Scout" }).click();
+        await rail.getByRole("link", { name: "Scout" }).click();
         // Its main chat, the one conversation with it from every app.
         await page.waitForURL(`${ORIGIN}/channel/main-scout`);
         await page.waitForFunction(

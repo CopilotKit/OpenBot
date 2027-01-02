@@ -154,7 +154,7 @@ export function startPinDrag(
   const handle =
     grip ??
     (event.pointerType !== "touch"
-      ? target.closest<HTMLElement>("button[data-topic]")
+      ? target.closest<HTMLElement>("[data-topic]")
       : null);
   const source = handle ? slotIn(root, handle) : null;
   if (
