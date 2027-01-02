@@ -1,3 +1,4 @@
+import { SEARCH_GROUPS, searchResults } from "@openbot/shared/search-covers";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
@@ -458,20 +459,19 @@ export function SearchMenuBody({
 
   // A word of one character finds no conversation unless a filter narrows the list.
   const listsConversations = !trimmed || enough || filtered;
-  // A main chat whose Bot is listed above already opens from that Bot's row: listed once.
-  const botListed = new Set((bots.bots ?? []).map((bot) => bot.id));
-  const found = (
-    listsConversations && !settling ? (conversations.data ?? []) : []
-  ).filter(
-    (channel) =>
-      listed.ready &&
-      listed.showsConversation(channel) &&
-      !(
-        channel.main === true &&
-        botResults.length > 0 &&
-        channel.agentIds.some((id) => botListed.has(id))
-      ),
-  );
+  /*
+   * What every search covers (shared/search-covers.ts): the Bots, then every conversation, main
+   * chats and subthreads alike. A main chat whose Bot is listed above already opens from that Bot's
+   * row: listed once.
+   */
+  const found = searchResults({
+    bots: botResults.length > 0 ? (bots.bots ?? []) : [],
+    conversations: (listsConversations && !settling
+      ? (conversations.data ?? [])
+      : []
+    ).filter((channel) => listed.ready && listed.showsConversation(channel)),
+    botIdsOf: (channel) => channel.agentIds,
+  }).conversations;
   const shownLimit = trimmed || filtered ? limit : RECENT;
   const conversationRows = found.slice(0, shownLimit);
   // During debounce the query still belongs to the previous words. Filling its now empty
@@ -578,11 +578,11 @@ export function SearchMenuBody({
     results: actionResults,
   };
   const sections: Section[] = [
-    { key: "bots", heading: "Bots", results: botResults },
+    { key: "bots", heading: SEARCH_GROUPS.bots, results: botResults },
     ...(direct ? [actionSection] : []),
     {
       key: "conversations",
-      heading: trimmed || filtered ? "Conversations" : "Recent",
+      heading: trimmed || filtered ? SEARCH_GROUPS.conversations : "Recent",
       results: conversationResults,
     },
     { key: "files", heading: "Files and artifacts", results: fileResults },

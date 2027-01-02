@@ -467,11 +467,15 @@ At the top are the Bot's orb, its name and what it does. Under them:
   putting it back says "Back on your Bots list."
 - **Explore Bots** lists every Bot you can use, in sections: **Pinned**, **Yours**, **Shared with
   you** and **Included with OpenBot**, each with what it does, and a pin on the ones you pinned.
-  **Show more** under a section lists more of it. The search at the top finds a Bot by name across
-  every section, the ones you hid too. Press a Bot to open your chat with it. Bots you hid wait
-  under the list, in **Hidden**, each with **Show** to put it back. **New Bot**, at the top of the
-  panel, makes a Bot. On a phone it is the same list as the Bots tab. Under the list, **Memory** and
-  **Skills** open what every one of your Bots learns and knows.
+  **Show more** under a section lists more of it. The search at the top (**Search Bots**) finds a
+  Bot by name across every section, the ones you hid too, and then, under **Conversations**, every
+  conversation whose own words match: your chat with a Bot (**Chat with** and its name) as well as
+  your subthreads, each with where the words were. A chat with a Bot listed above opens from that
+  Bot, so it isn't listed twice. Press a Bot to open your chat with it, or a conversation to open
+  it. Bots you hid wait under the list, in **Hidden**, each with **Show** to put it back. **New
+  Bot**, at the top of the panel, makes a Bot. On a phone it is the same list as the Bots tab, with
+  the same search at the top. Under the list, **Memory** and **Skills** open what every one of your
+  Bots learns and knows.
 
 ### Workspace, and Explore Bots from anywhere
 
@@ -3491,6 +3495,8 @@ sees it, and changing it changes nothing about a Bot, its chats or who can use i
 - To make a group, tap the folder button in the header, name it (up to 48 characters, a name you don't already use)
   and tick its Bots. You can have up to 50. A group's **...** button has **Edit group**, **Move up**, **Move down** and
   **Remove group**; removing it keeps every Bot and chat. Tap a group's name to fold or unfold it.
+- **Search Bots**, at the top, finds a Bot by its name, and, under **Conversations**, the chats whose own words match:
+  your chat with a Bot as well as your subthreads, each with where the words were. Tap one to open it.
 - Bots you hid wait at the foot of the list under **Hidden · 2** (with how many). Tap it to unfold them; tap a hidden
   Bot to open your chat with it, or **Show** to put it back on your list. Hiding a Bot, on its page, changes only your
   own list.
@@ -3572,7 +3578,9 @@ under a Bot and on your phone, is called by the subthread's name: the one you ga
 for work a Bot took on, the name of that work. Until it has one, it shows your first words, or **New subthread**,
 never a message a Bot sent. Swipe a row left to
 show **Pin**, then tap it. **Archive**, in the row's menu, takes it off the list with **Undo** for a few seconds;
-search finds archived ones under **Archived**. A subthread that waits on you carries a small solid mark in its Bot's
+search finds archived ones under **Archived**. On your phone, the search at the top of **Subthreads** (**Search Bots
+and subthreads**) finds the same things as Search on the web: the Bots whose name matches, then, under
+**Conversations**, your chat with a Bot as well as your subthreads. A subthread that waits on you carries a small solid mark in its Bot's
 colour at the row's end: a shield when a Bot needs your approval, a speech bubble when it asked you a question, an
 "i" when its work couldn't finish, a pause when a run paused at its limit. Hover the row, or hold it on a phone, to
 read what it asks. **For review** lists those subthreads, approvals first, then questions, then what couldn't finish,
