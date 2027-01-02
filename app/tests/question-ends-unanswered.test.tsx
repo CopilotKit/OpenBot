@@ -467,9 +467,12 @@ async function stateOf(view: View, question: Question): Promise<string | null> {
 
 /** The card settles on the state `expected`, and is still there a moment later. */
 async function holds(view: View, question: Question, expected: string) {
-  await waitFor(async () => expect(await stateOf(view, question)).toBe(expected), {
-    timeout: 5_000,
-  });
+  await waitFor(
+    async () => expect(await stateOf(view, question)).toBe(expected),
+    {
+      timeout: 5_000,
+    },
+  );
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(await stateOf(view, question)).toBe(expected);
 }

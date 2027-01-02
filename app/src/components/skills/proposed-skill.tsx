@@ -91,7 +91,10 @@ export function ProposedSkillCard({
   // Over with a result that isn't the person's answer: turned away, or nobody answered it.
   if (over) {
     return (
-      <EndedWithoutFrame result={result} title={titleFor(args.slug, replaces)} />
+      <EndedWithoutFrame
+        result={result}
+        title={titleFor(args.slug, replaces)}
+      />
     );
   }
 
