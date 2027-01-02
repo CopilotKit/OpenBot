@@ -5,8 +5,10 @@ import { useInbox } from "@/lib/inbox/queries";
 import {
   dismissedByConversation,
   type RowWait,
+  stoppedJobsByConversation,
   waitsByConversation,
 } from "@/lib/sidebar-layout/review-waits";
+import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { dismissedTaskListQueryOptions } from "@/lib/tasks-list/queries";
 
 export type Review = {
@@ -37,13 +39,19 @@ export function useReview(): Review {
     useQuery(dismissedTaskListQueryOptions(served)).data ?? NO_DISMISSED;
   const entries = inbox.list.data?.entries;
   const later = inbox.lists.later;
+  // Each conversation whose job the person stopped: never For review (`endedByStop`).
+  const stoppedJobs = useQuery({
+    ...taskListQueryOptions(),
+    select: stoppedJobsByConversation,
+  }).data;
   const waits = useMemo(
     () =>
       waitsByConversation(
         entries ?? [],
         new Set(later.map((entry) => entry.id)),
+        stoppedJobs,
       ),
-    [entries, later],
+    [entries, later, stoppedJobs],
   );
   const dismissed = useMemo(
     () => dismissedByConversation(dismissedList),

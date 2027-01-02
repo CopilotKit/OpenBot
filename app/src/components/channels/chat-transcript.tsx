@@ -65,9 +65,11 @@ import { InlineApproval } from "@/components/approvals/inline-approval";
 import { useOpenArtifact } from "@/components/artifacts/artifact-tool-cards";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
 import {
+  askStoppedByYou,
   CutOffWordContext,
   cutOffSentence,
   JobStoppedByYou,
+  STOPPED_ASK_SENTENCE,
   useCutOffWord,
 } from "@/components/channels/cut-off-word";
 import {
@@ -468,6 +470,12 @@ type ChatTranscriptProps = {
    */
   carriedCalls?: readonly string[];
   /**
+   * The job this conversation's work belongs to is at work (`jobCarriesOn`): a step cut off at the
+   * very end of the conversation, with nothing after it, is being carried on, and reads as under way
+   * until the carried turn answers it (`carriedOnAtEnd`).
+   */
+  carriesOn?: boolean;
+  /**
    * The conversation's older messages are still to be read: a long conversation opens at its newest
    * and reads each older page as the person scrolls back to the top of what is drawn. Absent, the
    * messages go back to the first one, and the intro is drawn above them.
@@ -544,6 +552,10 @@ type ChatTranscriptProps = {
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * What closes the conversation, under the last thing said: how its job ended (`JobEnded`).
+   */
+  closing?: React.ReactNode;
   /**
    * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
    * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
@@ -3411,6 +3423,27 @@ function SpeakerIndent({
  * can be either over its life (it stops folding once its answer asks the person) under one key; see
  * `groupToolSteps`.
  */
+/**
+ * A ROW CUT OFF AT THE END OF A JOB AT WORK IS BEING CARRIED ON, NOT INTERRUPTED: its cut-off steps
+ * as still under way, or null when none of them was cut off. FOUND ON STAGING (1.5, build 348): after
+ * Hand back, the step that had waited on the person read "Run a command, interrupted pwd" until the
+ * carried turn answered it ("Ran a command"). The server runs that step first in the carried turn
+ * (its held step), so nothing was interrupted. The word a cut-off step says is read from the job's
+ * state: "Stopped" where the person's Stop ended it (`JobStoppedByYou`); under way while the job is at
+ * work and nothing has come after it (carried on after Hand back, an answer or an approval);
+ * "interrupted" only for a cut-off nobody chose that nothing carries on.
+ */
+function carriedOnAtEnd<Step extends { result?: string }>(
+  steps: readonly Step[],
+): Step[] | null {
+  if (!steps.some((step) => cutOffStep(step.result))) return null;
+  return steps.map((step) => {
+    if (!cutOffStep(step.result)) return step;
+    const { result: _cutOff, ...underWay } = step;
+    return underWay as Step;
+  });
+}
+
 type ToolRowProps = {
   id: string;
   steps: ToolGroup["steps"];
@@ -3663,12 +3696,17 @@ export function ServerToolLine({
   // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
   const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
-  const interrupted = cutOffStep(result) || desktop === "unknown";
+  // An ask put to the person that their Stop ended unanswered: named as done, and said Stopped.
+  const askStopped = askStoppedByYou(name, result, cutOffWord);
+  const interrupted = cutOffStep(result) || desktop === "unknown" || askStopped;
   // Waiting for its computer to start: what was asked, not done yet ("Open program, not done yet").
   const starting = desktop === "starting";
   // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
   const held = heldForCheck(result);
-  const named = readToolName(name, running || interrupted || held);
+  const named = readToolName(
+    name,
+    running || (interrupted && !askStopped) || held,
+  );
   const role = researchRoleOfCall(name);
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
@@ -3761,23 +3799,25 @@ export function ServerToolLine({
   const shown =
     name === SHOW_APP_ACCESS_TOOL || folderRefusal !== undefined
       ? undefined
-      : interrupted
-        ? // What the Bot was told is for the Bot. The person is told what happened.
-          cutOffSentence(cutOffWord)
-        : held
-          ? HELD_FOR_CHECK_SENTENCE
-          : unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : refused && body
-              ? outcomeForPerson(body)
-              : answersTheModel(name)
-                ? // Written for the model. A tool search opens to the tools it found, in words.
-                  name === SEARCH_TOOLS
-                  ? foundToolsInWords(answer)
-                  : undefined
-                : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
-                  // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
-                  ownStepBody(name, folderStepBody(name, body));
+      : askStopped
+        ? STOPPED_ASK_SENTENCE
+        : interrupted
+          ? // What the Bot was told is for the Bot. The person is told what happened.
+            cutOffSentence(cutOffWord)
+          : held
+            ? HELD_FOR_CHECK_SENTENCE
+            : unoffered
+              ? UNOFFERED_TOOL_SENTENCE
+              : refused && body
+                ? outcomeForPerson(body)
+                : answersTheModel(name)
+                  ? // Written for the model. A tool search opens to the tools it found, in words.
+                    name === SEARCH_TOOLS
+                    ? foundToolsInWords(answer)
+                    : undefined
+                  : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                    // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                    ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -4244,6 +4284,7 @@ export function ChatTranscript({
   readOnly = false,
   kept = false,
   carriedCalls = NO_CALLS_CARRIED,
+  carriesOn = false,
   older,
   newer,
   stopped,
@@ -4258,6 +4299,7 @@ export function ChatTranscript({
   stoppedDismissed = false,
   onDismissStopped,
   working,
+  closing,
   reconnecting = null,
   modelFallbacks = NO_FALLBACKS,
   partsNotLoaded = NO_PARTS_NOT_LOADED,
@@ -4332,9 +4374,20 @@ export function ChatTranscript({
    */
   const unanswered =
     Boolean(stopped) && (stopped as TurnEnding).ending !== "stopped";
+  // The job at work carries on the step its conversation ends on: its turn reads as working.
+  const endsOn = items.at(-1);
+  const carriedAtEnd =
+    carriesOn &&
+    (endsOn?.kind === "tools" || endsOn?.kind === "tool") &&
+    carriedOnAtEnd(endsOn.kind === "tools" ? endsOn.steps : [endsOn]) !== null;
   const folds = taskThread
-    ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || unanswered, waiting, "conversation");
+    ? foldTurnWork(items, busy || carriedAtEnd, waiting)
+    : foldTurnWork(
+        items,
+        busy || unanswered || carriedAtEnd,
+        waiting,
+        "conversation",
+      );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -5224,8 +5277,15 @@ export function ChatTranscript({
     );
   };
 
-  const rowBody = (item: TranscriptItem, index: number, expanded = false) =>
-    item.kind === "tools" || item.kind === "tool" ? (
+  const rowBody = (item: TranscriptItem, index: number, expanded = false) => {
+    if (item.kind !== "tools" && item.kind !== "tool")
+      return otherRow(item, index);
+    const drawn = item.kind === "tools" ? item.steps : [item];
+    // A step cut off at the end of a job at work is being carried on: under way (`carriedOnAtEnd`).
+    const carried =
+      carriesOn && index === items.length - 1 ? carriedOnAtEnd(drawn) : null;
+    const steps = carried ?? drawn;
+    return (
       <SpeakerIndent
         speaker={
           item.kind === "tools"
@@ -5238,20 +5298,19 @@ export function ChatTranscript({
         }
       >
         <ToolRow
-          active={busy && index === items.length - 1}
+          active={(busy || carried !== null) && index === items.length - 1}
           expanded={expanded}
           folds={item.kind === "tools"}
           id={item.id}
           inFlight={
-            busy &&
-            (index >= turnStart ||
-              (item.kind === "tools" ? item.steps : [item]).some((step) =>
-                carriedCalls.includes(step.toolCall.id),
-              ))
+            carried !== null ||
+            (busy &&
+              (index >= turnStart ||
+                drawn.some((step) => carriedCalls.includes(step.toolCall.id))))
           }
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
-          steps={item.kind === "tools" ? item.steps : [item]}
+          steps={steps}
           recovered={recovered}
           workAlone={
             mended.has(
@@ -5265,7 +5324,13 @@ export function ChatTranscript({
             : {})}
         />
       </SpeakerIndent>
-    ) : item.kind === "activity" ? (
+    );
+  };
+  const otherRow = (
+    item: Exclude<TranscriptItem, { kind: "tools" } | { kind: "tool" }>,
+    index: number,
+  ) =>
+    item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
     ) : item.kind === "text" &&
       item.role === "assistant" &&
@@ -5689,6 +5754,7 @@ export function ChatTranscript({
                           />
                         ) : null}
                         {working}
+                        {closing}
                         {queued.map((message, at) => (
                           <Queued
                             attachments={message.attachments}

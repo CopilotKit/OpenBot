@@ -483,6 +483,13 @@ answering an approval count; what your Bots do for you on their own doesn't. The
 themselves after the next thing you do, with nothing to switch back on, and the next check comes on
 its usual schedule.
 
+**When nothing it raised got an answer for 14 days.** Your checks across Bots pause themselves, as
+any Bot's proactivity does, and no morning brief comes until you turn them back on. Every place that
+shows your brief says **Paused** in place of when the next one comes: **Settings → Notifications**,
+the **Morning brief** page, **Checks across Bots**, and the same places on your phone. The **Morning
+brief** page says why and offers **Turn back on** in one press. Your brief's own switch and time stay
+as you set them, and the next brief comes at its usual time once they are back on.
+
 To change it, open **Settings → Notifications → Morning brief**: a switch to turn it off or on, the
 time it's set for, the time zone it uses, and when the last one came. Or ask any of your Bots: "turn
 off my morning brief" or "brief me at 7:30 instead".

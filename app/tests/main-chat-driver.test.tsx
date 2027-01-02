@@ -35,6 +35,7 @@ import {
 } from "@/components/channels/composer/saved-draft";
 import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { transcriptClosing } from "@/components/main-chat/job-ended";
 import {
   type MainChatViewInput,
   useMainChatView,
@@ -87,6 +88,8 @@ let jobs: {
   /** Where it stands as a job, from a server that says so; absent from an older one. */
   jobState?: string;
   failure?: string | null;
+  /** The line the job ended on, where the server serves one. */
+  ending?: { text: string; at: string } | null;
   botId: string;
   conversationId: string;
   originConversationId: string;
@@ -276,6 +279,7 @@ function Screen({
               busy={false}
               messages={transcript}
               restoring={false}
+              {...transcriptClosing(view.jobEnded, false)}
             />
           </CopilotKitProvider>
         </JobStoppedByYou.Provider>
@@ -462,8 +466,8 @@ for (const ended of [
  * THE STAGING SUBTHREAD ITSELF, AS THE SERVER SERVES IT. Work the Bot was handed from the main chat
  * (no driver set by anyone, so the Bot drives it). The person took the Bot's computer while the job's
  * computer step was held, handed it back, the request ended, then they pressed Stop. The task list
- * says status failed with stoppedAt and job state stopped, and the thread ends on the Bot's "Stopped,
- * as you asked." The bar said "{Bot} is driving" with Take over, and the step the Stop cut off said
+ * says status failed with stoppedAt and job state stopped, with the line its job ended on ("Stopped,
+ * as you asked."), which the thread never holds: it closes the subthread. The bar said "{Bot} is driving" with Take over, and the step the Stop cut off said
  * "interrupted", a word for a cut-off nobody chose. Now there is no bar, and that step says Stopped,
  * the job's own word; from an older server that says no job state, the same.
  */
@@ -518,13 +522,15 @@ function stagingThread(): Message[] {
       }),
     },
     { id: "fetch-answer", role: "tool", toolCallId: "fetch", content: CUT_OFF },
-    {
-      id: "stopped",
-      role: "assistant",
-      content: "Stopped, as you asked. It hadn't finished a step yet.",
-    },
+    // No message of the Stop's: its line is a notice the thread never holds, served on the task.
   ];
 }
+
+/** The line the job ended on, as the task serves it (`Task.ending`). */
+const STOP_ENDING = {
+  text: "Stopped, as you asked. It hadn't finished a step yet.",
+  at: "2027-01-01T23:14:45.301Z",
+};
 
 for (const served of [
   {
@@ -534,6 +540,7 @@ for (const served of [
       jobState: "stopped",
       failure: "You stopped it.",
       stoppedAt: STOPPED_AT,
+      ending: STOP_ENDING,
     },
   },
   {
@@ -542,6 +549,7 @@ for (const served of [
       status: "failed",
       failure: "You stopped it.",
       stoppedAt: STOPPED_AT,
+      ending: STOP_ENDING,
     },
   },
 ] as const)
