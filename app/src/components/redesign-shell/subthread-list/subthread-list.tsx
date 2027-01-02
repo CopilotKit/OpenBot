@@ -1019,6 +1019,15 @@ const noCounts = (): Record<DriverFilter, number | null> => ({
   all: null,
 });
 
+/**
+ * THE NAME OF A BOT'S "CHAT WITH" TARGET, at the top of its list on a computer and a phone. On a
+ * narrow column the design hides the words "Chat with" and shows the Bot's name alone (list.css,
+ * `@container chatTarget`). A part hidden that way drops out of the link's name too, so a screen
+ * reader and voice control heard only the Bot's name. The target carries its whole name itself,
+ * as the design's does (`aria-label` and `title`, "Chat with {Bot}"), at every width.
+ */
+const chatWith = (name: string) => `Chat with ${name}`;
+
 /** The Bot's main chat and its settings ("{Bot} settings"), at the top of its list. */
 function BotHeader({
   botId,
@@ -1045,10 +1054,12 @@ function BotHeader({
     <div className="returnRow" id="returnRow" {...rowFinish(seed, finish)}>
       <BotChatLink
         aria-current={current ? "page" : undefined}
+        aria-label={chatWith(name)}
         botId={botId}
         className="botChat"
         id="botConversation"
         onOpen={openMain}
+        title={chatWith(name)}
       >
         <span aria-hidden="true" className="orbSlot" id="currentOrb">
           <BotOrb finish={finish} name={name} seed={seed} size={24} />
@@ -1104,10 +1115,12 @@ function PhoneBotTools({
       <div className="botHeader">
         <BotChatLink
           aria-current={current ? "page" : undefined}
+          aria-label={chatWith(name)}
           botId={botId}
           className="botChat"
           data-bot-chat=""
           onOpen={openMain}
+          title={chatWith(name)}
         >
           <span aria-hidden="true" className="orbSlot">
             <BotOrb finish={finish} name={name} seed={seed} size={24} />
