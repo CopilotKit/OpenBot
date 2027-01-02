@@ -45,6 +45,7 @@ import {
   FinishPersonalAiSignInBody,
   GetAiConnectionResponse,
   GetAiSignInResponse,
+  GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
   ListAiConnectionsResponse,
@@ -57,6 +58,7 @@ import {
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
+import { MODEL_CATALOGUE_PATH, OFFERED_CATALOGUE } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -182,6 +184,9 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const body =
     typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   calls.push({ method, path, body });
+  // A running connection's page reads it for its Images row (OFFERED_CATALOGUE says why it's here).
+  if (path === MODEL_CATALOGUE_PATH && method === "GET")
+    return json(200, GetModelCatalogueResponse.parse(OFFERED_CATALOGUE));
   if (path === `${ORG}/ai-connection` && method === "GET")
     return json(200, GetAiConnectionResponse.parse(orgConnection));
   if (path === `${ORG}/ai-connection` && method === "PUT") {
@@ -1064,6 +1069,9 @@ for (const isDefault of [false, true]) {
     expect(
       await view.findByRole("heading", { name: "Google Gemini API key" }),
     ).toBeDefined();
+    // No notice, judged once the page's reads have settled, a retry's wait included: a read that
+    // fails draws its notice only after its retry, so an earlier look proves nothing.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(view.queryByRole("alert")).toBeNull();
     expect(
       orgList?.map(({ id, login, ready }) => ({ id, login, ready })),
