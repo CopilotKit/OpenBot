@@ -66,8 +66,8 @@ export function ComputerControlButton({
 
 /**
  * The header's way into the Computer: an icon that opens and closes it, with a dot when the
- * Computer wants the person, and a green one, pulsing, while the Bot is using it
- * (`useComputerInUse`). Using it never opens the Computer: that took the conversation away from
+ * Computer wants the person, and a green one, pulsing, while the Bot is using it, as the server says
+ * (`useComputerInUse`: the computer's status, ended the moment its run ends). Using it never opens the Computer: that took the conversation away from
  * the person reading it, during the first task too. The live dot is the browser narration's own. Taking and handing back control happen inside the Computer, where the
  * person can see what they are taking over; the Computer opens itself once for each new prompt.
  *

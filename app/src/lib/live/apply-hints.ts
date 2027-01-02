@@ -186,6 +186,8 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
           predicate: (query) =>
             query.queryKey[1] === "status" && ofBot(botId, 2)(query),
         },
+        // The organization's computers, each with whether it is in use (the Computers page's "In use since").
+        { queryKey: computerKeys.fleet() },
       ];
     case "artifacts":
       return [
