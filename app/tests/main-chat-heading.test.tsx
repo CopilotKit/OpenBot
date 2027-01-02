@@ -21,6 +21,7 @@ import {
 } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -66,7 +67,11 @@ function channel(overrides: Partial<AgentChannel>): AgentChannel {
   } as AgentChannel;
 }
 
-function draw(chat: AgentChannel, on = true, inFrame = false) {
+/**
+ * Draw the heading, in the new design's frame when `inFrame`. In the frame, resolves once the panel
+ * views the frame warms have loaded, as on a person's page before they press (./panel-views.ts).
+ */
+async function draw(chat: AgentChannel, on = true, inFrame = false) {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     on,
@@ -97,15 +102,17 @@ function draw(chat: AgentChannel, on = true, inFrame = false) {
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  if (inFrame) await panelViewsLoaded();
+  return view;
 }
 
 test("outside the new design's frame, the Bot's name links to its settings page", async () => {
-  const view = draw(channel({ id: "main-ledger", main: true }));
+  const view = await draw(channel({ id: "main-ledger", main: true }));
   const heading = await view.findByRole("heading", {
     name: "Chat with Ledger",
   });
@@ -121,7 +128,11 @@ test("in the new design's frame, the Bot's name opens Bot settings in the side p
   globalThis.fetch = (async () =>
     new Response(null, { status: 404 })) as unknown as typeof fetch;
   try {
-    const view = draw(channel({ id: "main-ledger", main: true }), true, true);
+    const view = await draw(
+      channel({ id: "main-ledger", main: true }),
+      true,
+      true,
+    );
     const settings = await view.findByRole("button", {
       name: "Ledger settings",
     });
@@ -137,7 +148,7 @@ test("in the new design's frame, the Bot's name opens Bot settings in the side p
 });
 
 test("a subthread is headed by its title, with Back to its Bot opening the main chat", async () => {
-  const view = draw(channel({ originConversationId: "main-ledger" }));
+  const view = await draw(channel({ originConversationId: "main-ledger" }));
   await view.findByRole("heading", { name: "Pricing page draft" });
   const back = view.getByRole("link", { name: "Back to Ledger" });
   expect(back.getAttribute("href")).toBe("/channel/main-ledger");
@@ -152,7 +163,7 @@ test("the Bot's orb in the heading is drawn in the finish it saved", async () =>
       channel({ id: "main-ledger", main: true }),
       channel({ originConversationId: "main-ledger" }),
     ]) {
-      const view = draw(chat);
+      const view = await draw(chat);
       const orb = await view.findByRole("img", { name: "Ledger" });
       expect(orb.getAttribute("data-palette")).toBe("teal");
       cleanup();
@@ -163,11 +174,11 @@ test("the Bot's orb in the heading is drawn in the finish it saved", async () =>
 });
 
 test("with the redesign off, or in an ordinary conversation, it draws nothing", async () => {
-  const off = draw(channel({ main: true }), false);
+  const off = await draw(channel({ main: true }), false);
   await settleReactWork();
   expect(off.queryByRole("heading")).toBeNull();
   cleanup();
-  const plain = draw(channel({}));
+  const plain = await draw(channel({}));
   await settleReactWork();
   expect(plain.queryByRole("heading")).toBeNull();
 });

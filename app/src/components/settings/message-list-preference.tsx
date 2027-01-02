@@ -27,6 +27,7 @@ import {
   saveUserPreferencesMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { ValueUnknownLine, valueUnknown } from "@/lib/value-unknown";
 
 /**
  * THE CONVERSATION LIST'S TWO CHOICES IN THE NEW DESIGN, rows of General's Preferences beside
@@ -103,26 +104,37 @@ export function ConversationListRows() {
           </ItemActions>
         </Item>
       ) : null}
-      {view === "detailed" && preferences.isError ? (
-        <div className="px-3 pb-3">
-          <p className="text-sm text-destructive" role="alert">
-            {failureSaid(preferences.error)}
-          </p>
-          <Button
-            onClick={() => void preferences.refetch()}
-            size="sm"
-            variant="ghost"
-          >
-            Try again
-          </Button>
-        </div>
-      ) : null}
+      {view === "detailed" ? <EmphasisUnknown /> : null}
       {save.isError ? (
         <p className="px-3 pb-3 text-sm text-destructive" role="alert">
           {failureSaid(save.error)}
         </p>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Under Message list emphasis, while the account's choice isn't known (failed, offline or being asked
+ * again): why its menu can't be opened, and Try again.
+ */
+function EmphasisUnknown() {
+  const preferences = useUserPreferences();
+  if (!valueUnknown(preferences)) return null;
+  return (
+    <div className="px-3 pb-3">
+      <ValueUnknownLine
+        read={preferences}
+        said="Couldn't load your message list emphasis. Try again in a moment."
+      />
+      <Button
+        onClick={() => void preferences.refetch()}
+        size="sm"
+        variant="ghost"
+      >
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -204,20 +216,7 @@ export function MessageListPreference() {
           </ItemActions>
         </Item>
       ) : null}
-      {preferences.isError ? (
-        <div className="px-3 pb-3">
-          <p role="alert" className="text-sm text-destructive">
-            {failureSaid(preferences.error)}
-          </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void preferences.refetch()}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : null}
+      {view === "detailed" ? <EmphasisUnknown /> : null}
       {save.isError ? (
         <p role="alert" className="px-3 pb-3 text-sm text-destructive">
           {failureSaid(save.error)}

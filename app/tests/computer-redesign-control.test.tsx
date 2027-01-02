@@ -26,14 +26,15 @@ import {
 } from "@/components/redesign-shell/side-panel/side-panel";
 import { COMPUTER_STATE_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { INBOX_WORDS } from "@/lib/inbox/words";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { INBOX_WORDS } from "@/lib/inbox/words";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { panelViewsLoaded } from "./panel-views";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -206,8 +207,11 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/** Draw `ui` in the new design's frame: its shell state, its side panel and a router for the panel's links. */
-function inFrame(ui: ReactNode) {
+/**
+ * Draw `ui` in the new design's frame: its shell state, its side panel and a router for the panel's links. Resolves
+ * once the panel views the frame warms have loaded, as on a person's page before they press (./panel-views.ts).
+ */
+async function inFrame(ui: ReactNode) {
   queryClient.setQueryData(
     deploymentKeys.redesign(currentOrganizationId()),
     true,
@@ -234,11 +238,13 @@ function inFrame(ui: ReactNode) {
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: root,
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  await panelViewsLoaded();
+  return view;
 }
 
 /** Whether anything asked the server for the wheel. */
@@ -255,7 +261,9 @@ const settle = () =>
 
 test("opening the computer panel and expanding its screen only watches: the wheel is never asked for", async () => {
   wheel = WAITING;
-  const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  const view = await inFrame(
+    <ComputerPanelButton botId="ops" name="Operations" />,
+  );
   fireEvent.click(await view.findByRole("button", { name: "Open computer" }));
   const panel = await view.findByRole("complementary", { name: "Computer" });
   // The panel says what the Bot needs, with Take control, and has taken nothing.
@@ -280,7 +288,7 @@ test("opening the computer panel and expanding its screen only watches: the whee
 
 test("the request card's View the computer opens the panel and takes nothing; Control computer takes that request", async () => {
   wheel = WAITING;
-  const view = inFrame(
+  const view = await inFrame(
     <BrowserWaitCard botId="ops" reason={undefined} toolCallId="call-2" />,
   );
   const card = await view.findByRole("region", {
@@ -306,7 +314,9 @@ test("the request card's View the computer opens the panel and takes nothing; Co
 
 test("closing the screen while holding the wheel asks to hand it back: Escape asks too, Stay stays, Keep control keeps it, Hand back releases", async () => {
   wheel = HELD;
-  const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  const view = await inFrame(
+    <ComputerPanelButton botId="ops" name="Operations" />,
+  );
   fireEvent.click(await view.findByRole("button", { name: "Open computer" }));
   const panel = await view.findByRole("complementary", { name: "Computer" });
   await within(panel).findByRole("button", { name: "Hand back" });
@@ -414,7 +424,9 @@ test("a card drawn for an earlier step can't cancel the request open now", async
 
 test("a Bot asking for the person badges the heading's button and opens nothing by itself", async () => {
   wheel = WAITING;
-  const view = inFrame(<ComputerPanelButton botId="ops" name="Operations" />);
+  const view = await inFrame(
+    <ComputerPanelButton botId="ops" name="Operations" />,
+  );
   const button = await view.findByRole("button", { name: "Open computer" });
   await within(button).findByRole("img", { name: INBOX_WORDS.input });
   await settle();
@@ -425,7 +437,7 @@ test("a Bot asking for the person badges the heading's button and opens nothing 
 
 test("the panel says the computer is in use only where the server says so; an older server's says the computer's own state", async () => {
   const said = async () => {
-    const panel = inFrame(
+    const panel = await inFrame(
       <ComputerPanelButton botId="ops" name="Operations" />,
     );
     fireEvent.click(
