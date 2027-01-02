@@ -268,6 +268,13 @@ export function endedAt(
  * stopped turn stays a line in the history, and the next message is a new turn shown as it goes.
  * Reported on 1.5: a job the person stopped kept "{Bot} · Stopped" under the new exchange after
  * they wrote in its subthread again.
+ *
+ * THE PERSON'S OWN TURNS AFTER AN END ARE THEIRS, NOT THE JOB'S. A job that ended on a line (stopped,
+ * couldn't finish) and that the person then wrote in is carried on by their turn, and its server reads
+ * it done once the Bot answers them (as after a failure). That is their exchange ending, not the job:
+ * nothing closes it with "Done", as the design's strip reads "Subthread" once the person drives it.
+ * Only an end said after their last message stands. SEEN ON 1.5 (staging): a job the person stopped,
+ * then wrote in, read "{Bot} · Done" under the Bot's answer after a reload.
  */
 export function jobEndStands(
   task: Parameters<typeof endedAt>[0],
@@ -275,7 +282,7 @@ export function jobEndStands(
   seen: SeenOnArrival = new Map(),
 ): boolean {
   if (!jobEnded(task)) return false;
-  const moment = endedAt(task);
+  const moment = endedAt(task) ?? jobEndings(task).at(-1)?.at;
   if (moment === undefined) return said.at(-1)?.person !== true;
   return !said.some((line) => line.person && !saidBefore(line, moment, seen));
 }
