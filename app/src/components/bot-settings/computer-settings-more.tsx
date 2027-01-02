@@ -79,7 +79,8 @@ export function DesktopFolders({ bot }: { bot: AgentProfile }) {
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const paths = useManagePaths();
   const follow = useFollow();
-  const host = useQuery(hostAccessQueryOptions());
+  // It draws what OpenBot Desktop is still asking: a new ask shows at once.
+  const host = useQuery(hostAccessQueryOptions({ showsAsks: true }));
   const request = useMutation(
     requestHostFolderGrantMutationOptions(queryClient),
   );
