@@ -147,7 +147,8 @@ function close(queryClient: QueryClient, run: Run): void {
   if (queryClient.isMutating({ mutationKey: run.among }) > 0) return;
   if (run.longest !== undefined) timeoutManager.clearTimeout(run.longest);
   byAmong.delete(id);
-  if (run.owed) readLists(queryClient, run);
+  // `due` too: writes that settle in the same moment each count the other as still out.
+  if (run.owed || run.due) readLists(queryClient, run);
   else readHeld(queryClient, run);
 }
 
