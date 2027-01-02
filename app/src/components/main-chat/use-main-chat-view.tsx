@@ -17,6 +17,7 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import type { ComposerMenuRow } from "@/components/channels/composer/message-options";
+import { botItSitsUnder } from "@/lib/channels/kind";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { useListedBot } from "@/lib/chief-of-staff/coordinator";
@@ -182,11 +183,15 @@ export function mainChatProps({
 
 /** Where a conversation sits: a Bot's main chat, one of its subthreads, or neither. */
 export function chatPlaceOf(channel: AgentChannel): ChatPlace | null {
-  const lead = channel.agentIds[0];
+  const lead = botItSitsUnder(channel);
   if (lead === undefined) return null;
   if (channel.main === true) return { kind: "main", lead };
   if (channel.originConversationId)
-    return { kind: "subthread", lead, partners: channel.agentIds.slice(1) };
+    return {
+      kind: "subthread",
+      lead,
+      partners: channel.agentIds.filter((id) => id !== lead),
+    };
   return null;
 }
 
