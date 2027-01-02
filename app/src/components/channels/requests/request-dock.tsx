@@ -49,6 +49,7 @@ import {
   waitingOnQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { answerLine } from "@/lib/channels/unsent";
 import {
   deploymentCapabilitiesQueryOptions,
   useRedesign,
@@ -1426,7 +1427,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ) : null}
       {answer.error && !conflictOf(answer.error) ? (
         <p className="rd-alert" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
     </div>

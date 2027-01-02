@@ -21,6 +21,7 @@ import type {
   TaskListResult,
 } from "@/lib/api/generated/model";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
+import { answerLine } from "@/lib/channels/unsent";
 import { inBackground } from "@/lib/in-background";
 import { copyWords, resultToCopy, rowBot } from "@/lib/inbox/model";
 import { inboxKeys } from "@/lib/inbox/queries";
@@ -390,7 +391,7 @@ function QuestionBody({
         </p>
       ) : error && !conflict ? (
         <p className="inbox-answer-error" role="alert">
-          {failureSaid(error)}
+          {failureSaid(answerLine(error))}
         </p>
       ) : null}
     </>

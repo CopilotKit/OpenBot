@@ -14,6 +14,7 @@ import {
 import { HandOff } from "@/components/tasks/hand-row";
 import { useCancelWhichJob } from "@/components/tasks/which-job-cancel";
 import { Button } from "@/components/ui/button";
+import { answerLine } from "@/lib/channels/unsent";
 import { useConversationId } from "@/lib/copilot/conversation";
 import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -173,7 +174,7 @@ function Choices({
         </p>
       ) : failed && !conflict ? (
         <p className="m-0 text-13 text-destructive" role="alert">
-          {failureSaid(failed)}
+          {failureSaid(answerLine(failed))}
         </p>
       ) : null}
     </>

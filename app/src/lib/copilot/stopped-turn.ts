@@ -5,7 +5,7 @@ import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
 import { unsentSaid } from "@/lib/channels/unsent";
 import { ClientError } from "@/lib/client";
-import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
+import { FAILURE_WORDS, wordsHere } from "@/lib/copilot/failure-words";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
@@ -67,7 +67,7 @@ export function stoppedReason(reported: unknown): string {
    */
   if (reported instanceof Error && FETCH_FAILED.test(said.trim())) {
     console.warn("OpenBot couldn't reach its backend.", said);
-    return RUN_UNREACHED;
+    return wordsHere(FAILURE_WORDS.runUnreached);
   }
   if (RUNNER_DROPPED.test(said.trim())) return TURN_INTERRUPTED;
   if (AG_UI_RULE_BROKEN.test(said)) {
@@ -571,8 +571,9 @@ function backEndRefused(reported: unknown): string | null {
 }
 
 /**
- * Said when a run's request never reached OpenBot's backend: what every send says when nothing
- * answered it (shared/unsent-words.ts), Home's, a group's and OpenBot Mobile's too.
+ * Said in a browser when a run's request never reached OpenBot's backend: what every send says when
+ * nothing answered it (shared/unsent-words.ts), Home's, a group's and OpenBot Mobile's too. OpenBot
+ * Desktop's window says its own words (`wordsHere`).
  */
 export const RUN_UNREACHED = FAILURE_WORDS.runUnreached.words;
 
@@ -580,9 +581,11 @@ function backEndUnreachable(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
   if (!failed) return null;
   console.warn("OpenBot couldn't reach its backend.", errorText(reported));
-  return failed.request === "run"
-    ? RUN_UNREACHED
-    : FAILURE_WORDS.connectUnreached.words;
+  return wordsHere(
+    failed.request === "run"
+      ? FAILURE_WORDS.runUnreached
+      : FAILURE_WORDS.connectUnreached,
+  );
 }
 
 /**

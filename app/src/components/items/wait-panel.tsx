@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -9,6 +8,7 @@ import {
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { Composer } from "@/components/channels/composer";
 import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
+import { WorkButton } from "@/components/licence/work-button";
 import { Button } from "@/components/ui/button";
 import {
   DialogBody,
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import type { TaskListEntry } from "@/lib/api/generated/model";
 import { answerPersonQuestionMutationOptions } from "@/lib/approvals";
+import { answerLine } from "@/lib/channels/unsent";
 import { inBackground } from "@/lib/in-background";
 import { openItemDialog } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
@@ -216,7 +217,7 @@ function QuestionBody({
       ) : null}
       {answer.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
     </>
@@ -238,7 +239,7 @@ function QuestionBox({
     <>
       {answer.error ? (
         <p className="pb-2 text-destructive text-sm" role="alert">
-          {failureSaid(answer.error)}
+          {failureSaid(answerLine(answer.error))}
         </p>
       ) : null}
       <Composer
