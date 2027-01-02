@@ -34,10 +34,18 @@ export type DockItem = {
    * dock leads with the work the Bot drives.
    */
   botDriven?: boolean;
+  /**
+   * A card drawn here that can't take an answer yet: cards asked in one step are answered one after
+   * another, and this one's turn hasn't come. Raised at the same moment as the one that can, it goes
+   * after it, so the dock opens on the card the person can answer now. People saw it open on the
+   * second, which couldn't take an answer yet, while the first waited in the chat.
+   */
+  waitsItsTurn?: boolean;
 };
 
 /** Where a request goes among those that arrive together: lower first. */
 const rank = (item: DockItem) => (item.here ? 0 : item.botDriven ? 1 : 2);
+const turn = (item: DockItem) => (item.waitsItsTurn ? 1 : 0);
 
 export type DockView = "focus" | "list" | "folded" | "reply";
 
@@ -64,6 +72,8 @@ export type DockState = {
    * press away.
    */
   heldHere?: string;
+  /** The person chose what is shown (paged, picked from the list, brought back): nothing moves it. */
+  picked?: boolean;
 };
 
 export const EMPTY_DOCK: DockState = {
@@ -123,6 +133,40 @@ function firstWaiting(order: readonly string[], later: ReadonlySet<string>) {
   return order.find((id) => !later.has(id)) ?? order[0] ?? null;
 }
 
+/**
+ * REQUESTS RAISED TOGETHER FOLLOW WHOSE TURN IT IS. Cards a Bot asks in one step are raised at the
+ * same moment and answered one after another, and which of them can take an answer changes as they
+ * are answered. The dock's read of the list and the first card coming live land in either order, so
+ * among requests raised at one moment, the one that can take an answer goes first every time, not
+ * only when it came live before the list was read: the dock opened on the second card, which couldn't
+ * take an answer yet, whenever the list was read first.
+ */
+function turnsInOrder(
+  order: readonly string[],
+  items: ReadonlyMap<string, DockItem>,
+): string[] {
+  const sorted = [...order];
+  let start = 0;
+  while (start < sorted.length) {
+    const at = items.get(sorted[start] ?? "")?.at;
+    let end = start + 1;
+    while (end < sorted.length && items.get(sorted[end] ?? "")?.at === at)
+      end += 1;
+    if (end - start > 1) {
+      const together = sorted
+        .slice(start, end)
+        .sort(
+          (a, b) =>
+            (items.get(a)?.waitsItsTurn ? 1 : 0) -
+            (items.get(b)?.waitsItsTurn ? 1 : 0),
+        );
+      sorted.splice(start, end - start, ...together);
+    }
+    start = end;
+  }
+  return sorted;
+}
+
 /** The requests that arrived and left, and the order that keeps everybody's place. */
 function sync(
   state: DockState,
@@ -137,15 +181,18 @@ function sync(
   const shown = [...known].filter((id) => items.has(id));
   const arrivals = action.items
     .filter((item) => !known.has(item.id))
-    .sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+    .sort((a, b) => rank(a) - rank(b) || b.at - a.at || turn(a) - turn(b));
   const arrived = arrivals.map((item) => item.id);
   // What the chat the person is in just asked, named while a reply is written (never selected).
   const askedHere = arrivals.filter((item) => item.here).map((item) => item.id);
   // New questions here lead on reopening. Once open, arrivals follow what is shown (R46).
   const order = laterLast(
-    restored
-      ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
-      : [...shown, ...arrived],
+    turnsInOrder(
+      restored
+        ? [...askedHere, ...shown, ...arrived.slice(askedHere.length)]
+        : [...shown, ...arrived],
+      items,
+    ),
     later,
   );
   const firstFill = state.order.length === 0 && order.length > 0;
@@ -211,6 +258,24 @@ function sync(
     } else if (items.get(selectedId)?.here !== true && waitingHere[0])
       selectedId = waitingHere[0];
   }
+  /*
+   * What the dock chose itself, a card that waits its turn, gives way to the one raised with it that
+   * can take an answer now. Never what the person chose: a card they paged to stays.
+   */
+  const shownItem = selectedId ? items.get(selectedId) : undefined;
+  const picked = selectedId === state.selectedId && state.picked === true;
+  if (shownItem?.waitsItsTurn && !picked) {
+    const now = order.find((id) => {
+      const one = items.get(id);
+      return (
+        one !== undefined &&
+        one.at === shownItem.at &&
+        !one.waitsItsTurn &&
+        !later.has(id)
+      );
+    });
+    if (now) selectedId = now;
+  }
   // Only Later was left, folded away; a request that needs the person arrived: show it.
   const onlyLaterBefore =
     state.order.length > 0 &&
@@ -245,6 +310,7 @@ function sync(
     view,
     autoFold,
     heldHere: undefined,
+    picked: selectedId === state.selectedId && state.picked === true,
   };
 }
 
@@ -260,6 +326,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
         selectedId: action.id,
         view: "focus",
         openView: "focus",
+        picked: true,
       };
     }
     case "page": {
@@ -270,7 +337,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
       const group = state.order.filter((id) => later.has(id) === inLater);
       const at = group.indexOf(state.selectedId);
       const next = group[(at + action.step + group.length) % group.length];
-      return next ? { ...state, selectedId: next } : state;
+      return next ? { ...state, selectedId: next, picked: true } : state;
     }
     case "show":
       if (state.view === "reply") return state;
@@ -348,6 +415,7 @@ export function dockReducer(state: DockState, action: DockAction): DockState {
         view: state.view === "reply" ? "reply" : "focus",
         openView: "focus",
         autoFold: "none",
+        picked: true,
       };
     }
     case "keyboard":
