@@ -45,6 +45,7 @@ import {
   type SavedLogin,
   signInSite,
 } from "@/lib/passwords/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { Confirm } from "./computer-settings-confirm";
 import {
@@ -229,7 +230,15 @@ export function ComputerSettingsPage({
             Signing out of a site doesn't sign the Bot out of Google or another
             account the site signed you in with.
           </p>
-          {sites.isPending ? null : sites.error ? (
+          {sites.isPending ? (
+            <NotReadYet
+              className="bot-settings-refused"
+              loading="Loading the sites signed in"
+              read={sites}
+              rows={2}
+              said="Couldn't load the sites signed in. Try again in a moment."
+            />
+          ) : sites.error ? (
             <p className="bot-settings-refused" role="alert">
               {failureSaid(sites.error)}
             </p>

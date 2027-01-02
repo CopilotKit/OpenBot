@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import type {
   LearningAutoAssignState,
   LearningTarget,
@@ -27,6 +26,7 @@ import {
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
+import { WorkButton } from "@/components/licence/work-button";
 import { BotPicker } from "@/components/manage/bot-picker";
 import { PagedBots } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
@@ -69,9 +69,11 @@ import {
   shownParticipation,
   startLearningRunMutationOptions,
 } from "@/lib/learning/mutations";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /** One answer on Participation, as `edited` takes it. */
 type ParticipationAnswer = Parameters<typeof edited>[2];
+
 import {
   type LearningRunSummary,
   learnedSkillsQueryOptions,
@@ -816,7 +818,15 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
           {failureSaid(learnNow.error)}
         </p>
       )}
-      {proposals.isPending ? null : proposals.error ? (
+      {proposals.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading proposed skills"
+          read={proposals}
+          rows={2}
+          said="Couldn't load proposed skills. Try again in a moment."
+        />
+      ) : proposals.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(proposals.error)}
         </p>
@@ -966,7 +976,15 @@ function AnalysisRuns({ agentId }: { agentId?: string }) {
       title="Analysis runs"
       description="Each run looks at finished conversations and proposes skills."
     >
-      {runs.isPending ? null : runs.error ? (
+      {runs.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading analysis runs"
+          read={runs}
+          rows={2}
+          said="Couldn't load analysis runs. Try again in a moment."
+        />
+      ) : runs.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(runs.error)}
         </p>
@@ -1015,7 +1033,15 @@ function PublishedSkills({ agentId }: { agentId?: string }) {
       title="Published skills"
       description="Bots on this container use these skills. Open one to read it."
     >
-      {skills.isPending ? null : skills.error ? (
+      {skills.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading published skills"
+          read={skills}
+          rows={2}
+          said="Couldn't load published skills. Try again in a moment."
+        />
+      ) : skills.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(skills.error)}
         </p>
