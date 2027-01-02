@@ -1,0 +1,320 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MessageOptions } from "@/components/channels/composer/message-options";
+import { useMainChatView } from "@/components/main-chat/use-main-chat-view";
+import { authKeys } from "@/lib/auth/queries";
+import { channelQueryOptions } from "@/lib/channels/queries";
+import { driverChanged } from "@/lib/channels/use-channel-events";
+import {
+  type DeploymentCapabilities,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
+import {
+  currentOrganizationId,
+  setCurrentOrganization,
+} from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+import { conversationPath, problem, TASKS_PATH } from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * HAND BACK IS OFFERED WHEREVER THE PERSON TOOK A THREAD OVER, IN EVERY KIND OF THREAD.
+ *
+ * One rule (`canHandBack`), read from the conversation as the server says it: a thread the person
+ * took over from its Bot, and still drives, offers Hand back on the message box's +, which says so
+ * ("Attach a file or hand back to {Bot}", as the design's does). For every kind of thread:
+ *
+ * - a main chat: never taken over, so never Hand back (nor Take over);
+ * - a subthread its Bot drives, and a job's own thread (a task's conversation): after Take over,
+ *   live in the tab that took it over; after a reload, from the server's read; and in another tab,
+ *   the moment the live event says who drives it now.
+ *
+ * FOUND ON STAGING (1.5, build 353): after Take over of a job's thread, a person found Hand back
+ * nowhere: the + that held it still said only "Message options". And a tab that heard of the take over
+ * from the live event read the person driving but never that they took it over, so it offered no
+ * Hand back until a reload.
+ *
+ * Everything below `fetch` is real: the hooks, the generated client, the query cache.
+ */
+const NativeResponse = globalThis.Response;
+const LEDGER = { id: "ledger", name: "Ledger", seed: "ledger", finish: null };
+const MAIN = "main-ledger";
+
+type Kind = "main" | "subthread" | "job";
+/** The threads the server keeps, with who drives each and its run. */
+const threads: Record<
+  string,
+  { kind: Kind; name: string; driver: string; tookOver: boolean; run: number }
+> = {};
+let asked: { path: string; body: unknown }[] = [];
+let originalFetch: typeof fetch;
+
+function fresh() {
+  threads[MAIN] = {
+    kind: "main",
+    name: "Ledger",
+    driver: "person",
+    tookOver: false,
+    run: 0,
+  };
+  threads["sub-pricing"] = {
+    kind: "subthread",
+    name: "Pricing page draft",
+    driver: "bot",
+    tookOver: false,
+    run: 3,
+  };
+  threads["job-doors"] = {
+    kind: "job",
+    name: "Check tonight's doors time",
+    driver: "bot",
+    tookOver: false,
+    run: 0,
+  };
+}
+
+const conversation = (id: string) => {
+  const thread = threads[id];
+  if (!thread) return null;
+  return {
+    id,
+    name: thread.name,
+    botIds: [LEDGER.id],
+    threadId: `thread-${id}`,
+    active: true,
+    lastMessageAt: null,
+    driver: thread.driver,
+    ...(thread.kind === "main"
+      ? { main: true }
+      : {
+          originConversationId: MAIN,
+          tookOver: thread.tookOver,
+          run: thread.run,
+        }),
+  };
+};
+
+/** The job's own task, waiting on the person while its Bot drives; stopped by them once taken over. */
+const jobTask = () => ({
+  id: "task-doors",
+  title: "Check tonight's doors time",
+  status: threads["job-doors"]?.tookOver ? "failed" : "needs_input",
+  stoppedAt: threads["job-doors"]?.tookOver ? "2027-01-01T12:00:00.000Z" : null,
+  botId: LEDGER.id,
+  conversationId: "job-doors",
+  originConversationId: MAIN,
+});
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  setCurrentOrganization("org-1");
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        "http://localhost",
+      );
+      const method =
+        init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url.pathname === TASKS_PATH && method === "GET")
+        return NativeResponse.json({ tasks: [jobTask()], nextCursor: null });
+      for (const id of Object.keys(threads)) {
+        const thread = threads[id];
+        if (!thread) continue;
+        if (url.pathname === conversationPath(id) && method === "GET")
+          return NativeResponse.json({ conversation: conversation(id) });
+        const change = (to: string, tookOver: boolean) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            expectedRun: number;
+          };
+          asked.push({ path: url.pathname, body });
+          if (thread.kind === "main")
+            return problem(
+              409,
+              "Only a subthread of your main chat changes hands.",
+              "NOT_A_SUBTHREAD",
+            );
+          if (body.expectedRun !== thread.run)
+            return problem(
+              409,
+              "Somebody else changed who drives this subthread.",
+              "DRIVER_CHANGED",
+            );
+          thread.driver = to;
+          thread.tookOver = tookOver;
+          thread.run += 1;
+          return NativeResponse.json({
+            conversationId: id,
+            driver: thread.driver,
+            tookOver: thread.tookOver,
+            run: thread.run,
+          });
+        };
+        if (url.pathname === conversationPath(id, "/take-over"))
+          return change("person", true);
+        if (url.pathname === conversationPath(id, "/hand-back"))
+          return change("bot", false);
+      }
+      return problem(404, "Not here.");
+    },
+    { preconnect: () => undefined },
+  ) as typeof fetch;
+});
+
+afterEach(() => {
+  cleanup();
+  asked = [];
+  window.localStorage.clear();
+  queryClient.clear();
+});
+
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  await GlobalRegistrator.unregister();
+});
+
+/** Signed in, the redesign on, and a server that offers main chats. */
+function offerMainChats() {
+  queryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    true,
+  );
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: true,
+    edition: "team",
+    mainConversations: true,
+  } satisfies DeploymentCapabilities);
+}
+
+/** The conversation screen as far as who drives it: the bar in place of the box, or the box with its +. */
+function Thread({ id }: { id: string }) {
+  const channel = useQuery(channelQueryOptions(id)).data;
+  const view = useMainChatView({
+    channel: channel ?? {
+      id,
+      name: "",
+      agentIds: [],
+      threadId: "",
+      active: true,
+      lastMessageAt: null,
+    },
+    agent: { subscribe: () => ({ unsubscribe: () => undefined }) },
+    messages: [],
+    bots: new Map([[LEDGER.id, LEDGER]]),
+  });
+  if (!channel) return null;
+  return (
+    <div>
+      {view.aboveComposer}
+      {view.inPlaceOfComposer ?? (
+        <fieldset aria-label="Message box">
+          <MessageOptions
+            attachments
+            disabled={false}
+            iconClassName="size-4"
+            onAttach={() => undefined}
+            rows={[
+              ...(view.composerMenuRows ?? []),
+              // The box's own row beside it, as the message box adds one: it never names itself.
+              { id: "mention", label: "Mention a Bot", onSelect: () => undefined },
+            ]}
+          />
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+function open(id: string) {
+  offerMainChats();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <Thread id={id} />
+    </QueryClientProvider>,
+  );
+}
+
+type Opened = ReturnType<typeof open>;
+
+/** Hand back offered: the + says so, and its menu has the row. */
+async function expectHandBack(view: Opened) {
+  const plus = await view.findByRole("button", { name: "Message options" });
+  await waitFor(() =>
+    expect(plus.getAttribute("title")).toBe(
+      "Attach a file or hand back to Ledger",
+    ),
+  );
+  await userEvent.setup({ document }).click(plus);
+  // The row carries the Bot's orb, named for it, before its words.
+  await view.findByRole("menuitem", { name: /Hand back to Ledger$/ });
+}
+
+for (const [kind, id] of [
+  ["subthread its Bot drives", "sub-pricing"],
+  ["job's own thread", "job-doors"],
+] as const) {
+  test(`a ${kind}: Hand back is offered after Take over, live and after a reload`, async () => {
+    fresh();
+    const before = threads[id]?.run;
+    let view = open(id);
+    const takeOver = await view.findByRole("button", { name: "Take over" });
+    // While its Bot drives there is no box, so no Hand back.
+    expect(view.queryByRole("menuitem", { name: /^Hand back/ })).toBeNull();
+    await userEvent.setup({ document }).click(takeOver);
+    await expectHandBack(view);
+    expect(asked).toEqual([
+      { path: conversationPath(id, "/take-over"), body: { expectedRun: before } },
+    ]);
+
+    // A reload: nothing held but what the server says.
+    cleanup();
+    queryClient.clear();
+    view = open(id);
+    await expectHandBack(view);
+  });
+
+  test(`a ${kind}: another tab offers Hand back the moment the live event says the person took it over`, async () => {
+    fresh();
+    const view = open(id);
+    await view.findByRole("button", { name: "Take over" });
+    // Taken over somewhere else: the server changed, and this tab hears only the live event.
+    const thread = threads[id];
+    if (!thread) throw new Error("no thread");
+    thread.driver = "person";
+    thread.tookOver = true;
+    thread.run += 1;
+    driverChanged(queryClient, {
+      channelId: id,
+      lastMessage: null,
+      lastMessageAt: null,
+      lastMessageAgentId: null,
+      driver: "person",
+      run: thread.run,
+    });
+    await expectHandBack(view);
+    expect(asked).toEqual([]);
+  });
+}
+
+test("a main chat is never taken over, so it never offers Hand back", async () => {
+  fresh();
+  const view = open(MAIN);
+  const plus = await view.findByRole("button", { name: "Message options" });
+  expect(plus.getAttribute("title")).toBe("Message options");
+  expect(view.queryByRole("button", { name: "Take over" })).toBeNull();
+  await userEvent.setup({ document }).click(plus);
+  await view.findByRole("menuitem", { name: "Mention a Bot" });
+  expect(view.queryByRole("menuitem", { name: /^Hand back/ })).toBeNull();
+});

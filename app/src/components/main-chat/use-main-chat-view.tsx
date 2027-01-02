@@ -453,6 +453,8 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
             {
               id: "hand-back",
               label: handBackLabel,
+              // The + says so: "Attach a file or hand back to {Bot}", as the design's does.
+              named: true,
               icon: (
                 <BotOrb
                   finish={lead.finish}

@@ -13,7 +13,10 @@ import * as webShown from "../../app/src/lib/main-chat/shown-work";
 import * as webDivider from "../../app/src/lib/main-chat/unread-divider";
 import * as webTags from "../../app/src/lib/main-chat/work-tags";
 import type { ConversationMessage } from "../src/api";
+import { plusOffersHandBack as webPlusOffersHandBack } from "../../shared/hand-back-words";
 import * as driver from "../src/main-chat/driver";
+import { CHECKS_SAID } from "../src/shared-copy/coordinator";
+import { plusOffersHandBack } from "../src/shared-copy/hand-back-words";
 import { withoutHidden } from "../src/main-chat/hidden-messages";
 import { chatPlaceOf, drivenChat } from "../src/main-chat/place";
 import * as scope from "../src/main-chat/send-scope";
@@ -321,6 +324,39 @@ test("the phone reads tags from history and the socket, the live one winning", (
     jobIds: ["job-3"],
   });
   expect(mergedTags(read, new Map())).toBe(read);
+});
+
+/*
+ * FOUND ON STAGING (1.5, build 353): after Take over of a job's thread, Hand back was on the box's + and
+ * nothing said so. On the phone as on the web: every thread the person took over offers it, read from the
+ * server's own fields, and the + says "Attach a file or hand back to {Bot}" in the web app's words.
+ */
+test("Hand back after a take over, in every kind of thread, read from the server, and the + says so", () => {
+  const base = { botIds: ["research"] };
+  const threads = {
+    main: { ...base, main: true, driver: "person" as const },
+    subthread: { ...base, originConversationId: "main-1", driver: "bot" as const, tookOver: false, run: 3 },
+    job: { ...base, originConversationId: "main-1", driver: "bot" as const, run: 0 },
+  };
+  for (const [kind, thread] of Object.entries(threads)) {
+    // Before a take over, nowhere.
+    expect(driver.canHandBack(drivenChat(thread))).toBe(false);
+    if (kind === "main") continue;
+    // After it, as the server answers the thread (a reload, or the app brought back).
+    const taken = { ...thread, driver: "person" as const, tookOver: true, run: (thread.run ?? 0) + 1 };
+    expect(driver.canHandBack(drivenChat(taken))).toBe(true);
+    expect(driver.canHandBack(drivenChat(taken))).toBe(
+      webDriver.canHandBack(drivenChat(taken)),
+    );
+  }
+  for (const attachments of [true, false])
+    for (const row of ["Hand back to Research", CHECKS_SAID.handBack])
+      expect(plusOffersHandBack(row, attachments)).toBe(
+        webPlusOffersHandBack(row, attachments),
+      );
+  expect(plusOffersHandBack("Hand back to Research", true)).toBe(
+    "Attach a file or hand back to Research",
+  );
 });
 
 test("where a conversation sits, and who drives it, from the server's own fields", () => {

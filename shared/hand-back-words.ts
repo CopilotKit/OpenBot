@@ -47,5 +47,16 @@ export function handBackSummary(bot: string, detail: string): string {
   return `${bot} will report back in your chat.${detail ? ` ${detail}` : ""}`;
 }
 
+/**
+ * What the message box's + says it opens while it offers Hand back (the design's "Attach a file or hand back to
+ * {Bot}"), so the person who took a thread over can see where Hand back is: `row` is the Hand back row's own words,
+ * after Attach a file where files can be attached there.
+ */
+export function plusOffersHandBack(row: string, attachments: boolean): string {
+  return attachments
+    ? `Attach a file or ${row.charAt(0).toLowerCase()}${row.slice(1)}`
+    : row;
+}
+
 /** The longest note a person can leave when handing back. */
 export const HAND_BACK_NOTE_MAX = 2000;

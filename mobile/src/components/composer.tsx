@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { sendWaitsOn } from "../held-files";
+import { plusOffersHandBack } from "../shared-copy/hand-back-words";
 import {
   IconArrowUp,
   IconFile,
@@ -99,6 +100,8 @@ export type ComposerMenuRow = {
   /** An SF Symbol on iOS. */
   image?: MenuAction["image"];
   onPress: () => void;
+  /** The + says it offers this row (Hand back): "Attach a file or hand back to {Bot}", as the web app's does. */
+  named?: boolean;
 };
 
 /**
@@ -429,6 +432,7 @@ function NewComposer({
       }),
     ),
   ];
+  const named = menu?.find((row) => row.named);
   const reply = look.reply;
   const ready = canSend && (reply ? reply.sendable : true);
   // The box takes the focus each time the dock opens a reply in it.
@@ -486,7 +490,18 @@ function NewComposer({
                     else menu?.find((row) => `row:${row.id}` === id)?.onPress();
                   }}
                 >
-                  <BarButton label="Add" disabled={disabled}>
+                  <BarButton
+                    label="Add"
+                    {...(named
+                      ? {
+                          hint: plusOffersHandBack(
+                            named.title,
+                            Boolean(onAttach),
+                          ),
+                        }
+                      : {})}
+                    disabled={disabled}
+                  >
                     <Icon icon={IconPlus} size={21} />
                   </BarButton>
                 </MenuView>

@@ -391,6 +391,8 @@ export function useMainChat(input: MainChatInput): MainChat {
                 ? CHECKS_SAID.handBack
                 : `Hand back to ${lead.name}`,
               image: "arrow.uturn.backward",
+              // The + says so: "Attach a file or hand back to {Bot}", as the web app's does.
+              named: true,
               onPress: () =>
                 router.push({
                   pathname: "/hand-back",
