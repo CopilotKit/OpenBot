@@ -1615,9 +1615,8 @@ function MessageBox({
   ]);
 
   /*
-   * KEEP THE MESSAGE AS IT STANDS, on every change: the words, and every file on the strip that has
-   * finished uploading. What a send in flight is carrying is not on `staged`, so pressing Send is
-   * what clears it, and a send that fails puts the words and the files back, which saves them again.
+   * Keep the words, each uploaded file and every file held here. Pressing Send takes what it
+   * carries off `staged`. A failed send puts the words and files back and saves them again.
    * A parked message leaves the strip the same way, and the queue owns it from then on.
    */
   // Undefined until the first save, which so forgets any files a draft no longer lists.
@@ -1638,6 +1637,21 @@ function MessageBox({
     if (!savedKey) {
       return;
     }
+    // Home holds the file locally as soon as its tile appears. Its text check can still
+    // be reading it when the person leaves, before the SDK puts the file in its metadata.
+    // A conversation upload still waits for its stored row.
+    const held = staged
+      .map((attachment) => {
+        if (attachment.status === "ready") return heldFileOf(attachment);
+        if (
+          holdsFilesUntilSent &&
+          !channelId &&
+          attachment.status === "uploading"
+        )
+          return fileOf(attachment);
+        return undefined;
+      })
+      .filter((file): file is File => file !== undefined);
     /*
      * ON A SCREEN WHOSE SEND STARTS A CONVERSATION, THE MESSAGE IS KEPT UNTIL THE CONVERSATION HAS
      * IT. Cleared at Send, a page closed while the conversation was still being made lost the words.
@@ -1653,10 +1667,6 @@ function MessageBox({
       const followUpName = draftKey ? followUpDraftKey(draftKey) : undefined;
       const followUp = followUpName ? savedDraftKey(followUpName) : undefined;
       if (!followUpName || !followUp) return;
-      const held = staged
-        .filter((attachment) => attachment.status === "ready")
-        .map(heldFileOf)
-        .filter((file): file is File => file !== undefined);
       writeSavedDraft(followUp, {
         segments: value,
         staged: [],
@@ -1689,10 +1699,6 @@ function MessageBox({
       return file ? [file] : [];
     });
     const shown = new Set(current.map((file) => file.attachmentId));
-    const held = staged
-      .filter((attachment) => attachment.status === "ready")
-      .map(heldFileOf)
-      .filter((file): file is File => file !== undefined);
     writeSavedDraft(savedKey, {
       segments: value,
       uploadGroup,
@@ -1733,6 +1739,7 @@ function MessageBox({
     savedKey,
     value,
     staged,
+    fileOf,
     uploadGroup,
     draftRestored,
     holdsFilesUntilSent,
