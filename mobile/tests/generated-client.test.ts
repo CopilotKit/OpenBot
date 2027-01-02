@@ -683,7 +683,7 @@ test("a refusal arrives as ApiError with the server's sentence, status and code"
 });
 
 /*
- * FOUND ON STAGING E2E (build 328): a Bot's main chat in the web app said a generic line for a send the server refused
+ * SEEN IN REAL USE: a Bot's main chat in the web app said a generic line for a send the server refused
  * 503 with its own sentence, and Home and a chat said nothing answering in two different sentences. Every send on the
  * phone says it through the same rule as the web app (src/unsent.ts, shared/unsent-words.ts): the server's sentence,
  * one sentence for nothing answering, and never the platform's words or a status.

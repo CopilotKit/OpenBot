@@ -513,7 +513,7 @@ export function applyChannelWork(
  * of its moves in its own conversation, which says so. A read under way is never thrown away: it is
  * let finish and followed by one more, since it may have begun before the change.
  *
- * FOUND ON STAGING (build 344): three short turns with the General Assistant read its tasks 42 times
+ * SEEN IN REAL USE: three short turns with the General Assistant read its tasks 42 times
  * from one tab. Every card of the conversation was read on each turn's start and end, on each work
  * event twice, on each hint, and every three seconds by each part that drew a task while it worked.
  */
@@ -787,7 +787,7 @@ export function applyToBotLists(
    * A CONVERSATION THE ROSTER NEVER HOLDS IS STILL ITS BOT'S: a subthread and a task's thread are
    * listed under their Bot in the new design's Subthreads list (listConversations
    * `withSubthreads`), never on the roster. So where the roster doesn't know it, the Bot that spoke
-   * is in it, and only that Bot's list is read again. FOUND ON STAGING (1.5, candidate 237): a task
+   * is in it, and only that Bot's list is read again. SEEN IN REAL USE: a task
    * the Bot started and a subthread it asked in never appeared in the list until a reload.
    */
   const spoke = activity.lastMessageAgentId
@@ -945,7 +945,7 @@ export function applyToLists(
  * As Slack tells every connection of a channel archived or unarchived (`channel_archive`,
  * `channel_unarchive`) and its clients update their lists from it.
  *
- * FOUND ON STAGING (build 344, two tabs of one person): a subthread archived in one tab never left
+ * SEEN IN REAL USE (two tabs of one person): a subthread archived in one tab never left
  * the other tab's list; the pin the frame carried hadn't changed, so nothing was patched. A
  * conversation moved to another Bot stayed under the Bot it left until a reload.
  */

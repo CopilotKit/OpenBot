@@ -19,7 +19,7 @@ import { test } from "./renderer-crash";
  * An approval card in a long conversation, answered in a real browser: the answer picked is the one
  * sent, and the conversation goes on in front of the person after it, with no reload.
  *
- * Found in the parity runs on staging (round 2, 2026-12-04, build staging-20261205-79):
+ * Found in the parity runs (round 2, 2026-12-04):
  *
  * - PX-08, PX-28: a click on "Allow once" picked "Allow for this conversation". The runner clicks an
  *   element by scrolling it into view and clicking where it then is. The conversation sat at its

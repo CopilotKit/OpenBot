@@ -13,7 +13,7 @@ import type { Failure } from "@/lib/load-failure";
  * said by its code, with no Try again (send-refused.ts); a hold is said calmly, with nothing to press.
  *
  * Before, each of these screens said it as red text over the box, with nothing to press: the same gap
- * a group's send had (staging E2E build 317).
+ * a group's send had (seen in real use).
  *
  * `sendAgainKey` is the box's (`Composer` `sendAgainKey`).
  */

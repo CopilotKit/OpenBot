@@ -48,7 +48,7 @@ export async function redesignOffered(
  *
  * A FAILED READ IS NOT NO (lib/deployment/design-unknown.ts): with nothing kept it throws
  * `DesignUnknownError`, and the gate's error page says OpenBot isn't answering and asks again by
- * itself, backing off. FOUND ON STAGING BUILD 311, 1 JAN 2027: the deployment read answered 503, the
+ * itself, backing off. SEEN IN REAL USE, 1 JAN 2027: the deployment read answered 503, the
  * failure was read as no, and the app was drawn whole in today's design and stayed so.
  *
  * The kept answer is put in the cache here as well as by the read's own `initialData`: the frame's

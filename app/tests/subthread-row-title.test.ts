@@ -7,7 +7,7 @@ import type { ChannelSummary } from "@/lib/channels/queries";
  * the same (held by OpenBot Mobile's own test of its rows): its name, else the person's own first words
  * while it is being named, else "New subthread". Never a message somebody else said.
  *
- * FOUND ON STAGING (1.5, build 269): For review titled one row with the Bot's question ("I've asked
+ * SEEN IN REAL USE: For review titled one row with the Bot's question ("I've asked
  * you which day to che..."), its siblings with their task ("Check tonight's doors time"). Handed-out
  * work has no first words of the person's, and the sweep names a conversation only after its turn
  * ends, so a row the Bot waited in fell through to its last message. The server now names it by its

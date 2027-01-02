@@ -10,7 +10,7 @@
  *
  * NOTHING TO JOIN YET IS NOT AN ERROR. A join token (createConversationJoinToken) exists only for a
  * thread a Bot has run in. Asked for before that, it is refused with 409 CONVERSATION_NOT_STARTED,
- * and the browser logs the refusal as an error. FOUND ON STAGING (1.5, 351 and 358): the first
+ * and the browser logs the refusal as an error. SEEN IN REAL USE: the first
  * message in a shared conversation asked for its Bot's token before the Bot's first run had begun,
  * and every first turn logged a 409 and was then never followed live. The phone asked on opening
  * every conversation nobody had written in yet.

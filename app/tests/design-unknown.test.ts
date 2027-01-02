@@ -1,8 +1,8 @@
 /**
  * The one rule for which design to draw (lib/deployment/design-unknown.ts): only the server's "no",
  * or a "no" this browser kept, draws today's design. Not knowing yet, and a read that failed, never
- * does. Found on staging on 1 Jan 2027: build 305 drew today's frame while every answer was slow,
- * and build 311 drew the whole of today's design after the deployment read answered 503.
+ * does. Seen in real use on 1 Jan 2027: one build drew today's frame while every answer was slow,
+ * and another drew the whole of today's design after the deployment read answered 503.
  */
 import { describe, expect, test } from "bun:test";
 import { ClientError } from "@/lib/client";

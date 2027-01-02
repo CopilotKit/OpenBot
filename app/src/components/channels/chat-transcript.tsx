@@ -719,7 +719,7 @@ const LIVE_ROW = {} as const;
  * A ROW THAT DRAWS NOTHING TAKES NO ROOM: its wrapper is left out of the column, so no gap is drawn
  * for it. Only its own content decides (the row's one child, `Arriving`, empty), never its words, so
  * every card that can draw nothing is covered: a job's link once the job succeeded (`retireOnSuccess`),
- * a card whose renderer drew an empty fragment. FOUND ON STAGING (1.5, build 358): a finished job's
+ * a card whose renderer drew an empty fragment. SEEN IN REAL USE: a finished job's
  * link left the main chat and left an empty gap between the rows around it, as a drawing that drew
  * nothing once did (`render_ui`, fixed for that one tool only).
  */
@@ -3438,7 +3438,7 @@ function SpeakerIndent({
  */
 /**
  * A ROW CUT OFF AT THE END OF A JOB AT WORK IS BEING CARRIED ON, NOT INTERRUPTED: its cut-off steps
- * as still under way, or null when none of them was cut off. FOUND ON STAGING (1.5, build 348): after
+ * as still under way, or null when none of them was cut off. SEEN IN REAL USE: after
  * Hand back, the step that had waited on the person read "Run a command, interrupted pwd" until the
  * carried turn answered it ("Ran a command"). The server runs that step first in the carried turn
  * (its held step), so nothing was interrupted. The word a cut-off step says is read from the job's

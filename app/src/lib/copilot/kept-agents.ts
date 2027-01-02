@@ -140,7 +140,7 @@ function hearsCursorLost(agent: AbstractAgent): void {
  *
  * WHAT IT SHOWS STAYS ON THE SCREEN WHILE THAT REPLAY COMES IN. It used to be emptied first and
  * drawn again as the replay arrived, so the person watched the turn go back to where it was minutes
- * earlier and catch up. FOUND ON CANDIDATE 5 (GD51-claude, 12 Dec 2026): right after six approvals,
+ * earlier and catch up. SEEN IN REAL USE (GD51-claude, 12 Dec 2026): right after six approvals,
  * the page showed "plan 1 of 4" and "Read each transcript" in progress, the cards gone and
  * "Thinking", for about twenty seconds while the posts were already landing in Slack. The store
  * writes a run's events behind its live stream, so a place the page heard live may not be in it
@@ -204,7 +204,7 @@ export function liveJoin(agent: AbstractAgent): boolean {
  * does not know that place (one that has forgotten it, one older than resuming, or a store that has
  * not yet written the event the page heard live) replays from further back instead. Replayed onto
  * the messages the agent already holds, every reply it had came out twice; and emptied and built
- * again from the replay, as it was until candidate 5, the person watched the turn go back minutes
+ * again from the replay, as it was before, the person watched the turn go back minutes
  * and catch up (`joinKept`).
  *
  * So every event the agent has heard is remembered by its run and its place in the run (the

@@ -1631,7 +1631,7 @@ function internalArg(key: string): boolean {
 /**
  * Whether an argument only stands for the person's own default, which says nothing to them: the
  * signed-in account (`user_id: "me"`, Gmail's and Microsoft Graph's word for it) or their main
- * calendar (`calendar_id: "primary"`). FOUND IN CANDIDATE 3 ON STAGING (NX-03, 12 Dec 2026): a send
+ * calendar (`calendar_id: "primary"`). SEEN IN REAL USE (NX-03, 12 Dec 2026): a send
  * card read "User ID: me". The card's title already says whose account acts.
  */
 export function placeholderArg(key: string, value: unknown): boolean {

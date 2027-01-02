@@ -462,7 +462,7 @@ export type KnownJobState = (typeof JOB_STATES)[number];
 /**
  * WHETHER THE PERSON HOLDS THE JOB: they took its subthread over while it was under way, and haven't
  * handed it back. Never an ending and never a Stop: nothing says it stopped, and the step the take over
- * cut reads held, then under way again once it is handed back. FOUND ON STAGING (1.5, build 358): a
+ * cut reads held, then under way again once it is handed back. SEEN IN REAL USE: a
  * job taken over read "Stopped", with the Stop mark, and the cut step "interrupted" after it finished.
  */
 export function jobHeld(task: { jobState?: string } | null | undefined) {
@@ -572,7 +572,7 @@ export function jobKeepsItsBotDriving(
  * (`jobUnderWay`), and for no job. Read by the job's state where the server says one this app
  * knows, else by its status, as an older server says it. The job's subthread, its row under the
  * reply that handed it out, its card, and the sidebar's For review all read this, so no place says
- * a job is still going that another says has ended (staging 1.5, build 347: a job the person stopped
+ * a job is still going that another says has ended (seen in real use: a job the person stopped
  * said nothing in its subthread, nothing beside its row in the main chat, and sat in For review).
  */
 export type JobEnd = "done" | "stopped" | "stopped_short" | "failed";

@@ -1302,7 +1302,7 @@ test("a usage limit whose time to go on has passed is said as the limit it was",
 const UNREACHABLE = UNREACHED_NOT_SENT;
 
 /*
- * FOUND ON STAGING E2E (build 328, Chromium and WebKit): a Bot's main chat whose run the server
+ * SEEN IN REAL USE (Chromium and WebKit): a Bot's main chat whose run the server
  * refused 503 with its own sentence said "OpenBot's backend couldn't start this turn..." in its place,
  * while a group and Home said the sentence. A main chat, a subthread and a dock reply all send through
  * this screen's run. Whichever way the run travels, the notice says the server's sentence.
@@ -1974,8 +1974,8 @@ test("a Bot's failure beside Try again doesn't also tell the person to send thei
 });
 
 /*
- * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. FOUND ON STAGING (1.5,
- * E2E 360): a provider's refusal told the person to start a new conversation beside the notice's Try
+ * "START A NEW CONVERSATION" AND NEW CONVERSATION NEVER SIT BESIDE TRY AGAIN. SEEN IN REAL
+ * USE: a provider's refusal told the person to start a new conversation beside the notice's Try
  * again. A conversation the provider turned down as too long or too large offers New conversation
  * alone, since the same conversation sent again is turned down again; a request the provider couldn't
  * answer says so without blaming OpenBot and offers Try again alone. Live and after a reload, whoever
@@ -2184,7 +2184,7 @@ test("a turn that ran several steps, shown and then gone, and then failed says t
 });
 
 /*
- * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY SAY TO SEND AGAIN. FOUND ON STAGING 361, WEBKIT: after a
+ * ONLY A RUN KNOWN TO HAVE DONE NOTHING MAY SAY TO SEND AGAIN. SEEN IN REAL USE, IN WEBKIT: after a
  * reload whose join WebKit turned away ("access control checks"), the turn that had run a step was
  * said from the server's record of its run alone, with none of its events, and the notice said to
  * start a new conversation with no word to check first. Whether its events failed to load or are

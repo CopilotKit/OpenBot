@@ -24,7 +24,7 @@ import type { JobEnd } from "@/lib/tasks/queries";
  * job that ended before the server served its line. Claude Code ends an interrupted turn the same
  * way, with a line in the transcript itself ("[Request interrupted by user]").
  *
- * FOUND ON STAGING (1.5, build 347): a job the person stopped ended its subthread on its last step,
+ * SEEN IN REAL USE: a job the person stopped ended its subthread on its last step,
  * with nothing to say it had stopped or what came of it.
  */
 export type JobEndedView = {

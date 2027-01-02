@@ -87,7 +87,7 @@ const REFUSED = "Refused.";
 
 /**
  * A subtask OpenBot didn't start: one of its own limits or rules, said with a code from servers that code it
- * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Found in candidate 3 (EBNX14):
+ * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Seen in real use (EBNX14):
  * subtasks the one-round rule declined read as a red "Blocked".
  */
 const NOT_STARTED =
