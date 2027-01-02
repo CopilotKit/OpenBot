@@ -383,7 +383,7 @@ test("a shared conversation nobody has written in is listed under Subthreads by 
   );
   const titleOf = (id: string) =>
     container
-      .querySelector(`[data-group="rest"] button[data-topic][data-ref="${id}"]`)
+      .querySelector(`[data-group="rest"] [data-topic][data-ref="${id}"]`)
       ?.querySelector(".topic-title")?.textContent;
   expect(titleOf(UNNAMED)).toBe("Jordan Rivera, General Assistant, and you");
   // The reader's own subthread with nothing in it keeps the neutral default.
