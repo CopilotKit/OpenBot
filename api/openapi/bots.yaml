@@ -256,8 +256,8 @@ paths:
         says partialBotChanges in getDeployment once it doesn't. Only whoever
         may manage the Bot may change it, and a Bot that comes with OpenBot
         cannot be changed. Making a Bot public reports what that means for the
-        shared app accounts it uses. ownInstructions changes what any Bot the
-        caller may change is told, apart from what it does.
+        shared app accounts it uses. A change to ownInstructions changes what
+        any Bot the caller may change is told, apart from what it does.
       security:
         - webSession: []
         - appOAuth: [bots:write]
