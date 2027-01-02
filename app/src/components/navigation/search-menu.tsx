@@ -72,6 +72,7 @@ import {
   TRAIT_LABEL,
 } from "@/lib/search/queries";
 import { SearchBotFilter } from "./search-bot-filter";
+import { SEARCH_KEYWORDS } from "./search-keywords";
 import { searchMenuEscape } from "./search-menu-escape";
 import { usePlanOpeners } from "./search-menu-openers";
 import { type SearchResult as Result, SearchOptions } from "./search-options";
@@ -89,8 +90,8 @@ import { type SavedSearch, useSaveSearchForBack } from "./search-return";
  *
  * The filter button opens the filters, where the server reads them (`listFilters`): one Bot, who leads
  * (All, You, Bot), and Unread, For review, Pinned, Shared and Archived, each with the others and with
- * the words. A filter shows only conversations; closed, the filters stay as chips, each one press
- * from gone.
+ * the words. A filter lists conversations, no Bots or files, but every action the words name still
+ * shows. Closed, the filters stay as chips, each one press from gone.
  *
  * Navigation only, as the palette always is: every row opens something that already exists.
  */
@@ -291,7 +292,7 @@ export function SearchMenuBody({
           {
             id: "chat",
             label: `Chat with ${pageBot.name}`,
-            aliases: ["conversation", "main"],
+            aliases: SEARCH_KEYWORDS.chat,
             icon: ListIcon.chat,
             first: true,
             run: go(() => chatWith(pageBot.id)),
@@ -301,7 +302,7 @@ export function SearchMenuBody({
     {
       id: "new",
       label: "New Subthread",
-      aliases: ["new chat", "new thread", "subthread", "new conversation"],
+      aliases: SEARCH_KEYWORDS.new,
       icon: ChatIcon.newSubthread,
       first: true,
       run: go(
@@ -315,7 +316,7 @@ export function SearchMenuBody({
     {
       id: "inbox",
       label: "Inbox",
-      aliases: ["for review", "approvals", "all tasks", "todo", "to-dos"],
+      aliases: SEARCH_KEYWORDS.inbox,
       icon: IconInbox,
       count: inboxCount || undefined,
       first: true,
@@ -324,7 +325,7 @@ export function SearchMenuBody({
     {
       id: "routines",
       label: "All routines",
-      aliases: ["schedule", "scheduled jobs"],
+      aliases: SEARCH_KEYWORDS.routines,
       icon: ChatIcon.routines,
       first: true,
       run: go(() => void navigate({ to: "/routines" })),
@@ -332,7 +333,7 @@ export function SearchMenuBody({
     {
       id: "bots",
       label: "Explore Bots",
-      aliases: ["bot list", "bots"],
+      aliases: SEARCH_KEYWORDS.bots,
       icon: ListIcon.everyBot,
       first: true,
       run: go(() => void navigate({ to: "/bots" })),
@@ -340,7 +341,7 @@ export function SearchMenuBody({
     {
       id: "settings",
       label: "Global settings",
-      aliases: ["account", "preferences", "settings"],
+      aliases: SEARCH_KEYWORDS.settings,
       icon: ChatIcon.globalSettings,
       first: true,
       run: go(() => void navigate({ to: "/settings" })),
@@ -350,7 +351,7 @@ export function SearchMenuBody({
           {
             id: "tasks",
             label: `${pageBot.name} tasks`,
-            aliases: ["to-dos", "todo", "tasks"],
+            aliases: SEARCH_KEYWORDS.tasks,
             icon: ChatIcon.tasks,
             first: true,
             run: go(() =>
@@ -363,7 +364,7 @@ export function SearchMenuBody({
           {
             id: "bot-routines",
             label: `${pageBot.name} routines`,
-            aliases: ["schedule"],
+            aliases: SEARCH_KEYWORDS["bot-routines"],
             icon: ChatIcon.routines,
             run: go(() =>
               plan.openRoutines(
@@ -375,7 +376,7 @@ export function SearchMenuBody({
           {
             id: "goals",
             label: "Goals",
-            aliases: ["outcome"],
+            aliases: SEARCH_KEYWORDS.goals,
             icon: ChatIcon.goals,
             run: go(() =>
               plan.openGoals(
@@ -408,7 +409,7 @@ export function SearchMenuBody({
           {
             id: "report-a-bug",
             label: "Report a bug",
-            aliases: ["bug", "problem", "feedback", "something went wrong"],
+            aliases: SEARCH_KEYWORDS["report-a-bug"],
             icon: IconBug,
             run: go(
               () =>
@@ -440,11 +441,14 @@ export function SearchMenuBody({
   // Who leads what the words find: not set while the design's default gives way to words.
   const leader = drivenBy(filters, enough);
 
-  const shownActions = filtered
-    ? []
-    : actions.filter((action) =>
-        trimmed ? actionMatches(action, trimmed) : action.first,
-      );
+  /*
+   * A filter narrows the conversations, never what the words name: an action they match shows with
+   * any filter on (over a Bot's chat the search opens narrowed to it, and "bug" must still offer
+   * Report a bug). With nothing typed, a filter lists its conversations only, as the design does.
+   */
+  const shownActions = actions.filter((action) =>
+    trimmed ? actionMatches(action, trimmed) : !filtered && action.first,
+  );
   const actionResults: Result[] = shownActions.map((action) => {
     const Icon = action.icon;
     return {

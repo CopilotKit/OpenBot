@@ -23,6 +23,11 @@ import { problem } from "./conversations-api";
 
 const NativeResponse = globalThis.Response;
 const ORG = "/api/v2/organizations/default";
+/** The Bots each conversation reaches the people of while shared, kept across Keep private. */
+const sharersOf = new Map<
+  string,
+  NonNullable<ConversationAudience["sharedBy"]>
+>();
 
 export type SharingWrite = {
   method: string;
@@ -178,7 +183,14 @@ export function answerSharing(
         "This conversation can't be shared with its Bot's audience.",
         "CONVERSATION_NOT_SHAREABLE",
       );
-    const next = { ...now, private: (body as { private: boolean }).private };
+    // As the real server answers: kept private, no Bot reaches anyone; shared again, its sharing Bots.
+    if (now.sharedBy?.length) sharersOf.set(id, now.sharedBy);
+    const keepPrivate = (body as { private: boolean }).private;
+    const next = {
+      ...now,
+      private: keepPrivate,
+      sharedBy: keepPrivate ? [] : (sharersOf.get(id) ?? []),
+    };
     server.audiences.set(id, next);
     return NativeResponse.json(next);
   }
