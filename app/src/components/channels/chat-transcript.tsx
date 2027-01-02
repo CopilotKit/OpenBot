@@ -5288,9 +5288,7 @@ export function ChatTranscript({
     const ending = endingAbove.get(item.id);
     const body = rowBody(item, index, expanded);
     return fallback || parts || ending ? (
-      <div
-        className={cn("flex w-full flex-col", ending ? "gap-4" : "gap-3")}
-      >
+      <div className={cn("flex w-full flex-col", ending ? "gap-4" : "gap-3")}>
         {ending}
         {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
         {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}

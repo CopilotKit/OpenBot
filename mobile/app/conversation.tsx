@@ -2097,13 +2097,21 @@ const Transcript = memo(function Transcript({
    * What the list draws: the rows, with each line the subthread's job ended on at its moment, and under the last thing
    * said the strip that closes it while its end stands and nothing runs here now (../src/main-chat/job-ended.tsx).
    */
-  const busyHere = sending || mineItems.length > 0 || runs.some((run) => !run.ended);
+  const busyHere =
+    sending || mineItems.length > 0 || runs.some((run) => !run.ended);
   const drawnItems = useMemo<Item[]>(() => {
     if (!job || (job.endings.length === 0 && !job.end)) return items;
     const read = withEndings(rows.read, job);
     const strip: Item[] =
       job.end && job.label && !busyHere
-        ? [{ kind: "jobEnded", key: "job-ended", end: job.end, label: job.label }]
+        ? [
+            {
+              kind: "jobEnded",
+              key: "job-ended",
+              end: job.end,
+              label: job.label,
+            },
+          ]
         : [];
     return [
       ...strip,

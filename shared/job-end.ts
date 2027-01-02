@@ -136,9 +136,9 @@ export function jobEnded(task: JobLike | null | undefined): JobEnd | null {
  * THE JOB A SUBTHREAD IS FOR: the one under way there, else the newest there. What its bar's Stop
  * stops, whether its Bot still drives it, and how it ended all read this one job.
  */
-export function subthreadJob<
-  Job extends JobLike & { updatedAt: string },
->(tasks: readonly Job[]): { live: Job | null; latest: Job | null } {
+export function subthreadJob<Job extends JobLike & { updatedAt: string }>(
+  tasks: readonly Job[],
+): { live: Job | null; latest: Job | null } {
   const live = tasks.find(jobUnderWay) ?? null;
   const newest = tasks.reduce<Job | null>(
     (last, task) =>
@@ -234,7 +234,10 @@ export function endedAt(
   const end = jobEnded(task);
   if (!end || end === "done") return undefined;
   return (
-    jobEndings(task).at(-1)?.at ?? task?.stoppedAt ?? task?.failedAt ?? undefined
+    jobEndings(task).at(-1)?.at ??
+    task?.stoppedAt ??
+    task?.failedAt ??
+    undefined
   );
 }
 
@@ -260,9 +263,7 @@ export function jobEndStands(
   if (!jobEnded(task)) return false;
   const moment = endedAt(task);
   if (moment === undefined) return said.at(-1)?.person !== true;
-  return !said.some(
-    (line) => line.person && !saidBefore(line, moment, seen),
-  );
+  return !said.some((line) => line.person && !saidBefore(line, moment, seen));
 }
 
 /**

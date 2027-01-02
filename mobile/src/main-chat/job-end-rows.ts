@@ -11,11 +11,11 @@
 import type { ConversationMessage, Task } from "../api/generated/model";
 import { stoppedLabel } from "../routines";
 import {
-  type JobEnd,
   endingPlaces,
-  jobEndStands,
+  type JobEnd,
   jobEnded,
   jobEndings,
+  jobEndStands,
   jobKeepsItsBotDriving,
   type SaidLine,
   stoppedByYou,

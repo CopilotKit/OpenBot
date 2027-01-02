@@ -267,8 +267,7 @@ async function endingPlace(page: Page) {
         mine = walker.currentNode;
     if (!line) return "none";
     if (!mine) return "no message";
-    return line.compareDocumentPosition(mine) &
-      Node.DOCUMENT_POSITION_FOLLOWING
+    return line.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING
       ? "above their message"
       : "below their message";
   }, AGAIN);

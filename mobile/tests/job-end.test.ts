@@ -83,12 +83,27 @@ const message = (
 /** The brief and the step the Stop cut off, newest first. */
 const HOME_FOLDER = [
   message("r-ls", "tool", CUT_OFF, STOPPED_AT),
-  message("brief", "person", "List the home folder", "2027-01-01T23:00:00.000Z"),
+  message(
+    "brief",
+    "person",
+    "List the home folder",
+    "2027-01-01T23:00:00.000Z",
+  ),
 ];
 /** Then the person writes again and the Bot answers. */
 const WROTE_AGAIN = [
-  message("desktop", "bot", "Your desktop has 3 items.", "2027-01-01T23:16:09.000Z"),
-  message("again", "person", "Try the desktop folder instead", "2027-01-01T23:16:02.114Z"),
+  message(
+    "desktop",
+    "bot",
+    "Your desktop has 3 items.",
+    "2027-01-01T23:16:09.000Z",
+  ),
+  message(
+    "again",
+    "person",
+    "Try the desktop folder instead",
+    "2027-01-01T23:16:02.114Z",
+  ),
   ...HOME_FOLDER,
 ];
 
@@ -185,7 +200,10 @@ test("every way a job ends says its word, from the shared words; a server that k
         failedAt: STOPPED_AT,
         failure: "the request ended",
         // An older server: only the line while it is the conversation's last.
-        ending: { text: "I couldn't finish this: the request ended.", at: SAID_AT },
+        ending: {
+          text: "I couldn't finish this: the request ended.",
+          at: SAID_AT,
+        },
       }),
     ],
     SUBTHREAD,
@@ -212,7 +230,13 @@ test("every way a job ends says its word, from the shared words; a server that k
     endings: [],
   });
   const short = readSubthreadJob(
-    [task({ status: "stopped", jobState: "stopped", stopReason: "step_limit" })],
+    [
+      task({
+        status: "stopped",
+        jobState: "stopped",
+        stopReason: "step_limit",
+      }),
+    ],
     SUBTHREAD,
     HOME_FOLDER,
     LEAD,
@@ -241,5 +265,8 @@ test("a step its run was cut off under reads cut off: stopped where the person's
     saysInterrupted: true,
   });
   // A step that answered is untouched by the word.
-  expect(stepLines([message("s", "tool", "Done.", SAID_AT)], NO_CALLS, "stopped")[0]?.outcome).toBeUndefined();
+  expect(
+    stepLines([message("s", "tool", "Done.", SAID_AT)], NO_CALLS, "stopped")[0]
+      ?.outcome,
+  ).toBeUndefined();
 });

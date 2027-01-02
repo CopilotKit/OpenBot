@@ -255,23 +255,23 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
     [input.messages],
   );
   const endings = jobEndings(latestJob);
-  const seen = useRef<{ channel: string; held: SeenOnArrival }>({
+  const arrivals = useRef<{ channel: string; held: SeenOnArrival }>({
     channel: input.channel.id,
     held: new Map(),
   });
-  if (seen.current.channel !== input.channel.id)
-    seen.current = { channel: input.channel.id, held: new Map() };
+  if (arrivals.current.channel !== input.channel.id)
+    arrivals.current = { channel: input.channel.id, held: new Map() };
   const moment = endedAt(latestJob);
-  seen.current.held = notedOnArrival(
-    seen.current.held,
+  arrivals.current.held = notedOnArrival(
+    arrivals.current.held,
     [...endings.map((ending) => ending.at), ...(moment ? [moment] : [])],
     said,
   );
-  const ended = jobEndStands(latestJob, said, seen.current.held)
+  const ended = jobEndStands(latestJob, said, arrivals.current.held)
     ? jobEnded(latestJob)
     : null;
   const endedLabel = ended ? jobEndedLabel(latestJob) : null;
-  const endingsPlaced = endingPlaces(endings, said, seen.current.held).map(
+  const endingsPlaced = endingPlaces(endings, said, arrivals.current.held).map(
     (before, at) => ({
       text: endings[at]?.text ?? "",
       at: endings[at]?.at ?? "",
@@ -280,11 +280,12 @@ export function useMainChatView(input: MainChatViewInput): MainChatView {
           ? null
           : {
               id: before,
-              rows: (
-                input.messages.find((message) => message.id === before) as
-                  | { toolCalls?: readonly { id: string }[] }
-                  | undefined
-              )?.toolCalls?.map((call) => call.id) ?? [],
+              rows:
+                (
+                  input.messages.find((message) => message.id === before) as
+                    | { toolCalls?: readonly { id: string }[] }
+                    | undefined
+                )?.toolCalls?.map((call) => call.id) ?? [],
             },
     }),
   );

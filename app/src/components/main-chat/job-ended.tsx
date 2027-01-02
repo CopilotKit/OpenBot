@@ -101,7 +101,10 @@ function EndingLine({ text }: { text: string }) {
     <MessageRow align="start" data-slot="job-ending">
       <MessageContent>
         <ReplyBubble contentClassName="text-(length:--text-conversation)/(--text-conversation--line-height)">
-          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]" dir="auto">
+          <p
+            className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+            dir="auto"
+          >
             {text}
           </p>
         </ReplyBubble>

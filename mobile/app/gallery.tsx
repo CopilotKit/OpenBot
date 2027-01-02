@@ -104,7 +104,6 @@ import { REPLY_STOPPED } from "../src/live-run";
 import { chatMenuRows } from "../src/main-chat/chat-menu";
 import { MainChatGallery } from "../src/main-chat/gallery";
 import { JobEndedStrip, JobEndingLine } from "../src/main-chat/job-ended";
-import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
 import {
   BotColorGallery,
   NewBotGallery,
@@ -142,6 +141,7 @@ import {
   Waits,
 } from "../src/shared-conversation/shared-conversation";
 import { typingLine } from "../src/shared-conversation/words";
+import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
 import type { MembershipEvent } from "../src/shared-copy/membership-words";
 import { SubthreadsGallery } from "../src/subthreads/gallery";
 import { SubthreadMenusGallery } from "../src/subthreads/menu-gallery";

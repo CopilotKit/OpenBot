@@ -233,18 +233,19 @@ export function useMainChat(input: MainChatInput): MainChat {
    * moment. FOUND ON 1.5: the phone never read the job, so a job the person stopped kept "{Bot} is driving" with Take
    * over, and its subthread ended on its last step with nothing saying how it ended.
    */
-  const inSubthread = place?.kind === "subthread";
-  const tasks = useLoad(
-    queries.tasks(),
-    inSubthread && Boolean(session),
-  ).data;
-  const lead = place?.lead ?? "";
+  const jobHere = place?.kind === "subthread";
+  const tasks = useLoad(queries.tasks(), jobHere && Boolean(session)).data;
   const job = useMemo<SubthreadJob | undefined>(
     () =>
-      inSubthread
-        ? readSubthreadJob(tasks ?? [], input.channelId, input.messages, lead)
+      jobHere
+        ? readSubthreadJob(
+            tasks ?? [],
+            input.channelId,
+            input.messages,
+            leadId ?? "",
+          )
         : undefined,
-    [inSubthread, tasks, input.channelId, input.messages, lead],
+    [jobHere, tasks, input.channelId, input.messages, leadId],
   );
 
   // The unread line, in a main chat: placed once as it opens, moved only by what arrives while the person reads
