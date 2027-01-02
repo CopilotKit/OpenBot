@@ -7,7 +7,11 @@
 import Constants from "expo-constants";
 import { CLIENT_HEADER, clientToken, isVersion } from "./client-version";
 import { DRAWN_CARDS_HEADER, PHONE_DRAWN_CARDS_VALUE } from "./drawn-cards";
-import { deviceTimeZone } from "./shared-copy/tool-name";
+import {
+  CAPABILITIES_HEADER,
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "./shared-copy/tool-name";
 
 const built = (Constants.expoConfig?.extra as { openbotRelease?: unknown })
   ?.openbotRelease;
@@ -16,10 +20,10 @@ const built = (Constants.expoConfig?.extra as { openbotRelease?: unknown })
 export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
 
 /**
- * The header an app lists the newer answers it understands in, and the ones this app does: lowercase tokens
- * separated by spaces. A server sends a newer shape of an answer only to a request that names its token, so an
- * app never gets one it can't read (api/openapi/common.yaml). Copies of shared/client-capabilities.ts, which the
- * phone, a package of its own, doesn't import; tests/client-capabilities.test.ts holds them to it.
+ * The newer answers this app understands, listed in `CAPABILITIES_HEADER` (shared/client-capabilities.ts, generated
+ * into ./shared-copy/tool-name.js): lowercase tokens separated by spaces. A server sends a newer shape of an answer
+ * only to a request that names its token, so an app never gets one it can't read (api/openapi/common.yaml). The
+ * tokens are this app's own; tests/client-capabilities.test.ts holds each to one the server knows.
  *
  * - `conversation-work-turn`: a conversation's work names the person's own turn the server is carrying on, so a
  *   conversation reads as working from the moment the Bot starts on what was sent until it has answered
@@ -31,7 +35,6 @@ export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
  * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for it and never
  *   sent; the words stay in the box and the dock brings the request forward (src/dock/held-for.ts).
  */
-export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
 export const CAPABILITIES: readonly string[] = [
   "conversation-work-turn",
   "shared-conversations",
@@ -39,16 +42,11 @@ export const CAPABILITIES: readonly string[] = [
 ];
 
 /**
- * The header the phone's IANA zone is named in on every request, so a person who only uses the phone app has
- * their zone kept, and their morning brief comes at 8:00 their time (shared/person-time-zone.ts
- * `TIME_ZONE_HEADER`, which the phone doesn't import; tests/client-capabilities.test.ts holds the copy to it).
- */
-export const TIME_ZONE_HEADER = "OpenBot-Time-Zone";
-
-/**
  * `OpenBot-Client: mobile/<release>`, `OpenBot-Capabilities`, `OpenBot-Time-Zone` and `OpenBot-Cards`, for every
- * request this app sends to OpenBot. The cards matter only on a request that starts a Bot's turn (sending a message,
- * Continue), and are short enough to send on every one, so no request that starts a turn can leave them out.
+ * request this app sends to OpenBot. The zone (`TIME_ZONE_HEADER`, shared/person-time-zone.ts) is the phone's IANA
+ * zone, so a person who only uses the phone app has their zone kept, and their morning brief comes at 8:00 their
+ * time. The cards matter only on a request that starts a Bot's turn (sending a message, Continue), and are short
+ * enough to send on every one, so no request that starts a turn can leave them out.
  */
 export function clientHeaders(): Record<string, string> {
   const zone = deviceTimeZone();

@@ -36,7 +36,9 @@
  *   approval asks to do, and `shareWords`, what a request to share something private says under it, so the phone's
  *   card title and body are the web's. The phone named the rest from a copy of its own, which read a share to
  *   another person's Bot as "share private information on handoff:1Mt7…" over "Audience", "Recipients" and
- *   "Preview" (dogfooding, 18 Dec 2026).
+ *   "Preview" (dogfooding, 18 Dec 2026); and `TIME_ZONE_HEADER` (shared/person-time-zone.ts) and `CAPABILITIES_HEADER`
+ *   (shared/client-capabilities.ts), the headers every request names the phone's zone and what it understands in, so
+ *   the phone names them as the server reads them, never from a copy of its own.
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -69,6 +71,9 @@
  * - bot-text.ts: shared/bot-text.ts, word for word, so a Bot's name, title, what it does and instructions are held
  *   on the phone to the server's limits, counted as the server counts them, in the web app's words. The phone kept
  *   its own limits, which held What it does to 1000 characters after the web and the server took 5000.
+ * - company-sign-in-words.ts: shared/company-sign-in-words.ts, word for word, so the buttons that link a company
+ *   account read on the phone as in the web app ("Link your company account", "Link through acme.com"). Each app kept
+ *   its own copy of these words.
  * - conversation-actions.ts: shared/conversation-actions.ts, word for word, so a subthread's Rename, Move to… and
  *   Delete on the phone ask what the web app's dialogs ask, and Move to… is offered where the web app offers it.
  * - conversation-names.ts: shared/conversation-names.ts, word for word, so the words for someone the server can't
@@ -159,7 +164,7 @@ const root = join(import.meta.dir, "..");
 const out = join(root, "mobile", "src", "shared-copy");
 
 const TOOL_NAME_HEADER = `/**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts, shared/desktop-step.ts and shared/client-capabilities.ts. Do not edit: change shared/ and run
  * \`bun run mobile:shared\`.
  */
 `;
@@ -186,6 +191,7 @@ export const COPIED = [
   "bot-templates/plan-my-day.ts",
   "bot-templates/status-update.ts",
   "bot-text.ts",
+  "company-sign-in-words.ts",
   "conversation-actions.ts",
   "conversation-names.ts",
   "conversation-state.ts",
@@ -312,7 +318,8 @@ const TOOL_NAME_ENTRY = [
   'export { readLiveCheckIn } from "../../../shared/live-check-in";',
   'export { CHIEF_OF_STAFF_DEFAULT, CHIEF_OF_STAFF_DEFAULT_WORDS, CHIEF_OF_STAFF_SCHEDULES, CHIEF_OF_STAFF_WHAT_IT_IS, scheduleChoiceLabel } from "../../../shared/chief-of-staff-schedule";',
   'export { lookSentences, lookWakeSentence } from "../../../shared/proactivity-look-words";',
-  'export { deviceTimeZone, deviceZoneDiffers, zoneName } from "../../../shared/person-time-zone";',
+  'export { deviceTimeZone, deviceZoneDiffers, TIME_ZONE_HEADER, zoneName } from "../../../shared/person-time-zone";',
+  'export { CAPABILITIES_HEADER } from "../../../shared/client-capabilities";',
   'export { sayClock, sayDay, sayMoment, sayNext, sayScheduleIn, sayTimeOfDay, scheduleZoneNamed } from "../../../shared/scheduled-time";',
   'export { withoutOpenBotNotes } from "../../../shared/openbot-notes";',
   'export { latestSteers, readTaskReport, supersededAcknowledgements, TOLD_IT } from "../../../shared/orchestration";',
