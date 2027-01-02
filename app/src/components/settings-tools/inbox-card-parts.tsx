@@ -1,5 +1,4 @@
 import { formatDate } from "@openbot/shared/time-text";
-import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { type ComponentType, Fragment, type ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
@@ -26,8 +25,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { TaskListResult } from "@/lib/api/generated/model";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useRedesign } from "@/lib/deployment/queries";
 import { copyWords } from "@/lib/inbox/model";
 import { OLD_TASKS_WORDS } from "@/lib/inbox/old-design-words";
@@ -415,7 +414,8 @@ export function EntryStanding({ entry }: { entry: EntryNow }) {
 /** A request's row: its mark, what it asks, where it sits and its Bot, and Open to its conversation. */
 function RequestRow({ request }: { request: RequestNow }) {
   const words = usePlaceWords();
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const bot = roster.data?.find((one) => one.id === request.botId)?.name;
   const place: Place = request.later ? "later" : "review";
   const Icon = kindIcon(request.kind, place);

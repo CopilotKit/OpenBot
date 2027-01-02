@@ -62,10 +62,13 @@ const LEAD = {
   defaultModel: null,
   visibility: "private" as const,
 };
-/** A Bot the person connected over AG-UI: its own endpoint, nothing of OpenBot's inside. */
+/**
+ * Each page has one Bot at the runtime's BOT_ID, here connected over AG-UI. It asks in its own
+ * subthread. A different askingBotId would make it a helper, answered only in the main chat and
+ * Inbox (see helper-question-out-of-subthread.test.tsx).
+ */
 const CONNECTED = {
   ...LEAD,
-  id: "field-agent",
   name: "Field Agent",
   builtIn: false,
   endpoint: "https://agents.northwind.example/field",
@@ -86,8 +89,8 @@ let takeOvers: unknown[] = [];
 
 const mainChat = () => ({
   id: CONVERSATION,
-  name: LEAD.name,
-  botIds: [LEAD.id],
+  name: worker.name,
+  botIds: [worker.id],
   threadId: "launch-thread",
   active: true,
   lastMessageAt: at,
@@ -103,7 +106,6 @@ const subthread = () => ({
   ...mainChat(),
   id: SUBTHREAD,
   name: "Check tonight's doors time",
-  botIds: [worker.id],
   threadId: "doors-thread",
   main: false,
   originConversationId: CONVERSATION,
@@ -117,7 +119,7 @@ const question = () => ({
   version: 1,
   kind: "question",
   state: "open",
-  botId: LEAD.id,
+  botId: worker.id,
   askingBotId: worker.id,
   conversationId: SUBTHREAD,
   askedFor: "sam",
@@ -153,7 +155,6 @@ const personsQuestion = () => {
   return {
     ...question(),
     id: "q-mine",
-    askingBotId: LEAD.id,
     conversationId: MINE,
     subject: "Which city should I use for the weekend?",
     options: [],
@@ -188,13 +189,15 @@ async function dockServer(request: Request): Promise<Response | undefined> {
       mainConversations: true,
     });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [LEAD, CONNECTED], nextCursor: null });
-  if (path === `${ORGANIZATION}/bots/${CONNECTED.id}`)
-    return json({ bot: CONNECTED });
+    return json({ bots: [worker], nextCursor: null });
+  if (path === `${ORGANIZATION}/bots/${worker.id}`)
+    return json({ bot: worker });
   if (path === `${ORGANIZATION}/people/me/requests`) {
+    const bot = url.searchParams.get("botId");
     const only = url.searchParams.get("conversationId");
     const requests = [personsQuestion(), question()].filter(
-      (one) => !only || one.conversationId === only,
+      (one) =>
+        (!bot || one.botId === bot) && (!only || one.conversationId === only),
     );
     return json({
       requests,
@@ -208,7 +211,6 @@ async function dockServer(request: Request): Promise<Response | undefined> {
         ...subthread(),
         id: MINE,
         name: "Weekend plans",
-        botIds: [LEAD.id],
         threadId: "mine-thread",
         driver: "person",
         tookOver: false,

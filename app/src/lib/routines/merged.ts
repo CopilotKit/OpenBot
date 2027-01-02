@@ -1,5 +1,5 @@
 import type { ScheduleWords } from "@/lib/inbox/design-words";
-import type { ProactiveSetting } from "@/lib/proactive";
+import { checkInPause, type ProactiveSetting } from "@/lib/proactive";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "./queries";
 
@@ -30,7 +30,10 @@ export type MergedRoutine =
       checkIn: ProactiveSetting;
     };
 
-/** Whether a row is working now: on, active, not paused. Working rows come first. */
+/**
+ * Whether a row is working now: on, active, not paused. Working rows come first. A check-in whose
+ * Bot's Proactivity paused (`pause`) is not working, whatever its own switch says.
+ */
 export function working(row: MergedRoutine): boolean {
   switch (row.kind) {
     case "routine":
@@ -38,7 +41,7 @@ export function working(row: MergedRoutine): boolean {
     case "goal":
       return row.goal.status === "active";
     case "check-in":
-      return row.checkIn.enabled;
+      return row.checkIn.enabled && !checkInPause(row.checkIn);
   }
 }
 

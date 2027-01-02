@@ -96,11 +96,16 @@ function turn(
 const signup = TASK.signup;
 const billing = TASK.billing;
 
-function asked(questionId: string, words: string, action = "pass_on") {
+function asked(
+  questionId: string,
+  words: string,
+  action = "pass_on",
+  tool: string = WHICH_JOB_TOOL,
+) {
   return turn(
     questionId,
     words,
-    WHICH_JOB_TOOL,
+    tool,
     { question: "Which review is this for?", action },
     {
       questionId,
@@ -126,7 +131,8 @@ const MESSAGES: Record<Scene, Message[]> = {
   /** What came of each ask, as a reload draws it. */
   closed: [
     ...asked("q-sent", "Include draft PRs too"),
-    ...asked("q-stopped", "Stop the review", "stop"),
+    // A saved call from before the name was prefixed must still draw its answer.
+    ...asked("q-stopped", "Stop the review", "stop", "ask_which_job"),
     ...asked("q-moved", "Only the last week"),
     ...asked("q-cancelled", "Skip the bots' PRs"),
   ],

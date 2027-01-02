@@ -27,12 +27,14 @@ export const STOP_TOOL = "stop";
  * the one they were replying to. Their words are kept by the server and reach the job they choose;
  * nothing changes for any job until they do.
  */
-export const WHICH_JOB_TOOL = "ask_which_job";
+export const WHICH_JOB_TOOL = "openbot_ask_which_job";
+/** Render a task choice saved by an early 1.5 build. Never offer this name to a Bot. */
+export const EARLY_WHICH_JOB_TOOL = "ask_which_job";
 /**
  * The AG-UI `forwardedProps` field an app sends a message with when the person wrote it in a reply
  * box aimed at one job ("Replying to Signup review"): `{ taskId }`. The server reads it, never the
  * model: passing the words on to, or stopping, any other job is refused, and the Bot asks the person
- * which they meant (`ask_which_job`, reason `reply_target`), so neither job changes on a guess.
+ * which they meant (`openbot_ask_which_job`, reason `reply_target`), so neither job changes on a guess.
  */
 export const REPLY_TO_PROP = "openbotReplyTo";
 
@@ -230,10 +232,10 @@ export type FollowUpDelivery =
   | "answered"
   | "new_turn";
 
-/** What the person chooses a job for, in `ask_which_job`. */
+/** What the person chooses a job for, in `openbot_ask_which_job`. */
 export type WhichJobAction = "pass_on" | "stop";
 
-/** One job the person may choose, in `ask_which_job`. */
+/** One job the person may choose, in `openbot_ask_which_job`. */
 export type WhichJobCandidate = {
   taskId: string;
   channelId: string;
@@ -243,7 +245,7 @@ export type WhichJobCandidate = {
 };
 
 /**
- * What `ask_which_job` answers, and what its card is drawn from: the question, the person's own
+ * What `openbot_ask_which_job` answers, and what its card is drawn from: the question, the person's own
  * words the server keeps until they choose, what happens to the job they choose, and the jobs.
  * `questionId` is the request's source id (`BotRequest.source.id`, kind `question`): the card reads
  * where it stands, and answers it, through the requests the dock reads.
@@ -264,7 +266,7 @@ export type WhichJobResult = {
   next: string;
 };
 
-/** The choice, read back from an `ask_which_job` result, or null for a refusal or anything else. */
+/** The choice, read back from an `openbot_ask_which_job` result, or null for a refusal or anything else. */
 export function readWhichJobResult(text: unknown): WhichJobResult | null {
   const result = parsedObject(text);
   if (

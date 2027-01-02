@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 import { router } from "@/router";
 import { type Asked, answerServer, type World } from "./inbox-scene";
@@ -17,7 +18,18 @@ const world: World = (window as unknown as { inboxWorld?: World })
 const asked: Asked[] = [];
 const unanswered: string[] = [];
 // The router too, for a test that moves within the app as a link in it does (`appRouter.navigate`).
-Object.assign(window, { inboxAsked: asked, unanswered, appRouter: router });
+Object.assign(window, {
+  inboxAsked: asked,
+  unanswered,
+  appRouter: router,
+  // Update the server's next page, then ask for the same read a live task hint invalidates.
+  refreshInbox: async (next: Partial<World>) => {
+    Object.assign(world, next);
+    await queryClient.invalidateQueries({
+      queryKey: tasksListQueryOptions().queryKey,
+    });
+  },
+});
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(

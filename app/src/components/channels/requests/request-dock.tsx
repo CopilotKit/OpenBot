@@ -1,5 +1,10 @@
 import { heldAnnouncement } from "@openbot/shared/affirmation-words";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { segmentsToPlainText } from "prompt-area/helpers";
 import {
@@ -40,12 +45,18 @@ import {
   type AgentChannel,
   channelQueryOptions,
   heldRow,
+  rankingConversationQueryOptions,
+  waitingOnQueryOptions,
 } from "@/lib/channels/queries";
 import { showInChat } from "@/lib/channels/show-in-chat";
-import { useRedesign } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { offersTakeOver } from "@/lib/main-chat/driver";
+import { organizationSignal } from "@/lib/organizations/current";
 import {
   answeredHere,
   noteAnsweredHere,
@@ -85,6 +96,15 @@ import { RequestReceipt } from "./request-receipt";
 
 /** The most receipts the dock holds at once: the newest, so a stop that closes many can't fill it. */
 const RECEIPTS_SHOWN = 3;
+
+/** Keep a failed earlier reply available to copy, apart from whatever is being written now. */
+type EarlierReply = {
+  list: string;
+  visit: AbortSignal;
+  subject: string;
+  text: string;
+  reason: string;
+};
 
 /** How long after the phone's keyboard goes down the dock opens again, so it doesn't jump mid-gesture. */
 export const KEYBOARD_SETTLE_MS = 140;
@@ -181,6 +201,8 @@ export type RequestReply = {
   describedBy: string;
   /** False once the request was answered elsewhere or changed: the words can be copied, not sent. */
   sendable: boolean;
+  /** The request shows its own answer errors. It cannot be retried as a chat message. */
+  answersHere?: boolean;
   send: (text: string) => Promise<void>;
 };
 
@@ -351,6 +373,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * Compared list to list of the same conversation only, so opening another one closes nothing.
    */
   const listKey = `${options.botId ?? ""}\u0000${options.allWork ? "" : conversationId}`;
+  const [earlierReplies, setEarlierReplies] = useState<EarlierReply[]>([]);
+  const earlier = earlierReplies.find(
+    (one) => one.list === listKey && !one.visit.aborted,
+  );
   const [closedIds, setClosedIds] = useState<string[]>([]);
   const before = useRef<{
     key: string;
@@ -361,7 +387,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const previous = before.current;
     before.current = { key: listKey, byId };
     if (previous?.key !== listKey) {
-      if (previous) setClosedIds([]);
+      if (previous) {
+        setClosedIds([]);
+        setEarlierReplies([]);
+      }
       return;
     }
     const gone = [...previous.byId.values()].flatMap((request) =>
@@ -382,11 +411,19 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     })),
   });
   // Only what the server says is closed, with its receipt: one read again since is dropped.
-  const closed = closedReads.flatMap((read) =>
-    read.data && read.data.state !== "open" && read.data.receipt
-      ? [read.data]
-      : [],
-  );
+  // Several can close between reads. The last one answered goes first, regardless of ask order
+  // or a later correction to an older outcome.
+  const closed = closedReads
+    .flatMap((read) =>
+      read.data && read.data.state !== "open" && read.data.receipt
+        ? [read.data]
+        : [],
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.receipt?.closedAt ?? "") -
+        Date.parse(a.receipt?.closedAt ?? ""),
+    );
   const newestClosed = closed[0];
   const newestClosedSaid = newestClosed?.receipt
     ? `${newestClosed.subject}: ${receiptWords(newestClosed, newestClosed.receipt).headline}.`
@@ -414,8 +451,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   );
   // Each Review lights the request again: counted, so the same one asked twice lights twice.
   const [spotlit, setSpotlit] = useState(0);
-  const replyRef = useRef<{ id: string; version: number } | null>(null);
-  const sentRef = useRef<string | null>(null);
+  // Every opening owns its send, including when a person returns to the same question.
+  const replyRef = useRef<{
+    id: string;
+    version: number;
+    sending: boolean;
+  } | null>(null);
   const dockRef = useRef<HTMLElement>(null);
   const focusNext = useRef(false);
   /*
@@ -451,8 +492,32 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    */
   const ranks = Boolean(options.allWork && options.canTakeOver);
   /*
+   * Where the server narrows lists (`listFilters`), the conversations of the Bot's where something
+   * waits on the person are read in one list (`waitingOnQueryOptions`), whose rows the socket keeps
+   * live: a take over in another tab moves the order here at once. Nothing is read by its id until
+   * that list is in.
+   */
+  const capabilities = useQuery({
+    ...deploymentCapabilitiesQueryOptions(),
+    enabled: on && ranks,
+  });
+  const narrows = capabilities.data?.listFilters === true;
+  const listsWaiting = on && ranks && narrows && options.botId !== null;
+  const waitingOn = useInfiniteQuery({
+    ...waitingOnQueryOptions(options.botId ?? ""),
+    enabled: listsWaiting,
+  });
+  /*
+   * Until the list is in. What the server serves is known by then in a main chat: Take over is
+   * offered there only once the server says it serves main chats (`useDockTakeOver`).
+   */
+  const listing =
+    listsWaiting && waitingOn.isPending && waitingOn.fetchStatus !== "idle";
+  const listed = waitingOn.data;
+  /*
    * A conversation a list already holds is ranked from its row there (driver and origin ride on
-   * every row, kept live by the socket): only one no list holds is read by its id.
+   * every row, kept live by the socket): only one no list holds is read by its id, a request saved
+   * for Later's or one on a server that doesn't narrow lists.
    *
    * FOUND ON STAGING (build 333, 1 Jan 2027): a main chat with requests from a dozen subthreads read
    * each of them by its id in the same instant, eleven reads at once on top of the page's own, and
@@ -467,22 +532,25 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       ),
     ];
     const rows = ids.flatMap((id) => {
-      const row = heldRow(queryClient, id);
+      const row =
+        listed?.find((one) => one.id === id) ?? heldRow(queryClient, id);
       return row ? [row] : [];
     });
     return {
       held: rows,
-      unheld: ids.filter((id) => !rows.some((row) => row.id === id)),
+      unheld: listing
+        ? []
+        : ids.filter((id) => !rows.some((row) => row.id === id)),
     };
-  }, [requests]);
+  }, [requests, listed, listing]);
   const readDriven = useQueries({
     queries: unheld.map((id) => ({
-      ...channelQueryOptions(id),
+      ...rankingConversationQueryOptions(id),
       enabled: on && ranks,
     })),
     combine: botDrivenOf,
   });
-  const reading = readDriven === READING;
+  const reading = listing || readDriven === READING;
   const botDriven = useMemo(
     () =>
       [
@@ -515,11 +583,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     const reply = replyRef.current;
     if (reply) {
       const now = byId.get(reply.id);
-      const sent = sentRef.current === reply.id;
       if (!now || now.version !== reply.version) {
         // Answered elsewhere, or changed under the person: the words stay theirs, to copy or let go.
         const was = now ?? orphanSource.current;
-        if (!sent && was)
+        if (!reply.sending && was)
           setOrphan({
             request: was,
             draftKey: replyDraftKey(botId, reply.id, reply.version),
@@ -535,6 +602,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       items,
       remembered: memory?.id ?? null,
       rememberedSeen: memory?.seen ?? null,
+      rememberedOrder: memory?.order ?? null,
       short: shortNow(),
     });
   }, [on, reading, items, byId, botId, conversationId]);
@@ -582,6 +650,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
       conversationId,
       state.selectedId,
       newestCounted(items, counted),
+      state.order,
     );
   }, [conversationId, state.selectedId, state.order, items]);
 
@@ -592,7 +661,12 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
   const focusShown = () => {
     const dock = dockRef.current;
     if (!dock) return;
-    if (state.view === "focus" && state.selectedId) {
+    if (state.view === "reply") {
+      dock
+        .closest('[data-slot="composer-column"]')
+        ?.querySelector<HTMLElement>('[contenteditable="true"]')
+        ?.focus({ preventScroll: true });
+    } else if (state.view === "focus" && state.selectedId) {
       dock
         .querySelector<HTMLElement>(
           `#request-title-${CSS.escape(state.selectedId)}`,
@@ -669,7 +743,10 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     "requests",
     on &&
       options.active &&
-      (state.order.length > 0 || orphan !== null || loadFailed),
+      (state.order.length > 0 ||
+        orphan !== null ||
+        earlier !== undefined ||
+        loadFailed),
     () => {
       focusShown();
       // A reply being written has none of those: its first control, then.
@@ -741,13 +818,23 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
    * WHO DRIVES THE CONVERSATION THE SHOWN REQUEST WAS RAISED IN, read by its id: the one read the
    * driver bar and a work item's menu read too, which the socket keeps live (a take over in any tab
    * moves it at once). Never a page of a list, which left Take over out for work older than its page
-   * or handed out since it was read.
+   * or handed out since it was read. Its row in the list of what waits on the person is as good, and
+   * as live (that list holds every conversation something waits in): it is read by its id only when
+   * that list doesn't hold it.
    */
   const raisedIn = selected?.conversationId ?? null;
-  const raisedInRead = useQuery({
-    ...channelQueryOptions(raisedIn ?? ""),
-    enabled: on && Boolean(options.onTakeOver) && raisedIn !== null,
-  }).data;
+  const raisedInRow = raisedIn
+    ? listed?.find((one) => one.id === raisedIn)
+    : undefined;
+  const raisedInRead =
+    useQuery({
+      ...channelQueryOptions(raisedIn ?? ""),
+      enabled:
+        on &&
+        Boolean(options.onTakeOver) &&
+        raisedIn !== null &&
+        raisedInRow === undefined,
+    }).data ?? raisedInRow;
   const replying = state.replyId ? byId.get(state.replyId) : undefined;
   // A card drawn on this screen that the reply answers, in the person's own words (`live-cards.ts`).
   const replyCard = useLiveCard(
@@ -776,8 +863,13 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     });
 
   const openReply = (request: BotRequest) => {
+    answer.reset();
     setOrphan(null);
-    replyRef.current = { id: request.id, version: request.version };
+    replyRef.current = {
+      id: request.id,
+      version: request.version,
+      sending: false,
+    };
     dispatch({ type: "reply", id: request.id });
   };
   const closeReply = () => {
@@ -837,8 +929,18 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             label: `Reply to ${replying.subject}`,
             describedBy: "request-reply-context",
             sendable: true,
+            answersHere:
+              replying.answeredIn === "here" && replying.kind === "question",
             send: async (text: string) => {
-              sentRef.current = replying.id;
+              const owner = replyRef.current;
+              if (
+                owner?.id !== replying.id ||
+                owner.version !== replying.version ||
+                owner.sending
+              )
+                return;
+              const visit = organizationSignal();
+              owner.sending = true;
               try {
                 if (replying.answeredIn !== "here") {
                   // Answered from this tab, the card's way or by the conversation's next message.
@@ -855,13 +957,33 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 // Anything else: a message to its work's conversation, which decides nothing.
                 else await options.onReplyMessage(replying, text);
+                // The person may have opened another reply while the first was in flight.
+                if (visit.aborted || replyRef.current !== owner) return;
                 forgetSavedDraft(
                   replyDraftKey(botId, replying.id, replying.version),
                 );
                 replyRef.current = null;
                 dispatch({ type: "closeReply" });
               } catch (error) {
+                if (visit.aborted) return;
                 const conflict = conflictOf(error);
+                if (replyRef.current !== owner) {
+                  setEarlierReplies((current) => [
+                    ...current,
+                    {
+                      list: listKey,
+                      visit,
+                      subject: replying.subject,
+                      text,
+                      reason: conflict
+                        ? conflict.code === "REQUEST_CHANGED"
+                          ? "The Bot changed this request."
+                          : "This request is closed."
+                        : "Check the request before trying again.",
+                    },
+                  ]);
+                  return;
+                }
                 if (conflict)
                   setOrphan({
                     request: conflict.request ?? replying,
@@ -877,7 +999,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
                   });
                 throw error;
               } finally {
-                sentRef.current = null;
+                owner.sending = false;
               }
             },
           }
@@ -935,6 +1057,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
     !options.active ||
     (state.order.length === 0 &&
       !orphan &&
+      !earlier &&
       receipts.length === 0 &&
       !loadFailed)
   )
@@ -1344,6 +1467,44 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
         ref={dockRef}
       >
         {loadProblem}
+        {earlier ? (
+          <div className="rd-receipts">
+            <div className="rd-receipts-list">
+              <p role="alert" className="rd-earlier">
+                Your reply to “<bdi>{earlier.subject}</bdi>” wasn't sent.{" "}
+                {earlier.reason}
+              </p>
+              <div className="rd-orphan">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (earlier.visit.aborted) return;
+                    try {
+                      await navigator.clipboard.writeText(earlier.text);
+                      if (!earlier.visit.aborted) setNews("Reply copied.");
+                    } catch {
+                      if (!earlier.visit.aborted)
+                        setNews("Couldn't copy your reply.");
+                    }
+                  }}
+                >
+                  Copy reply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEarlierReplies((current) =>
+                      current.filter((one) => one !== earlier),
+                    );
+                    focusNext.current = true;
+                  }}
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         {!writing && receipts.length > 0 ? (
           // What closed somewhere else while it waited here: how it closed, until put away.
           <div className="rd-receipts" data-slot="request-receipts">
@@ -1394,6 +1555,7 @@ export function useRequestDock(options: RequestDockOptions): RequestDock {
             </fieldset>
           ) : selected ? (
             <RequestCard
+              canMessageTask={Boolean(options.allWork && selected.job?.taskId)}
               key={`${selected.id}@${selected.version}`}
               inThisConversation={
                 (selected.conversationId ?? conversationId) === conversationId

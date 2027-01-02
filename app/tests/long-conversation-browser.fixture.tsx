@@ -18,7 +18,9 @@ import {
   type ChannelSummary,
   channelKeys,
 } from "@/lib/channels/queries";
+import { showInChat } from "@/lib/channels/show-in-chat";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -31,6 +33,10 @@ import { queryClient } from "@/query-client";
 setCurrentOrganization("default");
 
 const search = new URLSearchParams(location.search);
+if (search.has("redesign")) {
+  document.documentElement.dataset.redesign = "";
+  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+}
 const total = Number(search.get("total") ?? "1000");
 const delay = Number(search.get("delay") ?? "600");
 let failNext = search.get("fail") === "1";
@@ -59,12 +65,20 @@ const stored = readableTurns(
 declare global {
   interface Window {
     olderReads: number;
+    /** A test measuring a loading page can answer once the reader has stopped scrolling. */
+    waitForOlder?: () => Promise<void>;
+    showGroupLink: () => void;
     /** With `?notice=1`: show or take away the notice under the transcript. */
     showNotice: (shown: boolean) => void;
   }
 }
 window.olderReads = 0;
 window.showNotice = () => {};
+window.showGroupLink = () =>
+  showInChat("group-long", {
+    messageId: null,
+    url: "https://example.test/errands",
+  });
 
 /*
  * `?notice=1`: a notice line under the transcript, as the conversation's column draws one above its
@@ -115,7 +129,7 @@ function Conversation() {
     setReading(true);
     setFailed(false);
     window.olderReads += 1;
-    setTimeout(() => {
+    const arrive = () => {
       setReading(false);
       if (failNext) {
         failNext = false;
@@ -129,12 +143,15 @@ function Conversation() {
           stored.slice(from, stored.length - now.length),
         );
       });
-    }, delay);
+    };
+    if (window.waitForOlder) void window.waitForOlder().then(arrive);
+    else setTimeout(arrive, delay);
   };
   const transcript = (
     <ChatTranscript
       busy={false}
       messages={held}
+      threadId={search.has("reactions") ? "thread-long" : undefined}
       restoring={restoring}
       {...(more && held.length > 0 ? { older: { reading, failed, load } } : {})}
     />

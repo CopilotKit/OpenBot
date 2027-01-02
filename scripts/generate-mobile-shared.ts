@@ -50,7 +50,9 @@
  *   how far each reaches in the web app's words ("Always allow for this Bot").
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
- *   one sentence, which went stale the day the sentence changed.
+ *   one sentence, which went stale the day the sentence changed. It imports bot-prompt/unsent.ts, copied beside
+ *   it in its folder: a copy's own imports are copies too, or the phone doesn't build (mobile/tests/
+ *   ai-providers-copy.test.ts fails a copy that imports a file that isn't copied).
  * - approval-settings-words.ts: shared/approval-settings-words.ts, word for word, so Skip approvals means and still
  *   asks about the same things on the phone as it does in the web app.
  * - bot-list-words.ts: shared/bot-list-words.ts, word for word, so the Bots list's folded Hidden section and its
@@ -144,6 +146,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "approval-settings-words.ts",
+  "bot-prompt/unsent.ts",
   "bot-link.ts",
   "bot-list-words.ts",
   "bot-templates.ts",

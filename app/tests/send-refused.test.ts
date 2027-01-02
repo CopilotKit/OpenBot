@@ -25,7 +25,8 @@ const refusal = (
 describe("a send refused for good", () => {
   test("the server's refusals marked not retryable say why, and only a conversation that can't take it offers a new one", () => {
     expect(sendRefused(refusal(404, "CONVERSATION_NOT_FOUND"))).toEqual({
-      message: "This conversation can't take your message, so it wasn't sent.",
+      message:
+        "This conversation can't take your message, so it wasn't sent. Start a new conversation to send it.",
       code: "CONVERSATION_NOT_FOUND",
       way: "new-conversation",
     });

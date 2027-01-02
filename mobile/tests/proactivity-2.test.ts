@@ -20,6 +20,7 @@ import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import {
   briefLine,
+  checksPause,
   itemConversationToOpen,
   lookLine,
   proactiveLine,
@@ -643,6 +644,30 @@ describe("a Bot's Proactivity at a phone's size", () => {
     expect(watchesLine({ subject: " ", focus: "" })).toEqual({
       title: "Everything it can read",
     });
+  });
+
+  /*
+   * FOUND ON STAGING (Jan 2027): a Bot paused by its 14 days unanswered still read "Looks every
+   * hour". Its checks carry the pause (`pause`), and its Status line says Paused, never how often.
+   */
+  test("a Bot whose checks carry its pause says it is paused, never how often it looks", () => {
+    const why =
+      "Nothing this Bot raised got an answer in 14 days, so it stopped checking.";
+    const checks = [
+      { botId: "other", pause: null },
+      {
+        botId: "scout",
+        pause: { botId: "scout", pausedAt: "2026-12-25T09:00:00Z", why },
+      },
+    ];
+    const paused = checksPause(checks, "scout");
+    expect(paused?.why).toBe(why);
+    expect(checksPause(checks, "other")).toBeNull();
+    // A server from before `pause` sends none.
+    expect(checksPause([{ botId: "scout" }], "scout")).toBeNull();
+    expect(
+      proactiveLine(true, false, checksWords(true), 60, paused !== null),
+    ).toBe("Paused. It doesn't look until you turn it back on.");
   });
 });
 

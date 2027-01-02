@@ -1,3 +1,5 @@
+import { deferred } from "@/lib/older-browsers";
+
 /**
  * The conversations API as the server answers it, for a test that fakes `fetch` by hand.
  *
@@ -17,6 +19,38 @@
  * that needs it does at its top.
  */
 const NativeResponse = globalThis.Response;
+
+/**
+ * Delay the body until after the request has returned its headers. A cancelled fetch can race
+ * the last bytes of a reply, so a caller must still check the visit that asked for those bytes.
+ */
+export function delayedBody() {
+  const reading = deferred<AbortSignal | null | undefined>();
+  const release = deferred<void>();
+  return {
+    reading: reading.promise,
+    finish: () => release.resolve(),
+    async hold(response: Response, signal?: AbortSignal | null) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            reading.resolve(signal);
+            await release.promise;
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        },
+        // Wait until the client starts reading the body before reporting that it is in flight.
+        { highWaterMark: 0 },
+      );
+      return new NativeResponse(body, {
+        status: response.status,
+        headers: response.headers,
+      });
+    },
+  };
+}
 
 /** The one organization's address in the API: every operation here is under it. */
 export const ORGANIZATION_PATH = "/api/v2/organizations/default";

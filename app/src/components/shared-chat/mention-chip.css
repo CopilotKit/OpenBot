@@ -11,3 +11,38 @@
 .dark .mention-chip {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
+
+/*
+ * The same chip in the new design's message box. The editor's line is 24px too: a taller
+ * inline box is read as a wrap (useFullDraft), moving the controls after even one short name.
+ * The draft sits on paper itself, so use the inset fill in either theme.
+ */
+:root:where([data-redesign]) [data-glass] [data-chip-trigger="@"] {
+  max-width: 100%;
+  height: --spacing(6);
+  padding-block: --spacing(0.75);
+  padding-inline: --spacing(1) --spacing(2.25);
+  gap: --spacing(1.25);
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--foreground);
+  font-size: var(--text-14);
+  line-height: --spacing(4.5);
+  letter-spacing: -0.014em;
+  vertical-align: top;
+  box-shadow: none;
+  transition: none;
+  transform: none;
+}
+
+/* Let PromptArea's own button take the press, including over the name and orb. */
+:root:where([data-redesign]) [data-glass] [data-chip-trigger="@"] > * {
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  :root:where([data-redesign]) [data-glass] [data-chip-trigger="@"]:hover {
+    background: var(--page-active);
+  }
+}

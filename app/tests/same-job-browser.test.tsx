@@ -278,7 +278,9 @@ describe.skipIf(!asked)("which task the person meant", () => {
           await dock
             .getByRole("button", { name: TASK.signup.title, exact: true })
             .waitFor();
+          // The phone can show a pencil by itself for Write a reply. Cancel has no such icon.
           await dock.getByRole("button", { name: "Cancel" }).waitFor();
+          await dock.getByText("Cancel", { exact: true }).waitFor();
           await shoot(page, `same-job-ask-${theme}-${width}`);
 
           // Chosen in the dock: the answer is the label exactly as offered, and the card says so.
@@ -308,32 +310,33 @@ describe.skipIf(!asked)("which task the person meant", () => {
         }
       }, 120_000);
 
-  test("Cancel in the dock puts the words back in the message box, and sends nothing", async () => {
-    const { page, server } = await open("ask");
-    try {
-      const dock = page.getByRole("region", { name: "Pending requests" });
-      await dock.getByRole("button", { name: "Cancel" }).click();
-      await page
-        .locator("[data-slot=which-job][data-state=dismissed]")
-        .waitFor();
-      expect(server.dismissed).toEqual(["q-open"]);
-      expect(server.answers).toEqual([]);
-      // The conversation's saved draft holds the words, for its box to open with.
-      const kept = await page.evaluate(() =>
-        Object.keys(localStorage)
-          .filter((key) =>
-            key.includes(encodeURIComponent("conversation:c-main")),
-          )
-          .map((key) => localStorage.getItem(key) ?? ""),
-      );
-      expect(
-        kept.some((draft) => draft.includes("Include draft PRs too")),
-      ).toBe(true);
-      await shoot(page, "same-job-cancelled-light-1440");
-    } finally {
-      await page.close();
-    }
-  }, 120_000);
+  for (const width of WIDTHS)
+    test(`Cancel in the dock puts the words back in the message box, and sends nothing at ${width}px`, async () => {
+      const { page, server } = await open("ask", { width });
+      try {
+        const dock = page.getByRole("region", { name: "Pending requests" });
+        await dock.getByRole("button", { name: "Cancel" }).click();
+        await page
+          .locator("[data-slot=which-job][data-state=dismissed]")
+          .waitFor();
+        expect(server.dismissed).toEqual(["q-open"]);
+        expect(server.answers).toEqual([]);
+        // The conversation's saved draft holds the words, for its box to open with.
+        const kept = await page.evaluate(() =>
+          Object.keys(localStorage)
+            .filter((key) =>
+              key.includes(encodeURIComponent("conversation:c-main")),
+            )
+            .map((key) => localStorage.getItem(key) ?? ""),
+        );
+        expect(
+          kept.some((draft) => draft.includes("Include draft PRs too")),
+        ).toBe(true);
+        await shoot(page, `same-job-cancelled-light-${width}`);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 
   for (const theme of THEMES)
     for (const width of WIDTHS)

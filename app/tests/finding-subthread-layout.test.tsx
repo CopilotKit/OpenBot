@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
@@ -194,6 +195,7 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
               );
               const lastWords = words?.lastElementChild ?? words;
               const sent = document.querySelector('[data-slot="sent-text"]');
+              if (!sent) throw new Error("Missing Bot request");
               const by = document.querySelector('[data-slot="sent-by"]');
               const answer = document.querySelector(
                 '[data-message-id="answer"]',
@@ -213,6 +215,8 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
                 toWords: Math.round(box(words).top - box(line).bottom),
                 toAsk: Math.round(box(sent).top - box(lastWords).bottom),
                 askRight: Math.round(box(words).right - box(sent).right),
+                requestFill: getComputedStyle(sent).backgroundColor,
+                answerBubble: !!answer?.querySelector("[data-reply-bubble]"),
                 byFont: by ? getComputedStyle(by).fontSize : null,
                 answerAfter: box(answer).top >= box(by).bottom,
                 inside:
@@ -230,6 +234,8 @@ describe.skipIf(!asked)("a worked finding's subthread", () => {
             expect(drawn.toWords).toBe(20);
             expect(drawn.toAsk).toBe(window.gap);
             expect(Math.abs(drawn.askRight)).toBeLessThanOrEqual(1);
+            expect(drawn.requestFill).not.toBe("rgba(0, 0, 0, 0)");
+            expect(drawn.answerBubble).toBe(false);
             expect(drawn.byFont).toBe("12px");
             expect(drawn.answerAfter).toBe(true);
             expect(drawn.inside).toBe(true);
@@ -386,11 +392,10 @@ describe.skipIf(!asked)(
                 const answer = document.querySelector(
                   '[data-message-id="answer"]',
                 );
-                // The message box: the textarea drawn, never a hidden one used to size it.
-                const box2 =
-                  [...document.querySelectorAll("textarea")]
-                    .filter((one) => one.getBoundingClientRect().height > 0)
-                    .pop() ?? null;
+                const box2 = document.querySelector(
+                  '[data-slot="composer-input"] [role="textbox"]',
+                );
+                if (!box2) throw new Error("Missing composer input");
                 return {
                   count: alerts.length,
                   said: failed?.textContent ?? "",
@@ -442,10 +447,10 @@ describe.skipIf(!asked)(
                   '[data-slot="finding-turn-failed"]',
                 );
                 const failed = alerts[0] ?? null;
-                const box2 =
-                  [...document.querySelectorAll("textarea")]
-                    .filter((one) => one.getBoundingClientRect().height > 0)
-                    .pop() ?? null;
+                const box2 = document.querySelector(
+                  '[data-slot="composer-input"] [role="textbox"]',
+                );
+                if (!box2) throw new Error("Missing composer input");
                 return {
                   count: alerts.length,
                   said: failed?.textContent ?? "",
@@ -462,10 +467,8 @@ describe.skipIf(!asked)(
               expect(drawn.said).toContain("Try again");
               expect(drawn.overBox).toBe(true);
               expect(drawn.inside).toBe(true);
-              expect(
-                await page
-                  .getByRole("link", { name: "New conversation" })
-                  .count(),
+              await expectSettled(() =>
+                page.getByRole("link", { name: "New conversation" }).count(),
               ).toBe(0);
             } finally {
               await page.close();

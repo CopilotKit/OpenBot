@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import {
@@ -47,6 +52,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   OFF_FOR_ALL_LABEL,
+  PAUSED_LABEL,
   type ProactivityOff,
 } from "@/lib/bot-proactivity/looking";
 import { conversationLabel } from "@/lib/channels/label";
@@ -56,12 +62,15 @@ import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  checkInPause,
   createProactiveSettingMutationOptions,
   type LastCheckIn,
   type ProactiveSetting,
+  type ProactivityPause,
   proactiveAllowedQueryOptions,
   proactiveSettingsQueryOptions,
   proactiveSuggestionsQueryOptions,
+  turnBackOnMutationOptions,
   watchedSubject,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
@@ -69,6 +78,7 @@ import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { useUserPreferences } from "@/lib/settings/message-list";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { SuggestionRow } from "./suggestion-row";
 
@@ -479,6 +489,7 @@ export function TurnOnResearchDialog({
  *
  * When is said the way a routine's page says it ("in 6 days", "tomorrow"), never as a date and
  * time. A time already past is one the scheduler hasn't picked up yet, so it is due, not "ago".
+ * While its Bot's Proactivity is paused (`pause`), it says Paused: that time is none it will run at.
  */
 export function checkInStatus(
   setting: ProactiveSetting,
@@ -489,6 +500,8 @@ export function checkInStatus(
   if (blocked === OFF_WHILE_READ_ONLY && setting.lastStatus === "running")
     return "Checking now";
   if (blocked) return blocked;
+  // Its Bot's Proactivity paused: it doesn't run, and its next time is none it will run at.
+  if (checkInPause(setting)) return PAUSED_LABEL;
   // Paused at its limit, it waits on the person's answer on the Tasks list: not a check under way.
   if (lookWaitsOnYou(setting.lastRun)) return "Waiting for you";
   if (setting.lastStatus === "running") return "Checking now";
@@ -588,51 +601,131 @@ export function SettingRow({
   const often = setting.followsChiefOfStaff
     ? words.onSchedule
     : intervalLabel(setting.intervalMinutes);
-  const summary = `${often} · Tells you · ${checkInStatus(setting, blocked)}`;
+  const status = checkInStatus(setting, blocked);
+  const summary = `${often} · Tells you · ${status}`;
   const last = lastCheckInLine(setting.lastRun);
   const outcome = setting.lastRun?.outcome;
   const subject = watchedSubject(setting.subject, botName);
+  const linkProps = {
+    params: { checkInId: setting.id },
+    search: agentId ? { agentId } : {},
+    to: "/routines/check-ins/$checkInId",
+  } as const;
+  const tag = label ? (
+    <span className="font-normal text-muted-foreground text-xs">{label}</span>
+  ) : null;
+  const lines = (
+    <>
+      <ItemDescription>
+        {subject && showBot ? `${botName} · ${summary}` : summary}
+      </ItemDescription>
+      {last && (outcome === "skipped" || outcome === "failed") ? (
+        <ItemDescription
+          className={lastCheckInTone(setting.lastRun)}
+          data-last-check={lastCheckInState(setting.lastRun)}
+        >
+          {last}
+        </ItemDescription>
+      ) : null}
+      {setting.focus ? (
+        <ItemDescription className="line-clamp-1">
+          Looks for: {setting.focus}
+        </ItemDescription>
+      ) : null}
+    </>
+  );
+  /*
+   * Its Bot's Proactivity paused: the row says so and why, and offers Turn back on beside the link to
+   * its page, never inside it, as a routine row keeps its switch.
+   */
+  if (status === PAUSED_LABEL)
+    return (
+      <Item data-paused="" size="sm">
+        <ItemContent className="min-w-0">
+          <ItemTitle>
+            <Link
+              {...linkProps}
+              className="rounded-md outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {subject || botName}
+            </Link>
+            {tag}
+          </ItemTitle>
+          {lines}
+          <PausedWhy botId={setting.botId} pause={checkInPause(setting)} />
+        </ItemContent>
+        <ItemActions>
+          <TurnBackOnButton botId={setting.botId} />
+        </ItemActions>
+      </Item>
+    );
   return (
-    <Item
-      render={
-        <Link
-          params={{ checkInId: setting.id }}
-          search={agentId ? { agentId } : {}}
-          to="/routines/check-ins/$checkInId"
-        />
-      }
-      size="sm"
-    >
+    <Item render={<Link {...linkProps} />} size="sm">
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>
           {subject || botName}
-          {label ? (
-            <span className="font-normal text-muted-foreground text-xs">
-              {label}
-            </span>
-          ) : null}
+          {tag}
         </ItemTitle>
-        <ItemDescription>
-          {subject && showBot ? `${botName} · ${summary}` : summary}
-        </ItemDescription>
-        {last && (outcome === "skipped" || outcome === "failed") ? (
-          <ItemDescription
-            className={lastCheckInTone(setting.lastRun)}
-            data-last-check={lastCheckInState(setting.lastRun)}
-          >
-            {last}
-          </ItemDescription>
-        ) : null}
-        {setting.focus ? (
-          <ItemDescription className="line-clamp-1">
-            Looks for: {setting.focus}
-          </ItemDescription>
-        ) : null}
+        {lines}
       </ItemContent>
       <ItemActions>
         <IconChevronRight className="size-4 text-muted-foreground" />
       </ItemActions>
     </Item>
+  );
+}
+
+/** What Turn back on leaves to say: that it couldn't, or nothing. One per Bot, shared by its rows. */
+const turnBackOnKey = (botId: string) =>
+  ["proactive", "turn-back-on", botId] as const;
+
+/**
+ * Turn a paused Bot's Proactivity back on in one press, where a row says it is paused: the same write
+ * as the Bot's Proactivity page (`turnBackOnMutationOptions`). Its failure is said by `PausedWhy`.
+ */
+export function TurnBackOnButton({ botId }: { botId: string }) {
+  const turnBackOn = useMutation({
+    ...turnBackOnMutationOptions(queryClient),
+    mutationKey: turnBackOnKey(botId),
+  });
+  return (
+    <Button
+      disabled={turnBackOn.isPending}
+      onClick={() => turnBackOn.mutate({ botId })}
+      size="sm"
+      variant="outline"
+    >
+      {turnBackOn.isPending ? "Turning on…" : "Turn back on"}
+    </Button>
+  );
+}
+
+/**
+ * Why a paused Bot doesn't look, in the server's sentence, or what went wrong turning it back on.
+ * A server from before `pause` says only that it doesn't look until it is turned back on.
+ */
+export function PausedWhy({
+  botId,
+  pause,
+}: {
+  botId: string;
+  pause: ProactivityPause | null;
+}) {
+  // The newest press only: one that failed and was pressed again says nothing until it fails too.
+  const newest = useMutationState({
+    filters: { mutationKey: turnBackOnKey(botId) },
+    select: (mutation) => mutation.state,
+  }).at(-1);
+  const failed = newest?.status === "error" ? newest.error : null;
+  return (
+    <ItemDescription
+      className={cn("line-clamp-none", failed ? "text-destructive" : "")}
+      role={failed ? "alert" : undefined}
+    >
+      {failed
+        ? failureSaid(failed)
+        : (pause?.why ?? "It doesn't look until you turn it back on.")}
+    </ItemDescription>
   );
 }

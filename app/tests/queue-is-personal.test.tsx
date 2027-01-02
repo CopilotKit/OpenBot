@@ -11,6 +11,7 @@ import {
 } from "@/components/channels/composer/queue-store";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { turnFinishedAway } from "@/lib/channels/turns-finished-away";
 import { queryClient } from "@/query-client";
 import { problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -113,12 +114,100 @@ test("what one person queued in a shared conversation is not on the next person'
   expect(sent).toEqual([]);
   expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 
-  // Back as Ann, her queue is still hers.
+  // Another person signed in forgot the page, as a sign-out does: back as Ann, it starts afresh.
   signIn("person-ann", "Ann Lee");
-  expect(queuedIn(conversationQueueKey(SHARED)).map((m) => m.text)).toEqual([
-    ANNS_WORDS,
-  ]);
+  expect(queuedIn(conversationQueueKey(SHARED))).toEqual([]);
 });
+
+for (const back of [false, true]) {
+  test(`a turn finishing in an old session cannot send the new visit's queue (back: ${back})`, async () => {
+    signIn("person-ann", "Ann Lee");
+    const sent: string[] = [];
+    const anns = [
+      { id: "ann", text: ANNS_WORDS, commandIds: [], attachments: [] },
+    ];
+    setQueuedIn(KEY, anns);
+    const ann = render(
+      <ConversationView
+        channelId={SHARED}
+        queueKey={KEY}
+        messages={[]}
+        onSubmit={async (draft) => {
+          sent.push(draft.text);
+        }}
+        pending
+        queueWhileBusy
+      />,
+    );
+    ann.unmount();
+    signIn("person-ben", "Ben Ito");
+    const bens = [
+      { id: "ben", text: "Ben's question", commandIds: [], attachments: [] },
+    ];
+    setQueuedIn(KEY, bens);
+    const fresh = [
+      {
+        id: "new",
+        text: "Ann's new question",
+        commandIds: [],
+        attachments: [],
+      },
+    ];
+    if (back) {
+      signIn("person-ann", "Ann Lee");
+      // A change of person clears the old page, even on a return to the same account.
+      expect(queuedIn(KEY)).toEqual([]);
+      setQueuedIn(KEY, fresh);
+    }
+    turnFinishedAway(SHARED);
+    await settleReactWork();
+    expect(sent).toEqual([]);
+    expect(queuedIn(KEY)).toEqual(back ? fresh : bens);
+  });
+}
+
+for (const away of [false, true]) {
+  test(`a delayed queue failure cannot put Ann's words on Ben's queue (away: ${away})`, async () => {
+    signIn("person-ann", "Ann Lee");
+    const reply = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    setQueuedIn(KEY, [
+      { id: "ann", text: ANNS_WORDS, commandIds: [], attachments: [] },
+    ]);
+    const ann = render(
+      <ConversationView
+        channelId={SHARED}
+        queueKey={KEY}
+        messages={[]}
+        onSubmit={(draft) => {
+          sent.push(draft.text);
+          return reply.promise;
+        }}
+        pending={away}
+        queueWhileBusy
+      />,
+    );
+    if (away) {
+      ann.unmount();
+      turnFinishedAway(SHARED);
+    }
+    await waitFor(() => expect(sent).toEqual([ANNS_WORDS]));
+    if (!away) ann.unmount();
+    signIn("person-ben", "Ben Ito");
+    const bens = [
+      { id: "ben", text: "Ben's question", commandIds: [], attachments: [] },
+    ];
+    setQueuedIn(KEY, bens);
+    reply.reject(new Error("Failed to send"));
+    await settleReactWork();
+    expect(queuedIn(KEY)).toEqual(bens);
+    for (let i = 0; i < sessionStore().length; i++) {
+      const name = sessionStore().key(i);
+      if (name?.startsWith("openbot:queued:") && name.includes(":person-ben:"))
+        expect(sessionStore().getItem(name)).not.toContain(ANNS_WORDS);
+    }
+  });
+}
 
 test("with nobody signed in, nothing is queued, in memory or in the tab's storage", () => {
   queryClient.setQueryData(authKeys.currentUser(), null);

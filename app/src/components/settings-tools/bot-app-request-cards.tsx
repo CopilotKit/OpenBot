@@ -1,9 +1,7 @@
 import { connectorName } from "@openbot/shared/tool-name";
-import { useQuery } from "@tanstack/react-query";
 import { IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Badge } from "@/components/ui/badge";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   BotAppRequester,
   BotAppRequestGroup,
@@ -17,6 +15,7 @@ import {
   whoAsked,
   whyAsked,
 } from "@/lib/bot-app-requests/words";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { relativeTime } from "@/lib/relative-time";
 import { connectorChangeOf, LevelChangeRows } from "./bot-connector-cards";
@@ -153,7 +152,8 @@ function useBotTitle(
   args: Record<string, unknown>,
   group: RequestGroup | null,
 ) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const declared = useDeclaredBotId();
   const answered = botOf(output) ?? group?.bot ?? null;
   const named = botNamed(roster.data, args.bot, declared);

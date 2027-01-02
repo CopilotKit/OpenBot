@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
 import { ClientError } from "@/lib/client";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
 import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
@@ -90,7 +91,7 @@ export function stoppedReason(reported: unknown): string {
     console.warn("A turn ended in words written for debugging.", said);
     return STOPPED_UNNAMED;
   }
-  return said.trim() || "The Bot stopped without saying why.";
+  return said.trim() || FAILURE_WORDS.stoppedSilent.words;
 }
 
 /**
@@ -107,8 +108,7 @@ const NAMES_AN_ID =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 
 /** Said in place of upstream words that named something by its id. */
-export const STOPPED_UNNAMED =
-  "Something went wrong and the Bot stopped. Try again, or ask an admin if it keeps happening.";
+export const STOPPED_UNNAMED = FAILURE_WORDS.stoppedUnnamed.words;
 
 /**
  * Whether a run was refused because the conversation still had a run going: nothing ran, and the
@@ -138,8 +138,7 @@ const THREAD_BUSY_WORDS =
  * of a turn, or a page that only watches. The first run of a turn is not said at all; its message
  * waits as queued and goes once the conversation is free (`channel-chat.tsx`).
  */
-export const THREAD_BUSY =
-  "The Bot was still finishing its last turn, so this step didn't start. Ask it to carry on.";
+export const THREAD_BUSY = FAILURE_WORDS.threadBusy.words;
 
 /**
  * A fetch's own words for a connection that was cut part way: Bun's ("ECONNRESET: The socket
@@ -193,32 +192,27 @@ const AG_UI_RULE_BROKEN = /Cannot send '[A-Z_]+'(?: event)?:/;
  * Said under a turn a Bot's own stream broke: what it sent didn't follow AG-UI's rules, and the AG-UI
  * client refused it. Its work so far stands, and Continue asks it to go on.
  */
-export const UNREADABLE_REPLY =
-  "The Bot sent something OpenBot couldn't read, so its turn ended. Ask it to carry on.";
+export const UNREADABLE_REPLY = FAILURE_WORDS.unreadableReply.words;
 
 /**
  * Said under a turn cut off part way because this browser couldn't reach OpenBot's backend for its
  * next step. Its work stands.
  */
-export const TURN_CUT_OFF =
-  "The Bot stopped before it finished because OpenBot's backend stopped answering. What it saved is shown here.";
+export const TURN_CUT_OFF = FAILURE_WORDS.cutOff.words;
 
 /**
  * Said under a turn whose later run the backend answered and refused, with no sentence of its own
  * for the person. It was answering, so it is not said to have stopped. Its work stands.
  */
-export const TURN_REFUSED =
-  "OpenBot's backend couldn't carry on this turn, so the Bot stopped before it finished. What it saved is shown here.";
+export const TURN_REFUSED = FAILURE_WORDS.refusedPartWay.words;
 
 /**
  * Said when the backend answered a first run, or a join, and refused it with no sentence of its own
  * for the person: the runtime's own `{ "error": … }`, or a fault on the server. The backend was
  * reached, so "couldn't reach" would be false, and the raw body is nothing the person can act on.
  */
-export const RUN_NOT_STARTED =
-  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
-export const CONNECT_NOT_OPENED =
-  "OpenBot's backend couldn't open this conversation. Try again, or ask an admin if it keeps happening.";
+export const RUN_NOT_STARTED = FAILURE_WORDS.runNotStarted.words;
+export const CONNECT_NOT_OPENED = FAILURE_WORDS.connectNotOpened.words;
 
 /**
  * Said when the backend can't build the Bot a run names, though the Bot is still the person's: the
@@ -230,9 +224,8 @@ export const CONNECT_NOT_OPENED =
  * couldn't reach its backend and to quit and reopen it, while the backend answered every time.
  */
 export const BOT_CANNOT_RUN_MESSAGE_NOT_SENT =
-  "This Bot can't run because its setup isn't finished, so your message wasn't sent. Its owner or an admin can finish it in Setup.";
-export const BOT_CANNOT_RUN =
-  "This Bot can't run because its setup isn't finished. Its owner or an admin can finish it in Setup.";
+  FAILURE_WORDS.botCannotRunNotSent.words;
+export const BOT_CANNOT_RUN = FAILURE_WORDS.botCannotRun.words;
 
 /**
  * Said under a turn whose run went away under it: the server running it stopped part way, and the
@@ -244,16 +237,14 @@ export const BOT_CANNOT_RUN =
  * had not: the backend was answering, and ended the run itself. What the person needs to know is
  * that the Bot did not choose to stop, and that what it did is kept.
  */
-export const TURN_INTERRUPTED =
-  "The Bot was interrupted before it finished. What it saved is shown here.";
+export const TURN_INTERRUPTED = FAILURE_WORDS.interrupted.words;
 
 /**
  * Said under a turn whose Bot lost its connection part way, to its model or to its own endpoint: a
  * fetch's own words for a cut connection (`CONNECTION_CUT`). The Bot's, not OpenBot's backend's,
  * which was answering all along. Its work stands.
  */
-export const CONNECTION_CUT_OFF =
-  "The Bot's connection dropped before it finished. What it saved is shown here.";
+export const CONNECTION_CUT_OFF = FAILURE_WORDS.connectionCutOff.words;
 
 /**
  * How the backend's event store ends a run whose server went away under it, word for word. Found
@@ -514,8 +505,7 @@ function backEndRefused(reported: unknown): string | null {
 }
 
 /** Said when a run's request never reached OpenBot's backend. */
-export const RUN_UNREACHED =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+export const RUN_UNREACHED = FAILURE_WORDS.runUnreached.words;
 
 function backEndUnreachable(reported: unknown): string | null {
   const failed = failedRequestOf(reported);
@@ -523,7 +513,7 @@ function backEndUnreachable(reported: unknown): string | null {
   console.warn("OpenBot couldn't reach its backend.", errorText(reported));
   return failed.request === "run"
     ? RUN_UNREACHED
-    : "OpenBot couldn't reach its backend. Try again, or quit and reopen OpenBot.";
+    : FAILURE_WORDS.connectUnreached.words;
 }
 
 /**
@@ -560,9 +550,8 @@ function refusedRequest(reported: unknown): "run" | "connect" | null {
 
 /** What a person reads when the Bot they were talking to is not one they can use any more. */
 export const BOT_NOT_SHARED_MESSAGE_NOT_SENT =
-  "This Bot isn't shared with you any more, so your message wasn't sent. Its owner or an admin can share it again.";
-export const BOT_NOT_SHARED =
-  "This Bot isn't shared with you any more. Its owner or an admin can share it again.";
+  FAILURE_WORDS.botNotSharedNotSent.words;
+export const BOT_NOT_SHARED = FAILURE_WORDS.botNotShared.words;
 
 /**
  * Why a run failed, when the failure may be the Bot having been taken away and not the back end.

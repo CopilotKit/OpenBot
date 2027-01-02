@@ -271,6 +271,16 @@ test("a step's line names what it was done to as the web app's list does", () =>
   expect(
     stepLine({ name: "mcp__parallel__web_fetch", args: '{"url":"nope"}' }),
   ).toMatchObject({ label: "Read web pages", detail: "nope" });
+  // OpenBot's own page read names the site it read, as the web app's list does.
+  expect(
+    stepLine({
+      name: "openbot_web_fetch",
+      args: '{"url":"https://patch-diff.githubusercontent.com/raw/a/b/pull/1.diff"}',
+    }),
+  ).toMatchObject({
+    kind: "fetch",
+    detail: "patch-diff.githubusercontent.com",
+  });
   expect(
     stepLine({ name: "mcp__exa__web_search_exa", args: "{not json" }),
   ).toMatchObject({ label: "Search the web" });

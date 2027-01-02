@@ -156,7 +156,7 @@ test("once it is over, one line under its step says what came of it, while it is
   const steps = waitStepsOf(read, [], NO_CALLS);
   for (const [status, title, done] of [
     ["completed", "Taken over and handed back", true],
-    ["cancelled", "Nobody took over", false],
+    ["cancelled", "Request cancelled", false],
     ["expired", "Nobody took over in time", false],
   ] as const)
     expect(browserWaitOf(BOT, steps, control({ status }), true)).toEqual({
