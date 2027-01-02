@@ -162,7 +162,9 @@ Three ways, and either of the first two writes a routine or a goal with the same
 - **New routine.** A Bot's Routines page has **New routine**, and the box's **Finish** opens it
   when a sentence needs more; either opens one screen (`/routines/new`). It asks, in order: **Bot**,
   **What to do**, **It should** (Act for you or Only tell you), **Starts** (On a schedule, When
-  something happens, or Now, once), **Done when** (optional), **Posts in**, and **Name**. It does
+  something happens, or Now, once), then, under **Advanced settings**, **Done when** (optional),
+  **Posts in**, and **Name**. In the new design it opens in a dialog over the Bot's Routines, and its
+  button is **Create**. It does
   not ask whether you want a routine, a goal or a proactive check; the answers decide: `planRoutine`
   (`app/src/lib/routines/plan.ts`) turns them into a plan, and `createFromPlanMutationOptions`
   writes it:
