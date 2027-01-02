@@ -15,6 +15,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { isComposing } from "@/lib/composing";
 import { failureSaid } from "@/lib/load-failure";
 import {
   feedbackMutationOptions,
@@ -147,7 +148,7 @@ export function ItemFeedback({
             maxLength={OWN_WORDS_MAX}
             onChange={(event) => setOwnWords(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !isComposing(event)) {
                 event.preventDefault();
                 sendNotUseful();
               }
