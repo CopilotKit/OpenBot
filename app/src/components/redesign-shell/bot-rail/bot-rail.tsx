@@ -17,6 +17,7 @@ import { useInboxCount } from "@/lib/inbox/queries";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
 import type { BotGroup } from "@/lib/sidebar-layout/types";
+import { BotChatLink } from "../bot-link";
 import { useHomeChosen, useShell } from "../shell-state";
 import { useOpenBot, useRailArrange } from "./rail-arrange";
 import { RailFooter } from "./rail-footer";
@@ -255,7 +256,7 @@ function BotRow({
   const description = railSignalLabel(signal) || undefined;
   return (
     <RailHint label={name}>
-      <button
+      <BotChatLink
         aria-current={selected ? "page" : undefined}
         aria-description={description}
         aria-keyshortcuts={
@@ -268,9 +269,9 @@ function BotRow({
         data-folded={folded ? "" : undefined}
         data-section={section ?? "other"}
         data-unread={signal === "unread" ? "" : undefined}
+        botId={botId}
         id={`rail-bot-${botId}`}
-        onClick={() => onOpen(botId)}
-        type="button"
+        onOpen={() => onOpen(botId)}
         {...(profile
           ? finishAttributes(profile.avatarSeed, profile.finish)
           : {})}
@@ -291,7 +292,7 @@ function BotRow({
           ) : null}
         </RailOrb>
         <span className="rail-label">{name}</span>
-      </button>
+      </BotChatLink>
     </RailHint>
   );
 }

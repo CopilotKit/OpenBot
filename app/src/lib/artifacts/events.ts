@@ -1,7 +1,8 @@
 import { fullJitter } from "@openbot/shared/retry-wait";
 import { useEffect, useState } from "react";
 import { organizationId } from "@/lib/api/request";
-import { tryClient } from "@/lib/client";
+import { retryAfterOf, tryClient } from "@/lib/client";
+import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import { apiSocketPath, socketUrl } from "@/lib/socket-url";
 import { queryClient } from "@/query-client";
 import { artifactKeys } from "./queries";
@@ -75,10 +76,11 @@ export type ArtifactEventsWatch = {
   /** The socket's address. */
   url: string;
   /**
-   * The status the socket's address answers asked as a plain request, or null for no answer. A
-   * browser never tells a page why a handshake failed, so this is how a 404 is told from a blip.
+   * What the socket's address answers asked as a plain request: its status, and the wait a 429 asked
+   * for (`Retry-After`) when it said one; null for no answer. A browser never tells a page why a
+   * handshake failed, so this is how a 404 is told from a blip, and a 429 from a broken socket.
    */
-  probe: () => Promise<number | null>;
+  probe: () => Promise<{ status: number; retryAfterMs?: number } | null>;
   /** The socket opened: whatever was missed while it was closed is read again. */
   onOpen: () => void;
   /** Who may see or edit the artifact changed. */
@@ -110,9 +112,13 @@ export function watchArtifactEvents(watch: ArtifactEventsWatch): () => void {
   let delay = first;
   let failed = 0;
   let stopped = false;
-  const again = () => {
+  /** Open it again later: the doubling wait, and never sooner than a 429 asked (`atLeastMs`). */
+  const again = (atLeastMs = 0) => {
     if (stopped) return;
-    retry = setTimeout(connect, fullJitter(delay, random()));
+    retry = setTimeout(
+      connect,
+      Math.max(fullJitter(delay, random()), atLeastMs),
+    );
     delay = Math.min(delay * 2, most);
   };
   function connect() {
@@ -145,9 +151,21 @@ export function watchArtifactEvents(watch: ArtifactEventsWatch): () => void {
         stopped = true;
         return;
       }
-      void watch.probe().then((status) => {
-        if (status !== null && NOT_HERE.has(status)) stopped = true;
-        else again();
+      void watch.probe().then((answer) => {
+        if (answer && NOT_HERE.has(answer.status)) {
+          stopped = true;
+          return;
+        }
+        /*
+         * A 429 says "not now", not that the socket is broken: it is waited out (never sooner than
+         * Retry-After) and not counted toward giving up, as every read waits one out
+         * (lib/failure-wait.ts). FOUND IN AN AUDIT OF REFUSED REQUESTS (Jan 2027): a few 429s in a
+         * row stopped an open artifact's live updates for good.
+         */
+        if (answer?.status === TOO_MANY_REQUESTS) {
+          failed -= 1;
+          again(answer.retryAfterMs);
+        } else again();
       });
     };
   }
@@ -184,7 +202,10 @@ export function useArtifactEvents(artifactId: string): AccessEnded | null {
       url: socketUrl(path),
       probe: () =>
         tryClient(path).then(
-          (response) => response.status,
+          (response) => ({
+            status: response.status,
+            retryAfterMs: retryAfterOf(response),
+          }),
           () => null,
         ),
       onOpen: readAgain,

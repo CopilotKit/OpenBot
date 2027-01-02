@@ -14,7 +14,11 @@ import { PersonFace } from "@/components/shared-chat/person-face";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
-import { useSharedConversationsStart } from "@/lib/deployment/queries";
+import { channelQueryOptions } from "@/lib/channels/queries";
+import {
+  useSharedConversations,
+  useSharedConversationsStart,
+} from "@/lib/deployment/queries";
 import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   addGroupBotMutationOptions,
@@ -51,6 +55,7 @@ import {
   ROW_BOT,
   ROW_LABEL,
   ROW_NOTE,
+  ROW_NOTE_WRAP,
   ROW_TEXT,
   SMALL,
   SUBHEAD,
@@ -75,7 +80,7 @@ type Asking =
  * owner; anyone else may leave; the owner may leave once nobody else is in it. In a plain group,
  * whoever started it takes others out and everyone else may leave, as every release has had it.
  * Taking somebody out, leaving and handing it over each ask first. Add someone and Add a Bot open
- * pickers. Someone added before they signed in is listed as not signed in yet, counts toward the 50 a
+ * pickers; a plain group takes Bots too, where the server does (see `botsGrow`). Someone added before they signed in is listed as not signed in yet, counts toward the 50 a
  * conversation holds, and is taken out like anyone else.
  *
  * Every rule here is the server's, read from what it answers (`creator` is the owner, `status` says
@@ -126,6 +131,9 @@ export function SharedPeoplePanel({
   const botAdmin = useBotAdmin();
   // Nobody else in the organization to add: no Add someone (deployment/queries.ts).
   const canAddPeople = useSharedConversationsStart();
+  // Whether the server takes a Bot into a plain group: shared conversations offered to the person.
+  const sharedOffered = useSharedConversations();
+  const channel = useQuery(channelQueryOptions(channelId)).data;
   const [asking, setAsking] = useState<Asking | null>(null);
   // What was last done, for the line under the list and a screen reader.
   const [said, setSaid] = useState<string | null>(null);
@@ -145,8 +153,16 @@ export function SharedPeoplePanel({
   const iReadOnly = botAdmin && readOnlyMember(self);
   const full = people.length >= SHARED_PEOPLE_MAX;
   const botsIn = new Set(bots.map((bot) => bot.id));
-  // A plain group's Bots are the ones it was started with: only a shared conversation takes more.
-  const invitable = shared ? addable.filter((bot) => !botsIn.has(bot.id)) : [];
+  /*
+   * A group takes Bots as a shared conversation does (addConversationBot), the design's Add a Bot on
+   * People in this group (P:18798). The server's rule: where shared conversations are offered, or in
+   * the person's own subthread, which needs no offer; anywhere else it refuses, so nothing is offered.
+   */
+  const botsChange = shared || sharedOffered;
+  const botsGrow = botsChange || Boolean(channel?.originConversationId);
+  const invitable = botsGrow
+    ? addable.filter((bot) => !botsIn.has(bot.id))
+    : [];
   /*
    * The person's own record of a Bot, else what the members list says it is drawn from, the same for
    * everyone in it: a Bot somebody else brought in (their private one) is drawn in its own colours.
@@ -156,10 +172,10 @@ export function SharedPeoplePanel({
     bots.find((bot) => bot.id === botId);
   const seedOf = (botId: string) => recordOf(botId)?.avatarSeed ?? null;
   const finishOf = (botId: string) => recordOf(botId)?.finish ?? null;
-  // The server's own rule: the owner or the Bot's owner, and one Bot always stays.
+  // The server's own rule: the owner or the Bot's owner, and one Bot always stays (two in a group).
   const mayRemoveBot = (botId: string) =>
-    shared &&
-    bots.length > 1 &&
+    botsChange &&
+    bots.length > (shared ? 1 : 2) &&
     (iOwn || mine.some((bot) => bot.id === botId && bot.mine));
   const present = {
     ids: new Set(
@@ -386,7 +402,7 @@ export function SharedPeoplePanel({
           <IconUsersGroup aria-hidden />
           <span className={ROW_TEXT}>
             <b className={ROW_LABEL}>Start a shared conversation</b>
-            <em className={ROW_NOTE}>
+            <em className={ROW_NOTE_WRAP}>
               A new conversation with everyone here. This group stays as it is.
             </em>
           </span>
@@ -519,13 +535,17 @@ export function SharedPeoplePanel({
             }
           }
           setAsking(null);
+          // In a group each person asks the Bots they may use (addConversationBot), so it says no more.
           setSaid(
-            `${listSaid(added)} ${added.length === 1 ? "was" : "were"} added. Everyone here can ask ${added.length === 1 ? "it" : "them"} now.`,
+            shared
+              ? `${listSaid(added)} ${added.length === 1 ? "was" : "were"} added. Everyone here can ask ${added.length === 1 ? "it" : "them"} now.`
+              : addedSaid(added, []),
           );
         }}
         onOpenChange={(open) => (open ? null : close())}
         open={asking?.kind === "add-bot"}
         pending={addBot.isPending}
+        shared={shared}
       />
     </div>
   );

@@ -43,6 +43,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationKeys } from "@/lib/organizations/queries";
 import { planKeys } from "@/lib/plan/queries";
+import { PRICING_URL } from "@/lib/plan/words";
 import { queryClient } from "@/query-client";
 import { Route as Usage } from "@/routes/_authed/settings/usage";
 import { Route as Tokens } from "@/routes/_authed/settings/usage_.tokens";
@@ -258,6 +259,29 @@ test("Billing: a member sees who manages the plan and no way to pay", async () =
   expect(await page().findByText("Managed by Acme")).toBeTruthy();
   expect(page().queryByRole("link", { name: "Add a card" })).toBeNull();
   expect(page().getByRole("link", { name: /Your usage/ })).toBeTruthy();
+});
+
+test("Billing: a member sees what the plan costs, the pricing page where the server shows no price and the estimate where it does", async () => {
+  role = "member";
+  plan = { ...trial, billingUrl: null };
+  seed();
+  open(<BillingPage />);
+  // Today's Organization page offered everyone Pricing while a plan is needed; Billing keeps it.
+  const pricing = await page().findByRole("link", { name: /^Pricing/ });
+  expect(pricing.getAttribute("href")).toBe(PRICING_URL);
+  expect(pricing.getAttribute("target")).toBe("_blank");
+  expect(pricing.closest('[data-row="pricing"]')).toBeTruthy();
+  expect(page().queryByRole("link", { name: "Estimate your bill" })).toBeNull();
+  cleanup();
+
+  seatPrice = { seats: 3, monthlyCents: 1500, nextSeatCents: 550 };
+  open(<BillingPage />);
+  expect(
+    (
+      await page().findByRole("link", { name: "Estimate your bill" })
+    ).getAttribute("href"),
+  ).toBe("/settings/billing/estimate");
+  expect(page().queryByRole("link", { name: /^Pricing/ })).toBeNull();
 });
 
 test("Billing: with the new design off, the address goes to the Organization page", async () => {

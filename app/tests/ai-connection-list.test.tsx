@@ -1107,6 +1107,9 @@ for (const isDefault of [false, true]) {
     // A ready connection now reads the Images row. Wait for the model the
     // catalogue offers before checking that the whole page is clear of errors.
     await view.findByText(/Nano Banana 2/);
+    // No notice, judged once the page's reads have settled, a retry's wait included: a read that
+    // fails draws its notice only after its retry, so an earlier look proves nothing.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(view.queryByRole("alert")).toBeNull();
     expect(
       orgList?.map(({ id, login, ready }) => ({ id, login, ready })),

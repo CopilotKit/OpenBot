@@ -96,6 +96,7 @@ import {
   SkipApprovalsLine,
   StepsLine,
   Text,
+  TurnStoppedNotice,
 } from "../src/components";
 import {
   AppCardsContext,
@@ -155,6 +156,8 @@ import {
   sentAgain,
   settle,
   stopOffer,
+  stoppedBefore,
+  stoppedNote,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
 import { sendTagged } from "../src/main-chat/api";
@@ -215,7 +218,7 @@ import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { useToolNames } from "../src/tool-names";
 import { originLine, sentFrom } from "../src/turn-origin-line";
-import { unsentSaid } from "../src/unsent";
+import { answerSaid, unsentSaid } from "../src/unsent";
 import { useBrowserWaits } from "../src/use-browser-wait";
 import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
@@ -909,12 +912,13 @@ function PlainConversation({
           )
         )
           runEnded.current = nextInOrder();
-        // A run that ended while the socket was away, which the messages don't hold yet: read them again.
+        // A run that ended while the socket was away, which the messages don't hold yet: read them again. A stopped
+        // run the messages hold is kept as its line alone, with nothing of its own to read.
         if (
           settle(
             replayed.filter((run) => run.ended && !run.error),
             { read: lastRead.current.read, afterEnd: true },
-          ).length > 0
+          ).some((run) => run.messages.length > 0)
         )
           readAgain([...KINDS.conversations, channelId]);
         // Why the last run failed can come while the thread is replayed: it stays drawn.
@@ -930,6 +934,10 @@ function PlainConversation({
       },
       onLastRunFailed(runId, message) {
         store.changeNow((runs) => failedBefore(runs, runId, message));
+      },
+      // Stopped before it finished, as the server keeps it: said quietly under the turn, as a stop heard live is.
+      onLastRunStopped(runId) {
+        store.changeNow((runs) => stoppedBefore(runs, runId));
       },
       onIdle() {
         // Nothing is running here: a run still drawn as live ended without its end reaching the phone.
@@ -1573,8 +1581,8 @@ function PlainConversation({
     try {
       await replying.send(dockReply.draft);
     } catch (failure) {
-      // Said as every send says it (src/unsent.ts): the server's sentence, never a status.
-      setError(unsentSaid(failure, "Couldn't send your answer. Try again."));
+      // Said as every answer says it (src/unsent.ts): the server's sentence, never a status.
+      setError(answerSaid(failure));
     } finally {
       setReplySending(false);
     }
@@ -2491,6 +2499,9 @@ const MessageLine = memo(function MessageLine({
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;
+  // A turn that was stopped (the person's Stop, or on the server): said quietly, never as a failure (../src/live-run.ts).
+  if (message.role === "bot" && stoppedNote(message))
+    return <TurnStoppedNotice text={message.text} />;
   if (message.role === "bot") {
     const hand = handRows?.(message);
     const unfinished =
