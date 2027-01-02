@@ -167,7 +167,9 @@ function answer(
   // The rail in the person's own order: Sales.
   if (method === "GET" && url.pathname === `${ORGANIZATION_PATH}/bot-order`)
     return NativeResponse.json({
-      entries: [{ kind: "bot", bot: { botId: SALES, pinned: false, placed: true } }],
+      entries: [
+        { kind: "bot", bot: { botId: SALES, pinned: false, placed: true } },
+      ],
     });
   if (method === "GET" && url.pathname === ROUTINES_PATH)
     return NativeResponse.json({ routines: [ROUTINE], nextCursor: null });
@@ -512,7 +514,9 @@ test("the browser offline for half a minute: nothing is asked, and every list st
     void queryClient.prefetchInfiniteQuery(channelListQueryOptions());
     await pass(3_000);
     expect(listsMissing()).toEqual([]);
-    expect(queryClient.getQueryData(channelListQueryOptions().queryKey)).toBeDefined();
+    expect(
+      queryClient.getQueryData(channelListQueryOptions().queryKey),
+    ).toBeDefined();
     offline = true;
     await act(async () => browserOnline(false));
     asked = new Map();
