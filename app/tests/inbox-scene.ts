@@ -376,7 +376,9 @@ export function taskListPage(
     finding.bots = [
       { id: "cos", name: "Chief of Staff", avatarSeed: "cos", role: "holder" },
     ];
-  const worked = world?.inItsConversation ? workedFinding(world.inItsConversation) : null;
+  const worked = world?.inItsConversation
+    ? workedFinding(world.inItsConversation)
+    : null;
   const done = [
     ...(worked?.state === "done" ? [worked] : []),
     ...DONE.filter((one) => !world?.reopened?.includes(one.sourceId)),
@@ -1193,14 +1195,14 @@ export function answerInbox(
       checkInItem: world.inItsConversation
         ? WORK.checkInItem
         : world.worked
-        ? world.unnamed
-          ? { ...FINDING, status: "started", conversationId: null }
-          : STARTED
-        : world.itemFailed
-          ? ITEM_WORK_FAILED
-          : world.served
-            ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
-            : FINDING,
+          ? world.unnamed
+            ? { ...FINDING, status: "started", conversationId: null }
+            : STARTED
+          : world.itemFailed
+            ? ITEM_WORK_FAILED
+            : world.served
+              ? { ...FINDING, excerpt: FINDING_EXCERPT, openedAt: null }
+              : FINDING,
     });
   // The finding's page says it was opened (markCheckInItemOpened): once, kept by the server.
   if (
