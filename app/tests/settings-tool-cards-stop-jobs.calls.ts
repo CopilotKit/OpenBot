@@ -126,14 +126,14 @@ export const STOP_JOBS_CALLS: StopJobsCall[] = [
     result: `Refused. ${NOT_THIS_CONVERSATIONS}`,
   },
   /*
-   * Every job named had already ended: nothing needed doing, and the server says so behind both
-   * markers (the refusal's, then "Nothing to change."). On staging this read under a red "Not changed".
+   * Every job named had already ended: nothing needed doing, and the server says so plainly, behind
+   * "Nothing to change." and never "Refused.". On staging this read under a red "Not changed".
    */
   {
     id: "call-stop-jobs-unchanged",
     tool: "stop_jobs",
     args: STOP_ARGS,
     state: "unchanged",
-    result: `Refused. Nothing to change. ${NONE_RUNNING}`,
+    result: `Nothing to change. ${NONE_RUNNING}`,
   },
 ];
