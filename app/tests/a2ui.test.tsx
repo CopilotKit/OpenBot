@@ -91,13 +91,13 @@ test("the catalog draws a committed surface in OpenBot's tokens", async () => {
   expect(sheet?.textContent).toContain("--a2ui-color-surface:var(--card)");
 });
 
-test("disabled and unresolved deployments do not send the catalog", () => {
+test("only a deployment that said no leaves the catalog out; one not yet known sends it", () => {
   expect(generativeUiProviderOptions(false)).toEqual({});
-  expect(generativeUiProviderOptions(undefined)).toEqual({});
-  expect(generativeUiProviderOptions(true).generativeUI).toEqual({
-    ui: OPENBOT_UI,
-    theme: OPENBOT_UI_THEME,
-  });
+  for (const enabled of [true, undefined])
+    expect(generativeUiProviderOptions(enabled).generativeUI).toEqual({
+      ui: OPENBOT_UI,
+      theme: OPENBOT_UI_THEME,
+    });
 });
 
 test("the catalog is the standard one, less the omitted components, plus Breakdown and the BI components, and without the gallery", () => {
