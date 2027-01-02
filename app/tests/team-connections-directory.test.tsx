@@ -61,7 +61,8 @@ import { settleReactWork } from "./settle-react-work";
  * member asks an admin to add it. Every response is the shape the API answers.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -645,7 +646,12 @@ describe("apps open, a member adds and connects in one press", () => {
  * FOUND IN THE AUDIT: Linear's logo in Browse apps drew as a broken image. A logo that doesn't load
  * falls back to the app's initial, the same tile an app with no logo gets, as on the Apps page.
  */
-test("Browse apps draws an app's initial when its logo doesn't load", async () => {
+/*
+ * Then Browse went straight from the broker's logo to the initial, while every other screen drew
+ * Slack's own mark. It falls back as PluginLogo does everywhere: the mark the app ships, then the
+ * initial.
+ */
+test("Browse apps falls back to the app's shipped mark, then its initial, when its logo doesn't load", async () => {
   const slack = DIRECTORY.find((app) => app.slug === "slack");
   if (!slack) throw new Error("no Slack in the directory");
   slack.logo = "https://logos.example/slack.svg";
@@ -657,6 +663,12 @@ test("Browse apps draws an app's initial when its logo doesn't load", async () =
     const logo = row.querySelector("img");
     expect(logo?.getAttribute("src")).toBe("https://logos.example/slack.svg");
     logo?.dispatchEvent(new Event("error"));
+    await waitFor(() =>
+      expect(row.querySelector("img")?.getAttribute("src")).toEndWith(
+        "/brands/slack.svg",
+      ),
+    );
+    row.querySelector("img")?.dispatchEvent(new Event("error"));
     await waitFor(() => expect(row.querySelector("img")).toBeNull());
     expect(within(row).getByText("S")).toBeTruthy();
   } finally {

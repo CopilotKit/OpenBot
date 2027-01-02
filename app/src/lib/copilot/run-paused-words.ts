@@ -62,6 +62,19 @@ export const PAUSE_ORDER: Record<PauseVerdict, PauseChoice[]> = {
 /** The label over what it kept doing, for a run going round in circles. */
 export const PAUSE_REPEATED_LABEL = "What it kept doing";
 
+/**
+ * The new design's line over the heading: how far it got, and the spending limit where that is why
+ * it stopped ("14 steps · Spending limit reached").
+ */
+export function pauseMeta(
+  args: Pick<RunPausedArgs, "steps" | "reason">,
+): string {
+  const steps = `${args.steps} ${args.steps === 1 ? "step" : "steps"}`;
+  return args.reason === "cost_limit"
+    ? `${steps} · Spending limit reached`
+    : steps;
+}
+
 /** How far it got, and why it stopped there. */
 export function pausedAfter(
   args: Pick<RunPausedArgs, "steps" | "reason">,

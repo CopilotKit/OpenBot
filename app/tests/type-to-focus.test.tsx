@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Typing anywhere in an open conversation writes in its message box.
@@ -41,8 +40,6 @@ import { browserBuild } from "./browser-bundle";
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
@@ -55,44 +52,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;
@@ -143,25 +102,9 @@ async function open(browser: Browser, path: string): Promise<Page> {
 async function conversation(browser: Browser): Promise<Page> {
   const page = await open(browser, "/channel/c-1");
   await box(page).waitFor();
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  // Every class the dialog, the menu and the palette draw with too, which aren't on the page yet.
-  const later =
-    readFileSync(join(APP, "src", "components", "ui", "dialog.tsx"), "utf8")
-      .concat(
-        readFileSync(
-          join(APP, "src", "components", "ui", "dropdown-menu.tsx"),
-          "utf8",
-        ),
-        readFileSync(join(APP, "src", "components", "ui", "toast.tsx"), "utf8"),
-      )
-      .match(/[\w:/[\]().%-]+/g) ?? [];
-  await page.addStyleTag({ content: await stylesheet([...classes, ...later]) });
+  // The app's whole stylesheet: the dialog's, the menu's and the palette's classes too, not on the
+  // page yet.
+  await style(page);
   return page;
 }
 
@@ -186,13 +129,7 @@ const settle = (page: Page) => page.waitForTimeout(150);
 /** The page as the app draws it, saved when shots are asked for. */
 async function shoot(page: Page, name: string, engine: string) {
   if (!shots) return;
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
+  await style(page, { settle: "still" });
   mkdirSync(shots, { recursive: true });
   await page.screenshot({
     path: join(shots, `type-to-focus-${name}-${engine}.png`),

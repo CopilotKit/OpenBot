@@ -144,7 +144,7 @@ function AppRow({
   return (
     <Item data-app={app.id} size="sm">
       <ItemMedia variant="icon">
-        <PluginLogo logo={app.logo} name={app.title} />
+        <PluginLogo appId={app.id} logo={app.logo} name={app.title} />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{app.title}</ItemTitle>

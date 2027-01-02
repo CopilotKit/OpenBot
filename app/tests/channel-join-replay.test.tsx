@@ -588,12 +588,18 @@ test("the answers a step was still waiting on reach a conversation opened part w
   // live, and says the thread is idle once the turn is over.
   const start = lookupsReplayStart(channel.threadId);
   const end = lookupsReplayEnd(channel.threadId);
+  /*
+   * The server says the run is going, as it does while a step's lookups run: its join token names
+   * the run. A server saying none is going ends a join the roster alone kept (`reachable`).
+   */
+  runGoing = (start[0] as { runId: string }).runId;
   script = async (send) => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
     sending(send, start);
     send("replay_complete", { latestEventId: `event-${start.length - 1}` });
     await new Promise((resolve) => setTimeout(resolve, 500));
     sending(send, end, start.length);
+    runGoing = null;
     send("stream_idle", {
       latestEventId: `event-${start.length + end.length - 1}`,
     });

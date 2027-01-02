@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import type { ZodType } from "zod";
 import type { Bot } from "@/lib/api/generated/model";
 import * as computersContract from "../src/lib/api/generated/computers/computers.zod";
@@ -19,8 +18,10 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList } from "./bots-api";
-import { still } from "./page-still";
 import { browserBuild } from "./browser-bundle";
+import { OrganizationsServed } from "./organizations-served";
+import { still } from "./page-still";
+import { style } from "./page-style";
 
 /**
  * The server behind Settings → Vault and Admin → Computers, for the browser tests that press their
@@ -194,6 +195,19 @@ function refused(refusal: Refusal): Response {
   );
 }
 
+/** The admin's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /** The frame's own reads: who is asking, the deployment, the sidebars' counts. */
 function frameAnswer(path: string, edition: "team" | "personal") {
   if (path === DEPLOYMENT_PATH)
@@ -218,22 +232,6 @@ function frameAnswer(path: string, edition: "team" | "personal") {
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/management`)
     return Response.json(
       {
@@ -261,6 +259,8 @@ async function answer(
   edition: "team" | "personal",
 ): Promise<Response | undefined> {
   const path = url.pathname;
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return Response.json(listed);
   if (method === "GET") {
     const frame = frameAnswer(path, edition);
     if (frame) return frame;
@@ -373,42 +373,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name as string);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name as string).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(
-    Bun.resolveSync("tailwindcss/package.json", APP_DIR),
-  );
-  const entry = join(APP_DIR, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string | undefined;
 
@@ -430,30 +394,8 @@ export async function shutDown() {
   for (const browser of browsers.values()) await browser.close();
 }
 
-/** Each stylesheet built so far, by the classes it was built for. */
-const css = new Map<string, string>();
-
-/** Styles the page for the classes on it now, as the app's build styles it. */
-export async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const key = [...new Set(classes)].sort().join(" ");
-  let sheet = css.get(key);
-  if (!sheet) {
-    sheet = await stylesheet(key.split(" "));
-    css.set(key, sheet);
-  }
-  await page.evaluate((content) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = content;
-  }, sheet);
-}
+/** Styles the page with the app's stylesheet (./page-style). */
+export { style };
 
 /** One screen open in one engine, answered by `state`, once `ready` is on it. */
 export async function open(

@@ -99,6 +99,10 @@ function askedElsewhere(agent: HandoffAgent, pending: PendingHandoff) {
  *
  * The run that carries it on names the wait the agent holds for the call in its `resume`
  * (`answeringRunInput`): without it the agent refuses the run before it leaves the browser.
+ *
+ * ALREADY ANSWERED IS NOT A FAILURE. The server answers a take-over that ends without a hand-back
+ * itself and carries the turn on. A call the conversation already answers has nothing left to
+ * resume, and its card says how it ended: this returns quietly and forgets the request.
  */
 export async function resumeHandoffTask(
   botId: string,
@@ -114,8 +118,10 @@ export async function resumeHandoffTask(
   );
   if (!hasCall)
     throw new Error("The handoff's tool call is not in this conversation.");
-  if (!findPendingTool(agent.messages, pending))
-    throw new Error("This tool call is already answered.");
+  if (!findPendingTool(agent.messages, pending)) {
+    forgetHandoff(botId, pending.requestId);
+    return;
+  }
   if (agent.isRunning || hasActiveHandoff(botId, pending.requestId))
     throw new Error("This task is already running.");
   askedElsewhere(agent, pending);

@@ -87,6 +87,17 @@ function useInSight(): boolean {
 /** How often a mark owed while OpenBot is out of sight checks again whether the person is back. */
 const RECHECK_MS = 1_000;
 
+/**
+ * How long a mark after the opening's first waits for the rest of what a turn's end brings: the run
+ * ending (`runEndedIn`), its newest message drawn (`readThrough`) and the Bot's line reaching the
+ * roster (`unseen`) come within moments of each other, and each owed a mark of its own. One mark
+ * goes, through the newest message, once they have settled.
+ *
+ * SEEN IN REAL USE (1 Jan 2027): three short turns sent mark-read two or three times each,
+ * and each mark read the Bots' attention again.
+ */
+export const MARK_SETTLE_MS = 500;
+
 /** What a conversation held unread when it was opened, before opening it marked it read. */
 export type OpenedUnread = {
   /** A Bot had said something the person had not had on screen (`hasUnseenActivity`). */
@@ -195,8 +206,11 @@ export function useMarkOpenChannelRead(channelId: string) {
   const owed = marked !== channelId;
   // Each opening starts with nothing kept of an earlier one's (`openedUnread`).
   const openingRef = useRef<string | null>(null);
+  // Whether this opening has had its first mark: every later one settles first (`MARK_SETTLE_MS`).
+  const markedOnceRef = useRef(false);
   if (openingRef.current !== channelId) {
     openingRef.current = channelId;
+    markedOnceRef.current = false;
     openedUnread.delete(channelId);
     shownThrough.delete(channelId);
   }
@@ -212,18 +226,31 @@ export function useMarkOpenChannelRead(channelId: string) {
       if (!openedUnread.has(channelId))
         openedUnread.set(channelId, unreadNow(summaryRef.current));
       setMarked(channelId);
+      markedOnceRef.current = true;
       // Through the newest message on screen, once the transcript has said (`readThrough`).
       markReadMutate({ channelId, messageId: shownThrough.get(channelId) });
     };
-    if (inSight()) {
-      mark();
-      return;
+    let recheck: ReturnType<typeof setInterval> | undefined;
+    const markWhenSeen = () => {
+      if (inSight()) {
+        mark();
+        return;
+      }
+      recheck = setInterval(() => {
+        if (!inSight()) return;
+        clearInterval(recheck);
+        mark();
+      }, RECHECK_MS);
+    };
+    if (!markedOnceRef.current) {
+      markWhenSeen();
+      return () => clearInterval(recheck);
     }
-    const recheck = setInterval(() => {
-      if (!inSight()) return;
+    // Another reason to mark within the wait starts it again, so they go as one.
+    const settle = setTimeout(markWhenSeen, MARK_SETTLE_MS);
+    return () => {
+      clearTimeout(settle);
       clearInterval(recheck);
-      mark();
-    }, RECHECK_MS);
-    return () => clearInterval(recheck);
+    };
   }, [channelId, loaded, unseen, owed, seen, markReadMutate]);
 }

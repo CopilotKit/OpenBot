@@ -11,7 +11,10 @@ import { SentFileCard } from "@/components/channels/sent-file-card";
 import { ToolLine } from "@/components/channels/tool-line";
 import { BrowserLogStep } from "@/components/computer/browser-log-step";
 import { ComputerView } from "@/components/computer/computer-view";
-import { HelpRequestCard } from "@/components/computer/help-request-card";
+import {
+  BrowserWaitContext,
+  HelpRequestCard,
+} from "@/components/computer/help-request-card";
 import {
   commandCall,
   STILL_STARTING_DETAIL,
@@ -42,6 +45,7 @@ import {
 } from "@/lib/computers/handoff";
 import { secretAnswer, secretRequestOver } from "@/lib/computers/secret";
 import { sentFileOf } from "@/lib/computers/sent-file";
+import { waitAfterFailure } from "@/lib/failure-wait";
 import {
   type ToolCallContext,
   useActiveBotHolder,
@@ -55,6 +59,7 @@ import {
   offeredDrivable,
   offeredNavigate,
 } from "./computer-available";
+import { useToolPlace } from "./tool-place";
 
 /**
  * Frontend registrations for computer tools, including inline rendering and policy-refusal display.
@@ -80,12 +85,22 @@ async function waitForSecret(
   giveUpAfterMs = WAIT_FOR_SECRET_MS,
 ): Promise<"answered" | "gave up" | "cancelled"> {
   const deadline = Date.now() + giveUpAfterMs;
+  let failures = 0;
   while (Date.now() < deadline) {
     // Stop must actually stop, including out of a wait. The SDK aborts this when a person presses it.
     if (signal?.aborted) return "cancelled";
-    const state = await readControl(botId).catch(() => null);
+    let failed: unknown;
+    const state = await readControl(botId, undefined, undefined, (error) => {
+      failed = error;
+    }).catch(() => null);
     if (state && done(state)) return "answered";
-    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
+    // A failed read waits on the app's one rule (doubled, never sooner than Retry-After), so a 429
+    // is not asked again every second while it lasts (lib/failure-wait.ts).
+    failures = state ? 0 : failures + 1;
+    const wait = state
+      ? WAIT_POLL_MS
+      : (waitAfterFailure(failed, failures, WAIT_POLL_MS) ?? WAIT_POLL_MS);
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
   return "gave up";
 }
@@ -93,7 +108,9 @@ async function waitForSecret(
 /**
  * A command's line, running only while its turn is. The SDK's status says `inProgress` for any call
  * with no answer, so a command whose turn the person stopped read "Running a command" for good; with
- * its turn over and no answer, it was stopped under way (`commandCall`).
+ * its turn over and no answer, it was stopped under way (`commandCall`). Except one the computer is
+ * holding for the person (`BrowserWaitContext`): it was not stopped, it waits, and runs once they
+ * hand back, and the card under it says so.
  */
 function CommandLine({
   computerId,
@@ -104,7 +121,11 @@ function CommandLine({
   command: unknown;
   result: string | undefined;
 }) {
-  const live = useContext(TurnInFlightContext);
+  const place = useToolPlace();
+  const held = useContext(BrowserWaitContext)?.toolCallId;
+  const live =
+    useContext(TurnInFlightContext) ||
+    (held !== undefined && held === place?.toolCallId);
   return (
     <TerminalStep
       computerId={computerId}

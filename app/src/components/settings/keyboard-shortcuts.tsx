@@ -8,11 +8,14 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   formatHotkey,
   HOTKEYS,
+  type Hotkey,
   hotkeyAriaShortcuts,
   hotkeyCombos,
+  hotkeyWords,
   isHotkeyAvailable,
 } from "@/lib/hotkeys/hotkeys";
 
@@ -25,7 +28,10 @@ import {
  * are not rebindable, and a row with nothing to click says so by having nothing to click.
  */
 export function KeyboardShortcutRows() {
-  const hotkeys = HOTKEYS.filter(isHotkeyAvailable);
+  const redesign = useRedesign();
+  const hotkeys = (HOTKEYS as readonly Hotkey[]).filter(
+    (hotkey) => isHotkeyAvailable(hotkey) && (!hotkey.redesignOnly || redesign),
+  );
   return (
     <PageRows>
       {hotkeys.map((hotkey, index) => (
@@ -36,8 +42,10 @@ export function KeyboardShortcutRows() {
             size="sm"
           >
             <ItemContent>
-              <ItemTitle>{hotkey.label}</ItemTitle>
-              <ItemDescription>{hotkey.description}</ItemDescription>
+              <ItemTitle>{hotkeyWords(hotkey, redesign).label}</ItemTitle>
+              <ItemDescription>
+                {hotkeyWords(hotkey, redesign).description}
+              </ItemDescription>
             </ItemContent>
             <ItemActions>
               {/* Every set of keys that does it here, "or" between them: ⌘N, or ⌘⇧O, in OpenBot Desktop. */}

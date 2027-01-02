@@ -83,6 +83,31 @@ export function skillChange(
   return change;
 }
 
+/**
+ * The command as typed, lower-cased in place, keeping where the caret or the selection was.
+ *
+ * WHY IN PLACE. A controlled input given a new value puts the caret at the end, so typing a capital
+ * in the middle of "stand-up" threw the caret to the end and the next letter landed there. Writing
+ * the lower-cased text into the field before the form sees it leaves the field already showing the
+ * form's value, so React has nothing to put back.
+ *
+ * NOT WHILE COMPOSING. An input method (Japanese, Chinese, Korean) keeps its text open until the
+ * person picks a candidate; rewriting it mid-way ends or garbles the composition. So a change made
+ * while composing is taken as typed, and the field is lower-cased once, on `compositionend` (Chrome
+ * and Safari send no input event after it: w3c.github.io/uievents composition events).
+ */
+export function lowerCaseInPlace(field: HTMLInputElement): string {
+  const typed = field.value;
+  const lowered = typed.toLowerCase();
+  if (lowered === typed) return typed;
+  const start = field.selectionStart;
+  const end = field.selectionEnd;
+  field.value = lowered;
+  // Lower-casing keeps the length for every character the command allows, so the offsets still hold.
+  if (start !== null && end !== null) field.setSelectionRange(start, end);
+  return lowered;
+}
+
 export const emptySkillForm: SkillFormValues = {
   slug: "",
   title: "",

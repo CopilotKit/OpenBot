@@ -2,6 +2,7 @@ import {
   SurfaceView,
   useGenerativeUIRuntime,
 } from "@copilotkit/react-core/v2/generative-ui/native";
+import type { ReactNode } from "react";
 import { IconAlertTriangle } from "@/components/icons";
 import {
   newestCanvasSurface,
@@ -19,7 +20,14 @@ import {
  * (`CanvasHost` holds that), and closing it would have stopped offering it. It also comes from the
  * full generative UI entry, whose DOM catalog loads maplibre-gl, which OpenBot does not ship.
  */
-export function CanvasPanel({ threadId }: { threadId: string }) {
+export function CanvasPanel({
+  threadId,
+  after,
+}: {
+  threadId: string;
+  /** The rows after the answer, in the new design's side panel (`CanvasAfterList`). */
+  after?: ReactNode;
+}) {
   const runtime = useGenerativeUIRuntime();
   useSurfacesVersion(runtime);
   const surface = newestCanvasSurface(runtime, threadId);
@@ -44,6 +52,7 @@ export function CanvasPanel({ threadId }: { threadId: string }) {
         </p>
       )}
       {rejected.length > 0 ? <CouldNotShow reasons={rejected} /> : null}
+      {surface ? after : null}
     </div>
   );
 }

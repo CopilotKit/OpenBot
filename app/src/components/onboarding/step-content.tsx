@@ -1,8 +1,13 @@
 import { motion, useReducedMotionConfig } from "motion/react";
 import type { ReactNode, Ref } from "react";
-import { IconArrowRight } from "@/components/icons";
+import { IconArrowRight, IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  FirstVisitActions,
+  FirstVisitBack,
+  useInFirstVisit,
+} from "./first-visit";
 import { SETTLE_EASE } from "./stage";
 
 /** Play the step's entrance without making a form wait for a timer. */
@@ -32,6 +37,10 @@ export function StepReveal({
   );
 }
 
+/**
+ * The step's heading. In the new design's frame it is the design's: the heading on its own line and
+ * the lead under it as a paragraph; before it, one sentence with the lead after the title.
+ */
 export function StepHeading({
   title,
   lead,
@@ -43,6 +52,16 @@ export function StepHeading({
   large?: boolean;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
+  const framed = useInFirstVisit();
+  if (framed)
+    return (
+      <StepReveal className="fv-heading">
+        <h1 id="first-visit-heading" ref={headingRef} tabIndex={-1}>
+          {title}
+        </h1>
+        {lead ? <p>{lead}</p> : null}
+      </StepReveal>
+    );
   return (
     <StepReveal
       className={cn(
@@ -64,7 +83,10 @@ export function StepHeading({
   );
 }
 
+/** The step's buttons: under it, or in the new design's frame, in its footer. */
 export function StepActions({ children }: { children: ReactNode }) {
+  const framed = useInFirstVisit();
+  if (framed) return <FirstVisitActions>{children}</FirstVisitActions>;
   return (
     <StepReveal className="flex flex-wrap items-center gap-2" delay={0.24}>
       {children}
@@ -72,14 +94,40 @@ export function StepActions({ children }: { children: ReactNode }) {
   );
 }
 
+/** The step's way on. In the new design's frame, its footer's main button, with the design's arrow. */
 export function StepContinue({
   children,
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const framed = useInFirstVisit();
   return (
-    <Button {...props}>
+    <Button {...props} data-first-next="">
       {children}
-      <IconArrowRight aria-hidden data-icon="inline-end" />
+      {framed ? (
+        <IconChevronRight aria-hidden data-icon="inline-end" />
+      ) : (
+        <IconArrowRight aria-hidden data-icon="inline-end" />
+      )}
+    </Button>
+  );
+}
+
+/**
+ * Back to the step before (or to where the step itself began). A quiet button beside the others, or
+ * in the new design's frame, the arrow at the left of its header.
+ */
+export function StepBack({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  const framed = useInFirstVisit();
+  if (framed) return <FirstVisitBack disabled={disabled} onClick={onClick} />;
+  return (
+    <Button disabled={disabled} onClick={onClick} type="button" variant="ghost">
+      Back
     </Button>
   );
 }

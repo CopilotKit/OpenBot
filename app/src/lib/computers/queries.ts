@@ -12,6 +12,7 @@ import {
 import type {
   Boundaries,
   BoundariesDraft,
+  ComputerActivity,
   ComputerRestore,
   ComputerRetention,
   WorkspaceSnapshot,
@@ -45,6 +46,8 @@ export type ComputerProfile = {
   egress?: string | null;
   /** True when it runs an older image than a new computer would. Absent where that cannot be told. */
   updateAvailable?: boolean;
+  /** Whether it is in use now, and by what. Absent from a server that doesn't say. */
+  activity?: ComputerActivity;
 };
 
 /** One computer per person (and per isolated Bot), or one computer every person's Bots share. */
@@ -107,7 +110,30 @@ export type ComputerStatus = {
   reasonCode?: string;
   /** Set when `state` is `failed`: whether starting it again may work, which is when the screen offers Try again. */
   recoverable?: boolean;
+  /** Whether it is in use now, and by what. Absent from a server older than it: then nothing is said about it. */
+  activity?: ComputerActivity;
+  /**
+   * Whether this person may pause the Bot's use of it (`pauseComputer`): their own computer, not an
+   * isolated Bot's that everyone shares. Absent from a server that can't pause: then nothing offers it.
+   */
+  pausable?: boolean;
+  /** True while this person has paused the Bot's use of it, until `resumeComputer`. */
+  paused?: boolean;
 };
+
+/**
+ * A computer's activity (`ComputerStatus.activity`) as one of the four states this app knows: `idle`, `working` (a
+ * Bot's run is taking steps on it), `waiting` (a Bot asked the person to take over) or `held` (a person holds
+ * control). One this app doesn't know reads as `working`, as the API says.
+ */
+export function activityState(
+  activity: ComputerActivity,
+): "idle" | "working" | "waiting" | "held" {
+  const { state } = activity;
+  return state === "idle" || state === "waiting" || state === "held"
+    ? state
+    : "working";
+}
 
 /** A computer that tried to start and can't: why, and whether starting it again may work. */
 export type ComputerFailure = {
@@ -299,13 +325,14 @@ export type DryRunReport = {
  */
 export async function dryRunActionPolicy(
   candidate: ActionPolicyDraft,
+  signal?: AbortSignal,
 ): Promise<DryRunReport> {
   // A test writes nothing, but it is a POST to the API, so it carries a key of its own.
   return replayBoundaries(
     organizationId(),
     { boundaries: candidate },
     { "Idempotency-Key": idempotencyKey() },
-    { fallback: "The rule could not be tested against history." },
+    { signal, fallback: "The rule could not be tested against history." },
   );
 }
 
@@ -319,7 +346,8 @@ export async function dryRunActionPolicy(
 export function policyDryRunQueryOptions(candidate: ActionPolicyDraft) {
   return queryOptions({
     queryKey: computerKeys.dryRun(candidate),
-    queryFn: (): Promise<DryRunReport> => dryRunActionPolicy(candidate),
+    queryFn: ({ signal }): Promise<DryRunReport> =>
+      dryRunActionPolicy(candidate, signal),
     retry: false,
   });
 }

@@ -1,0 +1,176 @@
+/*
+ * THE PHONE'S SHEET (phone-sheet.tsx). The design's values: prototype 3985-3995, 4019-4032 and
+ * 5303-5340; geometry `#desk` and `#composeMenu`, phone views (chatopts, group, filters, managing,
+ * permissions, artShare, returnChat).
+ *
+ * The glass face for a form (79%, 80% dark, where the blur is drawn), 96% for a list of options, blurred 27px and saturated as the
+ * design's glass; 3px top corners; a backdrop of 30% black that fades as the sheet is pulled; no
+ * taller than the visible screen less the top safe area and 16px, and standing on the keyboard.
+ */
+
+:root[data-redesign] .phone-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in srgb, black 30%, transparent);
+  opacity: 1;
+  transition: opacity 180ms ease;
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    transition-duration: 130ms;
+  }
+
+  &[data-pulling] {
+    opacity: var(--phone-sheet-shade, 1);
+    transition: none;
+  }
+}
+
+:root[data-redesign] .phone-sheet {
+  /* A form's sheet is the design's glass face, solid where nothing blurs (components/ui/glass.css). */
+  --phone-sheet-face: var(--glass-face);
+  --phone-sheet-inset: 21px;
+  position: fixed;
+  z-index: 50;
+  inset-inline: 0;
+  /* Above CopilotKit's badge where it shows (`--badge-room`, styles.css). */
+  bottom: var(--badge-room, 0px);
+  box-sizing: border-box;
+  width: min(
+    640px,
+    calc(100% - var(--phone-left-area, 0px) - var(--phone-right-area, 0px))
+  );
+  max-height: calc(
+    var(--visible-height, 100dvh) -
+    var(--phone-top-area, 0px) -
+    16px
+  );
+  margin-inline: auto;
+  padding: 0 var(--phone-sheet-inset) var(--phone-safe-bottom, 12px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 66px 0 var(--phone-safe-bottom, 12px);
+  color: var(--foreground);
+  background: var(--phone-sheet-face);
+  -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
+  backdrop-filter: blur(27px) saturate(var(--saturation));
+  border-radius: 3px 3px 0 0;
+  box-shadow: var(--elevation-glaze);
+  outline: none;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 265ms cubic-bezier(0.23, 1, 0.32, 1);
+
+  &[data-kind="menu"] {
+    --phone-sheet-face: color-mix(in srgb, var(--glass-base) 96%, transparent);
+    --phone-sheet-inset: 8px;
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: translateY(16px);
+    transition-duration: 145ms;
+  }
+
+  /* Pulled down and let go: it carries on down and out. */
+  &[data-pulling][data-ending-style] {
+    transform: translateY(100%);
+  }
+}
+
+/* While the keyboard is up, the sheet stands on it. */
+:root[data-redesign][data-keyboard-open] .phone-sheet {
+  bottom: calc(100% - var(--visible-top) - var(--visible-height));
+}
+
+/* The header: sticky glass, a grabber, and the only place a pull starts. */
+:root[data-redesign] .phone-sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 62px;
+  min-height: 62px;
+  margin-inline: calc(-1 * var(--phone-sheet-inset));
+  /* Every sheet's title starts 20px in, and its Close sits 8px from the edge (prototype 3969-3970,
+     5338-5341: the head's 8px and the title's 12px; the options sheet's 20px 8px). */
+  padding: 9px 8px 0 20px;
+  font-size: 17px;
+  letter-spacing: -0.021em;
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  background: var(--phone-sheet-face);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 8px;
+    width: 32px;
+    height: 4px;
+    border-radius: 10px;
+    transform: translateX(-50%);
+    background: var(--muted-foreground);
+    opacity: 0.38;
+  }
+}
+
+/* A short window (a phone on its side): a 54px header. */
+@media (max-height: 470px) {
+  :root[data-redesign] .phone-sheet-head {
+    height: 54px;
+    min-height: 54px;
+  }
+}
+
+:root[data-redesign] .phone-sheet-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.021em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .phone-sheet-actions {
+  display: flex;
+  flex: none;
+  margin-inline-start: auto;
+
+  & :is(button, a) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign] :is(.phone-sheet, .phone-sheet-backdrop) {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  :root[data-redesign] :is(.phone-sheet, .phone-sheet-head) {
+    background: var(--glass-base);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

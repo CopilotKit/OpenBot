@@ -14,11 +14,8 @@ import {
   chiefOfStaffQueryOptions,
   reportsToChiefOfStaff,
 } from "@/lib/chief-of-staff/queries";
-import {
-  CHECK_IN_INTERVALS,
-  intervalLabel,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
-} from "@/lib/routines/merged";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
+import { CHECK_IN_INTERVALS, intervalLabel } from "@/lib/routines/merged";
 
 /**
  * Whether a Bot reports to the person's Chief of Staff (`reportsToChiefOfStaff`), for a screen that
@@ -40,15 +37,14 @@ export function useReportsToChiefOfStaff(): (botId: string) => boolean {
  * looks on, and Change, which opens the Chief of Staff's page, the one place that schedule is set.
  */
 export function OnChiefOfStaffSchedule() {
+  const words = useCoordinatorWords();
   return (
     <div
       // Change beside the words, where the how often's Select would sit, not at the far edge.
       className="flex flex-wrap items-center gap-3"
       data-on-chief-of-staff-schedule
     >
-      <p className="text-muted-foreground text-sm">
-        {ON_CHIEF_OF_STAFF_SCHEDULE}
-      </p>
+      <p className="text-muted-foreground text-sm">{words.onSchedule}</p>
       <Button
         render={(props) => (
           <Link to="/chief-of-staff/settings/schedule" {...props} />

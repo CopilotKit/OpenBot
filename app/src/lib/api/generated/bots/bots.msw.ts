@@ -24,6 +24,7 @@ import type {
   BotsRead,
   BotsReadResult,
   CreateBotRequest,
+  DuplicateBotRequest,
   StopBotHandoffRequest,
   UpdateBotRequest,
   UpdateBotResponse,
@@ -747,16 +748,25 @@ export const getDuplicateBotMockHandler = (
     | BotResponse
     | ((
         info: Parameters<
-          HttpResponseResolver<{ organizationId: string; botId: string }>
+          HttpResponseResolver<
+            { organizationId: string; botId: string },
+            DuplicateBotRequest
+          >
         >[0],
       ) => Promise<BotResponse> | BotResponse),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string; botId: string }>(
+  return http.post<
+    { organizationId: string; botId: string },
+    DuplicateBotRequest
+  >(
     "*/api/v2/organizations/:organizationId/bots/:botId/duplicate",
     async (
       info: Parameters<
-        HttpResponseResolver<{ organizationId: string; botId: string }>
+        HttpResponseResolver<
+          { organizationId: string; botId: string },
+          DuplicateBotRequest
+        >
       >[0],
     ) => {
       return HttpResponse.json(

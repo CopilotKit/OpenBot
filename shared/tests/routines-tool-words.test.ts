@@ -17,6 +17,7 @@ test("each step says what it did, never the tool's own name", () => {
   expect(said("delete_check_in", true)).toBe("Removing a check-in");
   expect(said("run_check_in")).toBe("Started a look");
   expect(said("update_trigger")).toBe("Changed a trigger");
+  expect(said("run_trigger_sample", true)).toBe("Running a trigger's sample");
   expect(said("list_github_event_sources")).toBe("Checked GitHub repositories");
   expect(said("disconnect_github_events", true)).toBe(
     "Disconnecting a repository",
@@ -45,6 +46,9 @@ test("an approval asks by what it acts on, as the preview names it", () => {
   );
   expect(asks("update_trigger", "Triage new issues")).toBe(
     "change a trigger on the goal “Triage new issues”",
+  );
+  expect(asks("run_trigger_sample", "Triage new issues")).toBe(
+    "start the goal “Triage new issues” with a sample event",
   );
   expect(asks("disconnect_github_events", "acme/storefront")).toBe(
     "stop “acme/storefront” sending events to your goals",

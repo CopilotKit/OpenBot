@@ -100,6 +100,12 @@ export const ListBotsResponse = zod.object({
             "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
           ),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+        finish: zod
+          .string()
+          .optional()
+          .describe(
+            "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+          ),
         visibility: zod
           .enum(["public", "private"])
           .describe(
@@ -168,6 +174,18 @@ export const ListBotsResponse = zod.object({
           .optional()
           .describe(
             "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+          ),
+        ownInstructions: zod
+          .string()
+          .optional()
+          .describe(
+            "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+          ),
+        ownInstructionsInUse: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
           ),
         framework: zod
           .string()
@@ -253,7 +271,7 @@ export const ListBotsResponse = zod.object({
           .boolean()
           .optional()
           .describe(
-            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
           ),
         assignedToMe: zod
           .boolean()
@@ -336,7 +354,7 @@ export const ListBotsResponse = zod.object({
 });
 
 /**
- * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a Bot
  */
 export const createBotPathOrganizationIdMin = 1;
@@ -394,6 +412,7 @@ export const createBotBodyDefaultModelSourceMax = 40;
 export const createBotBodyDefaultModelSourceRegExp = new RegExp(
   "^[a-z][a-z0-9-]*$",
 );
+export const createBotBodyConnectedAppsDefault = `given`;
 
 export const CreateBotBody = zod
   .object({
@@ -483,6 +502,29 @@ export const CreateBotBody = zod
       .describe(
         "The Bot's default model and thinking level, checked as updateBot checks it. Omit, or send null, for the deployment default.",
       ),
+    finish: zod
+      .enum([
+        "ruby",
+        "red",
+        "orange",
+        "yellow",
+        "citron",
+        "mint",
+        "teal",
+        "sky",
+        "cobalt",
+        "lilac",
+        "pink",
+        "white",
+        "silver",
+        "gold",
+        "bronze",
+        "black",
+      ])
+      .optional()
+      .describe(
+        "The finish it is drawn in. Omit to draw it from its avatarSeed.",
+      ),
     harness: zod
       .enum([
         "",
@@ -507,6 +549,12 @@ export const CreateBotBody = zod
       .describe(
         'The framework an agent somebody runs themselves is built on, by its id in OpenBot\'s harness list (shared/harnesses.json), which the server checks every create against. Empty means none was named, as for an agent somebody already runs. "byo-url" is not one: it names no framework. Kept only with an endpoint, with one exception: "langgraph-ts" sent with no endpoint asks for a Bot that runs inside OpenBot on OpenBot\'s own LangGraph (TypeScript) engine, which is what the New Bot sheet sends. The deployment decides what each run uses: a Claude plan keeps the Claude Agent SDK engine, a ChatGPT plan signed in on OpenBot Desktop the OpenAI Agents SDK engine, and an administrator may switch new Bots back to the built-in agent.',
       ),
+    connectedApps: zod
+      .enum(["given", "none"])
+      .default(createBotBodyConnectedAppsDefault)
+      .describe(
+        "Whether the new Bot starts with the caller's connected apps. none: it starts with none of them. Each app the caller could give it is taken back on it as takeBackBotApp does, on the trail and kept as their decision, so it holds an app only once they give it one (giveBotApp). given, or left out as apps before this sent it: where the organization's apps are open, it is given each app the caller connected the first time its apps are read. Either way it changes nothing in OpenBot Personal, where every Bot can use every app turned on, and an app connected later reaches it as it reaches any of the caller's Bots.",
+      ),
   })
   .describe(
     "A new Bot: a Bot's fields, and the framework it is built on. One closed object, not a Bot's fields with harness added in an allOf, because each closed part of an allOf would refuse the other's fields.",
@@ -526,6 +574,12 @@ export const CreateBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -590,6 +644,18 @@ export const CreateBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -675,7 +741,7 @@ export const CreateBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -784,6 +850,12 @@ export const GetBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -848,6 +920,18 @@ export const GetBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -933,7 +1017,7 @@ export const GetBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1005,7 +1089,7 @@ export const GetBotResponse = zod.object({
 });
 
 /**
- * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses. A change to ownInstructions changes what any Bot the caller may change is told, apart from what it does.
  * @summary Change a Bot
  */
 export const updateBotPathOrganizationIdMin = 1;
@@ -1057,6 +1141,9 @@ export const updateBotBodyEndpointTwoRegExp = new RegExp(
 export const updateBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
 export const updateBotBodyInstructionsMin = 1;
 export const updateBotBodyInstructionsMax = 5000;
+
+export const updateBotBodyOwnInstructionsMin = 1;
+export const updateBotBodyOwnInstructionsMax = 5000;
 
 export const updateBotBodyDefaultModelModelMin = 1;
 export const updateBotBodyDefaultModelModelMax = 500;
@@ -1144,6 +1231,14 @@ export const UpdateBotBody = zod
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
       ),
+    ownInstructions: zod
+      .string()
+      .min(updateBotBodyOwnInstructionsMin)
+      .max(updateBotBodyOwnInstructionsMax)
+      .nullish()
+      .describe(
+        "What the Bot is told from now on, kept apart from what it does, 1 to 5000 characters once trimmed, for any Bot the caller may change. A string replaces the Bot's own instructions (Bot's ownInstructions), and from then on a change to roleDescription never carries into them. Null clears them, so the Bot runs on what it does again, as New Bot makes one. Absent leaves them as they are. On the starter Bot a string does what instructions does. A Bot that keeps its instructions elsewhere, such as the Chief of Staff, refuses (409 BOT_INSTRUCTIONS_UNSUPPORTED). Where the Bot's INSTRUCTIONS.md has taken over (Bot's ownInstructionsInUse false), the change is kept but the Bot follows the file.",
+      ),
     defaultModel: zod
       .object({
         model: zod
@@ -1171,6 +1266,29 @@ export const UpdateBotBody = zod
       .describe(
         "A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.",
       ),
+    finish: zod
+      .enum([
+        "ruby",
+        "red",
+        "orange",
+        "yellow",
+        "citron",
+        "mint",
+        "teal",
+        "sky",
+        "cobalt",
+        "lilac",
+        "pink",
+        "white",
+        "silver",
+        "gold",
+        "bronze",
+        "black",
+      ])
+      .optional()
+      .describe(
+        "The finish it is drawn in from now on, for everybody who sees it. Only somebody who may change the Bot may set it, as with its name. Omit to keep the current finish.",
+      ),
   })
   .describe(
     "What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.",
@@ -1190,6 +1308,12 @@ export const UpdateBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -1254,6 +1378,18 @@ export const UpdateBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -1339,7 +1475,7 @@ export const UpdateBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -1618,6 +1754,12 @@ export const ReadBotsResponse = zod.object({
             "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
           ),
         avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+        finish: zod
+          .string()
+          .optional()
+          .describe(
+            "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+          ),
         visibility: zod
           .enum(["public", "private"])
           .describe(
@@ -1686,6 +1828,18 @@ export const ReadBotsResponse = zod.object({
           .optional()
           .describe(
             "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+          ),
+        ownInstructions: zod
+          .string()
+          .optional()
+          .describe(
+            "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+          ),
+        ownInstructionsInUse: zod
+          .boolean()
+          .optional()
+          .describe(
+            "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
           ),
         framework: zod
           .string()
@@ -1771,7 +1925,7 @@ export const ReadBotsResponse = zod.object({
           .boolean()
           .optional()
           .describe(
-            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+            "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
           ),
         assignedToMe: zod
           .boolean()
@@ -1846,7 +2000,7 @@ export const ReadBotsResponse = zod.object({
 });
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. The copy carries the original's instructions only for a caller who may manage the original; anybody else's copy gets its name, picture and the description they can read, or a plain one, and runs on that.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. With connectedApps none, the copy starts with none of the caller's connected apps (see BotConnectedApps). Sent with no body, it is copied as before. The copy carries the original's instructions only for a caller who may manage the original; anybody else's copy gets its name, picture and the description they can read, or a plain one, and runs on that.
  * @summary Duplicate a Bot
  */
 export const duplicateBotPathOrganizationIdMin = 1;
@@ -1882,6 +2036,19 @@ export const DuplicateBotHeader = zod.object({
     ),
 });
 
+export const duplicateBotBodyConnectedAppsDefault = `given`;
+
+export const DuplicateBotBody = zod
+  .object({
+    connectedApps: zod
+      .enum(["given", "none"])
+      .default(duplicateBotBodyConnectedAppsDefault)
+      .describe(
+        "Whether the new Bot starts with the caller's connected apps. none: it starts with none of them. Each app the caller could give it is taken back on it as takeBackBotApp does, on the trail and kept as their decision, so it holds an app only once they give it one (giveBotApp). given, or left out as apps before this sent it: where the organization's apps are open, it is given each app the caller connected the first time its apps are read. Either way it changes nothing in OpenBot Personal, where every Bot can use every app turned on, and an app connected later reaches it as it reaches any of the caller's Bots.",
+      ),
+  })
+  .describe("How the copy starts. Every field may be left out.");
+
 export const DuplicateBotResponse = zod.object({
   bot: zod
     .object({
@@ -1896,6 +2063,12 @@ export const DuplicateBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -1960,6 +2133,18 @@ export const DuplicateBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -2045,7 +2230,7 @@ export const DuplicateBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2167,6 +2352,12 @@ export const HideBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2231,6 +2422,18 @@ export const HideBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -2316,7 +2519,7 @@ export const HideBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2438,6 +2641,12 @@ export const UnhideBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2502,6 +2711,18 @@ export const UnhideBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -2587,7 +2808,7 @@ export const UnhideBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2709,6 +2930,12 @@ export const PinBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -2773,6 +3000,18 @@ export const PinBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -2858,7 +3097,7 @@ export const PinBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -2980,6 +3219,12 @@ export const UnpinBotResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -3044,6 +3289,18 @@ export const UnpinBotResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -3129,7 +3386,7 @@ export const UnpinBotResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -3299,6 +3556,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -3363,6 +3626,18 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -3448,7 +3723,7 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -3570,6 +3845,12 @@ export const RemoveBotKeyResponse = zod.object({
           "What it does, in its owner's words. Empty for a caller who can't manage the Bot when these words are what the Bot runs on, as for a Bot made with no instructions of its own: a Bot's instructions reach only whoever may manage it.",
         ),
       avatarSeed: zod.string().describe("The seed its avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       visibility: zod
         .enum(["public", "private"])
         .describe("Public Bots are shared with everybody in the organization."),
@@ -3634,6 +3915,18 @@ export const RemoveBotKeyResponse = zod.object({
         .optional()
         .describe(
           "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
+        ),
+      ownInstructions: zod
+        .string()
+        .optional()
+        .describe(
+          "What the Bot is told, kept apart from what it does (roleDescription). Present only to a caller who may change the Bot (canManage), and only for a Bot that keeps instructions of its own: a Bot that runs inside OpenBot whose instructions differ from what it does, such as a copy of the starter Bot, or a connected Bot OpenBot sends standing instructions to. On the starter Bot they are its instructions. Absent where the Bot runs on what it does, as New Bot makes one, for a Bot that keeps its instructions elsewhere (the Chief of Staff), and from a server older than this field. Change them with updateBot's ownInstructions. Unlike instructions, they never mark the starter Bot.",
+        ),
+      ownInstructionsInUse: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md (Bot Admin, getBotDetermined) has taken over, so the Bot runs on that file and not on ownInstructions until it is gone; true everywhere else.",
         ),
       framework: zod
         .string()
@@ -3719,7 +4012,7 @@ export const RemoveBotKeyResponse = zod.object({
         .boolean()
         .optional()
         .describe(
-          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
+          "Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.",
         ),
       assignedToMe: zod
         .boolean()
@@ -4794,6 +5087,10 @@ export const listBotAttentionResponseAttentionItemTasksReadyMin = 0;
 
 export const listBotAttentionResponseAttentionItemTasksFailedMin = 0;
 
+export const listBotAttentionResponseAttentionItemNeedsInputMin = 0;
+
+export const listBotAttentionResponseAttentionItemUnreadInMax = 50;
+
 export const listBotAttentionResponseNextCursorMax = 4096;
 
 export const listBotAttentionResponseNextCursorRegExp = new RegExp(
@@ -4801,6 +5098,33 @@ export const listBotAttentionResponseNextCursorRegExp = new RegExp(
 );
 
 export const ListBotAttentionResponse = zod.object({
+  speaksFirst: zod
+    .union([
+      zod
+        .object({
+          botId: zod.string(),
+          mark: zod
+            .enum(["needs_input", "unread"])
+            .describe("Why it speaks, as its mark says."),
+          since: zod.iso
+            .datetime({ offset: true })
+            .describe("When that began, as the Bot's markSince."),
+          conversationId: zod
+            .string()
+            .nullable()
+            .describe(
+              "Where its notice opens: the conversation it waits in, or the unread one. Null when there is none to open.",
+            ),
+        })
+        .describe(
+          "The one Bot that speaks first when several want the person at once.",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "Across every page, the Bot that speaks first: needs_input before unread, then whichever began first, then the Bot's id. A client announces only this one; the others wait as marks until it is dealt with. Null when no Bot has a mark.",
+    ),
   attention: zod.array(
     zod
       .object({
@@ -4853,6 +5177,32 @@ export const ListBotAttentionResponse = zod.object({
           .nullable()
           .describe(
             "The conversation of the newest thing it waits on the person for, where a notice about it opens. Null when it waits on nothing in a conversation.",
+          ),
+        mark: zod
+          .enum(["needs_input", "unread", "none"])
+          .optional()
+          .describe(
+            "What earns a mark on a Bot, by one fixed order. needs_input while a request the person hasn't put off for Later, or a stalled handoff, waits on them. Otherwise unread while a Bot message they haven't read waits in a conversation they direct: their chat with the Bot, a conversation they started, or a subthread they drive. Otherwise none. A request put off for Later, a routine's own conversation and work in a subthread the Bot drives add no mark.",
+          ),
+        needsInput: zod
+          .int()
+          .min(listBotAttentionResponseAttentionItemNeedsInputMin)
+          .optional()
+          .describe(
+            "How many of its requests and stalled handoffs wait on the person, leaving out a request they put off for Later. Each request is counted once, whether or not a task waits on it. The count every app shows for what this Bot needs from the person.",
+          ),
+        markSince: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the cause of its mark began: the oldest request behind needs_input, or the oldest unread message behind unread. Null with no mark.",
+          ),
+        unreadIn: zod
+          .array(zod.string())
+          .max(listBotAttentionResponseAttentionItemUnreadInMax)
+          .optional()
+          .describe(
+            "The conversations the person directs with a message from it they haven't read, oldest first, at most 50: what an unread mark stands for, so an app drops the mark once it has them all on screen or read. Empty with none.",
           ),
       })
       .describe("What one Bot has waiting on the person."),

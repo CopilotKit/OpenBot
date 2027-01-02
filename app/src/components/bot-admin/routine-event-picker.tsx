@@ -136,7 +136,11 @@ function EventCatalogue({
                 value={app.appId}
               >
                 <span className="flex size-9 items-center justify-center rounded-md border border-border bg-background">
-                  <PluginLogo logo={app.logo} name={app.title} />
+                  <PluginLogo
+                    appId={app.appId}
+                    logo={app.logo}
+                    name={app.title}
+                  />
                 </span>
                 <span className="max-w-full truncate text-xs">{app.title}</span>
               </TabsTrigger>

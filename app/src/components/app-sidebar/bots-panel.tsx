@@ -43,6 +43,7 @@ import { useBotsConversationSearch } from "@/lib/bots/conversation-search";
 import { orderBots } from "@/lib/bots/order";
 import { BOT_CONVERSATIONS_PAGE, useExpandedBots } from "@/lib/bots/panel";
 import { untitledLine } from "@/lib/channels/label";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   botConversationsInfiniteQueryOptions,
   channelKeys,
@@ -167,8 +168,9 @@ function BotConversations({
         <Channel
           busy={isWorking(channel, delegating)}
           status={workStatus(channel, delegating) ?? undefined}
-          canRename={channel.canRename ?? false}
+          canRename={ownsConversation(channel) ?? false}
           task={channel.task === true}
+          main={channel.main === true}
           channelId={channel.id}
           data-slot="bot-conversation-row"
           emphasis={emphasis}
@@ -268,6 +270,7 @@ function BotRow({
             >
               {/* The bold rim, open or closed, while one of its conversations is unread. */}
               <BotOrb
+                finish={bot.finish}
                 name={bot.name}
                 seed={bot.avatarSeed}
                 size={24}

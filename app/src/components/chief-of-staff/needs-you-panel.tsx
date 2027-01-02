@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { useListWords } from "@/lib/inbox/design-words";
 import { closeItemBesideSheet } from "@/lib/item-dialog";
 import { failureSaid } from "@/lib/load-failure";
 import { setNeedsYouOpen, useNeedsYouOpen } from "@/lib/needs-you-panel";
@@ -105,6 +106,7 @@ function closeOnGoing(event: MouseEvent<HTMLElement>) {
 
 function PanelBody() {
   const list = useQuery(tasksListQueryOptions());
+  const words = useListWords();
   const grouped = list.data ? groupTasksList(list.data.entries) : null;
   const needsYou = grouped?.needsYou ?? [];
   const now = grouped?.now ?? 0;
@@ -119,7 +121,7 @@ function PanelBody() {
     <>
       <div className="flex min-h-12 shrink-0 items-center gap-2 border-border border-b py-2 pr-2 pl-5">
         <SheetTitle className="flex min-w-0 flex-1 items-center gap-2 font-medium text-sm">
-          Needs you
+          {words.review}
           {needsYou.length > 0 ? (
             <span className="font-normal text-muted-foreground tabular-nums">
               {needsYou.length}
@@ -130,7 +132,7 @@ function PanelBody() {
         <SheetClose
           render={
             <Button
-              aria-label="Close Needs you"
+              aria-label={`Close ${words.review}`}
               size="icon-sm"
               variant="ghost"
             />

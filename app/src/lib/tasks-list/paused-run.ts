@@ -35,14 +35,24 @@ const known = <T extends string>(values: readonly T[], value: unknown) =>
  * one (still getting somewhere, at its step limit), so the card is always drawn and always answerable.
  */
 export function pausedArgsOf(entry: PausedEntry): RunPausedArgs {
-  const run = entry.pausedRun;
+  return pausedRunArgs(entry.pausedRun, entry.detail);
+}
+
+/**
+ * The card's arguments for a paused run wherever it waits (the Tasks list, the request dock): the
+ * run's own words, with `said` (the entry's line, the request's message) where it sends no summary.
+ */
+export function pausedRunArgs(
+  run: TaskListPausedRun,
+  said: string | null | undefined,
+): RunPausedArgs {
   const verdict = known(PAUSE_VERDICTS, run.verdict) ?? "progressing";
   const found = run.found?.trim();
   const repeated = run.repeated?.trim();
   return {
     reason: known(PAUSE_REASONS, run.reason) ?? "step_limit",
     verdict,
-    summary: run.summary?.trim() || entry.detail || "",
+    summary: run.summary?.trim() || said || "",
     ...(verdict === "found" && found ? { found } : {}),
     ...(verdict === "looping" && repeated ? { repeated } : {}),
     steps: run.steps,

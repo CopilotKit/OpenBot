@@ -8,7 +8,11 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { useRedesign } from "@/lib/deployment/queries";
+import { markRedesign, RedesignRoot } from "@/lib/deployment/redesign-root";
+import { designMemoryFor } from "@/lib/deployment/remembered-design";
 import { LastConversationProvider } from "@/lib/sections";
+import { redesignToDraw } from "@/routes/_authed/_app/-redesign-old-address";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
@@ -21,6 +25,7 @@ import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { LiveUpdates } from "../components/layout/live-updates";
 import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { BillingLayer } from "../components/licence/billing-bar";
 import { CommandMenu } from "../components/navigation/command-menu";
@@ -59,9 +64,17 @@ import {
 import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import {
+  letGoOfEarlySocket,
+  openEventsSocketEarly,
+  waitForEventsSocket,
+} from "../lib/channels/early-socket";
 import { keepPressAcross } from "../lib/connections/connect-press";
 import { CopilotProvider } from "../lib/copilot/provider";
-import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import {
+  connectionLost,
+  whenConnectionBack,
+} from "../lib/desktop/connection-lost";
 import { noteUnreachable } from "../lib/desktop/reachability";
 import { embedConfig } from "../lib/embed/config";
 import {
@@ -85,8 +98,8 @@ import {
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
 import {
-  followLinkedOrganization,
   linkedOrganizationOf,
+  openLinkedOrganization,
 } from "../lib/organizations/link-organization";
 import { organizationKeys } from "../lib/organizations/queries";
 import { restorePersistedReads } from "../lib/persisted-reads";
@@ -100,7 +113,8 @@ import {
   supportSessionMemory,
 } from "../lib/support-access/session-memory";
 import { SkinAccountSync } from "../skins/account-sync";
-import { useActiveSkin } from "../skins/registry";
+import { useSkinId } from "../skins/store";
+import { skinBotLook } from "../skins/types";
 
 /** The session renewal the guard runs for an embedded page with no session. Replaced in tests. */
 export const authedGuardDeps = { renew: renewEmbedSession };
@@ -267,6 +281,8 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!user) throw refused(EMBED_NO_SESSION, location.href);
   }
   if (!user) {
+    // A socket opened for the last person (lib/channels/early-socket.ts) goes: nobody is signed in now.
+    if (!preload) letGoOfEarlySocket();
     /*
      * A support session ends with its cookie: turned off, run out, or left. A tab that was in one is
      * shown that it ended, never OpenBot's sign-in screen, which isn't the support staff member's.
@@ -337,6 +353,15 @@ async function guard({ context, location, preload }: GuardArgs) {
   }
   // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
   if (!preload) forgetSignUpClick();
+  // The design answers this browser keeps are theirs from here (lib/deployment/remembered-design.ts).
+  designMemoryFor(user.id);
+  /*
+   * THE CONVERSATION EVENTS SOCKET OPENS NOW, while the questions below are out, so it is live before
+   * the page's first read (lib/channels/early-socket.ts): not on a hover, and not while onboarding
+   * is open, where the app keeps no socket (`LiveUpdates`).
+   */
+  if (!preload && !needsOnboarding(user))
+    openEventsSocketEarly(context.queryClient);
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
@@ -350,17 +375,16 @@ async function guard({ context, location, preload }: GuardArgs) {
    * address itself, never home: every notification and link the server writes names its organization.
    * One that isn't theirs stays in the address, and the page says so (`OtherOrganizationGate`). A
    * hover changes nothing, and nor does an
-   * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
-   * the person where they were, and the page says what it finds there.
+   * embedded OpenBot, which works in the one organization its host named. A switch refused "not now"
+   * is asked again; one that still fails leaves the person where they were, told why in the server's
+   * own sentence, and the page says what it finds there.
    */
   const linked = linkedOrganizationOf(location.search ?? {});
   if (
     !preload &&
     !embedConfig() &&
     linked !== undefined &&
-    (await followLinkedOrganization(context.queryClient, linked).catch(
-      () => "none" as const,
-    )) === "here"
+    (await openLinkedOrganization(context.queryClient, linked)) === "here"
   ) {
     const { [LINK_ORGANIZATION_PARAM]: _named, ...search } =
       location.search ?? {};
@@ -380,6 +404,14 @@ async function guard({ context, location, preload }: GuardArgs) {
       ? aiConnectionRequired(context.queryClient)
       : null;
   const toolNames = learnShortenedToolNames(context.queryClient);
+  /*
+   * Which design to draw: the answer this browser kept for the person in this organization, at once,
+   * when there is one; the server's is read behind it, and wins. With none kept and a read that
+   * failed, it rejects: the gate's error page says OpenBot isn't answering and asks again, never
+   * today's design in its place (`redesignToDraw`). Awaited below, where the design is needed.
+   */
+  const design = redesignToDraw(context.queryClient);
+  design.catch(() => undefined);
   // The visit's to wait for: a hover draws nothing.
   const billing = preload ? null : firstBillingAnswer(context.queryClient);
   terms.catch(() => undefined);
@@ -399,6 +431,8 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!preload) {
       forgetSignedIn();
       showBeingDeleted();
+      // The page that says so keeps nothing live: the socket opened above goes.
+      letGoOfEarlySocket();
     }
     return;
   }
@@ -452,6 +486,32 @@ async function guard({ context, location, preload }: GuardArgs) {
   }
   // Before any conversation is drawn, so a long-named action's step never shows its cut name.
   await toolNames;
+  /*
+   * THE DESIGN IS KNOWN BEFORE ANY PAGE IS DRAWN. Seen on staging: every page only the new design
+   * has (Every Bot, Account access, Billing, a member's page, Usage's tokens...) opened from a link
+   * or a reload landed on General. The page asked "is the new design drawn?" as it first drew, and
+   * both answers to that were still "no": the server's (`useRedesign`, false while its read is on
+   * its way) and the mark on `<html>` (`useRedesignDrawn`), which RedesignRoot and the frame put on
+   * only in an effect, after the page under them had drawn and sent itself elsewhere. A link within
+   * the app never saw it, as the mark was already on.
+   *
+   * So, as the router's own guides do for auth and flags (decide in the layout route's
+   * `beforeLoad`, with the data in the cache, never in a component that draws first): the answer is
+   * read here, beside the gates' other questions, and the mark is put on before the first page is
+   * drawn. Every page under here then draws with the design known, whichever way it asks. A hover
+   * reads it too, into the cache, and marks nothing. Taking the mark off stays RedesignRoot's.
+   */
+  if ((await design) && !preload) markRedesign(true);
+  /*
+   * SUBSCRIBE, THEN READ. The conversation events socket opened above is let go live before the
+   * page's first read, so nothing said between a read's answer and the socket going live is missed
+   * (lib/channels/early-socket.ts). Opened while the questions above were out, it is live by now on
+   * a load, and this waits for nothing. Never long: at most a moment (`EVENTS_SOCKET_WAIT_MS`), and
+   * not at all when it was refused or closed, or the connection is lost. The page draws anyway, and
+   * the socket's first opening reads again what was asked before it was live (lib/live/resync.ts).
+   */
+  if (!preload && !connectionLost(context.queryClient))
+    await waitForEventsSocket();
   /*
    * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
    * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the
@@ -537,6 +597,11 @@ function AuthedApp() {
             <AppHotkeys />
             {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
             <SignedOutWatch />
+            {/*
+             * Every screen kept live (the conversation events socket) and the browser's notices, once,
+             * above every frame: no frame has to remember them, and changing frames never drops them.
+             */}
+            <LiveUpdates />
             {/* That the person opened the signed-in app, once per load, session new or kept. */}
             <AppOpenedReport />
             {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
@@ -547,6 +612,8 @@ function AuthedApp() {
             <AccessRequestWatch />
             {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
             <SkinAccountSync />
+            {/* The new design, marked on the page only where the server offers it to this person. */}
+            <RedesignRoot />
             {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
             <PickerModeAccountSync />
             {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
@@ -580,10 +647,16 @@ function AuthedApp() {
   );
 }
 
-/** Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one. */
+/**
+ * Bots are drawn the way the active skin asks for, on every authed page and in every dialog over one.
+ * In the new design a Bot is its one orb, in the finish it saved, in every skin: a skin is a variant
+ * of the new design's frame, and a Bot drawn as a face in one place and an orb in the next is two
+ * Bots to the person.
+ */
 function SkinBotLook({ children }: { children: ReactNode }) {
+  const skinLook = skinBotLook(useSkinId());
   return (
-    <BotLookProvider value={useActiveSkin().botLook ?? "face"}>
+    <BotLookProvider value={useRedesign() ? "orb" : skinLook}>
       {children}
     </BotLookProvider>
   );

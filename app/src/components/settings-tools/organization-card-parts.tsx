@@ -38,7 +38,7 @@ export function appMark(app: OrgApp | undefined, fallback: IconLike): IconLike {
   if (!app) return fallback;
   // biome-ignore lint/correctness/noComponentHookFactories: its callers keep it in useMemo over the app, so it changes identity only when the app does.
   return function AppMark() {
-    return <PluginLogo logo={app.logo} name={app.title} />;
+    return <PluginLogo appId={app.id} logo={app.logo} name={app.title} />;
   };
 }
 

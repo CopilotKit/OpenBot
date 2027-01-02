@@ -302,8 +302,8 @@ export class PlanHarnessChatModel extends BaseChatModel<PlanHarnessCallOptions> 
      * turned off, on a route that turns them off that way: shared/model-call-policy.json
      * `tools.off_step`) goes with the same tools as the step before and `openbotToolChoice: "none"`,
      * which the plan's harness sends on as the provider's own tool_choice. Dropped, the tool list
-     * rewrote the whole prompt and the step read nothing from cache: 15% of the uncached input on
-     * candidate 2 (12 Dec 2026). OpenAI's caching guide: set tool_choice "none" instead of removing
+     * rewrote the whole prompt and the step read nothing from cache: 15% of the uncached input in
+     * real use (12 Dec 2026). OpenAI's caching guide: set tool_choice "none" instead of removing
      * the tool definitions.
      */
     const choiceNone = options.tool_choice === "none";

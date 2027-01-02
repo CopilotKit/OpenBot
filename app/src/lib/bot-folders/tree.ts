@@ -14,6 +14,8 @@ export type TreeBot = {
   id: string;
   name: string;
   avatarSeed: string;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   mine: boolean;
 };
 
@@ -100,6 +102,7 @@ export function buildBotTrees(
       id: place.botId,
       name: place.name,
       avatarSeed: place.avatarSeed,
+      finish: place.finish,
       mine: botsById.get(place.botId)?.mine === true,
     };
     const folder =
@@ -115,6 +118,7 @@ export function buildBotTrees(
       id: bot.id,
       name: bot.name,
       avatarSeed: bot.avatarSeed,
+      finish: bot.finish,
       mine: bot.mine,
     };
     if (bot.mine) trees.mine.bots.push(row);

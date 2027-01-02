@@ -92,9 +92,10 @@ function StripRow({
           <span aria-hidden className="flex -space-x-2">
             {bots.slice(0, 3).map((bot) => (
               <BotOrb
+                finish={bot.finish}
                 key={bot.id}
                 name={bot.name}
-                seed={bot.avatarSeed || bot.id}
+                seed={bot.avatarSeed || null}
                 size={28}
               />
             ))}

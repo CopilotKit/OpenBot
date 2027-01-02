@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Teach a Bot has a Back to Skills, on screen above its title, in every shape the page takes.
@@ -106,40 +106,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers: [string, Browser][] = [];
 let script: string;
 
@@ -218,12 +184,7 @@ async function open(
   await page.goto(`${ORIGIN}/browser`);
   await page.getByRole("heading", { name: "Teach a Bot" }).waitFor();
   await page.getByText("Refund an order").waitFor();
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -275,10 +236,10 @@ describe.skipIf(!asked)("Teach a Bot's Back to Skills", () => {
               expect(opens).toBe(0);
             }
             const back = page.getByRole("button", { name: "Skills" });
-            const backBox = await back.boundingBox();
-            const titleBox = await page
-              .getByRole("heading", { name: "Teach a Bot" })
-              .boundingBox();
+            const backBox = await drawnBox(back);
+            const titleBox = await drawnBox(
+              page.getByRole("heading", { name: "Teach a Bot" }),
+            );
             expect(backBox).not.toBeNull();
             expect(titleBox).not.toBeNull();
             if (!backBox || !titleBox) return;

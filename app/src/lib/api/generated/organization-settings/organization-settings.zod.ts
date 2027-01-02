@@ -92,11 +92,65 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
       ),
+    requests: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this server serves requests: what a person's Bots wait on them for as one record each, with an id and a version (listRequests, getRequest, answerRequest, deferRequest, bringBackRequest), and tells a socket opened with data-changed when they change (dataChanged with requests). Absent from a server older than it.",
+      ),
     conversationBotChange: zod
       .boolean()
       .optional()
       .describe(
         "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
+      ),
+    mainConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the server keeps a main chat per person and Bot (openMainConversation), with its subthreads (createSubthread, subthreadsOf on listConversations), who drives each (takeOverConversation, handBackConversation), work tags on messages, and unread decided by the server. Absent from a server older than it.",
+      ),
+    personalOrder: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can arrange their own sidebar on the server, the same on every app they use: their Bot order and Bot groups (getBotOrder), the order of their pinned conversations (placePinnedConversation), archiving a conversation (archived on updateConversation), listConversations' archived and driver filters, and bringing back an entry they took off their Tasks list (restoreTaskListEntry). Absent from a server older than it, which serves none of them.",
+      ),
+    subthreadList: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes subthreads, the new design's list of subthreads for Home or one Bot (every Bot's subthreads with the work they handed out, less main chats), with its first page's driverCounts. Absent from a server older than it, which ignores subthreads and lists those subthreads nowhere but under their main chat (subthreadsOf).",
+      ),
+    subthreadSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes subthreads with q: a search of everything the new design's sidebar lists, its list of subthreads and the caller's main chats above them, matched by what the sidebar calls each one, and takes mainChats: the same set listed, a Bot's Activity with botId. Absent from a server older than it, which refuses subthreads with q.",
+      ),
+    inbox: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the server serves Inbox, the person's work list across their Bots: dismissing an entry from review (dismissTaskListEntry), what they finished or dismissed a page at a time however long ago (listTaskListHistory), and on the Tasks list the person's business day (`day`), what they saved for Later (`later`, counts.later) and each closed entry's day. Reading any of it never starts a run. Absent from a server older than it, which serves none of them.",
+      ),
+    listFilters: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether search and lists can be narrowed on the server: listConversations takes q and botId together, the unread, needsInput, pinned and shared filters and order title-first, and listArtifacts takes botId, a Bot's own artifacts, with each artifact's source naming the message that made it. Absent from a server older than it, which refuses q with botId and lists every artifact for botId.",
+      ),
+    artifactsFromDrawings: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an artifact keeps the drawing it was made from: its source's surfaceId, set by createArtifact and by a Bot's artifact_create, and listArtifacts narrowed by conversationId and surfaceId, so a canvas opens the artifact its drawing became. Absent from a server older than it, which keeps no drawing and lists every artifact for them.",
+      ),
+    fileSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether searchConversationFiles answers: the files and artifacts of every conversation the caller is in, found by their names. Absent from a server older than it, which doesn't serve it.",
       ),
     listEntryChanges: zod
       .boolean()
@@ -110,6 +164,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
       ),
+    triggerSamples: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether runGoalTriggerSample is served: a goal started now as if one of its triggers had received an event it listens for. Absent from a server older than it, which doesn't serve it.",
+      ),
     botInstructionsOnCreate: zod
       .boolean()
       .optional()
@@ -121,6 +181,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.",
+      ),
+    skillsReachEveryBot: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person's own skills reach the Bots they own by themselves, Bots and skills made later included. Each such skill is granted once to each such Bot that nobody else can use (not shared and not published); on a Bot other people use it is on for them only once somebody switches it on (replaceBotGrant), and a Bot that starts being shared loses the skills it was given this way. A skill switched off for a Bot (deleteBotGrant) stays off, in the owner's own conversations with that Bot too, and is never given back by itself. What each skill was on each Bot before the server took this on is kept. Organization skills and a Bot's own skills are given as before. Absent from a server older than it, where a person's skill is on only for the Bots they switch it on for.",
       ),
     partialAppChanges: zod
       .boolean()
@@ -158,11 +224,23 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.",
       ),
+    conversationActivityMessageId: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether recordConversationActivity takes messageId, the id of the message that was said, so a search that finds a conversation by the person's first words or its last message says which message it was (ConversationSummary's matchedMessage) and an app opens the conversation there. An app sends messageId only where it is true. Absent from a server older than it, which refuses a body with messageId.",
+      ),
     midTurnMessages: zod
       .boolean()
       .optional()
       .describe(
         "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
+    taskRedirect: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the person can tell a working task something more in their own words (redirectTask). Absent from a server older than it, where an app offers no Redirect on a task.",
       ),
     eventWakeUps: zod
       .boolean()
@@ -327,11 +405,29 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.",
       ),
+    sharedConversationsStart: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the caller can start a shared conversation or add somebody to one: sharedConversations is true and somebody else is a member of the organization. Read without signing in, it is absent. Absent or false, an app offers no way to start one and no way to add people, and keeps showing the shared conversations the caller is already in. It turns true once a second person joins the organization.",
+      ),
     botAdmin: zod
       .boolean()
       .optional()
       .describe(
         "Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.",
+      ),
+    redesign: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the new design of the apps is offered to the caller: Bot finishes, the glass message box and the screens built on them. It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app keeps the design it has today. An app shows the new design only when this is exactly true. Read it again after signing in as someone else or switching organization.",
+      ),
+    redesignBeforeSignIn: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the pages an app shows before anybody is signed in to an organization draw the new design: sign-in, an invitation's link, and the pages a sign-in or a connection comes back to. It is true only where the server offers the new design in every organization, and it is answered the same whether or not the caller is signed in. Absent or false, an app draws those pages in the design it has today.",
       ),
     attachmentLimits: zod
       .object({
@@ -371,6 +467,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
+      ),
+    sharedConversationAttachments: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person's message in a shared conversation carries files (sendConversationMessage's attachmentIds, or the files held for the next message): kept on the message for everyone in it, listed in its files, and sent to the Bots it names as the sender's files. Absent or false, as from an older OpenBot, such a message is sent as its text alone, attachmentIds is refused, and an app offers no attaching in a shared conversation.",
       ),
     conversationFiles: zod
       .boolean()

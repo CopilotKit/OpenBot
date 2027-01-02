@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
@@ -14,8 +13,7 @@ import {
   HELPER_TASK,
   helperTask,
 } from "./helper-thread-sent-from.data";
-import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser: at least Playwright's 30 s (scripts/test-timeouts.test.ts).
@@ -96,40 +94,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers: [string, Browser][] = [];
 let script: string;
 
@@ -183,14 +147,8 @@ async function open(engine: string, theme: Theme, width: number) {
   await page
     .getByRole("link", { name: `Sent from ${HELPER_BOT.name}` })
     .waitFor({ timeout: 15_000 });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  // The app's own stylesheet, then the fonts and a page that has stopped moving.
+  await style(page, { settle: "still" });
   return page;
 }
 

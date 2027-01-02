@@ -1,0 +1,15 @@
+/*
+ * THE NEW DESIGN ON A PHONE: the bottom tab bar, sheets, swipe rows and the phone's keyboard states.
+ * Draws nothing unless <html data-redesign> is set and the window is a phone (A1's `phone:` test:
+ * at most 820px wide, or at most 950px wide and 500px tall).
+ *
+ * One file per part, so each part's rules live beside its component.
+ */
+
+@import "./tab-bar.css";
+@import "./phone-sheet.css";
+@import "./swipe-row.css";
+@import "./phone-states.css";
+@import "./edge-back.css";
+@import "./row-preview.css";
+@import "./phone-composer.css";

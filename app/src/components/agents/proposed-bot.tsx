@@ -13,6 +13,7 @@ import {
 } from "@/lib/agents/proposal";
 import { NOT_ANSWERED, unansweredLine } from "@/lib/copilot/unanswered";
 import { useSettledAnswer } from "@/lib/copilot/use-send-answer";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 
 /**
@@ -78,6 +79,7 @@ export function ProposedBotCard({
   const [refusal, setRefusal] = useState<Failure | null>(null);
 
   const { answered, over, settle } = useSettledAnswer(result, isBotCardAnswer);
+  const listWords = useListWords();
 
   if (answered !== null) {
     /*
@@ -151,7 +153,7 @@ export function ProposedBotCard({
 
   return (
     <GalleryFrame
-      action={<Badge tone="caution">Waiting on you</Badge>}
+      action={<Badge tone="caution">{listWords.waiting}</Badge>}
       caption={
         clashes
           ? `There's already a ${clashes.title}, and it's ${clashes.ownership === "the deployment's" ? "built into OpenBot" : clashes.ownership}. Two Bots with the same name are hard to tell apart.`

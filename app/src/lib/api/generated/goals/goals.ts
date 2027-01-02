@@ -58,6 +58,7 @@ import type {
   ReplaceGoalTriggerSecretRequest,
   ResumeGoalHeaders,
   RunGoalHeaders,
+  RunGoalTriggerSampleHeaders,
   ServerErrorResponse,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -2993,6 +2994,150 @@ export const useReplaceGoalTriggerSecret = <
 > => {
   return useMutation(
     getReplaceGoalTriggerSecretMutationOptions(options),
+    queryClient,
+  );
+};
+export const getRunGoalTriggerSampleUrl = (
+  organizationId: string,
+  goalId: string,
+  goalTriggerId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/goals/${encodeURIComponent(String(goalId))}/triggers/${encodeURIComponent(String(goalTriggerId))}/sample`;
+};
+
+/**
+ * Start one run of the goal now, as if this trigger had received an event it listens for. OpenBot makes the event: the first event type the trigger listens for, or its kind's usual one, with the field it must match, marked as a sample. Nothing is sent to or from the outside system. It does real work, like runGoal, and the run appears in the goal's runs. A paused or completed goal, or a paused trigger, is refused. A server older than this doesn't serve it, and says triggerSamples in getDeployment once it does.
+ * @summary Run a trigger's sample
+ */
+export const runGoalTriggerSample = async (
+  organizationId: string,
+  goalId: string,
+  goalTriggerId: string,
+  headers: RunGoalTriggerSampleHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<GoalRunAccepted> => {
+  return apiRequest<GoalRunAccepted>(
+    getRunGoalTriggerSampleUrl(organizationId, goalId, goalTriggerId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getRunGoalTriggerSampleMutationKey = () =>
+  ["runGoalTriggerSample"] as const;
+
+export const getRunGoalTriggerSampleMutationOptions = <
+  TError =
+    | InvalidGoalResponse
+    | UnauthenticatedResponse
+    | PlanRequiredResponse
+    | ForbiddenResponse
+    | GoalTriggerNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runGoalTriggerSample>>,
+    TError,
+    RunGoalTriggerSampleMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runGoalTriggerSample>>,
+  TError,
+  RunGoalTriggerSampleMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRunGoalTriggerSampleMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runGoalTriggerSample>>,
+    RunGoalTriggerSampleMutationVariables
+  > = (props) => {
+    const { organizationId, goalId, goalTriggerId, headers } = props ?? {};
+
+    return runGoalTriggerSample(
+      organizationId,
+      goalId,
+      goalTriggerId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunGoalTriggerSampleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runGoalTriggerSample>>
+>;
+
+export type RunGoalTriggerSampleMutationError =
+  | InvalidGoalResponse
+  | UnauthenticatedResponse
+  | PlanRequiredResponse
+  | ForbiddenResponse
+  | GoalTriggerNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RunGoalTriggerSampleMutationVariables = {
+  organizationId: string;
+  goalId: string;
+  goalTriggerId: string;
+  headers: RunGoalTriggerSampleHeaders;
+};
+
+/**
+ * Start one run of the goal now, as if this trigger had received an event it listens for. OpenBot makes the event: the first event type the trigger listens for, or its kind's usual one, with the field it must match, marked as a sample. Nothing is sent to or from the outside system. It does real work, like runGoal, and the run appears in the goal's runs. A paused or completed goal, or a paused trigger, is refused. A server older than this doesn't serve it, and says triggerSamples in getDeployment once it does.
+ * @summary Run a trigger's sample
+ */
+export const useRunGoalTriggerSample = <
+  TError =
+    | InvalidGoalResponse
+    | UnauthenticatedResponse
+    | PlanRequiredResponse
+    | ForbiddenResponse
+    | GoalTriggerNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof runGoalTriggerSample>>,
+      TError,
+      RunGoalTriggerSampleMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof runGoalTriggerSample>>,
+  TError,
+  RunGoalTriggerSampleMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRunGoalTriggerSampleMutationOptions(options),
     queryClient,
   );
 };

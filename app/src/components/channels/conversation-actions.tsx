@@ -11,9 +11,11 @@ import {
   IconTrash,
 } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { conversationTitle } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -40,11 +42,14 @@ import { MoveConversationDialog } from "./move-conversation-dialog";
 export function ConversationActions({
   channelId,
   botIds,
+  main = false,
   leave,
 }: {
   channelId: string;
   /** The Bots in it, from the conversation's own read. */
   botIds: readonly string[];
+  /** Whether it is the person's main chat with its Bot, from the same read: never offered Delete or Move to…. */
+  main?: boolean;
   leave: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
@@ -57,12 +62,15 @@ export function ConversationActions({
       return {
         pinned: channel?.pinned ?? false,
         title: channel ? conversationTitle(channel) : "",
-        canRename: channel?.canRename,
+        owner: ownsConversation(channel),
         task: channel?.task,
         busy: channel?.busy === true,
+        main: channel?.main === true,
       };
     },
   }).data;
+  // Either read says so: the conversation's own, or its row in the list.
+  const deletable = mayDeleteConversation({ main: main || row?.main });
   const pinned = row?.pinned;
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
@@ -72,8 +80,9 @@ export function ConversationActions({
     mayMoveConversation({
       offered: useChangesConversationBots(),
       botCount: botIds.length,
-      startedByYou: row?.canRename,
+      startedByYou: row?.owner,
       task: row?.task,
+      main: main || row?.main,
     }) && botId !== undefined;
 
   return (
@@ -105,15 +114,17 @@ export function ConversationActions({
             Move to…
           </Button>
         ) : null}
-        <Button
-          aria-label="Delete conversation…"
-          className="w-full text-sm!"
-          onClick={() => setConfirming(true)}
-          variant="destructive"
-        >
-          <IconTrash />
-          Delete…
-        </Button>
+        {deletable ? (
+          <Button
+            aria-label="Delete conversation…"
+            className="w-full text-sm!"
+            onClick={() => setConfirming(true)}
+            variant="destructive"
+          >
+            <IconTrash />
+            Delete…
+          </Button>
+        ) : null}
       </div>
       {/* No toast in this app: why a pin did not take is said where it was asked for. */}
       {setPinned.error ? (
@@ -130,13 +141,15 @@ export function ConversationActions({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channelId}
-        leave={leave}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={row?.title ?? ""}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channelId}
+          leave={leave}
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={row?.title ?? ""}
+        />
+      ) : null}
     </section>
   );
 }

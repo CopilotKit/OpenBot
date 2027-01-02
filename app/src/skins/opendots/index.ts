@@ -1,6 +1,7 @@
 import type { Skin } from "../types";
 import { OpenDotsFrame } from "./frame";
 import { MemoriesScreen, RoutinesScreen } from "./screens";
+import { opendotsVariant } from "./variant";
 
 /*
  * OpenDots over OpenBot. The frame is OpenDots' rail, Dots sidebar, top bar and computer pane; the
@@ -18,4 +19,5 @@ export const opendots: Skin = {
     routines: RoutinesScreen,
     memories: MemoriesScreen,
   },
+  variant: opendotsVariant,
 };

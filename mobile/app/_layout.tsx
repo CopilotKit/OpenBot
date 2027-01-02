@@ -6,17 +6,20 @@ import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { HeroUINativeProvider } from "heroui-native/provider";
 import { useEffect, useRef } from "react";
 import { Platform, StatusBar, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { chooseOrganization, setSignedInPerson } from "../src/api";
+import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { AwayCover, useAwayCover } from "../src/away-cover";
+import { checksWords } from "../src/checks-words";
+import { INTER_VARIABLE } from "../src/components/weight";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
+import { useDevLaunchRoute } from "../src/dev-launch-route";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
 import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
@@ -26,21 +29,30 @@ import {
   useLaunchExpectsOrb,
   useLaunchSettled,
 } from "../src/launch";
-import {
-  type NotificationDestination,
-  notificationDestination,
-  notificationOrganization,
-} from "../src/links";
 import { startLiveUpdates } from "../src/live-updates";
+import { openTapped } from "../src/notification-open";
+import { listenForTaps, type Tap } from "../src/notification-taps";
 import { keepPushRegistered } from "../src/notifications";
 import { aboutShownConversation } from "../src/on-screen";
-import { whereDeps } from "../src/open-in-organization";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
+import { RedesignGround } from "../src/redesign-ground";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
+// Read and drawn as it loads, so the app's first frame is in the person's own Appearance.
+import { useAppearanceOffered } from "../src/use-appearance";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
-import { organizationToOpenIn } from "../src/where-it-lives";
+
+/** A notification response, as a tap: its id and the data the server put in it. */
+function tapOf(
+  response: Notifications.NotificationResponse | null,
+): Tap | null {
+  if (!response) return null;
+  return {
+    id: response.notification.request.identifier,
+    data: response.notification.request.content.data,
+  };
+}
 
 Notifications.setNotificationHandler({
   // One about the conversation on screen shows nothing: the screen has it, and refreshes to show it.
@@ -54,29 +66,6 @@ Notifications.setNotificationHandler({
     };
   },
 });
-
-/**
- * A tapped notification opens what it is about, in the organization it is from (../src/where-it-lives.ts): switched to
- * first when it is another of the person's, with everything the last one had open put away, as the switcher on Home
- * does. Not knowing where it lives (offline) opens it where the person is, and its screen says what it finds.
- */
-async function openInItsOrganization(notification: {
-  destination: NotificationDestination;
-  organizationId: string | null;
-}): Promise<void> {
-  const move = await organizationToOpenIn(notification, whereDeps).catch(
-    () => null,
-  );
-  if (move) {
-    try {
-      await chooseOrganization(move);
-      if (router.canDismiss()) router.dismissAll();
-    } catch {
-      // Not switched (they left it on the way): opened where they are, which says it isn't there.
-    }
-  }
-  router.push(notification.destination);
-}
 
 /**
  * How a sheet opens. iOS: the system's page sheet, with its grabber and swipe to put it away (iOS's
@@ -134,32 +123,34 @@ function Layout() {
     () => (person && update.settled ? keepPushRegistered() : undefined),
     [person, update.settled],
   );
-  const pending = useRef<unknown>(null);
+  // A tapped notification, whether it started the app or came while it ran, opens in the organization it is from, or
+  // is blocked: never in another (../src/notification-taps.ts, ../src/where-it-lives.ts).
   const handled = useRef<string | null>(null);
-  useEffect(() => {
-    const open = (response: Notifications.NotificationResponse) => {
-      const id = response.notification.request.identifier;
-      if (handled.current === id) return;
-      pending.current = response.notification.request.content.data;
-      if (session) {
-        const data = pending.current;
-        handled.current = id;
-        pending.current = null;
-        const destination = notificationDestination(data);
-        if (destination)
-          void openInItsOrganization({
-            destination,
-            organizationId: notificationOrganization(data),
-          });
-      }
-    };
-    const last = Notifications.getLastNotificationResponse();
-    if (last) open(last);
-    const subscription =
-      Notifications.addNotificationResponseReceivedListener(open);
-    return () => subscription.remove();
-  }, [session]);
+  useEffect(
+    () =>
+      listenForTaps(
+        {
+          last: () => tapOf(Notifications.getLastNotificationResponse()),
+          listen(on) {
+            const subscription =
+              Notifications.addNotificationResponseReceivedListener(
+                (response) => {
+                  const tap = tapOf(response);
+                  if (tap) on(tap);
+                },
+              );
+            return () => subscription.remove();
+          },
+        },
+        Boolean(session),
+        handled,
+        (notification) => void openTapped(notification),
+      ),
+    [session],
+  );
   const signedIn = Boolean(session);
+  // The person's Appearance is drawn only where this OpenBot offers the new design: src/use-appearance.ts.
+  useAppearanceOffered(signedIn);
   // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
   const setup = useSetupGate(signedIn, session?.user.id);
   // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
@@ -197,6 +188,8 @@ function Layout() {
     forgetKeptAnswers();
   }, [signedOut]);
   const header = useHeaderOptions();
+  // A development build launched at a screen opens it (src/dev-launch-route.ts): the simulator checks' way in.
+  useDevLaunchRoute(answered.current);
   // The status bar's clock and icons in the text color: dark on the light scheme, light on the dark. Android draws
   // them light on its own, which on OpenBot's light background could hardly be read.
   const scheme = useColorScheme();
@@ -220,12 +213,65 @@ function Layout() {
           <Stack.Protected guard={signedIn} redirectTo="/sign-in">
             {/* The tabs, in the platform's tab bar: everything below opens over them. */}
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            {/* Home, in the new design: opened from the Home button at the start of each tab's header. */}
+            <Stack.Screen name="home" options={{ title: "" }} />
             <Stack.Screen name="conversation" options={{ title: "" }} />
             <Stack.Screen name="bot" options={{ title: "" }} />
+            {/* One Bot's subthreads, in the new design: the Subthreads button on a row in the Bots tab. */}
+            <Stack.Screen name="bot-subthreads" options={{ title: "" }} />
+            {/* A blank subthread, made on its first send: New subthread (src/main-chat/new-subthread.ts). */}
+            <Stack.Screen
+              name="new-subthread"
+              options={{ title: "New subthread" }}
+            />
             <Stack.Screen
               name="new-conversation"
               options={{
                 title: "New chat",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            {/* Hand a subthread back to its Bot, from the message box's + menu (src/main-chat/). */}
+            <Stack.Screen
+              name="hand-back"
+              options={{
+                title: "Hand back",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            {/* Rename and Move to… of a subthread, from its row menu and its bar's more menu (src/subthreads/menu.ts). */}
+            <Stack.Screen
+              name="rename-subthread"
+              options={{
+                title: "Rename",
+                ...SHEET,
+                sheetAllowedDetents: [0.5, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="move-subthread"
+              options={{
+                title: "Move to",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            {/* All subthread options, from a row's menu: the subthread's whole menu over it (src/main-chat/chat-menu.ts). */}
+            <Stack.Screen
+              name="subthread-options"
+              options={{
+                title: "Subthread options",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            {/* A subthread's Bots, from Subthread options (app/participants.tsx), as the web app's side panel. */}
+            <Stack.Screen
+              name="participants"
+              options={{
+                title: "Participants",
                 ...SHEET,
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}
@@ -260,6 +306,7 @@ function Layout() {
               }}
             />
             <Stack.Screen name="approvals" options={{ title: "Tasks" }} />
+            <Stack.Screen name="inbox-search" options={{ title: "Search" }} />
             <Stack.Screen name="computer" options={{ title: "Computer" }} />
             <Stack.Screen name="routines" options={{ title: "Routines" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
@@ -278,6 +325,16 @@ function Layout() {
               options={{ title: "Browse connectors" }}
             />
             <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            {/* Account access, from Account in the new design, and the two screens it opens. */}
+            <Stack.Screen
+              name="account-access"
+              options={{ title: "Account access" }}
+            />
+            <Stack.Screen
+              name="sessions"
+              options={{ title: "Where you're signed in" }}
+            />
+            <Stack.Screen name="api-keys" options={{ title: "API keys" }} />
             <Stack.Screen
               name="add-server"
               options={{
@@ -315,14 +372,29 @@ function Layout() {
             <Stack.Screen name="routine" options={{ title: "Routine" }} />
             <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
             <Stack.Screen name="general" options={{ title: "General" }} />
+            {/* Help, in the new design: opened from Account. */}
+            <Stack.Screen name="help" options={{ title: "Help" }} />
+            {/* Every Bot, in the new design: opened from Account's Your Bots. */}
+            <Stack.Screen name="every-bot" options={{ title: "Every Bot" }} />
             <Stack.Screen
               name="notification-settings"
               options={{ title: "Notifications" }}
+            />
+            {/* The new design's pages under Notifications: one kind of update's switches (it names itself), the brief. */}
+            <Stack.Screen name="notification-kind" options={{ title: "" }} />
+            <Stack.Screen
+              name="morning-brief"
+              options={{ title: "Morning brief" }}
             />
             <Stack.Screen
               name="organizations"
               options={{ title: "Organizations" }}
             />
+            {/* A tapped notification that wasn't opened: its organization isn't one the person can work in. */}
+            <Stack.Screen name="notification-blocked" options={{ title: "" }} />
+            {/* Import, from Account in the new design, and one import's own screen (src/imports). */}
+            <Stack.Screen name="import" options={{ title: "Import" }} />
+            <Stack.Screen name="import-result" options={{ title: "" }} />
             <Stack.Screen name="plugins" options={{ title: "Connectors" }} />
             <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
             <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
@@ -336,9 +408,10 @@ function Layout() {
               name="bot-proactivity"
               options={{ title: "Proactivity" }}
             />
+            {/* Today's title; the screen sets its own (Checks across Bots, in the new design). */}
             <Stack.Screen
               name="chief-of-staff"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="chief-of-staff-instructions"
@@ -347,7 +420,7 @@ function Layout() {
             {/* Only the way to the Chief of Staff's conversation, from a brief's notification or the Tasks tab. */}
             <Stack.Screen
               name="chief-of-staff-chat"
-              options={{ title: "Chief of Staff" }}
+              options={{ title: checksWords(false).title }}
             />
             <Stack.Screen
               name="learned-note"
@@ -426,12 +499,16 @@ const SecuredLayout = withSecurityFloor(Layout);
 export const unstable_settings = { anchor: "(tabs)" };
 
 export default function RootLayout() {
-  // Inter, the web app's face, at the four weights the type scale uses (global.css names them).
+  /*
+   * Inter, the web app's face, at the four weights the type scale uses (global.css names them), and
+   * its variable face, which draws the new design's in-between weights (src/components/weight.ts).
+   */
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    [INTER_VARIABLE]: require("../assets/fonts/InterVariable.ttf"),
   });
   // A font that fails to load draws in the system face rather than leaving the app blank.
   const fontsReady = fontsLoaded || Boolean(fontError);
@@ -445,7 +522,10 @@ export default function RootLayout() {
               <HeroUINativeProvider
                 config={{ devInfo: { stylingPrinciples: false } }}
               >
-                <SecuredLayout />
+                {/* The new design's white page, over every screen at once (../src/redesign-ground.tsx). */}
+                <RedesignGround>
+                  <SecuredLayout />
+                </RedesignGround>
               </HeroUINativeProvider>
             </KeyboardProvider>
           )}

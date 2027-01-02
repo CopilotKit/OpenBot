@@ -11,6 +11,7 @@ import {
   IconFileText,
   IconFolder,
   IconHandStop,
+  IconPlayerStop,
   IconPlug,
   IconSearch,
   IconSubtask,
@@ -25,6 +26,8 @@ import {
   stepIssues,
   summarise,
 } from "../run-steps";
+import { listWords } from "../shared-copy/inbox-words";
+import { useRedesign } from "../use-redesign";
 import { AppLogo } from "./app-logo";
 import { cn } from "./cn";
 import { Icon } from "./icon";
@@ -294,6 +297,31 @@ export function RunGuardNotice({
 }
 
 /**
+ * Under a turn that was stopped before the Bot finished (the person's Stop, or on the server): the web app's "How the
+ * turn ended" row for a stop, the same outlined row as OpenBot's note above, with a stop in muted ink. Said as a
+ * status, never as an alert or in red: nothing failed, and what the Bot saved is above it. No Continue: the person
+ * carries on by typing, and their next message puts it away.
+ */
+export function TurnStoppedNotice({ text }: { text: string }) {
+  return (
+    <View
+      accessibilityLabel="How the turn ended"
+      className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3"
+    >
+      <View className="pt-0.5">
+        <Icon icon={IconPlayerStop} size={16} color="accent-muted" />
+      </View>
+      <Text
+        accessibilityLiveRegion="polite"
+        className="flex-1 text-sm leading-5"
+      >
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/**
  * A Bot's computer waiting on the person (../browser-wait.ts): the web app's card for it
  * (app/src/components/computer/help-request-card.tsx `BrowserWaitCard`), drawn as the decision card below is. What the
  * Bot needs, "Waiting on you" (or "You have control" once a person holds the wheel), then Take control, which opens the
@@ -318,7 +346,7 @@ export function ComputerWaitCard({
   busy?: boolean;
   error?: string;
 }) {
-  const title = `${botName} needs you`;
+  const title = `${botName} needs your input`;
   return (
     <View
       accessibilityLabel={`Waiting on you: ${title}`}
@@ -462,6 +490,8 @@ export function DecisionCard({
 }) {
   const [picked, setPicked] = useState(options[0]?.value ?? "");
   const pickedOption = options.find((option) => option.value === picked);
+  // The chip's word: the new design's one signal for what waits on the person, or today's.
+  const waiting = listWords(useRedesign().on).waiting;
   return (
     <View
       accessibilityLabel={`Waiting for your approval: ${title}`}
@@ -479,7 +509,7 @@ export function DecisionCard({
         <View className="h-5 justify-center">
           <View className={`rounded-md px-1.5 py-0.5 ${statusInk.warning}`}>
             <Text variant="caption" tone="warning" className="font-medium">
-              Waiting on you
+              {waiting}
             </Text>
           </View>
         </View>

@@ -45,6 +45,7 @@ import type {
   ConversationBotLimitResponse,
   ConversationBusy,
   ConversationConflictResponse,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationLastBotResponse,
@@ -54,6 +55,7 @@ import type {
   ConversationNotFoundResponse,
   ConversationNotJoinableResponse,
   ConversationNotWorkingResponse,
+  ConversationOwner,
   ConversationPage,
   ConversationPresencePage,
   ConversationResponse,
@@ -65,6 +67,7 @@ import type {
   ConversationThreadStatus,
   ConversationTurnNotFoundResponse,
   ConversationTurnOverResponse,
+  ConversationUpdateConflictResponse,
   ConversationWaitAnsweredResponse,
   ConversationWaitPage,
   CreateAttachmentUploadHeaders,
@@ -73,6 +76,8 @@ import type {
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
   CreateConversationThreadHeaders,
+  CreateSubthreadHeaders,
+  CreateSubthreadRequest,
   CreateTranscriptionHeaders,
   CreatedConversation,
   DecideConversationApprovalHeaders,
@@ -80,8 +85,12 @@ import type {
   DeleteAttachmentHeaders,
   DeleteConversationHeaders,
   DeleteConversationParams,
+  DriverConflictResponse,
   ForbiddenResponse,
+  FoundConversationFilePage,
   GetConversationRunStatusParams,
+  HandBackConversationHeaders,
+  HandBackConversationRequest,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   JoinConversationPresenceHeaders,
@@ -90,16 +99,19 @@ import type {
   ListConversationMembersParams,
   ListConversationMessagesParams,
   ListConversationPresenceParams,
+  ListConversationReplyModelsParams,
   ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
+  MainConversation,
   MarkConversationReadHeaders,
   MarkConversationReadRequest,
   MidTurnMessageNotFoundResponse,
   MidTurnMessageResponse,
   NoBotToAnswerResponse,
   NoSpeechResponse,
+  OpenMainConversationHeaders,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PlanRequiredResponse,
@@ -109,11 +121,13 @@ import type {
   RefusedTurnPage,
   RemoveConversationBotHeaders,
   RemoveConversationMemberHeaders,
+  ReplyModelPage,
   RespondToConversationQuestionHeaders,
   RespondToConversationQuestionRequest,
   RouteConversationMessageHeaders,
   RouteMessageRequest,
   RoutedMessage,
+  SearchConversationFilesParams,
   SendConversationMessageHeaders,
   SendConversationMessageRequest,
   SendConversationTypingHeaders,
@@ -122,12 +136,17 @@ import type {
   SentConversationMessage,
   ServerErrorResponse,
   ServiceUnavailableResponse,
+  SetConversationOwnerHeaders,
+  SetConversationOwnerRequest,
   SharePrivateAnswerHeaders,
   SharePrivateAnswerRequest,
   SharedConversationRefusedResponse,
   SignalConversationBusyHeaders,
   StopConversationRunHeaders,
   StopConversationTurnHeaders,
+  SubthreadConflictResponse,
+  TakeOverConversationHeaders,
+  TakeOverConversationRequest,
   TooManyRequestsResponse,
   Transcription,
   TranscriptionUpload,
@@ -701,7 +720,7 @@ export const getListConversationsUrl = (
 };
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver's count holds those too.
  * @summary List conversations
  */
 export const listConversations = async (
@@ -805,7 +824,7 @@ export type ListConversationsQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver's count holds those too.
  * @summary List conversations
  */
 export function useListConversations<
@@ -848,7 +867,7 @@ export function useListConversations<
   >;
 };
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver's count holds those too.
  * @summary List conversations
  */
 export function useListConversations<
@@ -891,7 +910,7 @@ export function useListConversations<
   >;
 };
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver's count holds those too.
  * @summary List conversations
  */
 export function useListConversations<
@@ -926,7 +945,7 @@ export function useListConversations<
   >;
 };
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order; where getDeployment says listFilters, q and botId go together, for a search of one Bot's conversations. unread, needsInput, pinned and shared narrow the page the same way, with q, botId or neither, where getDeployment says listFilters; order title-first puts the conversations whose own name holds q first. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. archived and driver narrow the page in the same order, with q, botId or neither; left out, every conversation is listed as before, archived ones included. Pins keep this order too: pinRank says the order the caller put their pins in. A missing cursor starts at the first page and nextCursor null ends the list. With subthreads true the page is the new design's list of subthreads: the caller's conversations as listed otherwise, with the subthreads of their main chats and the work their Bots handed out added, and without their main chats or the conversations of their built-in checks across Bots. Its first page also says how many conversations that list holds for each driver (driverCounts), counted before driver narrows it. On that list driver never leaves out a conversation that waits on the caller (as needsInput finds it), whoever drives it, and each driver's count holds those too.
  * @summary List conversations
  */
 export function useListConversations<
@@ -1554,8 +1573,8 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
- * @summary Rename or pin a conversation, or change its Bot
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the conversation's owner (owner: the person who started it, until somebody else is made its owner) may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
+ * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const updateConversation = async (
   organizationId: string,
@@ -1588,7 +1607,7 @@ export const getUpdateConversationMutationOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ConversationUpdateConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -1643,7 +1662,7 @@ export type UpdateConversationMutationError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | ConversationNotFoundResponse
-  | IdempotencyConflictResponse
+  | ConversationUpdateConflictResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -1655,8 +1674,8 @@ export type UpdateConversationMutationVariables = {
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
- * @summary Rename or pin a conversation, or change its Bot
+ * Change what the conversation is called, whether the caller has it pinned, whether they archived it, which Bot carries it on, or any of them. Only the conversation's owner (owner: the person who started it, until somebody else is made its owner) may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. A new pin goes at the end of the caller's pins (see pinRank and placePinnedConversation), and a person keeps at most 50 pins in an organization: one more is refused 409 with PIN_LIMIT_REACHED. An archive is the caller's own too: it takes the conversation out of their sidebar and nothing else. It stops no work, answers no request, leaves every member and Bot in it, and keeps its pin and pinRank. A routine keeps posting into it, and new messages don't bring it back: only archived false does, the Undo after archiving included. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in.
+ * @summary Rename, pin or archive a conversation, or change its Bot
  */
 export const useUpdateConversation = <
   TError =
@@ -1664,7 +1683,7 @@ export const useUpdateConversation = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | ConversationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ConversationUpdateConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -1712,7 +1731,7 @@ export const getDeleteConversationUrl = (
 };
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const deleteConversation = async (
@@ -1808,7 +1827,7 @@ export type DeleteConversationMutationVariables = {
 };
 
 /**
- * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that.
+ * Remove the conversation from the caller's list. Deleting one that is already gone answers the same way. A conversation that comes with OpenBot cannot be deleted. Nor can the caller's main chat with a Bot (openMainConversation), whoever asks, a Bot included: the request is refused with 409 CONFLICT and nothing changes. In a conversation other people are in too, deleting takes only the caller out, as leaving does: everybody else keeps it, with everything said in it, and is told the caller left. Only a conversation nobody else is in is deleted. discardFailedStart removes a conversation whose first message never reached its Bot, and only that: once a message is in it, or a Bot has started on it, the request is refused with 409 CONVERSATION_HAS_MESSAGES and nothing changes.
  * @summary Delete a conversation
  */
 export const useDeleteConversation = <
@@ -1988,6 +2007,566 @@ export const useMarkConversationRead = <
 > => {
   return useMutation(
     getMarkConversationReadMutationOptions(options),
+    queryClient,
+  );
+};
+export const getOpenMainConversationUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/main-conversation`;
+};
+
+/**
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat is not deleted (deleteConversation refuses it). Only an erasure takes it: deleting the caller's account or the organization, their move out of the organization, or their reset of the Bot (resetBot). The next call then starts another.
+ * @summary Open the caller's main chat with a Bot
+ */
+export const openMainConversation = async (
+  organizationId: string,
+  botId: string,
+  headers: OpenMainConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MainConversation> => {
+  return apiRequest<MainConversation>(
+    getOpenMainConversationUrl(organizationId, botId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getOpenMainConversationMutationKey = () =>
+  ["openMainConversation"] as const;
+
+export const getOpenMainConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof openMainConversation>>,
+    TError,
+    OpenMainConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof openMainConversation>>,
+  TError,
+  OpenMainConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getOpenMainConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof openMainConversation>>,
+    OpenMainConversationMutationVariables
+  > = (props) => {
+    const { organizationId, botId, headers } = props ?? {};
+
+    return openMainConversation(organizationId, botId, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type OpenMainConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof openMainConversation>>
+>;
+
+export type OpenMainConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type OpenMainConversationMutationVariables = {
+  organizationId: string;
+  botId: string;
+  headers: OpenMainConversationHeaders;
+};
+
+/**
+ * Return the caller's one main chat with this Bot, starting it on first use. Each person has one main chat per Bot: private to them, with that Bot alone, and never a task's or a shared conversation. Opening it again, from any app or tab or at the same moment, returns the same conversation, with created false. The first time, it is the conversation the caller already talks to this Bot alone in, when they have one, so what was said there stays; otherwise a new one. Work the Bot hands out from it, and subthreads the caller starts from it (createSubthread), name it as their originConversationId. A main chat is not deleted (deleteConversation refuses it). Only an erasure takes it: deleting the caller's account or the organization, their move out of the organization, or their reset of the Bot (resetBot). The next call then starts another.
+ * @summary Open the caller's main chat with a Bot
+ */
+export const useOpenMainConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof openMainConversation>>,
+      TError,
+      OpenMainConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof openMainConversation>>,
+  TError,
+  OpenMainConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getOpenMainConversationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCreateSubthreadUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/subthreads`;
+};
+
+/**
+ * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.
+ * @summary Start a subthread from a main chat
+ */
+export const createSubthread = async (
+  organizationId: string,
+  conversationId: string,
+  headers: CreateSubthreadHeaders,
+  createSubthreadRequest?: CreateSubthreadRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationResponse> => {
+  return apiRequest<ConversationResponse>(
+    getCreateSubthreadUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(createSubthreadRequest),
+    },
+  );
+};
+
+export const getCreateSubthreadMutationKey = () => ["createSubthread"] as const;
+
+export const getCreateSubthreadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | SubthreadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSubthread>>,
+    TError,
+    CreateSubthreadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSubthread>>,
+  TError,
+  CreateSubthreadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateSubthreadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSubthread>>,
+    CreateSubthreadMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, headers, data } = props ?? {};
+
+    return createSubthread(
+      organizationId,
+      conversationId,
+      headers,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSubthreadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSubthread>>
+>;
+export type CreateSubthreadMutationBody = CreateSubthreadRequest | undefined;
+export type CreateSubthreadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | SubthreadConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CreateSubthreadMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  headers: CreateSubthreadHeaders;
+  data?: CreateSubthreadRequest;
+};
+
+/**
+ * Start a subthread from the caller's main chat with a Bot: a conversation of its own with that Bot, and any other Bots named in botIds, that the caller drives (driver person). Its originConversationId is the main chat. A subthread is listed with listConversations and subthreadsOf. Work the Bot hands out from the main chat is a subthread too, which the Bot drives (driver bot). A conversation that is not the caller's main chat is refused with 409 NOT_A_MAIN_CONVERSATION. A retry with the same Idempotency-Key returns the first subthread.
+ * @summary Start a subthread from a main chat
+ */
+export const useCreateSubthread = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | SubthreadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createSubthread>>,
+      TError,
+      CreateSubthreadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createSubthread>>,
+  TError,
+  CreateSubthreadMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateSubthreadMutationOptions(options), queryClient);
+};
+export const getTakeOverConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/take-over`;
+};
+
+/**
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, from its first message until somebody takes it over; before anything is said in it, nobody). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot's turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).
+ * @summary Take over a subthread or a shared conversation
+ */
+export const takeOverConversation = async (
+  organizationId: string,
+  conversationId: string,
+  takeOverConversationRequest: TakeOverConversationRequest,
+  headers: TakeOverConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getTakeOverConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(takeOverConversationRequest),
+    },
+  );
+};
+
+export const getTakeOverConversationMutationKey = () =>
+  ["takeOverConversation"] as const;
+
+export const getTakeOverConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | DriverConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof takeOverConversation>>,
+    TError,
+    TakeOverConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof takeOverConversation>>,
+  TError,
+  TakeOverConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTakeOverConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof takeOverConversation>>,
+    TakeOverConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return takeOverConversation(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TakeOverConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof takeOverConversation>>
+>;
+export type TakeOverConversationMutationBody = TakeOverConversationRequest;
+export type TakeOverConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | DriverConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type TakeOverConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: TakeOverConversationRequest;
+  headers: TakeOverConversationHeaders;
+};
+
+/**
+ * Make the caller the driver of a subthread the Bot drives. Give the run the caller last read on it as expectedRun: when it has moved on since (another tab or person took it over, the Bot was handed it back), the change is refused with 409 DRIVER_CHANGED and nothing changes, so two takeovers never both win. On success the run goes up by one and tookOver is true; the Bot's turn under way there is stopped, keeping what it already did, and anything it reports from that turn afterwards is not said. Taking over never answers anything: an approval or a question the Bot asked stays open, as it was, and is answered only on its own card. The Bot's computer is neither taken nor given back. A subthread the caller already drives is answered as it stands. A conversation that is not a subthread (a main chat, or one with no originConversationId) is refused with 409 NOT_A_SUBTHREAD, unless it is a shared conversation. A shared conversation is taken over the same way, on the same run: any member who can post takes it over from the person driving it (one person drives it at a time: its owner, from its first message until somebody takes it over; before anything is said in it, nobody). On success driverPersonId is the caller, driver is person and the run goes up by one; tookOver stays false, as there is nothing to hand back. A member who can only read it is refused with 403 CONVERSATION_READ_ONLY, and somebody who isn't in it with 404. Taking over a shared conversation changes who drives it and nothing else: every member still writes in it, a Bot's turn under way is not stopped, and only the person who asked a Bot can stop its turn, answer its question or decide its approval, whoever drives. Everybody in it is told on the conversation events channel, and sees a line saying who took it over (ConversationMembershipEvent took_over).
+ * @summary Take over a subthread or a shared conversation
+ */
+export const useTakeOverConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | DriverConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof takeOverConversation>>,
+      TError,
+      TakeOverConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof takeOverConversation>>,
+  TError,
+  TakeOverConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getTakeOverConversationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getHandBackConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/hand-back`;
+};
+
+/**
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
+ * @summary Hand a subthread back to its Bot
+ */
+export const handBackConversation = async (
+  organizationId: string,
+  conversationId: string,
+  handBackConversationRequest: HandBackConversationRequest,
+  headers: HandBackConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationDriverChange> => {
+  return apiRequest<ConversationDriverChange>(
+    getHandBackConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(handBackConversationRequest),
+    },
+  );
+};
+
+export const getHandBackConversationMutationKey = () =>
+  ["handBackConversation"] as const;
+
+export const getHandBackConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | DriverConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof handBackConversation>>,
+    TError,
+    HandBackConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof handBackConversation>>,
+  TError,
+  HandBackConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getHandBackConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof handBackConversation>>,
+    HandBackConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return handBackConversation(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type HandBackConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof handBackConversation>>
+>;
+export type HandBackConversationMutationBody = HandBackConversationRequest;
+export type HandBackConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | DriverConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type HandBackConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: HandBackConversationRequest;
+  headers: HandBackConversationHeaders;
+};
+
+/**
+ * Give a subthread the caller took over back to its Bot. Give the run the caller last read on it as expectedRun: one that has moved on since is refused with 409 DRIVER_CHANGED. Only a subthread that was taken over can be handed back (409 NOT_TAKEN_OVER otherwise). It is refused with 409 HAND_BACK_BLOCKED while a message the caller sent there is still waiting for the Bot's next step (sendMidTurnMessage): send or take it back first. On success the Bot drives, the run goes up by one, and the Bot reports back in the main chat. note, when given, is said in the subthread as the caller's message, and the Bot carries on from it; without one it carries on with what is there. Nothing the Bot is waiting on the caller for (an approval, a question) is answered by handing back: the Bot carries on once it is. The Bot's computer is neither taken nor given back. A shared conversation taken over by a member is not handed back (409 NOT_TAKEN_OVER): another member takes it over in turn.
+ * @summary Hand a subthread back to its Bot
+ */
+export const useHandBackConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | DriverConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof handBackConversation>>,
+      TError,
+      HandBackConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof handBackConversation>>,
+  TError,
+  HandBackConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getHandBackConversationMutationOptions(options),
     queryClient,
   );
 };
@@ -2604,7 +3183,7 @@ export const getAddConversationMemberUrl = (
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMember = async (
@@ -2705,7 +3284,7 @@ export type AddConversationMemberMutationVariables = {
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. In a shared conversation, somebody the organization lets in who hasn't signed in to it yet (a pending invitation to the organization) is added as pending: they are listed with status pending, count toward the conversation's people, see nothing of it, and join it when they first sign in to the organization. An address that isn't a member of the organization, or invited to it, is answered exactly as an address nobody has: 400 VALIDATION_ERROR. A shared conversation holds at most 50 people, pending ones included: one more is refused with 409 CONVERSATION_PEOPLE_LIMIT, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const useAddConversationMember = <
@@ -2750,7 +3329,7 @@ export const getRemoveConversationMemberUrl = (
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots, where its owner (creator in listConversationMembers) is who takes others out and stays while others are in it, until they make somebody else the owner (setConversationOwner). A pending person is taken out by their id in the list, as anyone else is.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMember = async (
@@ -2846,7 +3425,7 @@ export type RemoveConversationMemberMutationVariables = {
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots, where its owner (creator in listConversationMembers) is who takes others out and stays while others are in it, until they make somebody else the owner (setConversationOwner). A pending person is taken out by their id in the list, as anyone else is.
  * @summary Leave a group conversation, or take somebody out
  */
 export const useRemoveConversationMember = <
@@ -2879,6 +3458,151 @@ export const useRemoveConversationMember = <
 > => {
   return useMutation(
     getRemoveConversationMemberMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSetConversationOwnerUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/owner`;
+};
+
+/**
+ * Hand a shared conversation over to another person in it. Only its owner may (creator in listConversationMembers): until they first hand it over, that is the person who started it. The new owner takes others out and stays while others are in it; the old one stays in it as anyone else, and may leave. Everyone in it sees a line saying who made whom the owner (ConversationMembershipEvent owner_changed). Naming the owner already changes nothing. Somebody not in it, or still pending, is refused with 400 VALIDATION_ERROR; a caller who isn't the owner with 403 PERMISSION_DENIED. Answers only a request that names the shared-conversations capability; a conversation the caller is not in, or that isn't shared, is not found.
+ * @summary Make somebody else the owner of a shared conversation
+ */
+export const setConversationOwner = async (
+  organizationId: string,
+  conversationId: string,
+  setConversationOwnerRequest: SetConversationOwnerRequest,
+  headers: SetConversationOwnerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationOwner> => {
+  return apiRequest<ConversationOwner>(
+    getSetConversationOwnerUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "PUT",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(setConversationOwnerRequest),
+    },
+  );
+};
+
+export const getSetConversationOwnerMutationKey = () =>
+  ["setConversationOwner"] as const;
+
+export const getSetConversationOwnerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setConversationOwner>>,
+    TError,
+    SetConversationOwnerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setConversationOwner>>,
+  TError,
+  SetConversationOwnerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetConversationOwnerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setConversationOwner>>,
+    SetConversationOwnerMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return setConversationOwner(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetConversationOwnerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setConversationOwner>>
+>;
+export type SetConversationOwnerMutationBody = SetConversationOwnerRequest;
+export type SetConversationOwnerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SetConversationOwnerMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: SetConversationOwnerRequest;
+  headers: SetConversationOwnerHeaders;
+};
+
+/**
+ * Hand a shared conversation over to another person in it. Only its owner may (creator in listConversationMembers): until they first hand it over, that is the person who started it. The new owner takes others out and stays while others are in it; the old one stays in it as anyone else, and may leave. Everyone in it sees a line saying who made whom the owner (ConversationMembershipEvent owner_changed). Naming the owner already changes nothing. Somebody not in it, or still pending, is refused with 400 VALIDATION_ERROR; a caller who isn't the owner with 403 PERMISSION_DENIED. Answers only a request that names the shared-conversations capability; a conversation the caller is not in, or that isn't shared, is not found.
+ * @summary Make somebody else the owner of a shared conversation
+ */
+export const useSetConversationOwner = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setConversationOwner>>,
+      TError,
+      SetConversationOwnerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setConversationOwner>>,
+  TError,
+  SetConversationOwnerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSetConversationOwnerMutationOptions(options),
     queryClient,
   );
 };
@@ -4382,8 +5106,8 @@ export const getAddConversationBotUrl = (
 };
 
 /**
- * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
- * @summary Add a Bot to a shared or group conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task's, a check-in's or a routine's). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller's group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn't find that conversation."), and a Bot tagged in a main chat is handed the work by that chat's own Bot instead. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.
+ * @summary Add a Bot to a shared conversation, a group or a subthread
  */
 export const addConversationBot = async (
   organizationId: string,
@@ -4483,8 +5207,8 @@ export type AddConversationBotMutationVariables = {
 };
 
 /**
- * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
- * @summary Add a Bot to a shared or group conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in, or to one of their own subthreads (one with an `originConversationId`: started from their main chat, a task's, a check-in's or a routine's). In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. A subthread that takes a second Bot becomes the caller's group conversation, as one started with two does (createSubthread). Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A main chat, any other conversation with one Bot, and one the caller is not in, are not found (404 CONVERSATION_NOT_FOUND, "Couldn't find that conversation."), and a Bot tagged in a main chat is handed the work by that chat's own Bot instead. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too, but not in their own subthread.
+ * @summary Add a Bot to a shared conversation, a group or a subthread
  */
 export const useAddConversationBot = <
   TError =
@@ -4831,7 +5555,7 @@ export const getListConversationMessagesUrl = (
 };
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export const listConversationMessages = async (
@@ -4948,7 +5672,7 @@ export type ListConversationMessagesQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export function useListConversationMessages<
@@ -4993,7 +5717,7 @@ export function useListConversationMessages<
   >;
 };
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export function useListConversationMessages<
@@ -5038,7 +5762,7 @@ export function useListConversationMessages<
   >;
 };
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export function useListConversationMessages<
@@ -5075,7 +5799,7 @@ export function useListConversationMessages<
   >;
 };
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export function useListConversationMessages<
@@ -5140,7 +5864,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address. For a caller whose OpenBot-Capabilities header names request-held, a message that only agrees, sent while a request waits on them in the conversation, is not posted and starts no run, and the answer names that request in heldFor.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (
@@ -5244,7 +5968,7 @@ export type SendConversationMessageMutationVariables = {
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side. A message that names none is for the people in it, and no Bot answers it, unless the caller is the only person in the conversation and it has one Bot: then that Bot answers. In any other conversation botId says which of its Bots answers. A Bot is tagged in the text by its id as [@Name](openbot://bot/id), which names that Bot whatever it is called now, and a name typed as @Name alone tags the one Bot the message can reach by that name, or none where two or more of them share it. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held. Where getDeployment says sharedConversationAttachments, a message in a shared conversation carries files too, the ones attachmentIds names, or without it the files held for the next message as above. They are kept on the message for everyone in the conversation to read (its files, and listConversationFiles), and go to every Bot the message names as the sender's files. Whoever is no longer in the conversation can't read them, at any address. For a caller whose OpenBot-Capabilities header names request-held, a message that only agrees, sent while a request waits on them in the conversation, is not posted and starts no run, and the answer names that request in heldFor.
  * @summary Send a message for the server to answer
  */
 export const useSendConversationMessage = <
@@ -5913,6 +6637,310 @@ export function useListConversationFiles<
     queryKey: DataTag<
       QueryKey,
       Awaited<ReturnType<typeof listConversationFiles>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSearchConversationFilesUrl = (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversation-files`;
+};
+
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export const searchConversationFiles = async (
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<FoundConversationFilePage> => {
+  return apiRequest<FoundConversationFilePage>(
+    getSearchConversationFilesUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getSearchConversationFilesQueryKey = (
+  organizationId: string,
+  params?: SearchConversationFilesParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/conversation-files`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getSearchConversationFilesQueryOptions = <
+  TData = Awaited<ReturnType<typeof searchConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof searchConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getSearchConversationFilesQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof searchConversationFiles>>
+  > = ({ signal }) =>
+    searchConversationFiles(organizationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof searchConversationFiles>>,
+      TError
+    >;
+  };
+};
+
+export type SearchConversationFilesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof searchConversationFiles>>
+>;
+export type SearchConversationFilesQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export function useSearchConversationFiles<
+  TData = Awaited<ReturnType<typeof searchConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof searchConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof searchConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export function useSearchConversationFiles<
+  TData = Awaited<ReturnType<typeof searchConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof searchConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof searchConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export function useSearchConversationFiles<
+  TData = Awaited<ReturnType<typeof searchConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof searchConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the files and artifacts, in every conversation the caller is in, whose name holds q, newest first, each with the conversation it is in. A file matches by its name and an artifact by its title, in any case. Each is listed only where listConversationFiles lists it for the caller: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it; never a file still held for a message not yet sent, nor one of another member's private session. A deleted conversation's are not listed. botId narrows the page to the conversations that Bot takes part in, and kind to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the q, botId and kinds that made it. A client calls it only where getDeployment says fileSearch.
+ * @summary Find files and artifacts across the caller's conversations
+ */
+export function useSearchConversationFiles<
+  TData = Awaited<ReturnType<typeof searchConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: SearchConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof searchConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof searchConversationFiles>>,
+    TError
+  >;
+} {
+  const queryOptions = getSearchConversationFilesQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof searchConversationFiles>>,
       TError
     >;
   };
@@ -7360,6 +8388,332 @@ export function useGetConversationRun<
     queryKey: DataTag<
       QueryKey,
       Awaited<ReturnType<typeof getConversationRun>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListConversationReplyModelsUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/reply-models?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/reply-models`;
+};
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export const listConversationReplyModels = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ReplyModelPage> => {
+  return apiRequest<ReplyModelPage>(
+    getListConversationReplyModelsUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationReplyModelsQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/reply-models`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListConversationReplyModelsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationReplyModelsQueryKey(
+      organizationId,
+      conversationId,
+      params,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationReplyModels>>
+  > = ({ signal }) =>
+    listConversationReplyModels(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationReplyModels>>,
+      TError
+    >;
+  };
+};
+
+export type ListConversationReplyModelsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationReplyModels>>
+>;
+export type ListConversationReplyModelsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationThreadNotSingleResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationReplyModelsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationReplyModels>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationReplyModels>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationReplyModels>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationReplyModels>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's runs in the caller's thread of the conversation, newest first, each with the model that wrote its reply. The model is the one the run answered on, as the run recorded it: with Auto, the model Auto chose, and after a fallback, the model the run moved to. A Bot's answer to another Bot's ask, put into the conversation that asked, names the model of the Bot that answered. A run whose model nobody named (a connected Bot that doesn't say it) is left out. A client finds a reply's run by lastMessageId, else by askedMessageId. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * @summary See which model wrote each of a Bot's replies
+ */
+export function useListConversationReplyModels<
+  TData = Awaited<ReturnType<typeof listConversationReplyModels>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationThreadNotSingleResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationReplyModelsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationReplyModels>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listConversationReplyModels>>,
+    TError
+  >;
+} {
+  const queryOptions = getListConversationReplyModelsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listConversationReplyModels>>,
       TError
     >;
   };

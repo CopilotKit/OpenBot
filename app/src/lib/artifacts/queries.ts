@@ -11,6 +11,7 @@ import type {
   ArtifactKind,
   ArtifactListView,
   ArtifactPage,
+  ArtifactSummary,
   ArtifactThumbnail,
   ArtifactVersion,
   ArtifactVersionContent,
@@ -34,6 +35,11 @@ export type ArtifactListFilter = {
   view: ArtifactListView;
   kind?: ArtifactKind;
   search?: string;
+  /**
+   * Only those made in the caller's conversations with this Bot. Sent only where getDeployment says
+   * `listFilters`: an older server ignores it and lists every artifact.
+   */
+  botId?: string;
 };
 
 export const artifactKeys = {
@@ -41,6 +47,9 @@ export const artifactKeys = {
   lists: () => ["artifacts", "list"] as const,
   list: (filter: ArtifactListFilter) =>
     ["artifacts", "list", { ...filter }] as const,
+  /** The artifact a drawing became, under the lists, so whatever reads every list again reads it too. */
+  fromDrawing: (conversationId: string, surfaceId: string) =>
+    ["artifacts", "list", "drawing", conversationId, surfaceId] as const,
   detail: (artifactId: string) => ["artifacts", "detail", artifactId] as const,
   /** The current version's content, which moves on with every save. */
   current: (artifactId: string) =>
@@ -75,6 +84,7 @@ export function artifactListQueryOptions(filter: ArtifactListFilter) {
           view: filter.view,
           ...(filter.kind ? { kind: [filter.kind] } : {}),
           ...(filter.search ? { search: filter.search } : {}),
+          ...(filter.botId ? { botId: filter.botId } : {}),
           ...(pageParam ? { cursor: pageParam } : {}),
           limit: PAGE,
         },
@@ -82,6 +92,37 @@ export function artifactListQueryOptions(filter: ArtifactListFilter) {
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
+  });
+}
+
+/**
+ * THE ARTIFACT A DRAWING BECAME, for the canvas's Open artifact: the newest one the person can open
+ * made from surface `surfaceId` in conversation `conversationId` (listArtifacts `conversationId` and
+ * `surfaceId`), or null while none was. Asked only where getDeployment says `artifactsFromDrawings`.
+ *
+ * Read as a tolerant reader: only an artifact whose own source names this very drawing counts, so a
+ * server that lists more than it was asked for never turns Make into Open for the wrong artifact.
+ */
+export function artifactFromDrawingQueryOptions(
+  conversationId: string,
+  surfaceId: string,
+) {
+  return queryOptions({
+    queryKey: artifactKeys.fromDrawing(conversationId, surfaceId),
+    queryFn: async ({ signal }): Promise<ArtifactSummary | null> => {
+      const page = await listArtifacts(
+        organizationId(),
+        { conversationId, surfaceId, limit: 1 },
+        { signal, fallback: "Couldn't load this drawing's artifact." },
+      );
+      return (
+        page.artifacts.find(
+          (artifact) =>
+            artifact.source?.conversationId === conversationId &&
+            artifact.source.surfaceId === surfaceId,
+        ) ?? null
+      );
+    },
   });
 }
 

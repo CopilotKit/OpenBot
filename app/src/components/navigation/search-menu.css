@@ -1,0 +1,537 @@
+/*
+ * The new design's search menu (search-menu.tsx), drawn only under <html data-redesign>: scenes
+ * `search` and `filterSearch`. Values are the design's own (prototype `#desk.paletteDesk`, `.lookup`,
+ * `#matches`, `.wRow`, `#searchFacets`, `#appliedFilters`); colours, corners and shadows come only
+ * from the tokens (redesign.css).
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: states are written after the base they change. */
+
+/* The glass desk: 564 wide, 14% of the screen down, at most 80% of it tall. */
+:root[data-redesign] .search-menu {
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(564px, 94vw);
+  max-width: none;
+  max-height: 80dvh;
+  margin: clamp(14px, 14dvh, 168px) auto 0;
+  padding: 0;
+  overflow: hidden;
+  /*
+   * The dialog centres itself with Tailwind's -translate-x/y-1/2 (`translate`); the desk is placed by
+   * its margin, so none of that. Never `transform` beside it in one rule: the production build's CSS
+   * optimiser folds `translate` into `transform` and drops it (css-transform-fold.test.ts).
+   */
+  translate: none;
+  transition: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  /* The design's glass face: see-through only where the blur is drawn (components/ui/glass.css). */
+  background: var(--glass-face);
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    var(--elevation-desk);
+  -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
+  backdrop-filter: blur(27px) saturate(var(--saturation));
+}
+
+/* ---------- The lookup: the box, Filter and Close ---------- */
+
+:root[data-redesign] .search-menu-lookup {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 58px;
+  padding: 0 13px 0 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-lookup:focus-within {
+  box-shadow: inset 0 -2px var(--ring);
+}
+
+/* SearchInput drawn as the desk's band rather than a field: no edge, no fill, no ring. */
+:root[data-redesign] .search-menu-field {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:root[data-redesign] .search-menu-field:hover,
+:root[data-redesign] .search-menu-field:has(input:focus-visible) {
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-redesign] .search-menu-field input {
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  font-size: var(--text-15);
+  color: var(--foreground);
+  background: none;
+  outline: 0;
+}
+
+:root[data-redesign] .search-menu-field input::placeholder {
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-glass {
+  padding: 0;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-glass svg,
+:root[data-redesign] .search-menu-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+:root[data-redesign] .search-menu-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .search-menu-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Filter sits 4px from Close, and is filled while it is open or a filter is on. */
+:root[data-redesign] .search-menu-button[aria-controls] {
+  margin-inline-end: -4px;
+}
+
+:root[data-redesign]
+  .search-menu-button:is([data-filtered], [aria-expanded="true"]) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+/* ---------- The filters ---------- */
+
+:root[data-redesign] .search-menu-facets,
+:root[data-redesign] .search-menu-applied {
+  flex: none;
+  overflow: auto;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-13);
+}
+
+:root[data-redesign] .search-menu-facets[hidden] {
+  display: none;
+}
+
+:root[data-redesign] .search-menu-facets {
+  max-height: calc(70dvh - 58px);
+}
+
+:root[data-redesign] .search-menu-facets fieldset,
+:root[data-redesign] .search-menu-facets legend {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:root[data-redesign] .search-menu-facets fieldset,
+:root[data-redesign] .search-menu-scope,
+:root[data-redesign] .search-menu-facet-actions,
+:root[data-redesign] .search-menu-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-redesign] .search-menu-scope {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+:root[data-redesign] .search-menu-leader {
+  gap: 2px;
+}
+
+:root[data-redesign] .search-menu-leader legend {
+  float: left;
+  padding-right: 6px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-bot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+/* The app's compact filter Select (search-menu.tsx, `variant="filter"`), drawn as the design's
+   filled chip; its plain down chevron and its focus ring are the Select's own. */
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
+  max-width: 100%;
+  height: 32px;
+  padding: 0 27px 0 9px;
+  border: 0;
+  border-radius: var(--radius);
+  font-size: var(--text-13);
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+:root[data-redesign] .search-menu-bot svg {
+  position: absolute;
+  right: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+:root[data-redesign] .search-menu-facets fieldset.search-menu-traits {
+  margin: 12px 0;
+}
+
+:root[data-redesign] .search-menu-choice {
+  position: relative;
+  cursor: pointer;
+}
+
+:root[data-redesign] .search-menu-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+:root[data-redesign] .search-menu-choice span,
+:root[data-redesign] .search-menu-facet-actions button,
+:root[data-redesign] .search-menu-applied button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-leader .search-menu-choice span {
+  padding-inline: 9px;
+}
+
+:root[data-redesign] .search-menu-traits span,
+:root[data-redesign] .search-menu-choice:hover span {
+  background: var(--accent);
+}
+
+:root[data-redesign] .search-menu-choice input:focus-visible + span {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:root[data-redesign] .search-menu-choice input:checked + span,
+:root[data-redesign] .search-menu-applied button {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--ring) 19%, transparent);
+}
+
+:root[data-redesign] .search-menu-facet-actions {
+  justify-content: space-between;
+}
+
+:root[data-redesign] .search-menu-facet-actions button:disabled {
+  opacity: 0.55;
+}
+
+:root[data-redesign] .search-menu-facet-actions .search-menu-use {
+  color: var(--background);
+  background: var(--foreground);
+}
+
+:root[data-redesign] .search-menu-applied {
+  padding: 9px 16px;
+}
+
+:root[data-redesign] .search-menu-applied button {
+  gap: 4px;
+}
+
+:root[data-redesign] .search-menu-applied svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (forced-colors: active) {
+  :root[data-redesign] .search-menu-choice input:checked + span {
+    outline: 1px solid Highlight;
+  }
+}
+
+/* ---------- What it found ---------- */
+
+:root[data-redesign] .search-menu-matches {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+  padding: 6px;
+}
+
+/* The design's section heading: a heading's 10px 12px 6px inside the subhead's own margin. */
+:root[data-redesign] .search-menu-subhead {
+  margin: 14px 10px 4px;
+  padding: 10px 12px 6px;
+  line-height: 16px;
+  font-size: var(--text-12);
+  font-weight: 530;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  font-size: var(--text-13\.5);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+:root[data-redesign] .search-menu-row[aria-selected="true"] {
+  background: var(--accent);
+}
+
+:root[data-redesign] .search-menu-row > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-words {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-redesign] .search-menu-row b,
+:root[data-redesign] .search-menu-row em {
+  display: block;
+  overflow: hidden;
+  font-weight: 510;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root[data-redesign] .search-menu-row em {
+  font-size: var(--text-12);
+  font-style: normal;
+  font-weight: 420;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .search-menu-row b + em {
+  margin-top: 2px;
+}
+
+:root[data-redesign] .search-menu-empty,
+:root[data-redesign] .search-menu-note {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: var(--text-13\.5);
+  line-height: 1.65;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+:root[data-redesign] .search-menu-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 0;
+}
+
+:root[data-redesign] .search-menu-note button {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius);
+  font-weight: 500;
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+/* ---------- Touch: 44px targets ---------- */
+
+:root[data-redesign] .search-menu-choice span,
+:root[data-redesign] .search-menu-note button,
+:root[data-redesign] .search-menu-facet-actions button,
+:root[data-redesign] .search-menu-applied button,
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
+  @variant touch {
+    min-height: 44px;
+  }
+}
+
+:root[data-redesign] .search-menu-bot .search-menu-bot-menu {
+  @variant touch {
+    font-size: var(--text-16);
+  }
+}
+
+/* ---------- Search at the end of a page's head (`#homeSearch`): 32px, 44px on a phone ---------- */
+
+:root[data-redesign] .head-search {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--foreground);
+  @variant phone {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+:root[data-redesign] .head-search svg {
+  width: 18px;
+  height: 18px;
+  @variant phone {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* ---------- A phone: the whole screen ---------- */
+
+:root[data-redesign] .search-menu {
+  @variant phone {
+    width: 100%;
+    height: var(--visible-height, 100dvh);
+    max-height: var(--visible-height, 100dvh);
+    margin: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
+:root[data-redesign] .search-menu-lookup {
+  @variant phone {
+    gap: 4px;
+    min-height: 58px;
+    padding-inline: 14px 6px;
+  }
+}
+
+:root[data-redesign] .search-menu-glass {
+  @variant phone {
+    margin-right: 5px;
+  }
+}
+
+:root[data-redesign] .search-menu-glass svg {
+  @variant phone {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+:root[data-redesign] .search-menu-field input {
+  @variant phone {
+    font-size: var(--text-16);
+  }
+}
+
+:root[data-redesign] .search-menu-button {
+  @variant phone {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+  }
+}
+
+:root[data-redesign] .search-menu-button[aria-controls] {
+  @variant phone {
+    margin: 0;
+  }
+}
+
+:root[data-redesign] .search-menu-facets {
+  @variant phone {
+    max-height: calc(var(--visible-height, 100dvh) - 75px);
+    padding: 12px 14px;
+  }
+}
+
+:root[data-redesign] .search-menu-matches {
+  @variant phone {
+    padding: 6px 9px max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+:root[data-redesign] .search-menu-row {
+  @variant phone {
+    min-height: 48px;
+    font-size: var(--text-15);
+  }
+}
+
+:root[data-redesign] .search-menu-row em {
+  @variant phone {
+    font-size: var(--text-13);
+    line-height: 1.4;
+  }
+}
+
+@media (max-width: 389px) {
+  :root[data-redesign] .search-menu-glass {
+    display: none;
+  }
+}
+
+@media (max-width: 365px) {
+  :root[data-redesign] .search-menu-scope {
+    gap: 5px;
+  }
+
+  :root[data-redesign] .search-menu-leader .search-menu-choice span {
+    padding-inline: 8px;
+  }
+}

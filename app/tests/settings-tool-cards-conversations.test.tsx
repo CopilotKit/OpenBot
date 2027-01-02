@@ -11,6 +11,8 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -20,6 +22,8 @@ import {
   CREATOR_STAYS,
   conversationWaitingRequests,
   DELETE_UNATTENDED,
+  FILTERS,
+  NOT_PINNED,
   NOT_STARTER,
 } from "./settings-tool-cards-conversations.calls";
 import { settleReactWork } from "./settle-react-work";
@@ -172,6 +176,39 @@ test("the list reads as the sidebar lists it, pinned first, each row opening its
   expect(now?.querySelector("[data-slot=pinned]")).toBeTruthy();
 });
 
+for (const redesign of [false, true])
+  test(`a narrowed list says what it was narrowed by and shows what it found, ${redesign ? "in the new design's rows" : "as the sidebar lists it"}`, async () => {
+    // The new design is on where the server offers it (useRedesign): its answer, already read.
+    queryClient.setQueryData(
+      deploymentKeys.redesign(currentOrganizationId()),
+      redesign,
+    );
+    const view = draw("conversations-filtered");
+    await view.findByText("1 conversation");
+    const [card] = cardsOf(view.container);
+    if (!card) throw new Error("no card");
+    // The Bot in the title, each yes-or-no filter as a chip, in the list's order.
+    expect(
+      within(card).getByText(`Your conversations with ${FILTERS.bot}`),
+    ).toBeTruthy();
+    expect(
+      [
+        ...card.querySelectorAll<HTMLElement>("[data-filters] [data-filter]"),
+      ].map((chip) => `${chip.dataset.filter}:${chip.dataset.value}`),
+    ).toEqual(["unread:true", "shared:false", "needsInput:true"]);
+    // What it found, opening its conversation, marked as the one the Bot runs in.
+    const rows = [
+      ...card.querySelectorAll<HTMLAnchorElement>("[data-conversation]"),
+    ];
+    expect(rows.map((row) => row.dataset.conversation)).toEqual([
+      "conv-budget",
+    ]);
+    expect(rows[0]?.getAttribute("href")).toBe("/channel/conv-budget");
+    expect(rows[0]?.getAttribute("aria-current")).toBe("page");
+    // The new design draws its own list's row, led by the Bot's orb; today's, the sidebar's.
+    expect(rows[0]?.querySelector(".bot-orb") !== null).toBe(redesign);
+  });
+
 test("a rename waits with its before and after, then the conversation reads by its new name; a rename by someone who didn't start it is refused in the route's words", async () => {
   const view = draw("conversations-rename");
   const [waiting] = await waitingCards(view);
@@ -200,20 +237,17 @@ test("a rename waits with its before and after, then the conversation reads by i
   ).toBeTruthy();
 });
 
-test("a delete waits saying it can't be undone, once, and who loses it; then it's gone; one nobody asked for is refused", async () => {
+test("a delete in a group waits saying it can't be undone, once, and that the others keep it; then it's gone; one nobody asked for is refused", async () => {
   const view = draw("conversations-delete");
   const [waiting] = await waitingCards(view);
   if (!waiting) throw new Error("no approval");
   const asked = within(waiting);
-  expect(
-    asked.getByText(
-      'Delete "Launch plan with the field team" and all its messages for everyone in it',
-    ),
-  ).toBeTruthy();
   expect(waiting.querySelectorAll("[data-cant-undo]").length).toBe(1);
   expect(asked.getByText("You can't undo this.")).toBeTruthy();
+  // Raj, the other person in it, keeps it: the card never says anybody loses it.
   expect(asked.getByText("Raj Patel")).toBeTruthy();
-  expect(asked.getByText("Loses access")).toBeTruthy();
+  expect(asked.queryByText("Loses access")).toBeNull();
+  expect(waiting.textContent).not.toContain("for everyone");
 
   await view.findByText('Deleted "Launch plan with the field team"');
   const [deleted, refused] = cardsOf(view.container);
@@ -271,4 +305,83 @@ test("a group's people read as its People list says them; adding asks with who j
 
   expect(within(refused).getByText(CREATOR_STAYS)).toBeTruthy();
   expect(within(refused).getByText("Leave a group")).toBeTruthy();
+});
+
+test("archiving shows the conversation where it went, unarchiving shows it back, and a moved pin shows every pin in its new order; moving one that isn't pinned is refused", async () => {
+  const view = draw("conversations-archive");
+  await view.findByText("Your pins now");
+  const [archived, unarchived, moved, refused] = cardsOf(view.container);
+  if (!archived || !unarchived || !moved || !refused)
+    throw new Error("no cards");
+
+  for (const card of [archived, unarchived, moved])
+    expect(within(card).getByText("Changed")).toBeTruthy();
+  // Each opens the conversation it changed.
+  expect(
+    archived
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("href"),
+  ).toBe("/channel/conv-invoices");
+  expect(
+    unarchived
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("href"),
+  ).toBe("/channel/conv-invoices");
+
+  // Every pin in its new order, the one moved marked.
+  const pins = [
+    ...moved.querySelectorAll<HTMLElement>(
+      "[data-pins-now] [data-conversation]",
+    ),
+  ].map((row) => row.dataset.conversation);
+  expect(pins).toEqual(["conv-budget", "conv-offsite"]);
+  expect(
+    moved
+      .querySelector("[data-conversation-now] [data-conversation]")
+      ?.getAttribute("data-conversation"),
+  ).toBe("conv-budget");
+
+  expect(within(refused).getByText(NOT_PINNED)).toBeTruthy();
+  expect(within(refused).getByText("Not changed")).toBeTruthy();
+});
+
+test("a Bot taking over a subthread, and handing it back, shows who drives it now with the subthread's row", async () => {
+  // In the new design, whose rows say each conversation's state.
+  queryClient.setQueryData(
+    deploymentKeys.redesign(currentOrganizationId()),
+    true,
+  );
+  const view = draw("conversations-driver");
+  await view.findByText('Took over "Pricing page draft" from Ledger');
+  const [driven, takenOver, handedBack] = cardsOf(view.container);
+  if (!driven || !takenOver || !handedBack) throw new Error("no cards");
+  // Asked which subthreads the Bots are driving: the list says so in its title, caption and chip,
+  // in the words of the list of subthreads' own filter, and its row opens the subthread.
+  expect(within(driven).getByText("Your subthreads")).toBeTruthy();
+  expect(within(driven).getByText("1 subthread")).toBeTruthy();
+  expect(
+    [
+      ...driven.querySelectorAll<HTMLElement>("[data-filters] [data-filter]"),
+    ].map((chip) => `${chip.dataset.filter}:${chip.dataset.value}`),
+  ).toEqual(["driver:bot"]);
+  expect(within(driven).getByText("Bots are driving")).toBeTruthy();
+  // Each row says where it stands, as the server said it, in the new design's rows.
+  expect(
+    driven.querySelector<HTMLElement>("[data-conversation-state]")?.dataset
+      .conversationState,
+  ).toBe("working");
+  expect(
+    driven.querySelector("[data-conversation]")?.getAttribute("href"),
+  ).toBe("/channel/conv-pricing");
+  const driver = (card: HTMLElement) =>
+    card.querySelector<HTMLElement>("[data-driver]")?.dataset.driver;
+  expect(driver(takenOver)).toBe("person");
+  expect(driver(handedBack)).toBe("bot");
+  // The subthread's row opens it.
+  expect(
+    takenOver.querySelector("[data-conversation]")?.getAttribute("href"),
+  ).toBe("/channel/conv-pricing");
+  expect(
+    within(handedBack).getByText('Handed "Pricing page draft" back to Ledger'),
+  ).toBeTruthy();
 });

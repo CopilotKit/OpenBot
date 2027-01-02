@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   Browser,
   BrowserType,
@@ -8,7 +8,6 @@ import type {
   Page,
   Request,
 } from "playwright-core";
-import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
   AiConnection,
@@ -28,6 +27,8 @@ import {
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
@@ -35,12 +36,11 @@ import {
   MODEL_USAGE_PATH,
   overviewResponse,
 } from "./admin-settings-api";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,
@@ -503,40 +503,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -626,19 +592,6 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   return page;
-}
-
-/** Style the page for every class it draws now: what just opened brings classes of its own. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  // A dialog scales in: looked at once it is still.
-  await still(page);
 }
 
 async function shoot(
@@ -743,7 +696,7 @@ describe.concurrent.skipIf(!asked)(
               ).not.toContain("Claude");
               const yours = section(page, "Your AI");
               const link = yours.getByRole("link", {
-                name: /Anthropic.*Signed in with your Claude plan\. Only you use it\./,
+                name: /Claude plan.*Signed in with your Claude plan\. Only you use it\./,
               });
               await link.waitFor();
               await expectSettled(() => link.getAttribute("href")).toBe(
@@ -995,7 +948,7 @@ describe.concurrent.skipIf(!asked)(
           const yours = section(page, "Your AI");
           await yours
             .getByRole("button", {
-              name: /Anthropic.*Signed in with your Claude plan\./,
+              name: /Claude plan.*Signed in with your Claude plan\./,
             })
             .waitFor();
           await style(page);
@@ -1077,7 +1030,7 @@ describe.concurrent.skipIf(!asked)(
                     .waitFor();
                 } else {
                   const provider = section(page, "AI provider");
-                  await provider.getByText("OpenAI", { exact: true }).waitFor();
+                  await provider.getByText(/^OpenAI( API key)?$/).waitFor();
                   await expectSettled(() =>
                     section(page, "Your AI").count(),
                   ).toBe(0);
@@ -1284,7 +1237,7 @@ describe.concurrent.skipIf(!asked)(
               const organization = section(page, "Organization's AI");
               await organization
                 .getByRole("button", {
-                  name: /Anthropic.*Shared from Dana Reyes's Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
+                  name: /Claude plan.*Shared from Dana Reyes's Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
                 })
                 .waitFor();
               expect(await measured(page)).toEqual(FINE);
@@ -1310,7 +1263,7 @@ describe.concurrent.skipIf(!asked)(
                 const row = section(again, "Organization's AI").getByRole(
                   "button",
                   {
-                    name: /Anthropic.*Shared from Dana Reyes's Claude plan\. It stopped working\. Change it to sign in again or use another provider\./,
+                    name: /Claude plan.*Shared from Dana Reyes's Claude plan\. It stopped working\. Change it to sign in again or use another provider\./,
                   },
                 );
                 await row.waitFor();

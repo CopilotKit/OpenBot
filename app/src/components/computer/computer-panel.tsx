@@ -5,9 +5,11 @@ import {
   IconDeviceDesktop,
   IconDeviceDesktopOff,
   IconLock,
+  IconPlayerPlay,
   IconTerminal2,
 } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
+import { Button } from "@/components/ui/button";
 import { statusInk } from "@/components/ui/status-tint";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -28,13 +30,16 @@ import {
   subscribeToViews,
   takeRequestedView,
 } from "@/lib/computers/panel-view";
+import { computerStatusQueryOptions } from "@/lib/computers/queries";
 import { useComputerControl } from "@/lib/computers/use-control";
-import { useNoBotComputers } from "@/lib/deployment/queries";
+import { useNoBotComputers, useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { windowsComputerQueryOptions } from "@/lib/windows-computer/queries";
 import { ActivityLog } from "./activity-log";
+import { ComputerPaused } from "./computer-starting";
 import { ComputerTerminal } from "./computer-terminal";
 import { ComputerView } from "./computer-view";
+import { ComputerPanelControl } from "./panel-control";
 
 /**
  * The current live computer, separate from screenshots kept in historical tool results.
@@ -180,6 +185,11 @@ function LiveComputerPanel({
 
   // One wheel for the whole computer: whoever holds it holds the screen and the terminal both.
   const { control, someoneElse, refused } = useComputerControl(agentId);
+  const redesign = useRedesign();
+  // Read as the screen reads it, never waking the computer: the same status every place names its state from.
+  const paused =
+    useQuery({ ...computerStatusQueryOptions(agentId), enabled: redesign }).data
+      ?.paused === true;
   const youHaveIt =
     control?.holder === "human" && !control.transitioning && !someoneElse;
 
@@ -188,6 +198,76 @@ function LiveComputerPanel({
    * panel then says what it says above, closing the screen and the terminal with their reads and sockets.
    */
   if (refused) return <RefusedComputerPanel />;
+
+  /*
+   * THE NEW DESIGN'S PANEL. Screen and Terminal, with Follow Bot once the person has picked a view; the screen alone,
+   * and under it one block saying who has the wheel with what can be pressed (`ComputerPanelControl`); then Activity.
+   * The panel's head (the side panel's) carries its settings, Expand and Close.
+   */
+  if (redesign)
+    return (
+      <section aria-label="Computer sidebar" className="computer-panel">
+        <Tabs
+          onValueChange={(next) =>
+            setPicked({ agentId, view: next as PanelView })
+          }
+          value={view}
+        >
+          <div className="computer-tabs">
+            <TabsList aria-label="Computer view">
+              <TabsTrigger value="screen">
+                <IconDeviceDesktop data-icon="inline-start" />
+                Screen
+              </TabsTrigger>
+              <TabsTrigger value="terminal">
+                <IconTerminal2 data-icon="inline-start" />
+                Terminal
+              </TabsTrigger>
+            </TabsList>
+            {picked?.agentId === agentId && !youHaveIt ? (
+              <Button
+                className="computer-follow"
+                onClick={() => setPicked(null)}
+                size="sm"
+                variant="ghost"
+              >
+                <IconPlayerPlay data-icon="inline-start" />
+                Follow Bot
+              </Button>
+            ) : null}
+          </div>
+          <TabsContent keepMounted value="screen">
+            {/* Paused by the person: said in place of the screen, with Resume computer, as the design has it. */}
+            {paused ? (
+              <div className="computer-tile @container relative h-[clamp(16rem,55vh,30rem)] bg-muted">
+                <ComputerPaused
+                  botId={agentId}
+                  className="absolute inset-0"
+                  owner={name ? `${name}'s` : "the Bot's"}
+                />
+              </div>
+            ) : (
+              <ComputerView
+                active
+                bare
+                computerId={agentId}
+                name={name}
+                minWidth={0}
+                opensToDrive
+              />
+            )}
+          </TabsContent>
+          <TabsContent value="terminal">
+            <ComputerTerminal bare computerId={agentId} name={name} />
+          </TabsContent>
+        </Tabs>
+        <ComputerPanelControl botId={agentId} name={name} />
+        <div className="computer-activity">
+          <h3>Activity</h3>
+          <ActivityLog computerId={agentId} />
+        </div>
+      </section>
+    );
 
   return (
     <section aria-label="Computer sidebar" className="p-4">

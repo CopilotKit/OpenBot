@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { OpensInNewDesign } from "@/components/bot-settings/bots-address";
 import { CheckInRoutePage } from "@/components/suggestions/check-in-page";
 import { searchTextEntry } from "@/lib/search-text";
 
@@ -17,5 +18,10 @@ export const Route = createFileRoute(
 function CheckInRoute() {
   const { checkInId } = Route.useParams();
   const { agentId } = Route.useSearch();
-  return <CheckInRoutePage agentId={agentId} checkInId={checkInId} />;
+  // The new design: its own page over its Bot's Proactivity in the side panel (bots-address.tsx).
+  return (
+    <OpensInNewDesign>
+      <CheckInRoutePage agentId={agentId} checkInId={checkInId} />
+    </OpensInNewDesign>
+  );
 }

@@ -161,8 +161,9 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
     ],
   });
   expect(
+    // The chart, not the Bot's orb in the card's header.
     within(one)
-      .getByRole("img")
+      .getByRole("img", { name: /conversations over/ })
       .getAttribute("aria-label")
       ?.replace(/\s/g, " "),
   ).toBe("42 conversations over the last 7 days, busiest on Dec 15");
@@ -177,7 +178,7 @@ test("one Bot's Activity, every Bot together and a refusal read as Bot Admin dra
     within(one)
       .getByRole("link", { name: /Open activity/i })
       .getAttribute("href"),
-  ).toBe("/bot-admin/bots/deal-desk/activity?days=7");
+  ).toBe("/bot-admin/deal-desk/activity?days=7");
 
   // Every Bot: Bot Admin home's four stat cards, then each Bot that ran with its estimated spend.
   const all = organization as HTMLElement;

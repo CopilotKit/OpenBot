@@ -292,6 +292,12 @@ export const getReplaceGoalTriggerSecretResponseMock =
     secret: "whsec_ZXhhbXBsZS1zZWNyZXQtZm9yLXRoZS1kb2Nz",
   });
 
+export const getRunGoalTriggerSampleResponseMock = (): GoalRunAccepted => ({
+  eventId: "3c2d1e0f-9a8b-4c7d-8e6f-5a4b3c2d1e0f",
+  duplicate: false,
+  runIds: ["5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b"],
+});
+
 export const getListGithubEventSourcesResponseMock =
   (): GithubEventSourcePage => ({
     githubEventSources: [
@@ -905,6 +911,48 @@ export const getReplaceGoalTriggerSecretMockHandler = (
   );
 };
 
+export const getRunGoalTriggerSampleMockHandler = (
+  overrideResponse?:
+    | GoalRunAccepted
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            goalId: string;
+            goalTriggerId: string;
+          }>
+        >[0],
+      ) => Promise<GoalRunAccepted> | GoalRunAccepted),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    goalId: string;
+    goalTriggerId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/goals/:goalId/triggers/:goalTriggerId/sample",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          goalId: string;
+          goalTriggerId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRunGoalTriggerSampleResponseMock(),
+        { status: 202 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListGithubEventSourcesMockHandler = (
   overrideResponse?:
     | GithubEventSourcePage
@@ -1017,6 +1065,7 @@ export const getGoalsMock = () => [
   getDisableGoalTriggerMockHandler(),
   getGetGoalTriggerSecretMockHandler(),
   getReplaceGoalTriggerSecretMockHandler(),
+  getRunGoalTriggerSampleMockHandler(),
   getListGithubEventSourcesMockHandler(),
   getCreateGithubEventSourceMockHandler(),
   getDeleteGithubEventSourceMockHandler(),

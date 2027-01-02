@@ -69,14 +69,14 @@ export function historySyncRefetchMs(sync: HistorySync | null | undefined) {
 export function historySyncListQueryOptions() {
   return queryOptions({
     queryKey: historySyncKeys.list(),
-    queryFn: async (): Promise<HistorySync[]> => {
+    queryFn: async ({ signal }): Promise<HistorySync[]> => {
       const syncs: HistorySync[] = [];
       let cursor: string | undefined;
       do {
         const page = await listImportSyncs(
           organizationId(),
           { cursor },
-          { fallback: "Couldn't load enterprise history." },
+          { signal, fallback: "Couldn't load enterprise history." },
         );
         syncs.push(...page.syncs);
         cursor = page.nextCursor ?? undefined;
@@ -94,9 +94,10 @@ export function historySyncListQueryOptions() {
 export function historySyncQueryOptions(source: HistorySyncSource) {
   return queryOptions({
     queryKey: historySyncKeys.detail(source),
-    queryFn: async (): Promise<HistorySync | null> => {
+    queryFn: async ({ signal }): Promise<HistorySync | null> => {
       try {
         return await getImportSync(organizationId(), source, {
+          signal,
           fallback: "Couldn't load this sync.",
         });
       } catch (error) {

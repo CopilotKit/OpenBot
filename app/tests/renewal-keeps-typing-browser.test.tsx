@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
-import { meBody } from "./accounts-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { meBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * WHAT THE PERSON TYPED SURVIVES A HOSTED SIGN-IN RENEWAL, in a real browser. On a hosted OpenBot
@@ -80,6 +80,12 @@ const member = (id: string, name: string, role: string, joined: number) => ({
 
 /** The search typed: as long as the field takes (200), Japanese with an emoji, so never a toy. */
 const SEARCH = "山田太郎さんのチームの🚚配送担当者".repeat(20).slice(0, 200);
+
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "owner" }],
+  { canCreate: true },
+);
 
 /** One hosted OpenBot on 127.0.0.1: the page, the API it reads, and its hosted sign-in. */
 class HostedOpenBot {
@@ -198,6 +204,7 @@ class HostedOpenBot {
   private answer(request: Request): Response {
     const url = new URL(request.url);
     const path = url.pathname;
+    const listed = ORGANIZATIONS.answer(request);
     if (path === "/app.js")
       return new Response(this.script, {
         headers: { "content-type": "text/javascript" },
@@ -234,23 +241,7 @@ class HostedOpenBot {
         }),
       );
     // Read again once the removal is sent again, as everything the page shows is.
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "default",
-              slug: "acme",
-              name: "Acme Freight",
-              role: "owner",
-              personal: false,
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return Response.json(listed);
     if (path === `${ORGANIZATION}/deployment`)
       return Response.json(
         GetDeploymentResponse.parse({
@@ -325,62 +316,6 @@ async function bundle(): Promise<string> {
   const script = built.outputs.find((output) => output.kind === "entry-point");
   if (!script) throw new Error("bundle has no entry point");
   return script.text();
-}
-
-const APP = join(import.meta.dir, "..");
-
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/**
- * The app's stylesheet, built by Tailwind for the classes on the page, as the app's build does, and
- * laid on the page: the offer is pressed and seen as a person meets it, over the dialog's backdrop.
- */
-async function styled(page: Page) {
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  await page.addStyleTag({ content: compiler.build(classes) });
 }
 
 const WIDE = { width: 1280, height: 800 };
@@ -490,8 +425,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         if (shots) {
           // Back from the round trip with pop-ups blocked: what was typed is back, and it's done.
           mkdirSync(shots, { recursive: true });
-          await styled(page);
-          await still(page);
+          await style(page, { settle: "still" });
           await page.screenshot({
             path: join(shots, `renewal-3-pop-ups-blocked-${engine}.png`),
           });
@@ -532,15 +466,14 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           await search(page).click();
           await page.keyboard.insertText(SEARCH);
           await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
-          await styled(page);
+          await style(page);
           await page.getByRole("button", { name: "Remove Sam Ortiz" }).click();
           await page.getByRole("dialog").waitFor();
-          await styled(page);
+          await style(page);
           const shoot = async (name: string) => {
             if (!shots || way !== "straight back") return;
             mkdirSync(shots, { recursive: true });
-            await styled(page);
-            await still(page);
+            await style(page, { settle: "still" });
             await page.screenshot({
               path: join(shots, `renewal-${name}-${engine}.png`),
             });
@@ -555,7 +488,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
           // Asked in place, over the dialog that is still open, waiting on the removal.
           const proceed = page.getByRole("button", { name: "Continue" });
           await proceed.waitFor();
-          await styled(page);
+          await style(page);
           if (shots && way === "straight back") {
             mkdirSync(shots, { recursive: true });
             for (const size of [WIDE, PHONE]) {

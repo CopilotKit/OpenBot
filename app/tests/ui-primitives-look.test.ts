@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { WEIGHTS } from "@openbot/tokens/redesign";
 import { compile } from "tailwindcss";
 import { badgeVariants } from "../src/components/ui/badge";
 import { classes, offences, type Rule } from "./ui-look-rules";
@@ -116,11 +117,21 @@ describe("the primitives keep the look", () => {
     expect(corners).toEqual(["rounded-md"]);
   });
 
-  test("a button's label is semibold", () => {
+  // The new design's variants (`bot`, `choice`) carry the design's own weight, one of its list.
+  test("a button's label is semibold, or one of the new design's weights", () => {
     const weights = classes(source("button.tsx")).filter((name) =>
       /(^|:)font-(?!mono|sans|serif)/.test(name),
     );
-    expect(weights).toEqual(["font-semibold"]);
+    expect(weights[0]).toBe("font-semibold");
+    const known = new Set<number>(WEIGHTS);
+    for (const weight of weights.slice(1))
+      expect({
+        weight,
+        known: known.has(Number(/^font-\[(\d+)\]$/.exec(weight)?.[1])),
+      }).toEqual({
+        weight,
+        known: true,
+      });
   });
 
   test("a button's keyboard focus is a solid ring in --ring, whatever the variant", () => {
@@ -430,9 +441,10 @@ describe("the primitives keep the look", () => {
    * One exception, agreed with David on 2026-12-10 (docs/design-system.md, "Status fills"): a
    * destructive or warning fill is 20% in dark, 25% under the pointer, as shadcn's dark fills are.
    * At 10% over the dark blue-gray surfaces a red came out gray, and no red whose words still read
-   * could fix that alone. Only the fill's strength: never another color, never a screen.
+   * could fix that alone. Only the fill's strength: never another color, never a screen. A menu's
+   * destructive row fills with `alert`, which is `destructive` outside the new design.
    */
-  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning)\/(?:20|25)$/;
+  const STATUS_FILL_IN_DARK = /^bg-(?:destructive|warning|alert)\/(?:20|25)$/;
 
   test("no primitive overrides a color in dark: the token carries both", () => {
     const found = FILES.flatMap((file) =>

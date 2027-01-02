@@ -2,6 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { useState } from "react";
 import { FrameSkeleton } from "@/components/layout/app-frame-skeleton";
+import { useRedesign } from "@/lib/deployment/queries";
 import type { FirstTaskState } from "@/lib/onboarding/first-task";
 import { CONVERSATIONS } from "@/lib/sections";
 
@@ -20,11 +21,20 @@ const ARRIVAL_S = 1;
  */
 export function FirstTaskArrival() {
   const reduce = useReducedMotionConfig() ?? false;
+  /*
+   * Not in the new design: its first task is the first visit's card, which fades as every step
+   * does, and never drew the app's frame, so there is no placeholder of it to fade from.
+   */
+  const redesign = useRedesign();
   const handed: unknown = useRouterState({
     select: (state) => (state.location.state as FirstTaskState).firstTask,
   });
   const [showing, setShowing] = useState(
-    () => !reduce && typeof handed === "string" && handed.trim() !== "",
+    () =>
+      !reduce &&
+      !redesign &&
+      typeof handed === "string" &&
+      handed.trim() !== "",
   );
   if (!showing) return null;
   return (

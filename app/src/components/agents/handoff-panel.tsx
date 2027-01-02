@@ -39,6 +39,21 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
+/** The name of the choice, on Setup today and as Bot settings' row and page. */
+export const HANDOFF_TITLE = "Bots it can ask";
+
+/**
+ * Whether the choice has anything to show this person: nothing at all when they can't change it and
+ * there is nothing to read. Today's section and Bot settings' row ask this one rule.
+ */
+export function showsHandoffs(
+  handoff: { canGrant: boolean; reachable: string[] } | undefined,
+): boolean {
+  return (
+    handoff !== undefined && (handoff.canGrant || handoff.reachable.length > 0)
+  );
+}
+
 /**
  * Which Bots this one may hand work to.
  *
@@ -59,7 +74,14 @@ import { queryClient } from "@/query-client";
  * A whole page section of its own, and nothing at all when there is nothing to say to somebody who
  * cannot change it.
  */
-export function HandoffPanel({ agentId }: { agentId: string }) {
+export function HandoffPanel({
+  agentId,
+  titled = true,
+}: {
+  agentId: string;
+  /** False where the page around it is already titled "Bots it can ask" (Bot settings). */
+  titled?: boolean;
+}) {
   const handoff = useQuery(agentHandoffQueryOptions(agentId));
   /*
    * The Bots switched on or off on this visit, and those chosen from the search, so a row does not
@@ -130,7 +152,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
   });
 
   // Nothing to say to somebody who cannot change it and has nothing to read.
-  if (!canGrant && reachable.length === 0) return null;
+  if (!showsHandoffs(handoff.data)) return null;
 
   const noOthers =
     rowIds.length === 0 &&
@@ -148,7 +170,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
     <PageSection
       count={grantable && rowIds.length > 0 ? granted : undefined}
       description="Choose which Bots this Bot can ask for help. Their answers appear in the same conversation under their own names. This does not change who can ask this Bot for help."
-      title="Bots it can ask"
+      title={titled ? HANDOFF_TITLE : undefined}
     >
       {/* Facts about the deployment rather than rows to act on, so said as sentences. */}
       {enabled ? null : (
@@ -220,6 +242,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
               <Item size="sm">
                 <ItemMedia>
                   <AbstractAvatar
+                    finish={candidate.finish}
                     name={candidate.name}
                     seed={candidate.avatarSeed}
                     size={28}

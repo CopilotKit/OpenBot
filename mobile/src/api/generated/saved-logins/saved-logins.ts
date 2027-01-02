@@ -31,7 +31,7 @@ export const getListSavedLoginsUrl = (
 };
 
 /**
- * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the logins a person saved for their Bots to sign in with, by site and username, and whether the password manager is on for them. Never a password: one goes in and is never read back out. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list. With botId, only the logins for a site that Bot's computer was signed in to for the person through a sign-in request, in the same order; a cursor is read only with the botId it was given with.
  * @summary List a person's saved logins
  */
 export const listSavedLogins = async (

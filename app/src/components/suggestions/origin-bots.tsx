@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CheckInItemOriginBot } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,16 +15,27 @@ import { cn } from "@/lib/utils";
  * id as the seed, as a Needs you group does.
  */
 export function OriginBots({
-  bots,
+  bots: given,
   className,
 }: {
   bots: readonly CheckInItemOriginBot[] | undefined;
   className?: string;
 }) {
+  // Each Bot named by the one rule: the coordinator's reads "Checks across Bots" in the new design.
+  const listed = useListedBot();
+  const bots = given?.map((bot) => ({
+    ...bot,
+    name: listed.from(bot.id, bot.name),
+  }));
   const seeds = useQuery({
     ...agentListQueryOptions(),
     enabled: Boolean(bots?.length),
     select: (list) => new Map(list.map((bot) => [bot.id, bot.avatarSeed])),
+  }).data;
+  const finishes = useQuery({
+    ...agentListQueryOptions(),
+    enabled: Boolean(bots?.length),
+    select: (list) => new Map(list.map((bot) => [bot.id, bot.finish])),
   }).data;
   if (!bots?.length) return null;
   return (
@@ -35,6 +47,7 @@ export function OriginBots({
         {bots.map((bot) => (
           <span className="rounded-full ring-2 ring-card" key={bot.id}>
             <AbstractAvatar
+              finish={finishes?.get(bot.id)}
               name={bot.name}
               seed={seeds?.get(bot.id) || bot.id}
               size={16}

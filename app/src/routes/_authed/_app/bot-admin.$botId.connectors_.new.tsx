@@ -4,15 +4,22 @@ import { AddConnector } from "@/components/bot-connectors/add-connector";
 import { PageShell } from "@/components/layout/page-shell";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { loadFailure } from "@/lib/load-failure";
+import { botAdminTabToBotSettings } from "./-bot-settings-address";
 
 /**
  * Add connector in Bot admin: an app the organization added, put on this Bot with every action at
  * its default level. Back, and adding, lead to the Bot's Connectors tab in Bot admin, so the Bot
- * admin stays where they were working. Bot admin's own routes above say who may open it.
+ * admin stays where they were working. Bot admin's own routes above say who may open it. In the new
+ * design the address opens the Bot's Plugins in Bot settings, whose Add connector lists the same
+ * apps (`botAdminTabToBotSettings`).
  */
 export const Route = createFileRoute(
   "/_authed/_app/bot-admin/$botId/connectors_/new",
-)({ component: AddConnectorPage });
+)({
+  beforeLoad: ({ context, params }) =>
+    botAdminTabToBotSettings(context.queryClient, params.botId, "connectors"),
+  component: AddConnectorPage,
+});
 
 function AddConnectorPage() {
   const { botId } = Route.useParams();

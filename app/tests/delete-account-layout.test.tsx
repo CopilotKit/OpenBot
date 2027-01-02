@@ -1,15 +1,15 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Deleting your account, in a real browser, in light and dark, wide and on a phone: General's
@@ -38,7 +38,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 const WINDOWS = [
@@ -93,50 +92,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 if (asked) script = await bundle();
 const browsers: Browser[] = [];
@@ -144,18 +99,6 @@ const browsers: Browser[] = [];
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
 }, BROWSER_TEARDOWN_MS);
-
-/** Styles what is on the page now, the dialog included once it is open. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
-}
 
 async function open(
   name: "chromium" | "webkit",
@@ -258,7 +201,7 @@ async function open(
 async function onScreen(page: Page, name: string): Promise<boolean> {
   const dialog = page.getByRole("dialog");
   const scope = (await dialog.count()) > 0 ? dialog : page;
-  const box = await scope.getByRole("button", { name }).boundingBox();
+  const box = await drawnBox(scope.getByRole("button", { name }));
   const size = page.viewportSize();
   return (
     !!box &&
@@ -296,13 +239,14 @@ describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
             if (state === "blockers") {
               // Each blocker's button sits inside its own row.
               for (const name of ["Open its settings", "Leave organization"]) {
-                const button = await page
-                  .getByRole("button", { name })
-                  .boundingBox();
-                const row = await page
-                  .getByRole("button", { name })
-                  .locator("xpath=ancestor::*[@data-slot='item'][1]")
-                  .boundingBox();
+                const button = await drawnBox(
+                  page.getByRole("button", { name }),
+                );
+                const row = await drawnBox(
+                  page
+                    .getByRole("button", { name })
+                    .locator("xpath=ancestor::*[@data-slot='item'][1]"),
+                );
                 expect(button && row).toBeTruthy();
                 if (button && row) {
                   expect(button.x).toBeGreaterThanOrEqual(row.x);
@@ -362,8 +306,8 @@ describe.concurrent.skipIf(!asked)("deleting your account, on screen", () => {
                       .locator("xpath=ancestor::*[@data-slot='item'][1]")
                   : page.getByRole("option", { name: /Priya Raman/ });
               const [box, inside] = await Promise.all([
-                label.boundingBox(),
-                row.boundingBox(),
+                drawnBox(label),
+                drawnBox(row),
               ]);
               expect(box && inside).toBeTruthy();
               if (box && inside) {

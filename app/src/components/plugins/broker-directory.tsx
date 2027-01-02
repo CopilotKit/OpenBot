@@ -10,7 +10,13 @@ import {
   AppsNavigation,
   useAppsSearch,
 } from "@/components/connections/apps-toolbar";
-import { IconKey, IconPlug, IconSearch } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconKey,
+  IconPlug,
+  IconSearch,
+} from "@/components/icons";
+import { PageSearch } from "@/components/layout/page-search";
 import {
   PageEmpty,
   PageRows,
@@ -18,8 +24,8 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
+import { DirectoryMark } from "@/components/plugins/directory-mark";
 import { KeyVersionLine } from "@/components/plugins/key-version";
-import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
 import {
   AddCustomMcpItem,
   PluginsPage,
@@ -29,6 +35,7 @@ import {
   type DirectoryPressMode,
   useDirectoryPress,
 } from "@/components/plugins/use-directory-press";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -39,6 +46,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
@@ -54,6 +68,7 @@ import {
   type DirectoryApp,
   type DirectoryAppPage,
   directoryAppPagesQueryOptions,
+  directoryCategoriesQueryOptions,
   directorySlug,
   popularAppQueryOptions,
 } from "@/lib/apps/queries";
@@ -62,7 +77,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { CONNECT_PRESSED } from "@/lib/connections/connect-press";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { loadFailure } from "@/lib/load-failure";
-import { useManagePaths } from "@/lib/manage-paths";
+import { type ManagePaths, useManagePaths } from "@/lib/manage-paths";
 import { sentTo } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
@@ -82,6 +97,8 @@ import {
   providerVocabulary,
 } from "@/lib/plugins/provider-vocabulary";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
+import { matchedActionWords } from "@/lib/plugins/tool-words";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 
 /**
  * The active broker's directory. Connections offers curated picks and category shortcuts;
@@ -113,32 +130,46 @@ const RESULTS_ID = "directory-results";
 /** Where the directory was opened from: a person's Connections, or Admin's Apps. */
 export type DirectoryPlace = "connections" | "admin";
 
+/** "suggested", "all", or one of the server's categories. */
+type DirectoryShowing = string;
+
 /**
- * An app's mark in the directory: the vendor's own where the broker supplies one, and its initial
- * where it does not, so a list of third parties still has a fixed left edge. A logo that fails to
- * load falls back to the initial too, as the Apps page's `PluginLogo` does: a broken image in the
- * row looked like the screen had failed.
+ * What the new design's Add connector lists: Suggested (the popular picks), every app, or one of
+ * the server's categories, as the design's menu beside the list's label (#appCategory).
  */
-function DirectoryMark({
-  logo,
-  name,
+function DirectoryShows({
+  categories,
+  value,
+  onChange,
 }: {
-  logo: string | null | undefined;
-  name: string;
+  categories: readonly string[];
+  value: DirectoryShowing;
+  onChange: (next: DirectoryShowing) => void;
 }) {
-  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
-  const shown = logo && failedUrl !== logo ? logo : null;
+  const choices = [
+    { value: "suggested", label: "Suggested" },
+    { value: "all", label: "All connectors" },
+    ...categories.map((name) => ({ value: name, label: name })),
+  ];
   return (
-    <ItemMedia
-      variant={shown ? "image" : "icon"}
-      className={shown ? LOGO_TILE : undefined}
+    <Select
+      items={choices}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+      value={value}
     >
-      {shown ? (
-        <img alt="" src={shown} onError={() => setFailedUrl(shown)} />
-      ) : (
-        <AppInitial name={name} />
-      )}
-    </ItemMedia>
+      <SelectTrigger aria-label="Browse connectors" size="sm" variant="filter">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="end" alignItemWithTrigger={false}>
+        {choices.map((choice) => (
+          <SelectItem key={choice.value} value={choice.value}>
+            {choice.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -159,6 +190,24 @@ export function directoryPressMode(input: {
     : "request";
 }
 
+/** The directory's title and Back link are available even if setup cannot be read. */
+export function directoryHeading(
+  place: DirectoryPlace,
+  provider: PluginsProvider,
+  paths: ManagePaths,
+) {
+  if (place === "connections")
+    return {
+      backButton: { label: "Connectors", linkProps: { to: "/connections" } },
+      phoneTitle: "Add connector",
+      title: "Add connector",
+    } as const;
+  return {
+    backButton: { label: paths.pluginsLabel, linkProps: paths.plugins() },
+    title: providerVocabulary(provider).directoryLabel,
+  };
+}
+
 export function BrokerDirectory({
   provider,
   place = "admin",
@@ -167,7 +216,6 @@ export function BrokerDirectory({
   place?: DirectoryPlace;
 }) {
   const paths = useManagePaths();
-  const { directoryLabel } = providerVocabulary(provider);
   const [search, setSearch] = useAppsSearch();
   /*
    * Debounced, as on People, and for a stronger reason: every distinct term is a cache key of its
@@ -189,9 +237,19 @@ export function BrokerDirectory({
    * for a quarter of a minute.
    */
   const discover = place === "connections";
-  const [category, setCategory] = React.useState<DiscoveryCategory | null>(
-    null,
-  );
+  /** The new design's Add connector: one search, a list of rows, and a menu for what it shows. */
+  const drawn = useRedesignDrawn() && discover;
+  /*
+   * The server's categories, where it lists them: then a category is the server's filter and the
+   * search matches actions too. A server that doesn't list them gets neither asked of it, and the
+   * new design's menu offers only Suggested and All connectors.
+   */
+  const served = useQuery({
+    ...directoryCategoriesQueryOptions(),
+    enabled: drawn,
+  }).data;
+  const narrows = drawn && Array.isArray(served);
+  const [category, setCategory] = React.useState<string | null>(null);
   const [all, setAll] = React.useState(false);
   const popular = discover && !category && !all && !query.trim();
   const picks = useQueries({
@@ -209,13 +267,20 @@ export function BrokerDirectory({
   const loadingPicks = popular && picks.some((result) => result.isPending);
   const showFeatured = popular && (loadingPicks || featured.length > 0);
   const apps = useInfiniteQuery({
-    ...directoryAppPagesQueryOptions(
-      category ? categorySearch[category] : query,
-    ),
+    ...(narrows
+      ? directoryAppPagesQueryOptions(query, {
+          category: category ?? undefined,
+          matchActions: query.trim() !== "",
+        })
+      : directoryAppPagesQueryOptions(
+          category && category in categorySearch
+            ? categorySearch[category as DiscoveryCategory]
+            : query,
+        )),
     enabled: !showFeatured,
   });
   const toolbar = React.useRef<HTMLDivElement>(null);
-  function choose(next: DiscoveryCategory | null, showAll = false) {
+  function choose(next: string | null, showAll = false) {
     setCategory(next);
     setAll(showAll);
     setSearch("");
@@ -286,7 +351,8 @@ export function BrokerDirectory({
    * layout skill's accepted Connections tiles precedent, because apps are picked out by their mark
    * rather than read down a list. Admin's directory stays a list of rows.
    */
-  const Rows = discover ? "div" : PageRows;
+  const Rows = discover && !drawn ? "div" : PageRows;
+  const cards = discover && !drawn;
   /*
    * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
    * on arrival while this person hasn't connected it, as Connect on a key app's own row does: the
@@ -327,7 +393,17 @@ export function BrokerDirectory({
 
   const content = (
     <>
-      {discover && (
+      {drawn && (
+        <PageSearch
+          label="Search connectors"
+          onChange={setSearch}
+          placeholder={
+            narrows ? "Search apps and actions" : "Search connectors"
+          }
+          value={search}
+        />
+      )}
+      {discover && !drawn && (
         <>
           <AppsNavigation browsing search={search} provider={provider} />
           <fieldset
@@ -362,9 +438,21 @@ export function BrokerDirectory({
         </>
       )}
       <PageSection
-        className={discover ? "mt-4" : undefined}
+        className={cards ? "mt-4" : undefined}
         action={
-          discover ? (
+          drawn ? (
+            <DirectoryShows
+              categories={narrows && served ? served : []}
+              value={category ?? (all ? "all" : "suggested")}
+              onChange={(next) =>
+                next === "suggested"
+                  ? choose(null)
+                  : next === "all"
+                    ? choose(null, true)
+                    : choose(next)
+              }
+            />
+          ) : discover ? (
             <div className="flex items-center gap-3">
               {!showFeatured && total !== null && !pending && (
                 <span className="text-muted-foreground text-sm tabular-nums">
@@ -407,6 +495,14 @@ export function BrokerDirectory({
           <p className="mt-4 text-destructive text-sm" role="alert">
             <RefusalSaid error={press.error} />
           </p>
+        ) : null}
+        {/* How many the list holds, said to a screen reader as it changes, as the design's #appCount. */}
+        {drawn ? (
+          <span className="sr-only" role="status">
+            {pending || total === null
+              ? ""
+              : `${total.toLocaleString()} ${total === 1 ? "connector" : "connectors"}`}
+          </span>
         ) : null}
 
         {!discover && (
@@ -467,6 +563,16 @@ export function BrokerDirectory({
               : category
                 ? `No connectors in ${category} yet. Browse all connectors to see the rest.`
                 : "No connectors to show yet. Try again in a moment."}
+            {drawn && (query || category) ? (
+              <Button
+                className="mt-3"
+                onClick={() => choose(null, true)}
+                size="sm"
+                variant="ghost"
+              >
+                Show all connectors
+              </Button>
+            ) : null}
           </PageEmpty>
         ) : (
           <>
@@ -485,10 +591,10 @@ export function BrokerDirectory({
                     : `${total.toLocaleString()} connectors. Search by name to narrow them.`}
               </p>
             )}
-            <div className={discover ? "@container" : undefined}>
+            <div className={cards ? "@container" : undefined}>
               <Rows
                 className={
-                  discover ? "mt-2 grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
+                  cards ? "mt-2 grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
                 }
               >
                 {listed.map((entry, index) => {
@@ -498,6 +604,11 @@ export function BrokerDirectory({
                   const slug = directorySlug(entry.id) ?? entry.id;
                   const state = stateOf(entry);
                   const mine = signingIn === entry.id;
+                  // The action a search matched, in words, where the server says one; else the summary.
+                  const words =
+                    (drawn &&
+                      matchedActionWords(entry.id, entry.matchedAction)) ||
+                    entry.summary;
 
                   return (
                     <React.Fragment key={entry.id}>
@@ -505,19 +616,31 @@ export function BrokerDirectory({
                       broker is active, and the id is not user-visible. */}
                       <Item
                         className={
-                          discover
+                          cards
                             ? "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1fr_auto] items-start gap-3 bg-card p-4"
                             : undefined
                         }
-                        variant={discover ? "outline" : undefined}
+                        variant={cards ? "outline" : undefined}
                         data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
                         size="sm"
                       >
-                        <DirectoryMark logo={entry.logo} name={entry.title} />
+                        <DirectoryMark
+                          appId={slug}
+                          logo={entry.logo}
+                          name={entry.title}
+                        />
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
-                          <ItemDescription title={entry.summary}>
-                            {entry.summary}
+                          {/*
+                           * The new design's row keeps it to one line, cut with an ellipsis, as the
+                           * design's directory does; the whole of it stays in the page for a screen
+                           * reader, and in the title for a pointer resting on it.
+                           */}
+                          <ItemDescription
+                            className={drawn ? "line-clamp-1" : undefined}
+                            title={words}
+                          >
+                            {words}
                           </ItemDescription>
                           {entry.cannotConnect ? (
                             <UnavailableNote said={entry.cannotConnect} />
@@ -547,16 +670,18 @@ export function BrokerDirectory({
                         </ItemContent>
                         <ItemActions
                           className={
-                            discover
+                            cards
                               ? "col-span-2 justify-between border-t pt-2"
                               : undefined
                           }
                         >
                           {/* The size of the decision, stated before it is made: an app is not one
-                          tool, and "167 actions" is what says so. */}
-                          <span className="text-muted-foreground text-xs">
-                            {entry.actionCount} actions
-                          </span>
+                          tool, and "167 actions" is what says so. The new design's row has no room. */}
+                          {drawn ? null : (
+                            <span className="text-muted-foreground text-xs">
+                              {entry.actionCount} actions
+                            </span>
+                          )}
                           {/*
                            * An app this deployment already has says where it stands rather than
                            * offering to add it again. A second add would ask the server to record an
@@ -587,34 +712,32 @@ export function BrokerDirectory({
                                 </span>
                               )
                             ) : (
-                              <Button
+                              <RowPress
                                 aria-label={`Request ${entry.title}`}
                                 disabled={press.requesting.has(slug)}
+                                drawn={drawn}
                                 onClick={() => press.press(entry)}
-                                size="sm"
-                                variant="outline"
                               >
                                 {press.requesting.has(slug)
                                   ? "Requesting…"
                                   : "Request"}
-                              </Button>
+                              </RowPress>
                             )
                           ) : state.kind === "addable" ? (
                             /*
                              * Connect, never Add: the press adds the app and goes straight on to this
                              * person's own sign-in or key form (`useDirectoryPress`).
                              */
-                            <Button
+                            <RowPress
                               aria-label={
                                 isAdding ? undefined : `Connect ${entry.title}`
                               }
                               disabled={isAdding || (mine && tab.pending)}
+                              drawn={drawn}
                               onClick={() => press.press(entry)}
-                              size="sm"
-                              variant="outline"
                             >
                               {isAdding ? "Connecting…" : "Connect"}
-                            </Button>
+                            </RowPress>
                           ) : (
                             <DirectoryRowState
                               connectLink={
@@ -629,6 +752,7 @@ export function BrokerDirectory({
                                     : paths.plugin(state.serverId)
                                   : null
                               }
+                              drawn={drawn}
                               name={entry.title}
                               onConnect={
                                 state.kind === "not_connected"
@@ -644,9 +768,7 @@ export function BrokerDirectory({
                           )}
                         </ItemActions>
                       </Item>
-                      {!discover && index !== listed.length - 1 && (
-                        <Separator />
-                      )}
+                      {!cards && index !== listed.length - 1 && <Separator />}
                     </React.Fragment>
                   );
                 })}
@@ -668,25 +790,44 @@ export function BrokerDirectory({
           </p>
         )}
       </PageSection>
+      {drawn ? (
+        <PageSection title="Other services">
+          {mode === "connect" ? (
+            <PageRows>
+              <SettingsLinkRow
+                description="Use a server address."
+                icon={IconPlug}
+                link={{ to: "/connections/new" }}
+                title="Add custom MCP connector"
+              />
+            </PageRows>
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              Only an admin can add a custom connector here.
+            </p>
+          )}
+        </PageSection>
+      ) : null}
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
       {tab.consentStep}
     </>
   );
-  return discover ? (
-    <PluginsPage
-      active="apps"
-      add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
-      onSearch={setSearch}
-      search={search}
-      toolbarRef={toolbar}
-    >
-      {content}
-    </PluginsPage>
-  ) : (
+  if (discover && !drawn)
+    return (
+      <PluginsPage
+        active="apps"
+        add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
+        onSearch={setSearch}
+        search={search}
+        toolbarRef={toolbar}
+      >
+        {content}
+      </PluginsPage>
+    );
+  return (
     <PageShell
-      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-      description={description.page}
-      title={directoryLabel}
+      {...directoryHeading(place, provider, paths)}
+      description={drawn ? undefined : description.page}
     >
       {content}
     </PageShell>
@@ -842,6 +983,7 @@ export function BreadthNote({ app }: { app: DirectoryApp }) {
  */
 function DirectoryRowState({
   state,
+  drawn,
   name,
   personal,
   onConnect,
@@ -850,6 +992,8 @@ function DirectoryRowState({
   waiting,
 }: {
   state: Exclude<DirectoryAppState, { kind: "addable" }>;
+  /** The new design's Add connector, whose press is a text link. */
+  drawn: boolean;
   name: string;
   personal: boolean;
   onConnect: (() => void) | undefined;
@@ -878,30 +1022,59 @@ function DirectoryRowState({
         {personal ? "Not connected" : "Added, not connected"}
       </span>
       {connectLink ? (
-        <Button
-          render={<Link {...connectLink} />}
+        <RowPress
           aria-label={`Connect ${name}`}
-          size="sm"
-          variant="outline"
+          drawn={drawn}
+          render={<Link {...connectLink} />}
         >
           Connect
-        </Button>
+        </RowPress>
       ) : (
-        <Button
+        <RowPress
           aria-label={opening || waiting ? undefined : `Connect ${name}`}
           disabled={opening}
+          drawn={drawn}
           onClick={onConnect}
-          size="sm"
-          variant="outline"
         >
           {waiting
             ? `Waiting for ${name}…`
             : opening
               ? "Opening sign-in…"
               : "Connect"}
-        </Button>
+        </RowPress>
       )}
     </>
+  );
+}
+
+/**
+ * A row's press (Connect, Request). In the new design's Add connector it is the design's text link,
+ * "Connect ›", and still a button by its role and name; elsewhere the outline button.
+ */
+function RowPress({
+  drawn,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "size" | "variant"> & {
+  drawn: boolean;
+}) {
+  if (!drawn)
+    return (
+      <Button {...props} size="sm" variant="outline">
+        {children}
+      </Button>
+    );
+  return (
+    <Button
+      {...props}
+      className="-mr-1.5 font-normal text-muted-foreground"
+      data-row-press="link"
+      size="sm"
+      variant="ghost"
+    >
+      {children}
+      <IconChevronRight aria-hidden="true" data-icon="inline-end" />
+    </Button>
   );
 }
 

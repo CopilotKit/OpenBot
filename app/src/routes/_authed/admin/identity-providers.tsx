@@ -3,7 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { SignInSection } from "@/components/admin/controls/sign-in-section";
 import { TeamPage } from "@/components/edition/for-a-team";
-import { IconBuildingBank, IconTrash } from "@/components/icons";
+import { IconBuildingBank, IconPlus, IconTrash } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -27,6 +27,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -43,6 +44,8 @@ import { identityProviderWords } from "@/lib/identity-providers/words";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { ONLY_ORGANIZATION } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/identity-providers")({
@@ -92,6 +95,8 @@ function IdentityProvidersPage() {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(EMPTY);
   const formId = useId();
+  // The new design adds a provider from Registered's last row, not from the page's head.
+  const drawn = useRedesignDrawn();
 
   // A removal failure belongs on the page: there is no dialog to put it in. A registration failure
   // is shown inside the dialog instead, where the person who caused it is looking.
@@ -151,8 +156,11 @@ function IdentityProvidersPage() {
   return (
     <PageShell
       action={
-        // Offered once the server has said the providers are this organization's to change.
-        providers.data?.managedHere ? (
+        /*
+         * Offered once the server has said the providers are this organization's to change. The new
+         * design offers it as the last row of Registered instead.
+         */
+        providers.data?.managedHere && !drawn ? (
           <PageAddButton onClick={() => setOpen(true)}>
             Add a provider
           </PageAddButton>
@@ -167,13 +175,58 @@ function IdentityProvidersPage() {
             {failureSaid(failure)}
           </p>
         ) : null}
-        {providers.isPending ? null : providers.error ? (
+        {providers.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading identity providers"
+            read={providers}
+            said="Couldn't load identity providers. Try again in a moment."
+          />
+        ) : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               providers.error,
               "Couldn't load identity providers. Try again in a moment.",
             )}
           </p>
+        ) : drawn ? (
+          <PageRows>
+            {registered.map((provider) => (
+              <Item key={provider.providerId} size="sm">
+                <ItemContent>
+                  <ItemTitle>{provider.providerId}</ItemTitle>
+                  <ItemDescription>
+                    {provider.protocol.toUpperCase()} · {provider.domain} ·{" "}
+                    {provider.issuer}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(provider.providerId)}
+                    size="sm"
+                    variant="destructive"
+                  >
+                    Remove
+                  </Button>
+                </ItemActions>
+              </Item>
+            ))}
+            <Item
+              render={<button onClick={() => setOpen(true)} type="button" />}
+              size="sm"
+            >
+              <ItemMedia variant="icon">
+                <IconPlus className="size-4" />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>Add a provider</ItemTitle>
+                <ItemDescription>
+                  Use the metadata from your identity team.
+                </ItemDescription>
+              </ItemContent>
+            </Item>
+          </PageRows>
         ) : registered.length === 0 ? (
           <PageEmpty
             action={

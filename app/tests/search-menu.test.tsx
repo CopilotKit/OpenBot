@@ -1,0 +1,431 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  CommandMenu,
+  openCommandMenu,
+} from "@/components/navigation/command-menu";
+import { authKeys } from "@/lib/auth/queries";
+import type { ChannelSummary } from "@/lib/channels/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { answerBotsList } from "./bots-api";
+import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * The new design's search menu (scenes `search` and `filterSearch`): Cmd/Ctrl+K opens it over any
+ * page; it lists the recent conversations and the design's first actions, searches on the server,
+ * and narrows with the filters the server reads, the Shared filter among them, each one a chip that
+ * clears it.
+ *
+ * The server here answers listConversations as the real one does for the filters sent: `shared=true`
+ * is a conversation with another person or with more than one Bot.
+ */
+
+beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+const now = new Date().toISOString();
+type Row = ChannelSummary & { shared?: boolean };
+const row = (id: string, summary: string, more: Partial<Row> = {}): Row => ({
+  id,
+  name: "Helper",
+  agentIds: ["helper"],
+  threadId: `t-${id}`,
+  active: true,
+  lastMessageAt: now,
+  summary,
+  lastMessage: null,
+  lastMessageAgentId: null,
+  createdAt: now,
+  pinned: false,
+  lastReadAt: now,
+  ...more,
+});
+
+const CONVERSATIONS: Row[] = [
+  row("alone-1", "Plan the offsite"),
+  row("people", "Plan with Dana", { shared: true }),
+  row("alone-2", "Quarterly numbers"),
+  row("two-bots", "Plan across teams", {
+    agentIds: ["helper", "budget"],
+    name: "Helper, Budget Buddy",
+  }),
+  row("alone-3", "Reading list"),
+  row("budget-alone", "Budget for the plan", {
+    agentIds: ["budget"],
+    name: "Budget Buddy",
+  }),
+];
+
+/**
+ * What only the new design's sidebar lists, which the old roster leaves out (listConversations
+ * `subthreads`): a subthread the person named, one nobody named or used yet, and work the Bot handed
+ * out; and, with q, the person's main chat, which the sidebar lists above the Bot's subthreads.
+ */
+const SIDEBAR_ONLY: Row[] = [
+  row("named-sub", "e2e canvas s9r8b", { driver: "person" }),
+  row("blank-sub", "", { summary: null, driver: "person" }),
+  // A task thread the person took over: under "You're driving", as the sidebar lists it.
+  row("task", "Write the launch note", { driver: "person" }),
+  row("bots-task", "Compare the venues", { driver: "bot" }),
+];
+const MAIN_CHAT = row("main", "e2e ask panfk", { main: true });
+
+/** The title the server matches a row of the sidebar by (its `sidebarTitle`). */
+const sidebarTitleOf = (one: Row) =>
+  one.main ? `Chat with ${one.name}` : (one.summary ?? "");
+
+/** What the server does with the filters it reads (api/openapi.yaml, listConversations). */
+function serve(url: URL): Row[] {
+  const params = url.searchParams;
+  const q = params.get("q")?.toLowerCase();
+  const shared = params.get("shared");
+  const botId = params.get("botId");
+  const driver = params.get("driver");
+  if (params.get("subthreads") === "true")
+    return [
+      ...CONVERSATIONS,
+      ...SIDEBAR_ONLY,
+      ...(q ? [MAIN_CHAT] : []),
+    ].filter((one) => {
+      if (botId && !one.agentIds.includes(botId)) return false;
+      if (driver && (one.driver ?? "person") !== driver) return false;
+      if (q && !sidebarTitleOf(one).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  return [...CONVERSATIONS, MAIN_CHAT].filter((one) => {
+    const withOthers = one.shared === true || one.agentIds.length > 1;
+    if (shared === "true" && !withOthers) return false;
+    if (shared === "false" && withOthers) return false;
+    if (botId && !one.agentIds.includes(botId)) return false;
+    if (q && !`${one.summary} ${one.name}`.toLowerCase().includes(q))
+      return false;
+    return true;
+  });
+}
+
+let conversationReads: URLSearchParams[] = [];
+const originalFetch = global.fetch;
+
+beforeEach(() => {
+  conversationReads = [];
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === CONVERSATIONS_PATH) {
+      conversationReads.push(url.searchParams);
+      return Response.json(conversationPage(serve(url)));
+    }
+    const bots = answerBotsList(url, init, {
+      visible: [
+        { id: "helper", name: "Helper", avatarSeed: "helper" },
+        { id: "budget", name: "Budget Buddy", avatarSeed: "budget" },
+      ],
+      pageSize: 50,
+    });
+    if (bots) return bots;
+    return Response.json({ error: "not served" }, { status: 404 });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  cleanup();
+  global.fetch = originalFetch;
+  setCurrentOrganization(undefined);
+});
+
+async function openSearch({ listFilters = true, sidebar = false } = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  setCurrentOrganization("default");
+  client.setQueryData(deploymentKeys.redesign("default"), true);
+  client.setQueryData(deploymentKeys.personalOrder("default"), true);
+  client.setQueryData(authKeys.currentUser(), {
+    id: "me",
+    role: "user",
+    email: "me@example.test",
+  });
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+    listFilters,
+    ...(sidebar ? { subthreadList: true, subthreadSearch: true } : {}),
+  });
+  const root = createRootRoute({
+    component: () => (
+      <>
+        <CommandMenu />
+        <Outlet />
+      </>
+    ),
+  });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => null,
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "$",
+        component: () => null,
+      }),
+    ]),
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  // The search loads on its own (command-menu.tsx), fetched once the page has drawn, so it is in
+  // before anybody presses Cmd/Ctrl+K: here too, before the press, or the first test of a cold run
+  // waits on the whole chunk. Then an awaited async act, which a plain act's dropped render would not
+  // be (./dropped-suspense.ts).
+  await import("@/components/navigation/search-menu");
+  await act(async () => {
+    openCommandMenu();
+  });
+  await within(document.body).findByRole("dialog", { name: "Search" });
+  return router;
+}
+
+const screen = () => within(document.body);
+const box = () => screen().getByRole("combobox", { name: "Search OpenBot" });
+const options = (group: string) => {
+  const found = screen().queryByRole("group", { name: group });
+  return found
+    ? within(found)
+        .queryAllByRole("option")
+        .map((option) => option.querySelector("b")?.textContent)
+    : [];
+};
+const lastRead = () => conversationReads.at(-1) ?? new URLSearchParams();
+
+/** Picks a Bot in the filters' menu, the app's Select: opened, its option pressed, closed. */
+async function chooseBot(filters: HTMLElement, name: string) {
+  const menu = within(filters).getByRole("combobox", {
+    name: "Conversations with a Bot",
+  });
+  const user = userEvent.setup({ document });
+  await user.click(menu);
+  // The menu's own list, drawn apart from the search's results.
+  const list = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      '[data-slot="select-content"]',
+    );
+    if (!found) throw new Error("the menu's list isn't open");
+    return found;
+  });
+  await user.click(within(list).getByRole("option", { name }));
+  await waitFor(() => expect(menu.getAttribute("aria-expanded")).toBe("false"));
+  expect(menu.textContent).toBe(name);
+}
+
+test("empty, it lists the four most recent conversations and the design's first actions", async () => {
+  await openSearch();
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+  const all = screen()
+    .getAllByRole("option")
+    .map((option) => option.querySelector("b")?.textContent);
+  for (const action of [
+    "New Subthread",
+    "Inbox",
+    "All routines",
+    "Explore Bots",
+    "Global settings",
+  ])
+    expect(all).toContain(action);
+  expect(document.activeElement).toBe(box());
+  // The recent list is the person's own, not archived ones.
+  expect(lastRead().get("driver")).toBe("person");
+  expect(lastRead().get("archived")).toBe("false");
+});
+
+test("Shared lists only the conversations with somebody else, combines with a Bot and the words, and its chip clears it", async () => {
+  await openSearch();
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+
+  fireEvent.click(
+    screen().getByRole("button", { name: "Filter conversations" }),
+  );
+  const filters = screen().getByRole("group", { name: "Conversation filters" });
+  fireEvent.click(within(filters).getByRole("checkbox", { name: "Shared" }));
+
+  // Asked of the server, and only the shared ones come back: another person, or two Bots.
+  await waitFor(() =>
+    expect(options("Conversations").sort()).toEqual([
+      "Plan across teams",
+      "Plan with Dana",
+    ]),
+  );
+  expect(lastRead().get("shared")).toBe("true");
+  // A filter shows conversations only: no actions beside them.
+  expect(
+    screen().queryByRole("option", { name: /Global settings/ }),
+  ).toBeNull();
+
+  // With a Bot and words too, in one request.
+  await chooseBot(filters, "Budget Buddy");
+  await userEvent.setup({ document }).type(box(), "plan");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Plan across teams"]),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("shared")).toBe("true");
+  expect(lastRead().get("botId")).toBe("budget");
+  expect(lastRead().get("q")).toBe("plan");
+  expect(lastRead().get("order")).toBe("title-first");
+
+  // Closed, the filters stay as chips; the Shared chip takes Shared off.
+  fireEvent.click(within(filters).getByRole("button", { name: /^Show / }));
+  const chips = screen().getByRole("group", { name: "Filters" });
+  fireEvent.click(
+    within(chips).getByRole("button", { name: "Remove filter, Shared" }),
+  );
+  await waitFor(() =>
+    expect(options("Conversations").sort()).toEqual([
+      "Budget for the plan",
+      "Plan across teams",
+    ]),
+  );
+  expect(lastRead().has("shared")).toBe(false);
+  expect(
+    screen().queryByRole("button", { name: "Remove filter, Shared" }),
+  ).toBeNull();
+  expect(document.activeElement).toBe(box());
+});
+
+test("where the server doesn't read the filters there is no filter button, and none is sent", async () => {
+  await openSearch({ listFilters: false });
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+  expect(
+    screen().queryByRole("button", { name: "Filter conversations" }),
+  ).toBeNull();
+  expect(screen().queryByRole("checkbox", { name: "Shared" })).toBeNull();
+  await userEvent.setup({ document }).type(box(), "plan");
+  await waitFor(() => expect(lastRead().get("q")).toBe("plan"), {
+    timeout: 2000,
+  });
+  for (const read of conversationReads)
+    for (const name of ["shared", "botId", "unread", "pinned", "order"])
+      expect(read.has(name)).toBe(false);
+});
+
+test("Escape closes the filters first, then the menu", async () => {
+  await openSearch();
+  const filter = screen().getByRole("button", { name: "Filter conversations" });
+  fireEvent.click(filter);
+  expect(filter.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document.activeElement ?? document.body, {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(filter.getAttribute("aria-expanded")).toBe("false"),
+  );
+  expect(screen().getByRole("dialog", { name: "Search" })).toBeTruthy();
+  fireEvent.keyDown(box(), { key: "Escape" });
+  await waitFor(() => expect(screen().queryByRole("dialog")).toBeNull());
+});
+
+/*
+ * FOUND ON STAGING (1.5): an exact title from the sidebar ("e2e canvas s9r8b", "Write the launch
+ * note") found nothing, a Bot's chip listed a main chat under an old summary, and a subthread the
+ * sidebar calls "New subthread" was "New conversation". Search reads the sidebar's own set
+ * (subthreads, with words a search of it and the main chats) and shows each by the sidebar's title.
+ */
+test("searches what the sidebar lists, by the titles the sidebar shows", async () => {
+  await openSearch({ sidebar: true });
+  await waitFor(() => expect(options("Recent")).toHaveLength(4));
+  expect(lastRead().get("subthreads")).toBe("true");
+  const typing = userEvent.setup({ document });
+  // Types the words in place of what the box holds, as a person does: a key at a time.
+  const search = async (words: string) => {
+    const held = (box() as HTMLInputElement).value.length;
+    await typing.type(box(), `${held ? `{Backspace>${held}/}` : ""}${words}`);
+  };
+
+  // A subthread's exact title, and part of a task thread's.
+  await search("e2e canvas s9r8b");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["e2e canvas s9r8b"]),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("subthreads")).toBe("true");
+  expect(lastRead().get("q")).toBe("e2e canvas s9r8b");
+  await search("launch note");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Write the launch note"]),
+    { timeout: 2000 },
+  );
+
+  // A main chat, by the title the sidebar gives it, never by an old summary.
+  await search("chat with");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Chat with Helper"]),
+    { timeout: 2000 },
+  );
+
+  // A Bot's chip and no words: that Bot's sidebar list, one nobody named called "New subthread".
+  await search("");
+  fireEvent.click(
+    screen().getByRole("button", { name: "Filter conversations" }),
+  );
+  const filters = screen().getByRole("group", { name: "Conversation filters" });
+  await chooseBot(filters, "Helper");
+  await waitFor(
+    () => expect(options("Conversations")).toContain("New subthread"),
+    { timeout: 2000 },
+  );
+  expect(lastRead().get("subthreads")).toBe("true");
+  expect(lastRead().get("botId")).toBe("helper");
+  expect(lastRead().get("driver")).toBe("person");
+  expect(options("Conversations")).toContain("Write the launch note");
+  expect(options("Conversations")).not.toContain("New conversation");
+});
+
+test("a found conversation opens on Enter, a group one as a group", async () => {
+  const router = await openSearch();
+  await userEvent.setup({ document }).type(box(), "across");
+  await waitFor(
+    () => expect(options("Conversations")).toEqual(["Plan across teams"]),
+    { timeout: 2000 },
+  );
+  fireEvent.keyDown(box(), { key: "Enter" });
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/group/two-bots"),
+  );
+  expect(screen().queryByRole("dialog")).toBeNull();
+});

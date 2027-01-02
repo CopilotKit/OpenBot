@@ -12,6 +12,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { checkInItemKeys } from "@/lib/check-in-items/queries";
 import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { componentKeys } from "@/lib/components/queries";
+import { hostAccessKeys } from "@/lib/computers/host-access";
 import { computerKeys } from "@/lib/computers/queries";
 import { deliveryKeys } from "@/lib/delivery";
 import { memoryKeys } from "@/lib/memory";
@@ -21,6 +22,7 @@ import { proactiveKeys } from "@/lib/proactive";
 import { hintHeld } from "@/lib/refresh-after-writes";
 import { responsibilityKeys } from "@/lib/responsibilities";
 import { routineKeys } from "@/lib/routines/queries";
+import { tasksMayHaveMoved } from "@/lib/tasks/live";
 import { taskKeys } from "@/lib/tasks/queries";
 import { tasksListKeys } from "@/lib/tasks-list/queries";
 import { teamBotKeys } from "@/lib/team-bots";
@@ -107,13 +109,23 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
         // The Tasks list lists what waits on approval, and the morning brief's cards say each as it stands.
         { queryKey: tasksListKeys.all },
       ];
+    case "requests":
+      return [
+        // What waits on the person, by Bot (`openRequestsQueryOptions`), and each one read alone.
+        { queryKey: ["requests", "open"], predicate: ofBot(botId, 2) },
+        { queryKey: ["requests", "one"] },
+        { queryKey: botLifecycleKeys.attention },
+      ];
     case "needsYou":
       return [
-        // The task list and each task's card: not the reactions or the turns kept under the root.
+        /*
+         * The task list, not the reactions or the turns kept under the root. Each task's card is laid
+         * from the list's answer, or read itself where no screen reads the list (`applyHint`,
+         * lib/tasks/live.ts): never one read per card on each hint.
+         */
         {
           queryKey: taskKeys.all,
-          predicate: (query) =>
-            query.queryKey[1] === "list" || query.queryKey[1] === "one",
+          predicate: (query) => query.queryKey[1] === "list",
         },
         { queryKey: proactiveKeys.suggestions },
         { queryKey: checkInItemKeys.all },
@@ -218,6 +230,9 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       return [{ queryKey: deliveryKeys.all }];
     case "memory":
       return [{ queryKey: memoryKeys.all }];
+    case "hostAccess":
+      // The person's folders, what OpenBot Desktop is still asking, and whether it is there: one read.
+      return [{ queryKey: hostAccessKeys.all }];
   }
 }
 
@@ -266,6 +281,7 @@ export function applyHint(queryClient: QueryClient, hint: Hint): void {
       });
     }
   markStale({ predicate: fedButUnlisted(hint) });
+  if (hint.changed.includes("needsYou")) tasksMayHaveMoved(queryClient);
   tellHint(hint);
 }
 
@@ -317,7 +333,12 @@ export function retimeReads(queryClient: QueryClient): void {
  * server's resync, asks for, since any hint sent while the socket was down was never heard.
  */
 export function applyEveryHint(queryClient: QueryClient): void {
-  applyHint(queryClient, { changed: HINT_KINDS.filter(missedHintsReread) });
+  applyHint(queryClient, { changed: missedHintKinds() });
+}
+
+/** The kinds a hint missed while the socket was down is read again for (`missedHintsReread`). */
+export function missedHintKinds(): HintKind[] {
+  return HINT_KINDS.filter(missedHintsReread);
 }
 
 /**

@@ -33,9 +33,55 @@ const ASKS_ITSELF: ReadonlySet<string> = new Set([
   "computer_request_sign_in",
 ]);
 
+/**
+ * What the card says when the Bot's step came while the person held the wheel themselves: the step
+ * waits, and runs once they hand back (`browserWaitStep`).
+ */
+export const WAITS_FOR_HAND_BACK =
+  "Waiting for you to hand back the computer, then it carries on.";
+
 /** A request still waiting on the person: not answered yet, or answered by taking the wheel. */
 export function requestOpen(request: HandoffRequest | undefined): boolean {
   return request?.status === "waiting" || request?.status === "taken";
+}
+
+/**
+ * Whether the conversation's computer card is only a line pointing at the side panel, open on this Bot's computer. A
+ * request still waiting for the person is, since the panel answers it. Never once they hold the wheel: the Bot waits
+ * on them then, and the conversation says so, with Hand back (ChatGPT's agent says so in the chat too,
+ * help.openai.com/en/articles/11752874). FOUND ON STAGING (1 Jan 2027): it read only "You have control".
+ */
+export function pointsAtPanel(inPanel: boolean, holding: boolean): boolean {
+  return inPanel && !holding;
+}
+
+/**
+ * The computer's card for a job waiting on the person, where the main chat shows the job: the open request's own
+ * words (the app's, for a person's own take), and the step it names. Null while no request is open.
+ */
+export function jobComputerWait(
+  request: HandoffRequest | undefined,
+): { reason: string | undefined; toolCallId: string | undefined } | null {
+  if (!request || !requestOpen(request)) return null;
+  return {
+    reason: request.source === "manual" ? WAITS_FOR_HAND_BACK : request.reason,
+    toolCallId: request.toolCallId,
+  };
+}
+
+/**
+ * The id of the open request a surface drawn for `toolCallId` may answer, or nothing when the request open now is
+ * another step's (or none is open). Every button on that surface sends this id, so a card left over from an earlier
+ * request can never cancel, take or hand back the current one.
+ */
+export function currentRequestId(
+  request: HandoffRequest | undefined,
+  toolCallId: string | undefined,
+): string | undefined {
+  if (!request || !requestOpen(request)) return undefined;
+  if (toolCallId && request.toolCallId && request.toolCallId !== toolCallId)
+    return undefined;
+  return request.id;
 }
 
 /** A step as the conversation holds it: its call's id and name, and its answer once it has one. */
@@ -68,8 +114,14 @@ export function browserWaitStep(
     return ASKS_ITSELF.has(named.name)
       ? null
       : { toolCallId: named.id, named: true };
-  // A person's own take is theirs, not the Bot asking; and only an open request is drawn on a guess.
-  if (request.source === "manual" || !requestOpen(request)) return null;
+  /*
+   * Only an open request is drawn on a guess. A person's own take is theirs, not the Bot asking,
+   * except while they hold the wheel and the Bot's last step has no answer: the computer turned that
+   * step away because they had it, and the server holds it until they hand back, then runs it. The
+   * card says so, rather than the step reading as stopped while the Bot waits for them.
+   */
+  if (!requestOpen(request)) return null;
+  if (request.source === "manual" && request.status !== "taken") return null;
   const last = steps.findLast((step) => step.name.startsWith("computer_"));
   if (!last || ASKS_ITSELF.has(last.name) || !unanswered(last.result))
     return null;

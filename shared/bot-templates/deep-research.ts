@@ -49,12 +49,12 @@ const CHECK_SOURCES_INSTRUCTIONS = `Check the brief you last wrote, claim by cla
 export const DEEP_RESEARCH_TEMPLATE: BotTemplate = {
   id: "deep-research",
   name: "Deep Research",
-  summary:
-    "Researches a question across the web and your documents, and writes a brief with a clear answer and a source for every claim.",
+  summary: "Compare evidence and flag open questions.",
   description:
     "Ask it anything that needs more than one search: which option to pick, what is true, what changed. It checks the scope with you when a question is open to more than one reading, shows its plan, reads widely and compares the options. The brief opens beside the chat with the answer, how sure it is, the key findings and a comparison table, and the full report is saved with every source linked.",
   category: "Research",
   icon: "IconZoomQuestion",
+  finish: "lilac",
   needs:
     "Nothing to start: it searches the web. Give it your document connectors, such as Google Drive, OneDrive or Notion, to research your own files too.",
   examples: [

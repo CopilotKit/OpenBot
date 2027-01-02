@@ -744,6 +744,14 @@ paths:
         unless they're already added. A missing cursor starts at the first
         page and nextCursor null ends the list. A cursor belongs to the search
         and source that made it, so changing either starts again without one.
+        With matchActions, search also matches each entry's categories and
+        the names of its actions, compared in lowercase letters and digits
+        only, and each entry names the first action that matched
+        (matchedAction). category narrows the list to entries in that
+        category; catalogue entries have none, so it lists directory entries
+        only. A cursor belongs to category and matchActions too. categories
+        names every category the source holds, whatever the search and
+        category.
       security:
         - webSession: []
         - appOAuth: [apps:read]
@@ -771,6 +779,26 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: matchActions
+          in: query
+          description: >-
+            Also match search against each entry's categories and the names of
+            its actions, in lowercase letters and digits only, and name the
+            action that matched (matchedAction). Left out, search matches name
+            or description, as before.
+          schema:
+            type: boolean
+            default: false
+        - name: category
+          in: query
+          description: >-
+            Only the entries in this category, as categories names it,
+            matched without regard to case.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1636,6 +1664,11 @@ components:
         vendor:
           type: string
           description: Who makes the app.
+        logo:
+          type: [string, 'null']
+          description: >-
+            The address of the vendor's logo, as a data address holding its
+            SVG. Null for OpenBot's own apps. Absent from an older server.
         docsUrl:
           type: string
           description: The vendor's documentation.
@@ -1654,6 +1687,17 @@ components:
           description: >-
             Whether connecting needs nothing typed first: no account at all, or
             a vendor OpenBot registers itself with.
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
+    DirectoryMatchedAction:
+      type: [string, 'null']
+      description: >-
+        Set only when the list was asked for with matchActions: the name of
+        the first of the app's actions whose name holds the search, compared
+        in lowercase letters and digits only, for a screen to show beside the
+        app. Null when the search matched the app's name, description or a
+        category instead, when there was no search, or when the app's actions
+        aren't known before it is added. Absent means null.
     DirectoryAppEntry:
       type: object
       description: An app from the wider app directory.
@@ -1729,6 +1773,8 @@ components:
           description: How a person connects the app once it is added.
         keyVersion:
           $ref: '#/components/schemas/DirectoryKeyVersion'
+        matchedAction:
+          $ref: '#/components/schemas/DirectoryMatchedAction'
     DirectoryKeyVersion:
       type: object
       description: >-
@@ -1788,6 +1834,15 @@ components:
             How many entries the whole list holds for this search and source,
             across every page, so a screen can say how many there are while it
             reads only the first page.
+        categories:
+          type: array
+          description: >-
+            Every category the list holds for the source asked, whatever the
+            search and category, each once, by name ignoring case: what a
+            screen offers to narrow the list by (the category parameter).
+            Absent from a server that doesn't say.
+          items:
+            type: string
     AppSetup:
       type: object
       description: How apps are set up on this OpenBot. Never a key.
@@ -1837,6 +1892,15 @@ components:
             maxLength: 64
           additionalProperties:
             type: string
+        titles:
+          type: object
+          description: >-
+            Each app action that gave itself a name for people (its title), by
+            its whole name, with that title. A step shows the title, as the
+            action's approval does. Actions with no title are left out.
+          additionalProperties:
+            type: string
+            maxLength: 81
   responses:
     AppNotFound:
       description: No app has that id here, or the organization does not exist.
@@ -2386,6 +2450,8 @@ components:
       value:
         names:
           mcp__acme-wiki__search_pages_by_title_and_last_editor_i_a2c87460: mcp__acme-wiki__search_pages_by_title_and_last_editor_in_a_shared_space
+        titles:
+          mcp__acme-wiki__open_page: Open a page
     AppAccountModePreviewExample:
       summary: What switching to shared would do.
       value:

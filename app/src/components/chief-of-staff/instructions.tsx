@@ -29,6 +29,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The most the server keeps (the API's `maxLength`). */
@@ -46,8 +47,43 @@ const SOURCE_NAMES: Record<string, string> = {
  * put back in the box to save again. Saving and resetting each add a version, so nothing is lost.
  */
 export function ChiefOfStaffInstructionsPage() {
-  const stored = useQuery(chiefOfStaffInstructionsQueryOptions());
-  const versions = useQuery(chiefOfStaffVersionsQueryOptions());
+  return (
+    <PageShell
+      className={WHOLE_ROWS}
+      backButton={{
+        label: "Chief of Staff settings",
+        linkProps: { to: "/chief-of-staff/settings" },
+      }}
+      description="How your Chief of Staff decides what needs you, and how it tells you."
+      learnMore="Every save is kept as a version. Reset to default puts back OpenBot's current instructions, as a new version, so you can always go back."
+      title="Instructions"
+    >
+      <InstructionsEditor />
+    </PageShell>
+  );
+}
+
+/**
+ * The box, Reset to default and Save, and the history under them, for a page to frame: the Chief of
+ * Staff's own, and Checks across Bots → What matters to you, which reads them only once there is a
+ * coordinator to read them from (`enabled`), since the server makes one on a read.
+ */
+export function InstructionsEditor({
+  enabled = true,
+  label = "Instructions",
+  historyTitle = "History",
+}: {
+  enabled?: boolean;
+  /** The box's accessible name. */
+  label?: string;
+  /** The title over the versions saved. */
+  historyTitle?: string;
+}) {
+  const stored = useQuery({
+    ...chiefOfStaffInstructionsQueryOptions(),
+    enabled,
+  });
+  const versions = useQuery({ ...chiefOfStaffVersionsQueryOptions(), enabled });
   const save = useMutation(
     updateChiefOfStaffInstructionsMutationOptions(queryClient),
   );
@@ -81,18 +117,15 @@ export function ChiefOfStaffInstructionsPage() {
   };
 
   return (
-    <PageShell
-      className={WHOLE_ROWS}
-      backButton={{
-        label: "Chief of Staff settings",
-        linkProps: { to: "/chief-of-staff/settings" },
-      }}
-      description="How your Chief of Staff decides what needs you, and how it tells you."
-      learnMore="Every save is kept as a version. Reset to default puts back OpenBot's current instructions, as a new version, so you can always go back."
-      title="Instructions"
-    >
+    <>
       <PageSection>
-        {stored.isPending ? null : stored.error ? (
+        {stored.isPending ? (
+          <NotReadYet
+            loading="Loading the instructions"
+            read={stored}
+            said="Couldn't load the instructions. Try again in a moment."
+          />
+        ) : stored.error ? (
           <p className="text-destructive text-sm" role="alert">
             {loadFailure(
               stored.error,
@@ -126,7 +159,7 @@ export function ChiefOfStaffInstructionsPage() {
             }
           >
             <Textarea
-              aria-label="Instructions"
+              aria-label={label}
               data-proactivity-setting="chief-of-staff-instructions"
               className="min-h-80"
               disabled={busy}
@@ -160,9 +193,16 @@ export function ChiefOfStaffInstructionsPage() {
       <PageSection
         count={versions.data?.length}
         description="Every version saved, newest first."
-        title="History"
+        title={historyTitle}
       >
-        {versions.isPending ? null : versions.error ? (
+        {versions.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading the history"
+            read={versions}
+            said="Couldn't load the history. Try again in a moment."
+          />
+        ) : versions.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
               versions.error,
@@ -189,7 +229,7 @@ export function ChiefOfStaffInstructionsPage() {
           </PageRows>
         )}
       </PageSection>
-    </PageShell>
+    </>
   );
 }
 

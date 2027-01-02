@@ -4,12 +4,7 @@ import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
 import { IconFile, IconFileText, IconTool } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import {
-  appVendorLogo,
-  appVendorMark,
-  GithubMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { GithubMark, PluginLogo } from "@/components/plugins/plugin-logo";
 import { toolTitle } from "@/components/skills/skill-tools";
 import { Card, CardTitle } from "@/components/ui/card";
 import {
@@ -143,16 +138,17 @@ function ToolGroups({ groups }: { groups: ToolGroup[] }) {
     <ul className="mt-2 flex flex-col gap-2 text-sm">
       {groups.map((group) => {
         const vendor = appKey(group.title);
-        const mark = vendor === "github" ? GithubMark : appVendorMark(vendor);
         return (
           <li key={group.title}>
             <div className="flex items-center gap-2 font-medium">
+              {/* The mark fits its 20px box: a loaded one was 24px and spilled past it. */}
               <span
                 aria-hidden="true"
-                className="flex size-5 shrink-0 items-center justify-center"
+                className="flex size-5 shrink-0 items-center justify-center [&>img]:size-5"
               >
                 <PluginLogo
-                  logo={mark ?? appVendorLogo(vendor)}
+                  appId={vendor}
+                  logo={vendor === "github" ? GithubMark : undefined}
                   name={group.title}
                 />
               </span>

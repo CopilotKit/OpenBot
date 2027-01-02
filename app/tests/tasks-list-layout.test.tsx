@@ -60,7 +60,12 @@ const engine =
 const ORGANIZATION = "/api/v2/organizations/default";
 const PEOPLE = `${ORGANIZATION}/people/me`;
 const WIDTHS = [390, 650, 1440] as const;
-const NOW = new Date().toISOString();
+/**
+ * The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why): the
+ * brief's own day (`localDate`), mid-morning where the person keeps it and the same day on the device.
+ * Every time below is counted from it, so the page and its data agree on which day each falls on.
+ */
+const NOW = "2026-12-09T18:00:00.000Z";
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -245,7 +250,7 @@ const SETTINGS: MorningBriefSettings = {
   // Kept in California, opened on a device set to UTC (`DEVICE`): the row's notice shows.
   timeZone: "America/Los_Angeles",
   weekdays: [...CHIEF_OF_STAFF_DEFAULT.briefWeekdays],
-  nextAt: new Date(Date.now() + 20 * 3_600_000).toISOString(),
+  nextAt: new Date(Date.parse(NOW) + 20 * 3_600_000).toISOString(),
   lastAt: null,
   lastBriefId: null,
 };
@@ -318,6 +323,9 @@ async function open(
     reducedMotion: "reduce",
     timezoneId: DEVICE,
   });
+  // The fixture's and these answers' times are made off one stated moment, so the page's Date says
+  // that moment, never the real one; its timers run as usual.
+  await page.clock.setFixedTime(NOW);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {

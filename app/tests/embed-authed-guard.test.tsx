@@ -8,7 +8,8 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { isRedirect } from "@tanstack/react-router";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
+import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -19,7 +20,8 @@ import {
 } from "@/lib/embed/session";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
-import { authedGuardDeps, Route as AuthedRoute } from "@/routes/_authed";
+import { Route as AuthedRoute, authedGuardDeps } from "@/routes/_authed";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -47,8 +49,20 @@ let signOuts: number;
 /** Every path asked of OpenBot, in order. */
 let asked: string[];
 
+/** The person's organizations, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() => [
+  {
+    id: "org_acme",
+    slug: "acme",
+    name: "Acme",
+    role: "member",
+    personal: false,
+  },
+]);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   asked.push(path);
   if (path === "/api/auth/sign-out") signOuts++;
   if (path === EMBED_SESSION_PATH) {
@@ -65,23 +79,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 401, code: "UNAUTHENTICATED", detail: "Sign in to OpenBot." },
       { status: 401, headers: { "content-type": "application/problem+json" } },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me")
     return NativeResponse.json({
       person: {
@@ -95,6 +93,15 @@ async function answer(request: Request): Promise<Response> {
       },
       openbotVersion: null,
     });
+  // Which design to draw: OpenBot answers the organization's deployment as it always does.
+  if (path === "/api/v2/organizations/org_acme/deployment")
+    return NativeResponse.json(
+      GetDeploymentResponse.parse({
+        ...getGetDeploymentResponseMock(),
+        edition: "team",
+        redesign: false,
+      }),
+    );
   if (path === "/api/v2/organizations/org_acme/shortened-tool-names")
     return NativeResponse.json({ names: {} });
   if (path === "/api/v2/organizations/org_acme/people/me/terms")

@@ -1783,7 +1783,8 @@ components:
       type: object
       description: >-
         The price of an organization's seats, in US cents, before sales tax.
-        Show these amounts as they are. Don't work out one from another.
+        Show these amounts as they are. Don't work out one from another. To
+        price another number of seats, use rates where it is given.
       required: [seats, monthlyCents, nextSeatCents]
       properties:
         seats:
@@ -1800,6 +1801,53 @@ components:
           type: integer
           minimum: 0
           description: What one more seat adds to that each month.
+        rates:
+          $ref: '#/components/schemas/OrganizationSeatRates'
+    OrganizationSeatRates:
+      type: object
+      description: >-
+        The price list the seats are charged by, so a person can see what
+        another number of seats would cost. Each seat costs the price of the
+        band it falls in: the first band's seats at its price, the next
+        band's at its own, and so on. Past lastListedSeat, the organization
+        pays for lastListedSeat seats until a price is agreed with sales.
+        Absent where the server has no price list to give, and from a server
+        that predates it: then show seats, monthlyCents and nextSeatCents
+        alone.
+      required: [bands, lastListedSeat]
+      properties:
+        bands:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: >-
+            The bands in order, the first from seat 1, each starting on the
+            seat after the one before ends.
+          items:
+            $ref: '#/components/schemas/OrganizationSeatBand'
+        lastListedSeat:
+          type: integer
+          minimum: 1
+          description: >-
+            The last seat with a list price: the last band's toSeat. More
+            seats than this are charged as this many.
+    OrganizationSeatBand:
+      type: object
+      description: One band of the price list, in US cents before sales tax.
+      required: [fromSeat, toSeat, centsPerSeat]
+      properties:
+        fromSeat:
+          type: integer
+          minimum: 1
+          description: The band's first seat.
+        toSeat:
+          type: integer
+          minimum: 1
+          description: The band's last seat.
+        centsPerSeat:
+          type: integer
+          minimum: 0
+          description: What each seat in the band costs a month.
     OrganizationPlanPerson:
       type: object
       description: >-
@@ -2449,12 +2497,24 @@ components:
             url: https://invoice.stripe.com/i/example-october
         nextCursor: null
     OrganizationPlanPriceThreeSeats:
-      summary: Three seats, and what a fourth adds.
+      summary: Three seats, what a fourth adds, and the price list.
       value:
         price:
           seats: 3
-          monthlyCents: 3000
-          nextSeatCents: 1000
+          monthlyCents: 1500
+          nextSeatCents: 500
+          rates:
+            bands:
+              - fromSeat: 1
+                toSeat: 5
+                centsPerSeat: 500
+              - fromSeat: 6
+                toSeat: 25
+                centsPerSeat: 2900
+              - fromSeat: 26
+                toSeat: 100
+                centsPerSeat: 1800
+            lastListedSeat: 100
     OrganizationPlanPriceNone:
       summary: An organization with no price to show.
       value:

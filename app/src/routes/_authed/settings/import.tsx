@@ -1,7 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
-import { IconChevronRight, IconDownload } from "@/components/icons";
+import {
+  IconChevronRight,
+  IconCode,
+  IconDownload,
+  IconMemory,
+  IconPlug,
+} from "@/components/icons";
 import { ImportsSection } from "@/components/imports/import-list";
 import { ImportReminderSection } from "@/components/imports/import-reminder";
 import { IMPORT_SOURCES } from "@/components/imports/sources";
@@ -10,6 +16,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import {
   Item,
   ItemActions,
@@ -19,6 +26,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+
+/** The source that brings memory alone, which the new design lists apart as Memory only. */
+const MEMORY_ONLY = "memory-prompt";
 
 export const Route = createFileRoute("/_authed/settings/import")({
   component: ImportPage,
@@ -36,6 +47,15 @@ export const Route = createFileRoute("/_authed/settings/import")({
  * place to add the file), the imports made so far, and the reminder to import again.
  */
 function ImportPage() {
+  const drawn = useRedesignDrawn();
+  /*
+   * The new design puts memory on its own ("Memory only") and adds what else comes over after a
+   * move: connectors to connect again, and coding agents, which OpenBot Desktop keeps in step.
+   */
+  const sources = drawn
+    ? IMPORT_SOURCES.filter((source) => source.id !== MEMORY_ONLY)
+    : IMPORT_SOURCES;
+  const memory = IMPORT_SOURCES.find((source) => source.id === MEMORY_ONLY);
   return (
     <PageShell
       description="Bring your conversations and setup over from another assistant. Import again later to add what's new."
@@ -43,7 +63,7 @@ function ImportPage() {
     >
       <PageSection title="Import from">
         <PageRows>
-          {IMPORT_SOURCES.map((source, index) => (
+          {sources.map((source, index) => (
             <React.Fragment key={source.id}>
               {index > 0 ? <Separator /> : null}
               <Item
@@ -74,6 +94,39 @@ function ImportPage() {
           ))}
         </PageRows>
       </PageSection>
+      {drawn && memory ? (
+        <PageSection title="Memory only">
+          <PageRows>
+            <SettingsLinkRow
+              description={memory.description}
+              icon={IconMemory}
+              link={{
+                to: "/settings/import/$source",
+                params: { source: memory.id },
+              }}
+              title="Import facts"
+            />
+          </PageRows>
+        </PageSection>
+      ) : null}
+      {drawn ? (
+        <PageSection title="Connections">
+          <PageRows>
+            <SettingsLinkRow
+              icon={IconPlug}
+              link={{ to: "/reconnect" }}
+              title="Reconnect after a move"
+            />
+            <Separator />
+            <SettingsLinkRow
+              icon={IconCode}
+              link={{ to: "/settings/computer/coding-agents" }}
+              title="Coding agents"
+              value="Desktop"
+            />
+          </PageRows>
+        </PageSection>
+      ) : null}
       <ImportsSection />
       <ImportReminderSection />
     </PageShell>

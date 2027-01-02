@@ -1,3 +1,4 @@
+import { pollJitter } from "@openbot/shared/retry-wait";
 import {
   mutationOptions,
   type QueryClient,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/api/generated/host-access/host-access";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
+import { HINT_FALLBACK_MS, hintsSent } from "@/lib/live/hinted";
 
 /** Folder access is a person's own: the API answers it for the person asking, as `me`. */
 const ME = "me";
@@ -95,35 +97,51 @@ export const revokeHostFolderGrantMutationKey = [
 ] as const;
 
 /**
- * How often folder access is read while something waits on it (a folder being chosen, a file read),
- * and on a screen that draws what a Bot asks for (`showsAsks`): a new ask shows within this.
+ * From a server that sends no word of a change to folder access: how often it is read while something
+ * waits on it (a folder being chosen, a file read), and on a screen that draws what a Bot asks for
+ * (`showsAsks`), so a new ask shows within this.
  */
 export const MOVING_MS = 2_000;
-/** How often while nothing waits, where no screen draws the asks: the folders a Bot holds. */
+/** From such a server, how often while nothing waits, where no screen draws the asks. */
 export const IDLE_MS = 15_000;
+/**
+ * From a server that says when folder access changes, how often it is read anyway, in case a word was
+ * lost: about once a minute, drawn once for this tab (`pollJitter`), so tabs opened together drift
+ * apart rather than ask on the same beat. Drawn once, not per read: a screen that draws again would
+ * otherwise restart the wait each time and never read.
+ */
+export const SAFETY_MS = pollJitter(HINT_FALLBACK_MS);
 
 /**
- * How often folder access is read again: every couple of seconds while an operation waits, slowly
- * while none does, and never where this OpenBot can't open folders on this computer (not OpenBot
- * Desktop), where nothing it shows can change.
+ * How often folder access is read again.
  *
- * FOUND ON STAGING (build 333): it was read every two seconds for as long as a Bot's computer page
- * was open, 30 requests a minute from one idle tab in a browser that can't open a folder at all,
- * about all the requests that page made. TanStack Query's own polling guide stops a poll once
- * nothing moves (`refetchInterval` as a function returning `false`).
+ * ON THE SERVER'S WORD, NOT A TIMER. A server that names `hostAccess` in its deployment answer says
+ * on the conversation events socket whenever it changes: a Bot's new ask, an ask answered, withdrawn
+ * or run out, a folder given or ended, OpenBot Desktop coming or going (`dataChanged`, read again in
+ * `lib/live/apply-hints.ts`). So it is read once, again on that word, and otherwise only about once a
+ * minute, never while the page is hidden (TanStack Query's `refetchIntervalInBackground` is left
+ * false). As the leaders do (read 2 Jan 2027): Slack sends an app each event as it happens ("Slack
+ * calls you", docs.slack.dev/apis/events-api); TanStack Query's maintainer answers a socket's event by
+ * invalidating the query it names (TkDodo, "Using WebSockets with React Query", 6 Jun 2021), which
+ * reads again at once any query on screen (tanstack.com/query/v5/docs/framework/react/guides/
+ * query-invalidation); and where GitHub makes clients poll its notifications, it asks for no more than
+ * once a minute in its example (X-Poll-Interval, docs.github.com/en/rest/activity/notifications).
  *
- * A SCREEN THAT DRAWS WHAT A BOT ASKS FOR READS IT AT THE QUICK PACE (`showsAsks`): the Computers
- * page lists what OpenBot Desktop is still asking, and a new ask must show there at once, not up to
- * fifteen seconds later. The server sends no live word of a new ask, so the read is the only way it
- * arrives. The other screens that read folder access draw only the folders a Bot holds. TanStack Query polls a query at the quickest pace any screen
- * showing it asks for, so the rest of the app keeps the slow one, and the quick one ends with the
- * screen. Found in review (1 Jan 2027).
+ * FOUND IN REVIEW (1 Jan 2027): the server said nothing of a new ask, so a screen listing the asks
+ * read folder access every two seconds for as long as it was open, 31 requests a minute.
+ *
+ * FROM A SERVER THAT SAYS NOTHING (one released before it), as before: every couple of seconds while
+ * an operation waits or where a screen draws the asks (`showsAsks`), every fifteen seconds otherwise.
+ *
+ * Never where this OpenBot can't open folders on this computer (not OpenBot Desktop), where nothing it
+ * shows can change.
  */
 export function hostAccessInterval(
   status: HostAccessStatus | undefined,
   showsAsks = false,
 ): number | false {
   if (status?.desktop === false) return false;
+  if (hintsSent("hostAccess")) return SAFETY_MS;
   return showsAsks || (status && status.pending.length > 0)
     ? MOVING_MS
     : IDLE_MS;
@@ -132,7 +150,10 @@ export function hostAccessInterval(
 export function hostAccessQueryOptions({
   showsAsks = false,
 }: {
-  /** The screen draws what OpenBot Desktop is still asking (`hostAccessInterval`). */
+  /**
+   * The screen draws what OpenBot Desktop is still asking: read quickly from a server that sends no
+   * word of a new ask (`hostAccessInterval`).
+   */
   showsAsks?: boolean;
 } = {}) {
   return queryOptions<HostAccessStatus>({

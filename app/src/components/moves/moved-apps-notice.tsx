@@ -1,5 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { PageRows } from "@/components/layout/page-shell";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -57,7 +58,7 @@ export function MovedAppsBanner() {
   );
   if (here || remaining.length === 0) return null;
   return (
-    <aside
+    <TopBanner
       aria-label="Connectors to reconnect"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -73,6 +74,6 @@ export function MovedAppsBanner() {
       >
         Reconnect
       </Button>
-    </aside>
+    </TopBanner>
   );
 }

@@ -17,7 +17,9 @@
  *
  * Imports nothing that needs a phone, so the tests read it.
  */
+
 import type { TaskListEntry, TaskListPage } from "./api/generated/model";
+import { INBOX_WORDS } from "./shared-copy/inbox-words";
 import { WAITS_ON_YOU } from "./tasks";
 
 /** Which part of the list an entry is in. */
@@ -277,23 +279,35 @@ export function buildTaskList(
  */
 export function needsYouCount(list: TaskList): number {
   const counted = list.counts?.needsYou;
+  /*
+   * What the person put off for Later waits, and counts for nothing until it comes back: the server's
+   * Needs you less its Later (TaskListCounts.later), the web app's For review count. FOUND 1 JAN 2027:
+   * the tab counted a request put off for Later as one more thing waiting.
+   */
+  const later = list.counts?.later;
   return typeof counted === "number" && counted >= 0
-    ? counted
+    ? Math.max(
+        0,
+        counted - (typeof later === "number" && later > 0 ? later : 0),
+      )
     : list.needs_you.length;
 }
 
-/** The tab's name, and the parts' headings, as the web app's Tasks tab says them. */
+/**
+ * The tab's name, and the parts' headings, in the Inbox's words (src/inbox/inbox-model.ts): the values stay
+ * `needs_you`, `being_handled` and `done`; a person reads For review, In progress and Done today.
+ */
 export const TASKS_TITLE = "Tasks";
 export const SECTION_TITLES: Record<TaskSection, string> = {
-  needs_you: "Needs you",
-  being_handled: "Being handled",
-  done: "Done",
+  needs_you: INBOX_WORDS.review,
+  being_handled: INBOX_WORDS.progress,
+  done: INBOX_WORDS.doneToday,
 };
 
-/** A part's heading with how many are in it: "Needs you · 3". */
+/** A part's heading with how many are in it: "For review · 3". */
 export function sectionHeading(section: TaskSection, count: number): string {
   return `${SECTION_TITLES[section]} · ${count}`;
 }
 
-/** What the tab says when nothing needs the person, as the web app's empty Tasks tab does. */
-export const NOTHING_NEEDS_YOU = "Nothing needs you";
+/** What the tab says when nothing waits on the person, as the Inbox's empty For review does. */
+export const NOTHING_NEEDS_YOU = "Nothing for review";

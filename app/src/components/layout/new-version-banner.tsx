@@ -2,6 +2,7 @@ import { localStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import { thisBuild } from "@/lib/chunk-recovery";
 import { servedPageQueryOptions } from "@/lib/deployment/queries";
@@ -73,7 +74,7 @@ export function NewVersionBanner() {
     return null;
 
   return (
-    <aside
+    <TopBanner
       aria-label="New version of OpenBot"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -107,7 +108,7 @@ export function NewVersionBanner() {
           </Button>
         </span>
       </div>
-    </aside>
+    </TopBanner>
   );
 }
 

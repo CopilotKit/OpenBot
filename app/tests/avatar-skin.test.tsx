@@ -31,8 +31,10 @@ afterAll(async () => {
 
 function renderAs(look: BotLook, avatar: ReactNode) {
   const queryClient = new QueryClient();
-  // A duplicated Bot: a new id, the source's seed.
+  // The Bots the conversations show, and a duplicated Bot: a new id, the source's seed.
   queryClient.setQueryData(agentListQueryOptions().queryKey, [
+    { id: "knowledge", avatarSeed: "knowledge" },
+    { id: "risk-analyst", avatarSeed: "risk-analyst" },
     { id: "knowledge-copy", avatarSeed: "knowledge" },
   ] as never);
   return render(
@@ -44,7 +46,7 @@ function renderAs(look: BotLook, avatar: ReactNode) {
 
 const avatars = {
   "a Bot's avatar": () => (
-    <AbstractAvatar name="Knowledge" seed="knowledge" size={32} />
+    <AbstractAvatar finish={null} name="Knowledge" seed="knowledge" size={32} />
   ),
   "a conversation's avatar": () => (
     <ChannelAvatar participantIds={["knowledge"]} size={32} />
@@ -92,7 +94,10 @@ test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", 
   const color = (view: ReturnType<typeof render>) =>
     view.container.querySelector<HTMLElement>(".bot-orb")?.dataset.palette;
   const own = color(
-    renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
+    renderAs(
+      "orb",
+      <AbstractAvatar finish={null} name="Copy" seed="knowledge" size={32} />,
+    ),
   );
   cleanup();
   const inSidebar = color(
@@ -103,6 +108,26 @@ test("a conversation's orb is drawn from the Bot's seed, as its own avatar is", 
   );
   expect(own).toBeTruthy();
   expect(inSidebar).toBe(own);
+});
+
+/*
+ * Found in review: a Bot whose record isn't held (not loaded yet, or not the person's to see) was drawn
+ * from its id, a colour it doesn't have, which then changed once its record arrived.
+ */
+test("a Bot no list knows is the neutral orb, or a plain disc for a face, never a colour from its id", () => {
+  const orb = renderAs(
+    "orb",
+    <ChannelAvatar participantIds={["stranger"]} size={32} />,
+  );
+  expect(
+    orb.container.querySelector<HTMLElement>(".bot-orb")?.dataset.palette,
+  ).toBe("none");
+  cleanup();
+  const face = renderAs(
+    "face",
+    <ChannelAvatar participantIds={["stranger"]} size={32} />,
+  );
+  expect(face.container.querySelector("svg")).toBeNull();
 });
 
 test("a busy conversation keeps its working badge as an orb", () => {

@@ -30,12 +30,15 @@ import {
 } from "@/lib/desktop/organization";
 import { editionOf } from "@/lib/edition-guard";
 import { embedConfig } from "@/lib/embed/config";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import {
   currentOrganizationId,
+  organizationSignal,
   setCurrentOrganization,
   useCurrentOrganizationId,
 } from "./current";
 import { InNoOrganization } from "./in-no-organization";
+import { organizationInWords, organizationLabel } from "./label";
 import { noteLeftOrganization } from "./left";
 
 /** One of the person's organizations, with the server's verdicts: their role in it, and `active`. */
@@ -251,15 +254,27 @@ async function follow(
   from: string,
   to: string,
 ): Promise<void> {
+  const visit = organizationSignal();
+  const mine = () =>
+    queryClient.getQueryData<OwnOrganizations | null>(organizationKeys.mine());
+  // A refresh can discover a removal before any refusal. Keep the name while the old list
+  // still has it and explain the move only if the list we actually followed no longer does.
+  const previous = mine()?.organizations.find((one) => one.id === from);
   await new Promise((kept) => setTimeout(kept, 0));
-  const still = () =>
-    currentOrganizationId() === from &&
-    queryClient.getQueryData<OwnOrganizations | null>(organizationKeys.mine())
-      ?.currentId === to;
+  const still = () => !visit.aborted && mine()?.currentId === to;
   if (!still()) return;
   await leaveForSwitchElsewhere?.();
   // Unless the person switched here meanwhile, or the list has since said otherwise.
-  if (still()) setCurrentOrganization(to);
+  if (!still()) return;
+  const now = mine()?.organizations;
+  setCurrentOrganization(to);
+  if (previous && now?.length && !now.some((one) => one.id === from)) {
+    noteLeftOrganization({
+      leftName: previous.name,
+      nowId: to,
+      nowName: now.find((one) => one.id === to)?.name,
+    });
+  }
 }
 
 /**
@@ -316,15 +331,16 @@ export async function askWhetherStillMember(
   // An OpenBot that keeps one organization lists none, and there is nowhere else to go.
   if (known === undefined || !before || before.organizations.length === 0)
     return;
-  const mine = await queryClient
-    .fetchQuery({ ...ownOrganizationsQueryOptions(), staleTime: 0 })
-    .catch(() => undefined);
-  if (!mine || mine.organizations.some((one) => one.id === known)) return;
-  noteLeftOrganization({
-    leftName: before.organizations.find((one) => one.id === known)?.name,
-    nowId: mine.currentId,
-    nowName: mine.organizations.find((one) => one.id === mine.currentId)?.name,
-  });
+  const visit = organizationSignal();
+  const refresh = () =>
+    queryClient
+      .fetchQuery({ ...ownOrganizationsQueryOptions(), staleTime: 0 })
+      .catch(() => undefined);
+  // fetchQuery shares a read already on its way. That list can predate the refusal. If it
+  // still names this organization, ask once after it, sharing that read with the other refusals.
+  const reading = queryClient.isFetching({ queryKey: organizationKeys.mine() });
+  const mine = await refresh();
+  if (reading && !visit.aborted && mine?.currentId === known) await refresh();
 }
 
 /**
@@ -341,17 +357,51 @@ export async function ensureCurrentOrganization(
 }
 
 /**
- * The name of the organization the person is working in, for a page that says whose something is.
- * Undefined until the list has answered, and where OpenBot keeps one organization and lists none.
+ * The organization the person is working in, as listed. Undefined until the list has answered, and
+ * where OpenBot keeps one organization and lists none.
  */
-export function useCurrentOrganizationName(): string | undefined {
+function useCurrentOrganization(): OrganizationSummary | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const mine = useQuery({
     ...ownOrganizationsQueryOptions(),
     enabled: capabilities.data?.edition === "team",
   });
-  return mine.data?.organizations.find((one) => one.id === mine.data?.currentId)
-    ?.name;
+  return mine.data?.organizations.find(
+    (one) => one.id === mine.data?.currentId,
+  );
+}
+
+/**
+ * The name of the organization the person is working in, as every screen shows it: the account
+ * menu, Settings and any page that says whose something is read this one name (`organizationLabel`:
+ * the person's own one is "Personal"). Undefined until the list has answered, and where OpenBot
+ * keeps one organization and lists none.
+ */
+export function useCurrentOrganizationName(): string | undefined {
+  const current = useCurrentOrganization();
+  return current ? organizationLabel(current) : undefined;
+}
+
+/**
+ * The organization the person is working in, as a sentence says it (`organizationInWords`): "Everyone
+ * in Acme", "Everyone in your Personal organization", never "Everyone in Personal". Every sentence
+ * that says who something reaches reads this; a heading or a list reads
+ * `useCurrentOrganizationName`. Undefined as that is.
+ */
+export function useCurrentOrganizationInWords(): string | undefined {
+  const current = useCurrentOrganization();
+  return current ? organizationInWords(current) : undefined;
+}
+
+/**
+ * The organization the person is working in, for a box that renames it (onboarding's About you),
+ * which starts from what they chose for it (`chosenName`), never for a label: a label reads
+ * `useCurrentOrganizationName`.
+ */
+export function useCurrentOrganizationToRename():
+  | Pick<OrganizationSummary, "personal" | "name">
+  | undefined {
+  return useCurrentOrganization();
 }
 
 /**
@@ -560,7 +610,8 @@ export type OrganizationAudience = {
 export function useOrganizationAudience(): OrganizationAudience {
   const team =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
-  const organizationName = useCurrentOrganizationName();
+  // Said in a sentence ("Everyone in …", "the only member of …"), so never the label "Personal".
+  const organizationName = useCurrentOrganizationInWords();
   const current = useCurrentOrganizationId();
   const others = useQuery({
     ...organizationHasOthersQueryOptions(current ?? ""),
@@ -690,6 +741,8 @@ export function receivedInvitationsQueryOptions() {
      * back to the window: always, however lately it was read, so the count agrees with the web.
      */
     refetchOnWindowFocus: "always",
+    // After what a screen shows: a count beside the organizations (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 }
 

@@ -71,9 +71,14 @@ export function BotSpendLimitCard({
   const link = screen
     ? { link: { to: screen.path, label: openScreen(screen.label) } }
     : {};
+  const bot =
+    result?.botId && result.name
+      ? { ...result, id: result.botId, name: result.name }
+      : null;
   if (action === "read")
     return (
       <SettingsReadCard
+        bot={bot}
         caption="Monthly spend limit"
         icon={IconChartBar}
         reason={reason}
@@ -86,6 +91,7 @@ export function BotSpendLimitCard({
     );
   return (
     <SettingsChangeCard
+      bot={bot}
       change={settingsChangeOf(output)}
       icon={IconChartBar}
       state={state}

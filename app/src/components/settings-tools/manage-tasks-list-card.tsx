@@ -1,13 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, Fragment } from "react";
 import {
   IconAlertTriangle,
+  IconArchive,
   IconChecklist,
   IconCircleCheck,
   IconCircleDashed,
+  IconClock,
+  IconCornerDownRight,
   IconFileCheck,
   IconHandStop,
+  IconInbox,
   IconMessageQuestion,
   IconPlayerStop,
   IconProgress,
@@ -32,7 +35,9 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
+import { tryingAgainWords } from "@/lib/inbox/model";
+import { ASK_WORDS } from "@/lib/inbox/words";
 import {
   couldNotFinish,
   failureSentence,
@@ -47,6 +52,19 @@ import {
   ScreenLinks,
 } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import {
+  changeLinesFrom,
+  EntryStanding,
+  entryNowOf,
+  entryPlace,
+  HistoryReadCard,
+  OpenEntryCard,
+  RequestStanding,
+  RequestsReadCard,
+  requestNowOf,
+  useListScreen,
+  usePlaceWords,
+} from "./inbox-card-parts";
 import { NothingListed, OrgChangeBody } from "./organization-card-parts";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
@@ -68,15 +86,19 @@ type IconLike = ComponentType<{ className?: string }>;
 const ACTIONS: Record<string, { icon: IconLike; asked: string }> = {
   read: { icon: IconChecklist, asked: "Tasks list" },
   stop: { icon: IconPlayerStop, asked: "Stop a task" },
+  redirect: { icon: IconCornerDownRight, asked: "Redirect a task" },
   retry: { icon: IconReload, asked: "Try a task again" },
   reopen: { icon: IconCircleDashed, asked: "Reopen a task" },
   mark_done: { icon: IconCircleCheck, asked: "Mark a task done" },
   keep_open: { icon: IconCircleDashed, asked: "Keep a task open" },
   say_looks_done: { icon: IconFileCheck, asked: "Say a task looks done" },
+  dismiss: { icon: IconArchive, asked: "Dismiss from review" },
+  restore: { icon: IconInbox, asked: "Bring back to review" },
+  put_off_request: { icon: IconClock, asked: "Save for Later" },
+  bring_back_request: { icon: IconInbox, asked: "Bring back from Later" },
 };
 
 const LIST_TITLE = "Tasks list";
-const TASKS_SCREEN = [{ label: "Tasks", path: TASKS_TAB }] as const;
 
 /* ------------------------------------------------------------------------------------------------
  * The tool's answer, read tolerantly: a field this app doesn't know is ignored.
@@ -101,7 +123,14 @@ type TaskNow = {
   botId: string;
   conversationId: string;
   failure: string | null;
+  reconnect: Reconnect | null;
 };
+
+/**
+ * The app a task stopped on because the person's account for it is signed out, as the server says
+ * it (`reconnect`), for Reconnect. Null on everything else, and from a server from before.
+ */
+type Reconnect = { appId: string; name: string };
 
 /** One entry on the list, as the tool reads it out. */
 type Entry = {
@@ -112,6 +141,9 @@ type Entry = {
   title: string;
   ask: string;
   bots: string[];
+  reconnect: Reconnect | null;
+  /** In progress, waiting out a failure that passes: when it tries again. Null otherwise. */
+  tryingAgainAt: string | null;
 };
 
 type Counts = { needsYou: number; beingHandled: number; done: number };
@@ -130,6 +162,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string =>
   typeof value === "string" ? value : "";
+const reconnectOf = (value: unknown): Reconnect | null =>
+  isObject(value) &&
+  typeof value.appId === "string" &&
+  typeof value.name === "string"
+    ? { appId: value.appId, name: value.name }
+    : null;
 
 function taskOf(value: unknown): TaskNow | null {
   if (!isObject(value) || typeof value.id !== "string") return null;
@@ -143,6 +181,7 @@ function taskOf(value: unknown): TaskNow | null {
     botId: text(value.botId),
     conversationId: text(value.conversationId),
     failure: typeof value.failure === "string" ? value.failure : null,
+    reconnect: reconnectOf(value.reconnect),
   };
 }
 
@@ -161,6 +200,9 @@ function entriesOf(value: unknown): Entry[] {
             bots: Array.isArray(one.bots)
               ? one.bots.filter((bot): bot is string => typeof bot === "string")
               : [],
+            reconnect: reconnectOf(one.reconnect),
+            tryingAgainAt:
+              typeof one.tryingAgainAt === "string" ? one.tryingAgainAt : null,
           },
         ]
       : [],
@@ -189,32 +231,82 @@ export function ManageTasksListCard({
   reason,
 }: SettingsToolCardProps) {
   const action = text(args.action);
-  if (action === "read")
-    return (
-      <TasksReadCard
-        output={output}
-        state={state}
-        {...(reason ? { reason } : {})}
-      />
-    );
+  const read = { output, state, ...(reason ? { reason } : {}) };
+  if (action === "read") return <TasksReadCard {...read} />;
+  if (action === "read_requests") return <RequestsReadCard {...read} />;
+  if (action === "read_history")
+    return <HistoryReadCard view={text(args.view)} {...read} />;
+  if (action === "open") return <OpenEntryCard {...read} />;
+  return (
+    <TasksChangeCard
+      action={action}
+      entryId={text(args.entryId)}
+      output={output}
+      state={state}
+      {...(reason ? { reason } : {})}
+    />
+  );
+}
+
+/**
+ * A change, done: its before and after, then what it changed as its own row now reads it (a task, an
+ * entry in Inbox, or a request), and the list it is on.
+ */
+function TasksChangeCard({
+  action,
+  entryId,
+  output,
+  state,
+  reason,
+}: {
+  action: string;
+  entryId: string;
+  output: Record<string, unknown> | null;
+  state: SettingsToolCardProps["state"];
+  reason?: string;
+}) {
+  const words = usePlaceWords();
   const look = ACTIONS[action] ?? { icon: IconChecklist, asked: LIST_TITLE };
-  const change = changeViewOf(output);
   const task = taskOf(output?.task);
+  const entry = entryNowOf(output?.entry);
+  const request = requestNowOf(output?.request);
+  // Inbox on the entry's own row while it is still listed; a dismissed one is no longer there.
+  const listed = entry && entryPlace(entry) !== "dismissed" ? entry.id : "";
+  const screen = useListScreen(listed || (entryId && !entry ? entryId : ""));
+  const view = changeViewOf(output);
+  const change = view && {
+    ...view,
+    changes:
+      view.changes.length > 0
+        ? view.changes
+        : changeLinesFrom(
+            output,
+            entry?.title ?? request?.subject ?? "",
+            words,
+          ),
+  };
   const done = state === "done";
+  const after = task ? (
+    <TaskStanding task={task} />
+  ) : entry ? (
+    <EntryStanding entry={entry} />
+  ) : request ? (
+    <RequestStanding request={request} />
+  ) : null;
   return (
     <AdminChangeCard
-      caption={LIST_TITLE}
+      caption={screen.path === TASKS_TAB ? LIST_TITLE : screen.label}
       footer={
         done && change ? (
           <OrgChangeBody
-            after={task ? <TaskStanding task={task} /> : null}
+            after={after}
             change={change}
-            icon={IconChecklist}
+            icon={look.icon}
             made
-            screens={TASKS_SCREEN}
+            screens={[screen]}
           />
         ) : done ? (
-          <ScreenLinks screens={TASKS_SCREEN} />
+          <ScreenLinks screens={[screen]} />
         ) : null
       }
       icon={look.icon}
@@ -277,6 +369,8 @@ const STANDING_WORDS: Record<Standing, string> = {
 
 /** The row's line under its status (task-row.tsx's `nextLine`). */
 function lineOf(task: TaskNow): string | null {
+  if (task.reconnect && task.standing === "needs_input")
+    return `${task.reconnect.name} is offline. Reconnect it and this task carries on.`;
   if (task.standing === "stopped")
     return task.status === "stopped"
       ? task.failure
@@ -289,7 +383,8 @@ function lineOf(task: TaskNow): string | null {
 }
 
 function TaskStanding({ task }: { task: TaskNow }) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const bot = roster.data?.find((one) => one.id === task.botId)?.name;
   const { Icon, dot } = lookOf(task);
   const line = lineOf(task);
@@ -349,18 +444,6 @@ function TaskStanding({ task }: { task: TaskNow }) {
  * The list
  * --------------------------------------------------------------------------------------------- */
 
-/** What an entry asks of the person, as the Tasks tab's badge says it. Unknown asks say nothing. */
-const ASK_WORDS: Record<string, string> = {
-  decision: "Decision",
-  action: "Action",
-  information: "For information",
-  approval: "Approve",
-  question: "Answer",
-  review: "Review",
-  input: "Give input",
-  retry: "Try again",
-};
-
 /** The mark on an entry's square, by what it is, as the Tasks tab draws it. */
 const KIND_ICONS: Record<string, IconLike> = {
   approval: IconShieldCheck,
@@ -373,10 +456,11 @@ const KIND_ICONS: Record<string, IconLike> = {
 /** At most this many rows a part; the rest are on the Tasks tab. */
 const SHOWN = 5;
 
+/** The list's three parts, named as the list in use names them (`usePlaceWords`). */
 const PARTS = [
-  { state: "needs_you", title: "Needs you", count: "needsYou" },
-  { state: "being_handled", title: "Being handled", count: "beingHandled" },
-  { state: "done", title: "Done", count: "done" },
+  { state: "needs_you", place: "review", count: "needsYou" },
+  { state: "being_handled", place: "progress", count: "beingHandled" },
+  { state: "done", place: "done", count: "done" },
 ] as const;
 
 function TasksReadCard({
@@ -388,6 +472,8 @@ function TasksReadCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
+  const screen = useListScreen();
+  const words = usePlaceWords();
   const entries = entriesOf(output?.entries);
   const counts = countsOf(output?.counts);
   const total = counts
@@ -403,13 +489,13 @@ function TasksReadCard({
           : undefined
       }
       icon={IconChecklist}
-      link={{ to: TASKS_TAB, label: "Open Tasks" }}
+      link={{ to: screen.path, label: `Open ${screen.label}` }}
       state={state}
       title={LIST_TITLE}
       {...(reason ? { reason } : {})}
     >
       {total === 0 ? (
-        <NothingListed>Nothing on your Tasks list.</NothingListed>
+        <NothingListed>Nothing in {screen.label}.</NothingListed>
       ) : (
         PARTS.map((part) => {
           const rows = entries.filter((one) => one.state === part.state);
@@ -417,9 +503,10 @@ function TasksReadCard({
           if (count === 0) return null;
           const more = Math.max(0, count - Math.min(rows.length, SHOWN));
           return (
-            <section aria-label={part.title} key={part.state}>
+            <section aria-label={words[part.place]} key={part.state}>
               <CardLabel>
-                {part.title} <span className="tabular-nums">{count}</span>
+                {words[part.place]}{" "}
+                <span className="tabular-nums">{count}</span>
               </CardLabel>
               <CardRows>
                 {rows.slice(0, SHOWN).map((entry, index) => (
@@ -432,7 +519,7 @@ function TasksReadCard({
                   <>
                     {rows.length > 0 ? <Separator /> : null}
                     <p className="px-3 py-2.5 text-muted-foreground text-xs">
-                      And {more} more on your Tasks list.
+                      And {more} more in {screen.label}.
                     </p>
                   </>
                 ) : null}
@@ -447,8 +534,21 @@ function TasksReadCard({
 
 function EntryRow({ entry }: { entry: Entry }) {
   const Icon = KIND_ICONS[entry.kind] ?? IconRadar;
-  const ask = entry.state === "needs_you" ? ASK_WORDS[entry.ask] : undefined;
-  const meta = [ask, entry.bots[0]].filter(Boolean).join(" · ");
+  const waits = entry.state === "needs_you";
+  // A task stopped on an app signed out asks for Reconnect, and says which app is offline.
+  const ask = !waits
+    ? undefined
+    : entry.reconnect
+      ? "Reconnect"
+      : ASK_WORDS[entry.ask];
+  const offline =
+    waits && entry.reconnect ? `${entry.reconnect.name} is offline` : undefined;
+  // In progress and waiting out a failure that passes: when it tries again, as Inbox's row says.
+  const again =
+    entry.state === "being_handled"
+      ? tryingAgainWords(entry.tryingAgainAt)
+      : undefined;
+  const meta = [ask, offline, again, entry.bots[0]].filter(Boolean).join(" · ");
   return (
     <Item data-entry={entry.id} data-entry-state={entry.state} size="sm">
       <ItemMedia variant="icon">

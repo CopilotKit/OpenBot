@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import { updatePerson } from "@/lib/api/generated/people/people";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { ClientError, retryAfterOf } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   desktopConnectionQueryOptions,
@@ -17,7 +18,9 @@ import {
   EMBED_SIGNED_OUT,
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { inBackground } from "@/lib/in-background";
+import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { authClient } from "./client";
@@ -27,6 +30,9 @@ import { type AuthenticatedUser, authKeys } from "./queries";
 import { forgetSignedIn } from "./was-signed-in";
 
 const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
+
+/** The longest a sign-out refused 429 is sent again before the person is told (`signOut`). */
+const SIGN_OUT_WITHIN_MS = 15_000;
 
 /**
  * Sign out through Better Auth's own client, which owns sign-in's addresses. It answers a refusal
@@ -41,7 +47,36 @@ async function signOut() {
    * already under way, would otherwise sign the person straight back in (lib/embed/session.ts).
    */
   if (embed) markEmbeddedSignedOut();
-  const answered = await authClient.signOut().catch(() => null);
+  /*
+   * A sign-out refused 429 ("not now") is sent again on the app's one rule (lib/failure-wait.ts),
+   * never sooner than Retry-After, for a short while before the person is told. FOUND IN AN AUDIT OF
+   * REFUSED REQUESTS (Jan 2027): one 429 left the person signed in and told to try again.
+   */
+  const startedAt = Date.now();
+  const answered = await askAgainWhileNotNow(
+    async () => {
+      let retryAfterMs: number | undefined;
+      const answer = await authClient
+        .signOut({
+          fetchOptions: {
+            onError: ({ response }) => {
+              retryAfterMs = retryAfterOf(response);
+            },
+          },
+        })
+        .catch(() => null);
+      if (answer?.error?.status === TOO_MANY_REQUESTS)
+        throw new ClientError(
+          SIGN_OUT_UNFINISHED,
+          TOO_MANY_REQUESTS,
+          undefined,
+          undefined,
+          retryAfterMs,
+        );
+      return answer;
+    },
+    { until: () => startedAt + SIGN_OUT_WITHIN_MS },
+  ).catch(() => null);
   if (!answered || answered.error) {
     // Still signed in, so renewing is allowed again.
     if (embed) clearEmbeddedSignedOut();
@@ -176,10 +211,15 @@ export function openSignedOutPage(
  *
  * Embedded, the page belongs to the host app, so it is never sent to the hosted sign-out: the person
  * stays on the host's page and is shown that they are signed out (`openSignedOutPage`).
+ *
+ * `returnTo`, an address on this OpenBot, is where the hosted sign-out comes back to instead of the
+ * sign-in screen: an invitation's link, signing out to accept it as the account it was sent to.
  */
 export function signOutMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (): Promise<SignedOut> => {
+    mutationFn: async (
+      then: { returnTo?: string } | undefined = undefined,
+    ): Promise<SignedOut> => {
       // Forgotten before any branch, so the desktop and hosted paths forget too and the next visit shows no app frame to a visitor.
       forgetSignedIn();
       // And the lists kept in this browser for them (lib/persisted-reads.ts): nothing of theirs stays behind.
@@ -207,7 +247,9 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       }
       if (!hosted) return { leaving: false };
       window.location.assign(
-        hostedSignOutAddress(`${window.location.origin}/sign`),
+        hostedSignOutAddress(
+          then?.returnTo ?? `${window.location.origin}/sign`,
+        ),
       );
       return { leaving: true };
     },
@@ -215,7 +257,8 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       forgetSignedIn();
       /*
        * Everything the page and this browser keep of the person goes with them, the one step another
-       * person arriving takes too (lib/auth/person-change.ts): what they queued, what was on screen
+       * person arriving takes too (lib/auth/person-change.ts): what they queued, a first message's
+       * kept try with its words and run, a start that failed, outgoing messages, what was on screen
        * of each conversation and its agent, every cached answer, their onboarding tries and skin.
        * A sign-out that stays on the page (embedded, or a server of their own) leaves none of it for
        * whoever is next.

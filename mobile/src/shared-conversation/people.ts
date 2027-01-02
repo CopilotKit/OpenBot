@@ -1,7 +1,7 @@
 /**
  * A shared conversation's people and Bots, read and changed: the member list under the key the conversation screen
  * reads it by, so both screens share one copy; the organization's people found as a name is typed; and the writes that
- * add or take out a person or a Bot, and start a shared conversation, as the web app's (app/src/lib/groups.ts) make
+ * add or take out a person or a Bot, hand it over to a new owner, and start a shared conversation, as the web app's (app/src/lib/groups.ts) make
  * them.
  *
  * Every write that a server not offering shared conversations to the person refuses tells ./offered.ts, so the screens
@@ -15,6 +15,7 @@ import {
   listConversationMembers,
   removeConversationBot,
   removeConversationMember,
+  setConversationOwner,
 } from "../api/generated/conversations/conversations";
 import type {
   ConversationMember,
@@ -143,6 +144,43 @@ export async function removePerson(
   queryClient.setQueryData<ConversationMember[]>(key, (now) =>
     now?.filter((one) => !(one.kind === "person" && one.id === userId)),
   );
+}
+
+/**
+ * Make somebody else in a shared conversation its owner, as the web app's `setConversationOwnerMutationOptions`
+ * (app/src/lib/groups.ts) does: they take others out and stay while others are in it, and the person who owned it stays
+ * as anyone else and may leave. Only the owner may; everyone in it then reads a line saying who made whom the owner.
+ *
+ * THE OWNER MOVES ON THE SERVER'S ANSWER, never before: until then the person pressing still owns it. The answer names
+ * the owner, so the list marks them at once, and the conversation (its members and the transcript, which carries the
+ * new line) and the Chats list are read again behind the screen, refused or not.
+ */
+export async function setOwner(
+  channelId: string,
+  personId: string,
+): Promise<void> {
+  try {
+    const owner = await setConversationOwner(ORGANIZATION_ID, channelId, {
+      personId,
+    });
+    queryClient.setQueryData<ConversationMember[]>(
+      membersKey(channelId),
+      (now) =>
+        now?.map((one) =>
+          one.kind === "person"
+            ? { ...one, creator: one.id === owner.personId }
+            : one,
+        ),
+    );
+  } catch (error) {
+    noteSharedRefusal(error);
+    throw error;
+  } finally {
+    readAgain(
+      [...KINDS.conversations, channelId],
+      [...KINDS.conversations, "list"],
+    );
+  }
 }
 
 /** Bring in a Bot the person may use: everyone in the conversation can ask it from then on. */

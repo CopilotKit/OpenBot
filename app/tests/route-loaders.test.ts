@@ -78,12 +78,14 @@ import { settleReactWork } from "./settle-react-work";
 const NativeResponse = globalThis.Response;
 let queryClient: QueryClient;
 let originalFetch: typeof fetch;
+const deploymentReads: string[] = [];
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
 });
 beforeEach(() => {
   originalFetch = globalThis.fetch;
+  deploymentReads.length = 0;
   setCurrentOrganization("default");
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -98,6 +100,7 @@ beforeEach(() => {
             : input.url,
         "http://127.0.0.1",
       ).pathname;
+      if (path.endsWith("/deployment")) deploymentReads.push(path);
       if (path.endsWith("/conversations/gone"))
         return NativeResponse.json(
           { status: 404, code: "NOT_FOUND", detail: "Not found." },
@@ -155,6 +158,7 @@ test("home loads the conversation list, the Bots and the capabilities", async ()
       deploymentReadQueryOptions(),
     ),
   );
+  expect(deploymentReads).toEqual(["/api/v2/organizations/default/deployment"]);
 });
 
 test("a conversation loads only itself", async () => {
@@ -252,6 +256,7 @@ test("Skills loads the skills, the person, the Bots, the browser and whether the
       deploymentReadQueryOptions(),
     ),
   );
+  expect(deploymentReads).toEqual(["/api/v2/organizations/default/deployment"]);
 });
 
 /** Not the directory search, which waits for typing, nor the person's own app requests, which are below the list. */

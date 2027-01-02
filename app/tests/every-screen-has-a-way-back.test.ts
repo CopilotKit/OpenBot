@@ -53,6 +53,11 @@ const NO_BACK_NEEDED: Record<string, string> = {
   "chief-of-staff.index.tsx": "the Chief of Staff's Chat tab, in the rail",
   "chief-of-staff.tasks.tsx": "the Chief of Staff's Tasks tab",
   "chief-of-staff.made.tsx": "the Chief of Staff's Made tab",
+  "inbox.tsx": "Inbox, in the rail and the phone's tab bar",
+  // Has a Back, the design's arrow in the bar over its title, with every Back's history behaviour
+  // (`useBackTo`), not drawn by `PageBackLink`.
+  "inbox_.findings.$itemId.tsx":
+    "a finding opened from Inbox: `FindingPage` draws its own Back to Inbox in the design's bar",
   "connections.index.tsx": "Apps, in the rail",
   "skills.tsx": "Skills, in the rail",
   "memory.tsx": "Memory, in the rail",
@@ -111,7 +116,13 @@ function importsOf(file: string, source: string): string[] {
   return found;
 }
 
-const DRAWS_BACK = /backButton[=:]|<PageBackLink\b/;
+/**
+ * A Back drawn: `PageShell`'s `backButton`, `PageBackLink`, or the new design's Back in a
+ * conversation's own head, the button marked `data-phone-back` (lib/phone/edge-back.ts: the
+ * conversation's Back, which a phone's swipe presses). New Subthread draws "Back to {Bot}" that way;
+ * it was found only through an eager import of Bot settings' panel, which went lazy.
+ */
+const DRAWS_BACK = /backButton[=:]|<PageBackLink\b|\sdata-phone-back=/;
 /** Where the Back link is made, not drawn: importing it says nothing about whether a screen draws it. */
 const DEFINES_BACK = join(APP, "components", "layout", "page-shell.tsx");
 

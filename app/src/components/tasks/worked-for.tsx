@@ -37,6 +37,7 @@ import { researchRoleOfCall } from "@/lib/plugins/research-results";
 import { subscribeToQueryCache } from "@/lib/query-cache-store";
 import {
   type BotTask,
+  jobHeld,
   type TaskTurn,
   taskKeys,
   taskListQueryOptions,
@@ -67,7 +68,7 @@ const NOTHING_TO_LEAVE = () => undefined;
  * WHAT THE PERSON ANSWERED STAYS IN VIEW, LIVE AND AFTER A RELOAD. It folded into the turn's line
  * once decided, so the moment the person allowed six Slack posts at once every card left the
  * conversation, with no "Allowed once" line where they had been, and the line above said
- * "Reconnecting…" (found on candidate 5, PX-51, 12 Dec 2026). Opened again, the answers were behind
+ * "Reconnecting…" (seen in real use, PX-51, 12 Dec 2026). Opened again, the answers were behind
  * "Worked through 12 steps". The person's own answer is part of the conversation, as their message
  * is: Claude Code keeps a call the person allowed in its transcript with its result, and one they
  * refused with the refusal (as observed; the Agent SDK hands the refusal back as the call's answer,
@@ -247,8 +248,14 @@ function TimedWork({
     ...taskListQueryOptions(),
     select: (tasks) => tasks.find((one) => one.threadId === threadId),
   });
+  /*
+   * A job the person took over is held, not working: nothing runs until they hand it back
+   * (`jobHeld`). Its status stays "working" for apps that predate held, so it is read from the job's
+   * state. SEEN IN REAL USE: its turn's line read "Working" while the person held it.
+   */
   const running =
-    work.running || (last && task?.status === "working" && !task.stoppedAt);
+    work.running ||
+    (last && task?.status === "working" && !task.stoppedAt && !jobHeld(task));
   const since =
     running && task?.workingSince ? Date.parse(task.workingSince) : undefined;
   const seconds = useSecondsSince(

@@ -73,8 +73,8 @@ import { type TeamSummary, teamOfValue, teamValue } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
 
 /** Everybody in the organization, as an assignment carries it. */
-const EVERYONE = "*";
-const EVERYONE_WORDS = "Everyone in the organization";
+export const EVERYONE = "*";
+export const EVERYONE_WORDS = "Everyone in the organization";
 
 /**
  * Who else can use this Bot. Its owner publishes it to everyone in the organization or to named
@@ -563,7 +563,7 @@ function PublishDialog({
 }
 
 /** What an assignment is called: everyone, a team by its name, or a directory group by its own. */
-function assignmentName(value: string, teams: NamedTeams): string {
+export function assignmentName(value: string, teams: NamedTeams): string {
   if (value === EVERYONE) return EVERYONE_WORDS;
   const teamId = teamOfValue(value);
   if (teamId === null) return `Group ${value}`;
@@ -638,7 +638,7 @@ function Assignments({ bot, teams }: { bot: TeamBot; teams: NamedTeams }) {
   );
 }
 
-const ASSIGN_TO = {
+export const ASSIGN_TO = {
   everyone: EVERYONE_WORDS,
   team: "A team",
 } as const;

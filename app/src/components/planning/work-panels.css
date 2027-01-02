@@ -1,0 +1,367 @@
+/*
+ * A Bot's work panels, beside its main chat (components/planning/work-panels.tsx): the design's
+ * `#floatPlans` lane and its `.floatTile` summaries, and the head's `#toggleFloats`.
+ *
+ * Sizes, paddings and gaps are the design's measured ones; colours, corners and type come only from
+ * the new design's tokens (redesign.css): `--float-tint` and `--float-rim` are the tiles' own.
+ *
+ * - The conversation measures itself (`work-conversation`). At least 790px wide the toggle shows and,
+ *   while the panels show, so does their lane; narrower, neither does, and the head's Tasks, Routines
+ *   and Goals stay the way to them. A phone never draws them (the route leaves them out).
+ * - While the panels show, the head's Tasks, Routines and Goals step aside: the titles are the way in.
+ */
+
+:root[data-redesign] .work-conversation {
+  container: work-conversation / inline-size;
+}
+
+/* The chat and, while the panels show, their lane beside it. */
+:root[data-redesign] .work-lane {
+  --work-tile-width: clamp(238px, 20vw, 310px);
+  --work-edge: clamp(16px, 1.6vw, 28px);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+:root[data-redesign] .work-lane-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+:root[data-redesign] .work-panels {
+  display: none;
+  flex: none;
+  flex-direction: column;
+  gap: clamp(20px, 3vh, 32px);
+  width: calc(var(--work-tile-width) + var(--work-edge) + 12px);
+  /* 12px under the head, as the design's lane starts. */
+  margin-top: 12px;
+  padding: 4px var(--work-edge) 26px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+:root[data-redesign] .work-panels-toggle {
+  display: none;
+}
+
+@container work-conversation (min-width: 790px) {
+  :root[data-redesign] .work-panels {
+    display: flex;
+  }
+  :root[data-redesign] .work-panels-toggle {
+    display: inline-flex;
+  }
+  :root[data-redesign] [data-work-panels="shown"] .plan-heading {
+    display: none;
+  }
+}
+
+/* Pressed, it keeps the head's plain look: the icon in the ink colour, no fill. */
+:root[data-redesign] .work-panels-toggle[aria-expanded="true"] {
+  color: var(--foreground);
+  background: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-redesign] .work-panels-toggle[aria-expanded="true"]:hover {
+    background: var(--accent);
+  }
+}
+
+/* ---------- A summary (.floatTile) ---------- */
+
+:root[data-redesign] .work-tile {
+  flex: none;
+  padding: 10px 12px 11px;
+  border-radius: var(--radius);
+  background:
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--hero) 2%, transparent),
+      transparent 42%
+    ),
+    var(--float-tint);
+  box-shadow: inset 0 1px 0 var(--float-rim);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-redesign] .work-tile {
+    background: var(--card);
+    box-shadow: none;
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+  }
+}
+
+/* Its head (.tileHead): the title, which opens the tab, and its add button. */
+:root[data-redesign] .work-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+}
+
+:root[data-redesign] .work-tile-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  margin-right: auto;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 590;
+  letter-spacing: -0.022em;
+}
+
+:root[data-redesign] .work-tile-title > svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  color: var(--muted-foreground);
+  transition: opacity 0.13s;
+}
+
+:root[data-redesign] .work-tile-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .work-tile-button > svg {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-redesign]
+  :is(.work-tile-title, .work-row, .work-goal, .work-tile-more):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] .work-tile-body {
+  padding: 3px 0 2px;
+}
+
+/* ---------- Rows (.wRow) ---------- */
+
+:root[data-redesign] :is(.work-task, .work-record) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+:root[data-redesign] .work-row {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+:root[data-redesign] .work-row-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .work-tile .plan-row-words > :is(b, em) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+:root[data-redesign] .work-tile .plan-row-words > b {
+  font-weight: 460;
+}
+
+:root[data-redesign] .work-tile .plan-row-words > em {
+  margin-top: 0;
+  line-height: 1.35;
+}
+
+/* A routine's row: no icon, taller, its fact in even figures. */
+:root[data-redesign] .work-record > .work-row {
+  align-items: center;
+  min-height: 54px;
+  padding: 8px 5px;
+}
+
+:root[data-redesign] .work-record .plan-row-words > em {
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .work-record[data-plan-warning] .plan-row-words > em {
+  color: var(--plan-alert);
+}
+
+/* Run now, at the row's end. */
+:root[data-redesign] .work-run {
+  flex: none;
+}
+
+/* ---------- An active goal's row (.goalRow) ---------- */
+
+:root[data-redesign] .work-goal {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 5px 12px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+:root[data-redesign] .work-goal-words {
+  display: block;
+}
+
+/* The title and its numbers on one line, the title cut short before the numbers are. */
+:root[data-redesign] .work-goal-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+:root[data-redesign] .work-tile .work-goal-line > b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 460;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-redesign] .work-goal-line > small {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+:root[data-redesign] .work-goal-track {
+  display: block;
+  height: 3px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+:root[data-redesign] .work-goal-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--hero) 78%, var(--background));
+}
+
+/* ---------- View all, an empty summary's add, a line that couldn't load ---------- */
+
+:root[data-redesign] .work-tile-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 29px;
+  padding: 2px 6px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+:root[data-redesign] .work-tile-more > svg {
+  width: 13px;
+  height: 13px;
+}
+
+:root[data-redesign] .work-tile-note {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Run now's refusal, under its routine's row. */
+:root[data-redesign] .work-record > .work-tile-note {
+  flex: 1 0 100%;
+  padding-top: 0;
+}
+
+:root[data-redesign] .work-tile-title:focus-visible > svg {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-redesign]
+    :is(
+      .work-tile-title,
+      .work-row,
+      .work-goal,
+      .work-tile-more,
+      .work-tile-button
+    ):hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  :root[data-redesign] .work-tile-title:hover > svg {
+    opacity: 1;
+  }
+  /* Reveal Run now at its own opacity, dimmed when the plan is locked. */
+  :root[data-redesign] .work-run {
+    transition: opacity 0.13s;
+  }
+  :root[data-redesign] .work-record:not(:hover, :focus-within) .work-run {
+    opacity: 0;
+  }
+}
+
+/* A short window: the summaries tighten, as the design's do. */
+@media (max-height: 760px) {
+  :root[data-redesign] .work-panels {
+    gap: 16px;
+    padding-top: 0;
+  }
+  :root[data-redesign] .work-tile {
+    padding-block: 7px 8px;
+  }
+  :root[data-redesign] .work-tile-head {
+    height: 32px;
+  }
+  :root[data-redesign] .work-record > .work-row {
+    min-height: 47px;
+    padding-block: 5px;
+  }
+  :root[data-redesign] .work-goal {
+    min-height: 45px;
+    padding-block: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign] :is(.work-tile-title > svg, .work-run) {
+    transition: none;
+  }
+}

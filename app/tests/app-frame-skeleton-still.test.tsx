@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
-import { compile } from "tailwindcss";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * The frame drawn while the sign-in checks run lines up with the real one.
@@ -105,40 +105,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 /**
@@ -345,10 +311,11 @@ async function open(
 }
 
 /** Waits until the server has been asked for what the page needs; the test's limit ends it if not. */
-async function heardFrom(trail: Trail, path: string) {
-  // Routines asks for no conversations: the frame's panel, which would, is not there.
+async function heardFrom(trail: Trail, path: string, width: Width) {
+  // Only the desktop Home panel mounts the list. On phones the sheet is
+  // closed. Waiting for a hidden list there would require a needless read.
   const needed: (keyof Trail)[] =
-    path === "/" ? ["person", "conversations"] : ["person"];
+    path === "/" && width !== 390 ? ["person", "conversations"] : ["person"];
   for (const key of needed)
     await waitUntil(() => trail[key], `the page to ask for the ${key}`, {
       every: 25,
@@ -376,12 +343,13 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
                 });
               }
               await page.locator("[data-stub-page]").waitFor();
-              await heardFrom(trail, path);
+              await heardFrom(trail, path, width);
               await still(page);
               if (shots)
                 await page.screenshot({
                   path: join(shots, `${name}-settled.png`),
                 });
+              if (width === 390) expect(trail.conversations).toBe(false);
               const frames = await framesOf(page);
               // Both frames were drawn, the skeleton first, or there is nothing to compare.
               expect(frames[0]?.skeleton).toBe(true);
@@ -414,5 +382,17 @@ describe.skipIf(!asked)("The frame drawn during the sign-in checks", () => {
                     };
               for (const frame of frames)
                 expect(seen(frame)).toEqual(seen(first));
+
+              // The first press opens the sheet and starts the deferred list read.
+              if (width === 390 && path === "/") {
+                await page.keyboard.press("Control+b");
+                await page
+                  .locator('[data-slot="sidebar"][data-mobile="true"]')
+                  .waitFor();
+                await waitUntil(
+                  () => trail.conversations,
+                  "the open sheet to ask for conversations",
+                );
+              }
             }, 60_000);
 });

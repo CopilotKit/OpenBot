@@ -1,5 +1,4 @@
 import { Fragment } from "react";
-import { ChannelAvatar } from "@/components/channels/avatar";
 import { Badge } from "@/components/gallery/frame";
 import {
   IconArrowRight,
@@ -13,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
+import { type CardBot, CardBotOrb, cardBotOf } from "./card-bot";
 import { NoteLine, OrgChangeBody } from "./organization-card-parts";
 import { type SettingsToolCardProps, spokenName } from "./registry";
 
@@ -36,7 +36,8 @@ export type BotFoldersAction =
 export type BotFoldersResult = {
   action: string;
   folder?: { id: string; name: string; space: string; path: string };
-  bot?: { id: string; name: string };
+  /** The Bot moved, with its seed and saved finish where the server sends them. */
+  bot?: CardBot;
   from?: string;
   to?: string;
   movedUp?: { bots: number; folders: number };
@@ -68,7 +69,11 @@ export function botFoldersResultOf(
       : undefined;
   const bot =
     isObject(output.bot) && text(output.bot.id)
-      ? { id: text(output.bot.id), name: text(output.bot.name) || "A Bot" }
+      ? cardBotOf({
+          ...output.bot,
+          id: text(output.bot.id),
+          name: text(output.bot.name) || "A Bot",
+        })
       : undefined;
   const movedUp = isObject(output.movedUp)
     ? {
@@ -257,7 +262,7 @@ function MovedRows({
               className="flex items-center gap-2.5 px-3 py-2.5"
               data-bot={bot.id}
             >
-              <ChannelAvatar participantIds={[bot.id]} size={24} />
+              <CardBotOrb bot={bot} size={24} />
               <span className="min-w-0 flex-1 truncate font-medium text-sm">
                 {bot.name}
               </span>

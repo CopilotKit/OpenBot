@@ -804,6 +804,10 @@ jobs:
           artifact: flaky-tests-quarantine
       - name: The live channels' breaking-change check works
         run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
+      # The bundle follows common.yaml's paths list alone, so a path an area file defines and the list
+      # leaves out is dropped without an error (api/openapi-paths-listed.test.ts).
+      - name: Every path an area file defines is listed
+        run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/openapi-paths-listed.test.ts
       - name: No breaking change to the live channels against the base branch
         if: github.event_name == 'pull_request'
         env:

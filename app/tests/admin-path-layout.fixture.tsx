@@ -424,7 +424,7 @@ const botPage = createRoute({
         </PageShell>
         <PageShell
           backButton={{ label: agent.name, linkProps: { to: "/bots" } }}
-          description="Manage the connectors this Bot can use. Connect your accounts under Connectors in the sidebar."
+          description="Manage the connectors this Bot can use. Connect your accounts on the Connectors page."
           title="Connectors"
         >
           <AppsSections agent={agent} />

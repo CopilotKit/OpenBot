@@ -1,4 +1,7 @@
-import type { AiConnectionEntry } from "@/lib/api/generated/model";
+import type {
+  AiConnectionEntry,
+  AiConnectionPage,
+} from "@/lib/api/generated/model";
 import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import {
   ME_PATH,
@@ -35,6 +38,7 @@ import {
   MY_CONNECTIONS_PATH,
   startResponse,
 } from "./connections-api";
+import { OrganizationsServed } from "./organizations-served";
 
 /**
  * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
@@ -53,7 +57,6 @@ export const PERSONAL_AI_PATH = `${ORGANIZATION}/people/me/ai-connection`;
 export const ORGANIZATION_AI_PATH = `${ORGANIZATION}/ai-connection`;
 export const ORGANIZATION_PROFILE_PATH = `${ORGANIZATION}/profile`;
 export const ONBOARDING_EVENTS_PATH = `${ORGANIZATION}/onboarding-events`;
-export const MY_ORGANIZATIONS_PATH = "/api/v2/people/me/organizations";
 
 export type OnboardingSetup =
   | "cloud-owner"
@@ -73,6 +76,8 @@ export type OnboardingState = {
     completedAt: string | null;
   };
   organizationName: string;
+  /** Whether the organization is the person's own (`personal`), as OpenBot Cloud gives everybody. */
+  organizationPersonal?: boolean;
   /** Null: this OpenBot has no terms. */
   terms: { version: string; accepted: string | null } | null;
   deployment: {
@@ -306,6 +311,16 @@ export function serveOnboarding(
     failing: new Set(),
     requests: [],
   };
+  // The person's one organization, as the server lists it (organizations-served.ts).
+  const organizations = new OrganizationsServed(() => [
+    {
+      id: "default",
+      slug: "default",
+      name: state.organizationName,
+      role: state.user.role,
+      personal: state.organizationPersonal ?? false,
+    },
+  ]);
   const original = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -313,6 +328,8 @@ export function serveOnboarding(
       const path = url.pathname;
       const method = (init?.method ?? "GET").toUpperCase();
       server.requests.push(`${method} ${path}`);
+      const listed = organizations.answer(url, { method });
+      if (listed) return NativeResponse.json(listed);
       const body = () =>
         JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
       const person = () => ({
@@ -488,8 +505,38 @@ export function serveOnboarding(
           return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
         return NativeResponse.json(aiConnectionBody(state.organizationAi));
       }
+      /*
+       * The organization's AI connections (listAiConnections), as the server lists them: only to an
+       * administrator, one page, the one connection getAiConnection describes when it is set (the
+       * default), none when it isn't. Left to the catch-all's `{}`, the page had no connections and
+       * Your AI said it couldn't load them.
+       */
+      if (path === `${ORGANIZATION_AI_PATH}s` && method === "GET") {
+        if (state.user.role === "member")
+          return NativeResponse.json({ code: "ADMIN_ONLY" }, { status: 403 });
+        const page: AiConnectionPage = {
+          connections: state.organizationAi.ready
+            ? [
+                {
+                  id: "openai",
+                  provider: "openai",
+                  login: "api-key",
+                  ready: true,
+                  isDefault: true,
+                  problem: null,
+                  model: null,
+                  endpointHost: null,
+                  connectedAt: "2026-12-16T00:00:00Z",
+                },
+              ]
+            : [],
+          signIns: [],
+          nextCursor: null,
+        };
+        return NativeResponse.json(page);
+      }
       const organization = () => ({
-        personal: false,
+        personal: state.organizationPersonal ?? false,
         id: "default",
         slug: "default",
         name: state.organizationName,
@@ -499,13 +546,6 @@ export function serveOnboarding(
       // Nobody's account is being deleted: the gate reads this before anything else.
       if (path === "/api/v2/people/me/account-deletion" && method === "GET")
         return NativeResponse.json({ status: "none" });
-      if (path === MY_ORGANIZATIONS_PATH && method === "GET") {
-        return NativeResponse.json({
-          organizations: [organization()],
-          canCreate: false,
-          nextCursor: null,
-        });
-      }
       if (path === ORGANIZATION_PROFILE_PATH && method === "PATCH") {
         const name = String(body().name);
         server.renames.push(name);

@@ -161,6 +161,17 @@ test("teaching what's worth raising asks with the lines it would learn, then dra
   expect(read?.getByText("And 2 more on its page.")).toBeTruthy();
   expect(read?.getByText("What it has learned")).toBeTruthy();
   expect(read?.getByText("Open Proactivity")).toBeTruthy();
+  // Its Findings, each with where it stands; one already under Suggested next steps isn't repeated.
+  expect(
+    [...(cards[0]?.querySelectorAll("[data-finding]") ?? [])].map((row) => [
+      row.getAttribute("data-finding"),
+      row.getAttribute("data-finding-state"),
+    ]),
+  ).toEqual([
+    ["f4", "opened"],
+    ["f5", "dismissed"],
+  ]);
+  expect(read?.getByText(/invoice 2231 is still open/)).toBeTruthy();
   /*
    * FOUND IN THE FUSED END-TO-END CHECK: the note keeps each point as a list item ("- Worth raising:
    * …"), and each row read with the dash in front of it, beside its bulb. A row is the point alone.

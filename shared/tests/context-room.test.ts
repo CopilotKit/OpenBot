@@ -32,7 +32,7 @@ import {
 } from "./context-room-cases";
 
 /*
- * FOUND ON CANDIDATE 3 (PX-51): what the room never clears came to about its ceiling, and past it
+ * SEEN IN REAL USE (PX-51): what the room never clears came to about its ceiling, and past it
  * the room cleared 15,000-36,000 tokens on every first or second step. Every clearing of the run is
  * now one batch: it comes only past the trigger, and it frees at least a band or reaches the low mark,
  * so the steps after it only grow.
@@ -90,7 +90,7 @@ test("PX-51's shape: every clearing is one batch past the trigger, never a slive
 });
 
 /*
- * FOUND ON CANDIDATE 3 (EA56): past the ceiling, two helpers' answers were cleared before the newest
+ * SEEN IN REAL USE (EA56): past the ceiling, two helpers' answers were cleared before the newest
  * raw results, within four minutes of being read, and the Bot wrote 27 drafts from memory. A
  * helper's, another Bot's or the person's answer given this turn stays whole on every step of it;
  * the room clears raw results and leaves out old steps instead, still in batches.
@@ -124,7 +124,7 @@ test("EA56's shape: this turn's helper answers stay whole on every step, the roo
 });
 
 /*
- * FOUND ON CANDIDATE 3 (PX-53): the drawing guide (`read_ui_guide`) was cleared like any raw result and
+ * SEEN IN REAL USE (PX-53): the drawing guide (`read_ui_guide`) was cleared like any raw result and
  * read back 8 times in one turn. A guide or a skill's instructions read this turn stay whole on every
  * step of it, as an answer does; the room clears the raw reads around them.
  */
@@ -165,7 +165,7 @@ test("PX-53's shape: a guide read this turn stays whole on every step, the room 
 });
 
 /*
- * NX-11 (candidate 2, 12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404, the answer
+ * NX-11 (12 Dec 2026): a Bot guessed a Gmail thread id, Gmail answered 404, the answer
  * was cleared to make room, and six minutes later the Bot cited that id in a handoff page as "the
  * setup email". FAILED BEFORE THIS CHANGE: the note kept only the answer's first 200 characters, so
  * it never said which lookup failed or how, and a step left out whole kept nothing of it.
@@ -429,7 +429,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   });
 
   /*
-   * FOUND ON CANDIDATE 2 (12 Dec 2026): a Bot whose instructions and tools came to about 55,000
+   * SEEN IN REAL USE (12 Dec 2026): a Bot whose instructions and tools came to about 55,000
    * tokens, on a window the room didn't know (a 100,000 trigger, a 60,000 low mark), could never
    * clear down to the low mark. Each clearing stopped just under the trigger and the next step or two
    * cleared again: 215 of 446 calls rewrote earlier history, each a miss of the cache and of the
@@ -553,7 +553,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   });
 
   /*
-   * FAILED BEFORE THIS CHANGE (candidate 1, PX-51): the newest results were kept whole by count, so
+   * FAILED BEFORE THIS CHANGE (PX-51): the newest results were kept whole by count, so
    * ten 30,000-character transcript parts pushed each other out of what stays whole, and helpers read
    * the same parts again until the repeat stop. Kept by size, one job's parts stay together, and a
    * run of small results all stays.
@@ -627,7 +627,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   });
 
   /*
-   * FAILED BEFORE THIS CHANGE (candidate 1, PX-52): part reads of two long results filled the newest
+   * FAILED BEFORE THIS CHANGE (PX-52): part reads of two long results filled the newest
    * results kept whole, the room cleared the Bot's two helpers' answers for them, and the Bot, refused
    * a second read-back of each, looped until the repeat stop. A helper's answer costs a whole run to
    * get again; a part read costs nothing.
@@ -660,7 +660,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
     expect(cleared.has("part-0")).toBe(true);
     expect(cleared.has("part-7")).toBe(false);
     // With nothing else left to clear, an earlier turn's helpers' answers go last, oldest first:
-    // never unbounded. This turn's stay whole (EA56, candidate 3).
+    // never unbounded. This turn's stay whole (EA56).
     const helpers = Array.from({ length: 10 }, (_, at) =>
       step(`helper-${at}`, "run_subagent", long(`HELPER-${at}`)),
     ).flat();
@@ -694,7 +694,7 @@ describe("the one context room, on a long run shaped like the parity runs", () =
   });
 
   /*
-   * FOUND ON CANDIDATE 2 (DB56): the Samsung helper's answer (Boaz only), cleared as a last resort,
+   * SEEN IN REAL USE (DB56): the Samsung helper's answer (Boaz only), cleared as a last resort,
    * was read back, then 27K and three 11-20K tokens of transcripts came in. The read-back was cleared
    * as an ordinary result, a second read-back was refused by the turn's limit, and the Bot, with only
    * notes left, drafted two replies quoting a speaker "Tong" who doesn't exist.
@@ -1111,7 +1111,7 @@ describe("the provider's own room", () => {
 
 describe("what is cleared first", () => {
   /*
-   * FAILED BEFORE THIS CHANGE (candidate 1, PX-53 and PX-57): kept by count, a run of short pages
+   * FAILED BEFORE THIS CHANGE (PX-53 and PX-57): kept by count, a run of short pages
    * read one at a time went out of what stays whole as fast as it came in (by size, forty of them fit
    * where four did), and a long result read part by part pushed out what could not be read again
    * while what could (behind its res_ handle) stayed.

@@ -1,0 +1,156 @@
+/*
+ * A LIST ROW THAT SWIPES TO SHOW AN ACTION (swipe-row.tsx). Values are the design's (prototype phone
+ * CSS 4136-4177 and 4191-4193, `.sweepRow`): the page's colour behind the row, the action's fill a
+ * 9% wash of the ink on it, the ink itself once a full swipe is ready or the action is pressed, and
+ * only the edge the row slides past softened, over 18px.
+ *
+ * `data-side` says which way the row has moved ("start": right, showing the action on the left;
+ * "end": left, showing the one on the right); `data-dragging` while a finger holds it; `data-ready`
+ * past a full swipe's limit.
+ */
+
+/* Off a phone the row adds no box of its own: the list lays out its rows as ever. */
+[data-swipe-row]:not([data-enabled]),
+[data-swipe-row]:not([data-enabled]) > [data-swipe-content] {
+  display: contents;
+}
+
+:root[data-redesign] [data-swipe-row][data-enabled] {
+  @variant phone {
+    isolation: isolate;
+    overflow: clip;
+    position: relative;
+    touch-action: pan-y pinch-zoom;
+    border-radius: var(--radius);
+    background: var(--background);
+
+    /* A focused row at rest may draw its focus ring past its edge. */
+    &:focus-within:not([data-side]) {
+      overflow: visible;
+      z-index: 1;
+    }
+
+    & > [data-swipe-content] {
+      position: relative;
+      background-color: var(--background);
+      touch-action: pan-y pinch-zoom;
+    }
+
+    &:is([data-dragging], [data-side]) > [data-swipe-content] {
+      /* biome-ignore lint/complexity/noImportantStyles: the row's own transitions must not ease the finger's position */
+      transition: none !important;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Soften just the edge the row is sliding past; the other side and the action stay crisp. */
+    &[data-side="end"] {
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 18px);
+      mask-image: linear-gradient(to right, transparent, #000 18px);
+    }
+    &[data-side="start"] {
+      -webkit-mask-image: linear-gradient(to left, transparent, #000 18px);
+      mask-image: linear-gradient(to left, transparent, #000 18px);
+    }
+
+    /* A subthread's row keeps its 2px below on the swipe's box, outside the clip. */
+    &[data-kind="pin"] {
+      margin-bottom: 2px;
+    }
+    &[data-kind="pin"] > [data-swipe-content] > * {
+      margin-bottom: 0;
+    }
+
+    & > [data-swipe-action] {
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: 98px;
+      min-height: 44px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius);
+      visibility: hidden;
+      background: color-mix(in srgb, var(--foreground) 9%, var(--background));
+      color: var(--foreground);
+      font-size: 13px;
+      font-weight: 550;
+      letter-spacing: -0.012em;
+      line-height: 1;
+      -webkit-touch-callout: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    & > [data-swipe-action] > :is(.icon, svg) {
+      width: 16px;
+      height: 16px;
+    }
+
+    /* Drawn inside the action, where the row's clip can't cut it. */
+    & > [data-swipe-action]:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: -3px;
+    }
+
+    & > [data-swipe-action="start"] {
+      left: 0;
+      right: auto;
+    }
+
+    &[data-kind="pin"] > [data-swipe-action] {
+      width: 84px;
+    }
+
+    &[data-side="start"] > [data-swipe-action="start"],
+    &[data-side="end"] > [data-swipe-action="end"] {
+      visibility: visible;
+    }
+
+    &[data-ready] > [data-swipe-action],
+    & > [data-swipe-action]:active {
+      background: var(--foreground);
+      color: var(--background);
+    }
+
+    & > [data-swipe-action][inert] {
+      pointer-events: none;
+    }
+
+    /* The fill runs on behind the row as it slides further, so no gap opens between them. */
+    & > [data-swipe-action]::before {
+      content: "";
+      position: absolute;
+      inset: 0 100% 0 auto;
+      width: 180px;
+      background: inherit;
+      pointer-events: none;
+    }
+
+    & > [data-swipe-action="start"]::before {
+      left: 100%;
+      right: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-redesign] [data-swipe-row][data-enabled] > [data-swipe-action] {
+    @variant phone {
+      transition:
+        background-color 0.11s,
+        color 0.11s;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign] [data-swipe-row][data-enabled] > * {
+    /* biome-ignore lint/complexity/noImportantStyles: less motion wins over any transition a row brings */
+    transition: none !important;
+  }
+}

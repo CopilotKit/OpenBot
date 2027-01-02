@@ -26,6 +26,8 @@ import {
   ActionChips,
   type WhatIfPickers,
 } from "@/components/what-if/action-chips";
+import { ActionRows } from "@/components/what-if/action-rows";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useExampleBot } from "@/lib/agents/example-bot";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
@@ -96,6 +98,7 @@ function actionFrom(raw: string | undefined): WhatIfAction | null {
  */
 function WhatIfPage() {
   const search = Route.useSearch();
+  const drawn = useRedesignDrawn();
   const vocabulary = useQuery(whatIfVocabularyQueryOptions());
   /*
    * The Bot and Runs as chips search the server a page at a time where this OpenBot pages them, and
@@ -246,9 +249,44 @@ function WhatIfPage() {
     }
   };
 
+  const checkButton = (
+    <Button
+      disabled={Boolean(missing) || checking}
+      onClick={() => void check()}
+      type="button"
+    >
+      {checking ? "Checking…" : "Check"}
+    </Button>
+  );
+  const missingSaid =
+    missing && names ? (
+      <p className="mt-3 text-muted-foreground text-sm" data-what-if-missing>
+        {missing}
+      </p>
+    ) : null;
+  const checkFailed = checkProblem ? (
+    <p className="mt-3 text-destructive text-sm" role="alert">
+      {failureSaid(checkProblem)}
+    </p>
+  ) : null;
+  const vocabularyFailed = vocabulary.isError ? (
+    <p className="text-destructive text-sm" role="alert">
+      {loadFailure(
+        vocabulary.error,
+        "Couldn't load this OpenBot's Bots and connectors. Try again in a moment.",
+      )}
+    </p>
+  ) : null;
+
   return (
     <PageShell
-      description="Ask what OpenBot would do if a Bot took an action. Every control answers in the order OpenBot checks them, and you see which one decides."
+      // The new design opens it from Approvals, and its Back goes there.
+      backButton={drawn ? BACK_TO_APPROVALS : undefined}
+      description={
+        drawn
+          ? "Check an action against the current settings. Nothing is sent or changed."
+          : "Ask what OpenBot would do if a Bot took an action. Every control answers in the order OpenBot checks them, and you see which one decides."
+      }
       title="What would happen"
     >
       <form
@@ -301,65 +339,75 @@ function WhatIfPage() {
         ) : null}
       </form>
 
-      <PageSection
-        description={
-          asked
-            ? "This is how OpenBot read your question. Change anything it got wrong, then check it."
-            : "Ask a question above, or set the action yourself."
-        }
-        title="The action"
-      >
-        <PageCard
-          className="mt-4"
-          footer={
-            <Button
-              disabled={Boolean(missing) || checking}
-              onClick={() => void check()}
-              type="button"
-            >
-              {checking ? "Checking…" : "Check"}
-            </Button>
-          }
-        >
-          {vocabulary.isError ? (
-            <p className="text-destructive text-sm" role="alert">
-              {loadFailure(
-                vocabulary.error,
-                "Couldn't load this OpenBot's Bots and connectors. Try again in a moment.",
-              )}
-            </p>
-          ) : (
-            <ActionChips
+      {drawn ? (
+        /*
+         * The new design: each part of the action a pick list (the design's what-if scene), then
+         * Check. Checking stays a press, not each pick: every check is recorded on the trail.
+         */
+        <div data-what-if-action>
+          {vocabularyFailed ?? (
+            <ActionRows
               action={action}
               onChange={setAction}
               pickers={pickers}
               vocabulary={names}
             />
           )}
-          {missing && names ? (
-            <p
-              className="mt-3 text-muted-foreground text-sm"
-              data-what-if-missing
-            >
-              {missing}
-            </p>
-          ) : null}
-          {checkProblem ? (
-            <p className="mt-3 text-destructive text-sm" role="alert">
-              {failureSaid(checkProblem)}
-            </p>
-          ) : null}
-        </PageCard>
-      </PageSection>
+          {missingSaid}
+          {checkFailed}
+          <div className="mt-6">{checkButton}</div>
+        </div>
+      ) : (
+        <PageSection
+          description={
+            asked
+              ? "This is how OpenBot read your question. Change anything it got wrong, then check it."
+              : "Ask a question above, or set the action yourself."
+          }
+          title="The action"
+        >
+          <PageCard className="mt-4" footer={checkButton}>
+            {vocabularyFailed ?? (
+              <ActionChips
+                action={action}
+                onChange={setAction}
+                pickers={pickers}
+                vocabulary={names}
+              />
+            )}
+            {missingSaid}
+            {checkFailed}
+          </PageCard>
+        </PageSection>
+      )}
 
       {checked ? (
         <PageSection
-          description="Each control, in the order OpenBot checks them."
-          title="What happens"
+          description={
+            drawn
+              ? undefined
+              : "Each control, in the order OpenBot checks them."
+          }
+          // The new design heads the answer with who acts and as whom: "Sales · Sam Lee".
+          title={drawn ? whoActs(checked) : "What happens"}
         >
           <WhatIfResultView result={checked.result} />
         </PageSection>
       ) : null}
     </PageShell>
   );
+}
+
+const BACK_TO_APPROVALS = {
+  label: "Approvals",
+  linkProps: { to: "/admin/approvals" as const },
+};
+
+/** The Bot a checked action names, and whose account or which team it runs as. */
+function whoActs(checked: WhatIfChecked): string {
+  const bot = checked.labels.bot ?? "The Bot";
+  const runsAs =
+    checked.labels.person ??
+    (checked.labels.group ? `Anyone in ${checked.labels.group}` : undefined);
+  return runsAs ? `${bot} · ${runsAs}` : bot;
 }

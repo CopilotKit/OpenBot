@@ -6,7 +6,6 @@ import {
   HOME_SCREEN_FIRST,
   NEWER_IOS_FIRST,
 } from "@/components/notifications/web-push-words";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -18,18 +17,19 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskBeforePreference } from "./ask-before-preference";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
-import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
 const BLOCKED =
@@ -52,7 +52,7 @@ export function PreferencesStep({
       <div className="flex flex-col gap-6">
         <StepHeading
           lead="Choose how to stay in the loop. You can change this in Settings."
-          title="Your preferences"
+          title="When should I ask?"
         />
         <div className="flex flex-col gap-3">
           {vigilant && (
@@ -68,11 +68,7 @@ export function PreferencesStep({
         </div>
         <StepActions>
           <StepContinue onClick={next}>Continue</StepContinue>
-          {back && (
-            <Button onClick={back} variant="ghost">
-              Back
-            </Button>
-          )}
+          {back && <StepBack onClick={back} />}
         </StepActions>
       </div>
     </Stage>

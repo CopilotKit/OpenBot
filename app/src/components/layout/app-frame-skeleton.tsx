@@ -1,5 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX, ReactNode } from "react";
+import { IconLoader } from "@/components/icons";
+import { RedesignPlaceholder } from "@/components/layout/redesign-placeholder";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
@@ -12,6 +14,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { wasSignedIn } from "@/lib/auth/was-signed-in";
+import { useDesignToDraw } from "@/lib/deployment/queries";
 import {
   beforeCapabilities,
   navigationFor,
@@ -115,8 +118,15 @@ function ConversationRow({ index }: { index: number }) {
  * from the same shell, strip and panel as `AppFrame` (routes/_authed/_app.tsx), so when the real
  * frame takes its place nothing moves.
  *
- * Nothing for somebody who may not be signed in (they may be on their way to the sign-in screen),
- * under a skin that draws its own frame, or on a page `_app` doesn't frame.
+ * Drawn in the design the person gets: the server's answer, or before it the one this browser kept
+ * for them (`useDesignToDraw`, lib/deployment/remembered-design.ts), so a returning person is drawn
+ * in their own design from the first frame. Not knowing draws neither design's frame
+ * (`NeutralPending`), never today's by default. SEEN IN REAL USE (1 Jan 2027), every answer
+ * held 5 s: a returning person in the new design saw today's frame, its Conversations panel and
+ * strip, for the whole wait, because this drew today's frame whenever the answer wasn't a yes.
+ *
+ * Neither frame for somebody who may not be signed in (they may be on their way to the sign-in
+ * screen), under a skin that draws its own frame, or on a page `_app` doesn't frame.
  *
  * `line` is the connection line (`ConnectionBanner`), drawn where `AppFrame` draws it, at the top of
  * the page's panel, while the checks wait for OpenBot. With no frame to draw it is drawn alone.
@@ -130,11 +140,57 @@ export function AppFrameSkeleton({
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  if (!wasSignedIn() || ownFrame || outsideTheFrame(pathname)) return line;
-
+  const design = useDesignToDraw();
+  if (ownFrame) return line;
+  /*
+   * Not knowing the design is the same wait everywhere: a first visit, and Admin's, Settings' and
+   * onboarding's pages, which draw their own frame, drew nothing here and stayed white.
+   */
+  if (design === undefined) return <NeutralPending>{line}</NeutralPending>;
+  if (!wasSignedIn() || outsideTheFrame(pathname)) return line;
+  if (design)
+    return (
+      <RedesignPlaceholder pathname={pathname}>{line}</RedesignPlaceholder>
+    );
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
   return <FrameSkeleton section={section}>{line}</FrameSkeleton>;
+}
+
+/**
+ * WHILE THE DESIGN ISN'T KNOWN: the page's own ground, nothing of either design's frame, and a
+ * spinner in the middle, said to a screen reader as OpenBot loading. Whichever design comes replaces
+ * it, never the other design. The connection line is drawn in it.
+ *
+ * It carries on from the page's own boot screen (index.html: the ground at once, "Loading…" after a
+ * second), which goes the moment the app draws anything: the spinner fades in after the same second,
+ * so a quick answer never flashes it. As the leaders do for a wait of one to ten seconds: an
+ * indeterminate spinner, none under a second (nngroup.com/articles/progress-indicators,
+ * primer.style/ui-patterns/loading). FOUND ON STAGING, 1 JAN 2027: with the design's answer held 5 s,
+ * the page was plain white, with no sign it was loading.
+ */
+function NeutralPending({ children }: { children?: ReactNode }) {
+  return (
+    <div
+      aria-busy="true"
+      className="flex min-h-svh flex-col bg-background"
+      data-slot="frame-pending"
+    >
+      {children}
+      <div
+        aria-label="Loading OpenBot"
+        className="flex flex-1 items-center justify-center"
+        role="status"
+      >
+        <span className="fade-in fill-mode-both animate-in delay-1000 duration-200">
+          <IconLoader
+            aria-hidden="true"
+            className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+          />
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /**

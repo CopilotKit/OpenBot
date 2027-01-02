@@ -13,6 +13,7 @@ import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
 import { AppsStep } from "@/components/onboarding/apps-step";
 import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
+import { useDesignKnown } from "@/components/onboarding/first-visit";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
 import { SetupContext } from "@/components/onboarding/setup-context";
@@ -26,8 +27,10 @@ import {
   aiConnectionRequired,
   personalAiConnectionQueryOptions,
 } from "@/lib/ai-connection/queries";
+import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
-import { loadFailure } from "@/lib/load-failure";
+import { useRedesign } from "@/lib/deployment/queries";
+import { failureOf, loadFailure } from "@/lib/load-failure";
 import {
   closeOnboardingAttempt,
   currentOnboardingAttempt,
@@ -139,8 +142,11 @@ let startedIn: string | undefined;
 
 function DecidedSteps({ switched }: { switched: boolean }) {
   const { facts, error, retry } = useOnboardingFacts();
+  // Which design to draw is one more answer to wait for, so the steps never change look under the person.
+  const designKnown = useDesignKnown();
+  const redesign = useRedesign();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
-  if (facts && !decided) setDecided(facts);
+  if (facts && designKnown && !decided) setDecided(facts);
   if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
   /*
    * Sign out is drawn from the wait on, not only once a read has failed: drawn first at the
@@ -163,6 +169,9 @@ function DecidedSteps({ switched }: { switched: boolean }) {
             </Button>
           </div>
         </Stage>
+      ) : redesign ? (
+        // The new design's card, empty while the steps are decided, so nothing moves when they come.
+        <Stage>{null}</Stage>
       ) : null}
       <PageSignOut />
     </div>
@@ -373,6 +382,63 @@ function OnboardingSteps({
       () => undefined,
     );
 
+  /*
+   * THE CARD'S CLOSE (the new design's X, "Close setup"), on every step as the design draws it. As
+   * the design's close leaves its setup for the app, it finishes setup here, with what the steps
+   * before have already saved, and goes where the person was headed, or home: on the first task that
+   * is skipping it, nothing sent. Setup is never left half-done, so the next load never sends the
+   * person back to it.
+   *
+   * A name is never left to give: somebody who hadn't chosen one keeps their sign-in profile's name,
+   * as the rest of the app shows them, else their email's part before the @ (`keepName`).
+   *
+   * Where OpenBot Cloud holds the person for an AI (`holdsBack`), an AI is the one thing setup can't
+   * do without: the close finishes the rest and the page loads again, where the gate gives them Your
+   * AI as their one step, as it does anybody who finished without one. On Your AI itself, while it
+   * holds, there is no close: it is that step. Once: a second press, or one while Start task
+   * finishes, does nothing. A completion that fails says so in the card and the close is usable again.
+   */
+  const saveName = useMutation(updateProfileNameMutationOptions(queryClient));
+  const keepName = async () => {
+    const user = me.data;
+    if (!user?.needsName) return;
+    const profile = user.name?.trim();
+    const name =
+      profile && profile !== user.email ? profile : user.email.split("@")[0];
+    if (!name) return;
+    try {
+      await saveName.mutateAsync(name);
+    } catch (error) {
+      // Never in the way of leaving: the app names somebody without one by their email.
+      console.warn("Your name was not saved.", error);
+    }
+  };
+  const [closeError, setCloseError] = React.useState<string | null>(null);
+  const closing = React.useRef(false);
+  const closeOffered = !(holdsBack && current === "ai");
+  const close = () => {
+    if (closing.current || complete.isPending || leaving) return;
+    closing.current = true;
+    setCloseError(null);
+    const held = holdsBack;
+    void keepName()
+      .then(() =>
+        finish(
+          () =>
+            void navigate({
+              href: afterOnboarding(next),
+              ...(held ? { reloadDocument: true } : {}),
+            }),
+        ),
+      )
+      .catch((thrown: unknown) => {
+        closing.current = false;
+        setCloseError(
+          failureOf(thrown, "Couldn't finish setting up. Try again.").message,
+        );
+      });
+  };
+
   const at = ids.indexOf(current);
   const props: StepProps = {
     next:
@@ -436,6 +502,9 @@ function OnboardingSteps({
             rows: activity.rows,
             progress,
             confirmNotifications: () => setNotificationsConfirmed(true),
+            ...(closeOffered ? { close } : {}),
+            closing: saveName.isPending || complete.isPending || leaving,
+            closeError,
           }}
         >
           {/* Swap screens with the URL. Motion inside the new step can play without holding focus or Back on the previous step. */}

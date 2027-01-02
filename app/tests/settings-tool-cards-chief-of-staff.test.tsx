@@ -171,7 +171,7 @@ test("its status, what it closed and its instructions read as its pages do", asy
     ["slack", "Needs reconnecting"],
   ]);
   expect(apps?.querySelector('[data-own="slack"]')?.textContent).toContain(
-    "Reconnect Slack in Connectors in the sidebar.",
+    "Reconnect Slack on the Connectors page.",
   );
   page.getByText("Checked 2 hours ago. Found 3 things for you.");
   page.getByText(/^Tomorrow at /);
@@ -220,7 +220,9 @@ test("a change waits on the person with the lines that change, and each says wha
     name: "Waiting for your approval",
   });
   // Asked in the person's words, with why it asks every time.
-  within(waiting).getByText("Change your Chief of Staff's instructions");
+  within(waiting).getByText(
+    "Change what matters to you in your checks across Bots",
+  );
   within(waiting).getByText(
     "This changes what your Chief of Staff does on its own each morning, so it asks you every time.",
   );

@@ -34,6 +34,7 @@ export type Scene =
   | "components"
   | "org-reads"
   | "org-changes"
+  | "org-clear-browser"
   | "org-plan"
   | "people-lists"
   | "teams-more";
@@ -97,6 +98,12 @@ const APPROVE: OrgChange = {
   summary: "Approve: Give Gmail to Scout",
   changes: [
     { label: "Give Gmail to Scout", before: "Waiting", after: "Approved" },
+    // The level approving sets, as the server adds it where Bot Admin is offered.
+    {
+      label: "Changes Scout makes with Gmail",
+      before: null,
+      after: "Ask first",
+    },
   ],
   affected: {
     summary: "Sam Ortiz gets what they asked for, right away.",
@@ -280,6 +287,26 @@ const REVOKE: OrgChange = {
   changes: [{ label: "OpenAI · default", before: "In use", after: "Revoked" }],
   affected:
     "Everyone in Northwind Freight: Bots that run on this key stop answering until another key is added. It can't be undone.",
+};
+
+/** An admin clearing one Bot's browser on a person's computer: the Bot, and the person it's for. */
+const CLEAR_BROWSER: OrgChange = {
+  before: { computer: "person:sam", botId: "bot-scout", signedIn: true },
+  after: { computer: "person:sam", botId: "bot-scout", signedIn: false },
+  summary: "Clear Scout's browser on Sam Ortiz's computer",
+  changes: [
+    {
+      label: "Scout's browser, for Sam Ortiz",
+      before: "Signed in to its sites",
+      after: "Signed out of every site",
+    },
+  ],
+  affected: {
+    summary:
+      "Scout signs in again the next time it needs a site for Sam Ortiz.",
+    count: 1,
+    people: [{ ...SAM, effect: "changes" }],
+  },
 };
 
 const RESET: OrgChange = {
@@ -781,6 +808,11 @@ export const ORG_CALLS: OrgCall[] = [
           label: "Scout's computer",
           running: true,
           updateAvailable: false,
+          activity: {
+            state: "working",
+            since: TWO_HOURS_AGO,
+            conversation: null,
+          },
         },
       ],
       screens: [{ label: "Computers", path: "/admin/computers" }],
@@ -909,6 +941,36 @@ export const ORG_CALLS: OrgCall[] = [
     args: { action: "update_computer", computer: "Scout" },
     state: "running",
   },
+
+  // An admin clearing one Bot's browser: asked every time, then made.
+  waiting({
+    id: "call-clear-browser-waiting",
+    scene: "org-clear-browser",
+    ask: "Sign Scout out of everything on Sam's computer.",
+    tool: "manage_organization",
+    args: {
+      action: "clear_browser",
+      computer: "person:sam",
+      botId: "bot-scout",
+    },
+    change: CLEAR_BROWSER,
+  }),
+  ran({
+    id: "call-clear-browser-done",
+    scene: "org-clear-browser",
+    ask: "Allowed.",
+    tool: "manage_organization",
+    args: {
+      action: "clear_browser",
+      computer: "person:sam",
+      botId: "bot-scout",
+    },
+    change: CLEAR_BROWSER,
+    output: {
+      ...base("organization", "clear_browser"),
+      screens: [{ label: "Computers", path: "/admin/computers" }],
+    },
+  }),
 
   // The organization's plan: its invoices, canceling it and keeping it.
   ran({

@@ -1,8 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import {
   contrast,
   hueDistance,
@@ -13,10 +12,11 @@ import {
   rgbToOklch,
 } from "../../tokens/src/color";
 import { scheme } from "../../tokens/src/scheme";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A destructive or warning alert, and a destructive button, read as red and as amber in dark as
@@ -50,7 +50,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const THEMES = ["light", "dark"] as const;
 const TEXT = 4.5;
@@ -92,50 +91,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let script: string;
 if (asked) script = await bundle();
 const browsers: Browser[] = [];
@@ -175,12 +130,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
   await page.locator("[data-probe]").first().waitFor({ state: "attached" });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await still(page);
   return page;
 }
@@ -238,11 +188,11 @@ async function measure(
     const at = `[data-ground="${ground}"]`;
     for (const tone of ["destructive", "warning"] as const) {
       const alert = `${at} [data-probe="alert ${tone}"]`;
-      const box = await page.locator(alert).boundingBox();
+      const box = await drawnBox(page.locator(alert));
       if (!box) throw new Error(`no ${alert}`);
       // Inside the border, in the padding's top right, where nothing is drawn but the fill.
       const fill = await pixel(page, box.x + box.width - 8, box.y + 5);
-      const icon = await page.locator(`${alert} > svg`).boundingBox();
+      const icon = await drawnBox(page.locator(`${alert} > svg`));
       if (!icon) throw new Error(`no icon in ${alert}`);
       // The icon's tile, in its corner, clear of the glyph.
       const tile = await pixel(page, icon.x + 2.5, icon.y + 2.5);
@@ -269,7 +219,7 @@ async function measure(
       });
       // A screen's own notice in the shared fill: the same red and amber as the alert's.
       const notice = `${at} [data-probe="screen ${tone}"]`;
-      const noticeBox = await page.locator(notice).boundingBox();
+      const noticeBox = await drawnBox(page.locator(notice));
       if (!noticeBox) throw new Error(`no ${notice}`);
       const noticeFill = await pixel(
         page,
@@ -295,7 +245,7 @@ async function measure(
     }
     if (ground === "muted") continue;
     const button = `${at} [data-probe="button destructive"]`;
-    const box = await page.locator(button).boundingBox();
+    const box = await drawnBox(page.locator(button));
     if (!box) throw new Error(`no ${button}`);
     const fill = await pixel(page, box.x + 4, box.y + box.height / 2);
     const seen = rgbToOklch(fill);

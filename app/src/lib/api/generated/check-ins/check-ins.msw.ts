@@ -230,6 +230,30 @@ export const getDismissCheckInItemResponseMock = (): CheckInItemResponse => ({
   },
 });
 
+export const getMarkCheckInItemOpenedResponseMock =
+  (): CheckInItemResponse => ({
+    checkInItem: {
+      id: "9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b",
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      checkInId: "c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90",
+      title: "Fix the launch email link",
+      detail: "The trial link in today's 2 PM email opens a missing page.",
+      sourceApp: "Google Drive",
+      sourceRef: "Launch email · Test send",
+      sourceLink: "https://docs.google.com/document/d/1a2b3c",
+      status: "open",
+      pingId: null,
+      deliveredAt: null,
+      resolvedAt: null,
+      createdAt: "2026-11-14T09:00:36.000Z",
+      nextSteps: ["Show me the replacement"],
+      replyBotId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      excerpt:
+        "Start your trial → /pricing-preview\nLast check · Page not found (404)",
+      openedAt: "2026-11-14T09:12:04.000Z",
+    },
+  });
+
 export const getGiveCheckInItemFeedbackResponseMock =
   (): CheckInItemResponse => ({
     checkInItem: {
@@ -255,6 +279,46 @@ export const getGiveCheckInItemFeedbackResponseMock =
       },
     },
   });
+
+export const getListBotCheckInItemsResponseMock = (): CheckInItemPage => ({
+  checkInItems: [
+    {
+      id: "9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b",
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      checkInId: "c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90",
+      title: "Fix the launch email link",
+      detail: "The trial link in today's 2 PM email opens a missing page.",
+      sourceApp: "Google Drive",
+      sourceRef: null,
+      sourceLink: null,
+      status: "open",
+      pingId: null,
+      deliveredAt: null,
+      resolvedAt: null,
+      createdAt: "2026-11-14T09:00:36.000Z",
+      excerpt: null,
+      openedAt: null,
+    },
+    {
+      id: "2d3c4b5a-6f7e-4d8c-9b0a-1f2e3d4c5b6a",
+      botId: "agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      checkInId: "c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90",
+      title: "Check a failed export test",
+      detail: "The export retry test failed three times.",
+      sourceApp: "GitHub",
+      sourceRef: null,
+      sourceLink: null,
+      status: "dismissed",
+      pingId: null,
+      deliveredAt: null,
+      resolvedAt: "2026-11-13T16:40:00.000Z",
+      createdAt: "2026-11-13T15:02:11.000Z",
+      excerpt: null,
+      openedAt: "2026-11-13T15:30:00.000Z",
+    },
+  ],
+  nextCursor: null,
+});
 
 export const getGetCheckInNoteResponseMock = (): CheckInNoteResponse => ({
   checkInNote: {
@@ -631,6 +695,39 @@ export const getDismissCheckInItemMockHandler = (
   );
 };
 
+export const getMarkCheckInItemOpenedMockHandler = (
+  overrideResponse?:
+    | CheckInItemResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            checkInItemId: string;
+          }>
+        >[0],
+      ) => Promise<CheckInItemResponse> | CheckInItemResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; checkInItemId: string }>(
+    "*/api/v2/organizations/:organizationId/check-in-items/:checkInItemId/opened",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; checkInItemId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMarkCheckInItemOpenedResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGiveCheckInItemFeedbackMockHandler = (
   overrideResponse?:
     | CheckInItemResponse
@@ -663,6 +760,36 @@ export const getGiveCheckInItemFeedbackMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGiveCheckInItemFeedbackResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListBotCheckInItemsMockHandler = (
+  overrideResponse?:
+    | CheckInItemPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<CheckInItemPage> | CheckInItemPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/check-in-items",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotCheckInItemsResponseMock(),
         { status: 200 },
       );
     },
@@ -832,7 +959,9 @@ export const getCheckInsMock = () => [
   getStartCheckInItemMockHandler(),
   getWorkOnCheckInItemMockHandler(),
   getDismissCheckInItemMockHandler(),
+  getMarkCheckInItemOpenedMockHandler(),
   getGiveCheckInItemFeedbackMockHandler(),
+  getListBotCheckInItemsMockHandler(),
   getGetCheckInNoteMockHandler(),
   getUpdateCheckInNoteMockHandler(),
   getGetCheckInPauseMockHandler(),

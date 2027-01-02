@@ -73,33 +73,10 @@ export function ActionChips({
     onChange({ ...action, ...patch });
   const [toolOpen, setToolOpen] = useState(false);
   const paged = pickers?.kind === "paged";
-  const bot = vocabulary?.bots.find((entry) => entry.id === action.bot);
-  const person = vocabulary?.people.find((entry) => entry.id === action.person);
-  const app = vocabulary?.apps.find((entry) => entry.id === action.app);
-  const tool = app?.tools.find((entry) => entry.name === action.tool);
-  /*
-   * Until the vocabulary arrives a team has no name to show, and saying it no longer exists would be
-   * a claim nothing supports yet.
-   */
-  const anyoneIn = !action.group
-    ? null
-    : vocabulary
-      ? whatIfGroupName(action.group, vocabulary)
-      : whatIfTeamOf(action.group) === null
-        ? action.group
-        : "a team";
-  const intent = action.intent as WhatIfIntent | "";
-  const detail =
-    intent === "run_command"
-      ? ({ key: "command", title: "Command" } as const)
-      : intent === "read_file" ||
-          intent === "write_file" ||
-          intent === "download_file" ||
-          intent === "list_files"
-        ? ({ key: "file", title: "File" } as const)
-        : intent === "activate" || intent === "type"
-          ? ({ key: "label", title: "Button or field" } as const)
-          : null;
+  const { bot, person, app, tool, anyoneIn, intent, detail } = chosenIn(
+    action,
+    vocabulary,
+  );
 
   return (
     <div className="flex flex-wrap gap-2" data-what-if-chips>
@@ -122,18 +99,16 @@ export function ActionChips({
             value={bot?.name ?? "Choose"}
           >
             <DropdownMenuRadioGroup
-              onValueChange={(value) => {
-                const owner = vocabulary?.bots.find(
-                  (entry) => entry.id === value,
-                )?.owner;
-                // A Bot runs on its owner's account unless somebody says otherwise.
-                set({
-                  bot: value,
-                  ...(!action.person && !action.group && owner
-                    ? { person: owner }
-                    : {}),
-                });
-              }}
+              onValueChange={(value) =>
+                set(
+                  botPatch(
+                    action,
+                    value,
+                    vocabulary?.bots.find((entry) => entry.id === value)
+                      ?.owner ?? null,
+                  ),
+                )
+              }
               value={action.bot}
             >
               {(vocabulary?.bots ?? []).map((entry) => (
@@ -155,14 +130,8 @@ export function ActionChips({
             }
           >
             <DropdownMenuRadioGroup
-              onValueChange={(value) =>
-                set(
-                  value.startsWith("group:")
-                    ? { person: "", group: value.slice(6) }
-                    : { person: value, group: "" },
-                )
-              }
-              value={action.group ? `group:${action.group}` : action.person}
+              onValueChange={(value) => set(runsAsPatch(value))}
+              value={runsAsValue(action)}
             >
               <DropdownMenuGroup>
                 <DropdownMenuLabel>People</DropdownMenuLabel>
@@ -239,18 +208,7 @@ export function ActionChips({
       >
         <DropdownMenuRadioGroup
           onValueChange={(value) =>
-            set(
-              value === "app"
-                ? {
-                    surface: "app",
-                    intent: "",
-                    host: "",
-                    label: "",
-                    command: "",
-                    file: "",
-                  }
-                : { surface: "computer", app: "", tool: "" },
-            )
+            set(surfacePatch(value === "app" ? "app" : "computer"))
           }
           value={action.surface}
         >
@@ -344,7 +302,7 @@ export function ActionChips({
             empty={!action.host}
             label="Web site"
             onChange={(host) => set({ host })}
-            placeholder="www.linkedin.com"
+            placeholder={HOST_EXAMPLE}
             title="Site"
             value={action.host}
           />
@@ -354,13 +312,7 @@ export function ActionChips({
               label={detail.title}
               onChange={(value) => set({ [detail.key]: value })}
               optional
-              placeholder={
-                detail.key === "command"
-                  ? "rm -rf build"
-                  : detail.key === "file"
-                    ? "reports/q3.csv"
-                    : "Submit"
-              }
+              placeholder={detail.example}
               title={detail.title}
               value={action[detail.key]}
             />
@@ -412,29 +364,6 @@ function PickerChips({
   set: (patch: Partial<WhatIfAction>) => void;
 }) {
   const [open, setOpen] = useState<"bot" | "person" | null>(null);
-  const extras = [
-    ...(vocabulary?.teams?.length
-      ? [
-          {
-            heading: "Anyone in a team",
-            options: vocabulary.teams.map((team) => ({
-              value: `group:${whatIfTeamGroup(team.id)}`,
-              label: team.name,
-            })),
-          },
-        ]
-      : []),
-    ...(vocabulary?.groups.length
-      ? [
-          {
-            heading: "Anyone in a directory group",
-            options: vocabulary.groups
-              .filter((group) => whatIfTeamOf(group) === null)
-              .map((group) => ({ value: `group:${group}`, label: group })),
-          },
-        ]
-      : []),
-  ];
   return (
     <>
       <PopoverChip
@@ -446,32 +375,11 @@ function PickerChips({
         title="Bot"
         value={bot?.name ?? "Choose"}
       >
-        <PagedPicker
-          label="Bots"
-          noMatch={(typed) => `No Bot or owner matches “${typed}”.`}
-          nothingYet="No Bots yet."
-          onChoose={(option) => {
-            const chosen = option as ReturnType<typeof botChoice>;
-            pickers.onPickedBot({
-              id: chosen.value,
-              name: chosen.chip,
-              owner: chosen.owner?.id ?? null,
-            });
-            if (chosen.owner && !action.person && !action.group)
-              pickers.onPickedPerson(chosen.owner);
-            // A Bot runs on its owner's account unless somebody says otherwise.
-            set({
-              bot: chosen.value,
-              ...(!action.person && !action.group && chosen.owner
-                ? { person: chosen.owner.id }
-                : {}),
-            });
-            setOpen(null);
-          }}
-          placeholder="Search Bots or owners"
-          queryFor={whatIfVocabularyBotPagesQueryOptions}
-          selected={action.bot ? [action.bot] : []}
-          toOptions={(page) => page.bots.map(botChoice)}
+        <BotSearch
+          action={action}
+          onChosen={() => setOpen(null)}
+          pickers={pickers}
+          set={set}
         />
       </PopoverChip>
 
@@ -488,44 +396,223 @@ function PickerChips({
             : (person?.name ?? person?.email ?? "Choose")
         }
       >
-        <PagedPicker
-          extras={extras}
-          label="People, teams and directory groups"
-          noMatch={(typed) => `Nobody in this organization matches “${typed}”.`}
-          nothingYet="Nobody here yet."
-          onChoose={(option) => {
-            if (option.value.startsWith("group:"))
-              set({ person: "", group: option.value.slice(6) });
-            else {
-              pickers.onPickedPerson({
-                id: option.value,
-                name: option.detail ? option.label : null,
-                email: option.detail ?? option.label,
-              });
-              set({ person: option.value, group: "" });
-            }
-            setOpen(null);
-          }}
-          pagedHeading="People"
-          placeholder="Search people, teams or groups"
-          queryFor={(search) =>
-            organizationMemberPagesQueryOptions(
-              pickers.organizationId ?? "",
-              search,
-            )
-          }
-          selected={
-            action.group
-              ? [`group:${action.group}`]
-              : action.person
-                ? [action.person]
-                : []
-          }
-          toOptions={(page) => page.members.map(personChoice)}
+        <PersonSearch
+          action={action}
+          onChosen={() => setOpen(null)}
+          pickers={pickers}
+          set={set}
+          vocabulary={vocabulary}
         />
       </PopoverChip>
     </>
   );
+}
+
+/** The search over this OpenBot's Bots, a page at a time: the Bot chip's, and the new design's row's. */
+export function BotSearch({
+  action,
+  pickers,
+  set,
+  onChosen,
+}: {
+  action: WhatIfAction;
+  pickers: WhatIfPickers;
+  set: (patch: Partial<WhatIfAction>) => void;
+  onChosen: () => void;
+}) {
+  return (
+    <PagedPicker
+      label="Bots"
+      noMatch={(typed) => `No Bot or owner matches “${typed}”.`}
+      nothingYet="No Bots yet."
+      onChoose={(option) => {
+        const chosen = option as ReturnType<typeof botChoice>;
+        pickers.onPickedBot({
+          id: chosen.value,
+          name: chosen.chip,
+          owner: chosen.owner?.id ?? null,
+        });
+        if (chosen.owner && !action.person && !action.group)
+          pickers.onPickedPerson(chosen.owner);
+        set(botPatch(action, chosen.value, chosen.owner?.id ?? null));
+        onChosen();
+      }}
+      placeholder="Search Bots or owners"
+      queryFor={whatIfVocabularyBotPagesQueryOptions}
+      selected={action.bot ? [action.bot] : []}
+      toOptions={(page) => page.bots.map(botChoice)}
+    />
+  );
+}
+
+/**
+ * The search over the people an action can run as, a page at a time, with the organization's teams
+ * and directory groups (short lists the vocabulary still holds) under them, narrowed by the same words.
+ */
+export function PersonSearch({
+  action,
+  vocabulary,
+  pickers,
+  set,
+  onChosen,
+}: {
+  action: WhatIfAction;
+  vocabulary: WhatIfVocabulary | undefined;
+  pickers: WhatIfPickers;
+  set: (patch: Partial<WhatIfAction>) => void;
+  onChosen: () => void;
+}) {
+  return (
+    <PagedPicker
+      extras={runsAsGroups(vocabulary)
+        .filter((group) => group.kind !== "people")
+        .map(({ heading, options }) => ({ heading, options }))}
+      label="People, teams and directory groups"
+      noMatch={(typed) => `Nobody in this organization matches “${typed}”.`}
+      nothingYet="Nobody here yet."
+      onChoose={(option) => {
+        if (!option.value.startsWith("group:"))
+          pickers.onPickedPerson({
+            id: option.value,
+            name: option.detail ? option.label : null,
+            email: option.detail ?? option.label,
+          });
+        set(runsAsPatch(option.value));
+        onChosen();
+      }}
+      pagedHeading="People"
+      placeholder="Search people, teams or groups"
+      queryFor={(search) =>
+        organizationMemberPagesQueryOptions(
+          pickers.organizationId ?? "",
+          search,
+        )
+      }
+      selected={runsAsValue(action) ? [runsAsValue(action)] : []}
+      toOptions={(page) => page.members.map(personChoice)}
+    />
+  );
+}
+
+/** What the action names, as this OpenBot knows it, and what its computer action needs besides. */
+export function chosenIn(
+  action: WhatIfAction,
+  vocabulary: WhatIfVocabulary | undefined,
+) {
+  const bot = vocabulary?.bots.find((entry) => entry.id === action.bot);
+  const person = vocabulary?.people.find((entry) => entry.id === action.person);
+  const app = vocabulary?.apps.find((entry) => entry.id === action.app);
+  const tool = app?.tools.find((entry) => entry.name === action.tool);
+  /*
+   * Until the vocabulary arrives a team has no name to show, and saying it no longer exists would be
+   * a claim nothing supports yet.
+   */
+  const anyoneIn = !action.group
+    ? null
+    : vocabulary
+      ? whatIfGroupName(action.group, vocabulary)
+      : whatIfTeamOf(action.group) === null
+        ? action.group
+        : "a team";
+  const intent = action.intent as WhatIfIntent | "";
+  return {
+    bot,
+    person,
+    app,
+    tool,
+    anyoneIn,
+    intent,
+    detail: detailFor(intent),
+  };
+}
+
+/** The one more thing a computer action can name, by what it does: a command, a file or a control. */
+function detailFor(intent: WhatIfIntent | "") {
+  return intent === "run_command"
+    ? ({ key: "command", title: "Command", example: "rm -rf build" } as const)
+    : intent === "read_file" ||
+        intent === "write_file" ||
+        intent === "download_file" ||
+        intent === "list_files"
+      ? ({ key: "file", title: "File", example: "reports/q3.csv" } as const)
+      : intent === "activate" || intent === "type"
+        ? ({
+            key: "label",
+            title: "Button or field",
+            example: "Submit",
+          } as const)
+        : null;
+}
+
+/** A site a computer action might open, as the Site field's example. */
+export const HOST_EXAMPLE = "www.linkedin.com";
+
+/** The Bot chosen, and, where nobody is named yet, its owner: a Bot runs on its owner's account. */
+export function botPatch(
+  action: WhatIfAction,
+  bot: string,
+  owner: string | null,
+): Partial<WhatIfAction> {
+  return {
+    bot,
+    ...(!action.person && !action.group && owner ? { person: owner } : {}),
+  };
+}
+
+/** Runs as, as one value: a person's id, or `group:` and a team or directory group. */
+export function runsAsValue(action: WhatIfAction): string {
+  return action.group ? `group:${action.group}` : action.person;
+}
+
+export function runsAsPatch(value: string): Partial<WhatIfAction> {
+  return value.startsWith("group:")
+    ? { person: "", group: value.slice(6) }
+    : { person: value, group: "" };
+}
+
+/** What the action uses, and the fields of the other kind cleared. */
+export function surfacePatch(
+  surface: "app" | "computer",
+): Partial<WhatIfAction> {
+  return surface === "app"
+    ? { surface: "app", intent: "", host: "", label: "", command: "", file: "" }
+    : { surface: "computer", app: "", tool: "" };
+}
+
+/**
+ * Who an action can run as, under their headings: the people the vocabulary lists (none where this
+ * OpenBot pages them), anyone in one of the organization's teams, anyone in a directory group.
+ */
+export function runsAsGroups(vocabulary: WhatIfVocabulary | undefined): {
+  kind: "people" | "teams" | "groups";
+  heading: string;
+  options: { value: string; label: string }[];
+}[] {
+  return [
+    {
+      kind: "people" as const,
+      heading: "People",
+      options: (vocabulary?.people ?? []).map((entry) => ({
+        value: entry.id,
+        label: entry.name ?? entry.email,
+      })),
+    },
+    {
+      kind: "teams" as const,
+      heading: "Anyone in a team",
+      options: (vocabulary?.teams ?? []).map((team) => ({
+        value: `group:${whatIfTeamGroup(team.id)}`,
+        label: team.name,
+      })),
+    },
+    {
+      kind: "groups" as const,
+      heading: "Anyone in a directory group",
+      options: (vocabulary?.groups ?? [])
+        .filter((group) => whatIfTeamOf(group) === null)
+        .map((group) => ({ value: `group:${group}`, label: group })),
+    },
+  ].filter((group) => group.options.length > 0);
 }
 
 /**
@@ -533,7 +620,7 @@ function PickerChips({
  * (`toolName`), with whether it changes something. Narrowed by `toolMatches`, so the words shown and
  * the stored name both find it. A listbox the box's arrow keys move through, as `PagedPicker` is.
  */
-function ToolPicker({
+export function ToolPicker({
   app,
   tools,
   chosen,

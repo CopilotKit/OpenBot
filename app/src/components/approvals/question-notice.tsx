@@ -1,7 +1,13 @@
 import type { Message } from "@ag-ui/core";
+import {
+  ANSWER_LEAD,
+  answeredQuestion,
+  personsAnswer,
+} from "@openbot/shared/person-answer";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +29,7 @@ import {
   approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { edgeFades } from "@/lib/edge-fades";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
@@ -91,8 +98,6 @@ export function askedSinceLastMessage(messages: readonly Message[]): boolean {
  * The message an answer is stored as, under the id the server stores it under (`ANSWER_PREFIX`).
  * Drawn here under the same id, so the stored copy read back later replaces this one.
  */
-const ANSWER_LEAD = "In response to your question: ";
-
 export function answerMessage(
   question: WaitingQuestion,
   response: string,
@@ -105,21 +110,64 @@ export function answerMessage(
 }
 
 /**
- * An answer as the person reads it: only what they wrote. The question it quotes is for the Bot,
- * and is already on screen right above it as the step where the Bot asked.
+ * Every question the Bot's `ask_person` calls put before `index`, each call of each message. The one
+ * an answer opens with is its own (`answeredQuestion`), which cuts its opening exactly, however many
+ * paragraphs it runs to: not the nearest, since a Bot can ask two in one turn and a person can answer
+ * an older one after a newer.
  */
-export function shownAnswer(message: Message): Message {
-  if (
-    message.role !== "user" ||
-    !message.id.startsWith(ANSWER_PREFIX) ||
-    typeof message.content !== "string" ||
-    !message.content.startsWith(ANSWER_LEAD)
-  )
+function askedBefore(
+  all: readonly Message[] | undefined,
+  index: number | undefined,
+): string[] {
+  if (!all || index === undefined) return [];
+  const questions: string[] = [];
+  for (const before of all.slice(0, index)) {
+    if (before.role !== "assistant") continue;
+    for (const call of before.toolCalls ?? []) {
+      if (call.function.name !== "ask_person") continue;
+      try {
+        const args: unknown = JSON.parse(call.function.arguments);
+        const question =
+          args && typeof args === "object" && "question" in args
+            ? args.question
+            : undefined;
+        if (typeof question === "string") questions.push(question);
+      } catch {
+        // Arguments still streaming, or not the tool's: no question to read.
+      }
+    }
+  }
+  return questions;
+}
+
+/**
+ * An answer as the person reads it: only what they wrote, and the file they gave. The question it
+ * quotes, and the line naming the file, are for the Bot (shared/person-answer.ts): the question is
+ * already on screen right above it as the step where the Bot asked, and the file is drawn from the
+ * message's attachment part, as any file sent with a message is. The Bot's copy keeps every byte.
+ * Called as `transcript.map(shownAnswer)`, so it sees the transcript to find the question.
+ */
+export function shownAnswer(
+  message: Message,
+  index?: number,
+  all?: readonly Message[],
+): Message {
+  if (message.role !== "user" || !message.id.startsWith(ANSWER_PREFIX))
     return message;
-  const split = message.content.indexOf("\n\n");
-  return split === -1
-    ? message
-    : { ...message, content: message.content.slice(split + 2) };
+  const asked = askedBefore(all, index);
+  const said = (text: string) =>
+    personsAnswer(message.id, text, answeredQuestion(text, asked));
+  if (typeof message.content === "string") {
+    const words = said(message.content);
+    return words ? { ...message, content: words.words } : message;
+  }
+  const content: typeof message.content = [];
+  for (const part of message.content) {
+    const words = part.type === "text" ? said(part.text) : null;
+    if (part.type !== "text" || !words) content.push(part);
+    else if (words.words) content.push({ ...part, text: words.words });
+  }
+  return { ...message, content };
 }
 
 type QuestionPart = NonNullable<WaitingQuestion["parts"]>[number];
@@ -151,7 +199,7 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
  * One decision is a questionnaire of one, and reads as a single question: no "Question 1 of 1",
  * and one answer to send rather than answers.
  */
-function QuestionParts({
+export function QuestionParts({
   parts,
   onAnswered,
   disabled,
@@ -186,6 +234,7 @@ function QuestionParts({
         <QuestionnaireItem
           className="-mx-1 max-h-[min(35dvh,14rem)] gap-2 overflow-y-auto px-1 pb-1"
           key={fieldOf(index)}
+          ref={edgeFades}
           name={fieldOf(index)}
           required
         >
@@ -251,12 +300,16 @@ export function QuestionNotice({
   question,
   botName,
   avatarSeed,
+  finish,
   onAnswered,
   disabled = false,
 }: {
   question: WaitingQuestion;
   botName: string;
-  avatarSeed: string;
+  /** The asking Bot's own seed; null with no record of it, drawn as the neutral orb. */
+  avatarSeed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   onAnswered: (answer: string) => Promise<void>;
   /** Drawn, but not yet answerable or dismissable here: the conversation is still being joined. */
   disabled?: boolean;
@@ -278,7 +331,7 @@ export function QuestionNotice({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <BotOrb name={botName} seed={avatarSeed} size={18} />
+          <BotOrb finish={finish} name={botName} seed={avatarSeed} size={18} />
           <p className="truncate text-muted-foreground text-xs">
             <span className="font-medium text-foreground">{botName}</span> is
             waiting on your answer
@@ -307,21 +360,18 @@ export function QuestionNotice({
                 : "max-h-20 space-y-1.5 overflow-y-auto"
             }
           >
+            {/* The Bot's own words, drawn as its reply is: line breaks, lists and bold kept. */}
             {repeatedByChoice ? null : (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
+              <GalleryMarkdown className="card-words text-sm leading-snug">
                 {question.question}
-              </p>
+              </GalleryMarkdown>
             )}
-            {detail ? (
-              <p className="whitespace-pre-wrap text-sm leading-snug">
-                {detail}
-              </p>
-            ) : null}
-            {question.why ? (
-              <p className="whitespace-pre-wrap text-muted-foreground text-xs">
-                {question.why}
-              </p>
-            ) : null}
+            <GalleryMarkdown className="card-words text-sm leading-snug">
+              {detail}
+            </GalleryMarkdown>
+            <GalleryMarkdown className="card-words text-muted-foreground text-xs">
+              {question.why}
+            </GalleryMarkdown>
           </div>
         ) : null}
         {!usesComposer && question.parts ? (

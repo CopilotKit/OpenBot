@@ -11,9 +11,12 @@ import { ranResult } from "./settings-tool-cards-admin.calls";
 
 export type ConversationScene =
   | "conversations-list"
+  | "conversations-filtered"
   | "conversations-rename"
   | "conversations-delete"
-  | "conversations-group";
+  | "conversations-group"
+  | "conversations-archive"
+  | "conversations-driver";
 
 export type ConversationChange = {
   before: Record<string, unknown>;
@@ -148,17 +151,21 @@ const PIN: ConversationChange = {
   ],
 };
 
+/**
+ * Deleting a group other people are in, as the server says it: it takes only the person out, and
+ * everyone else keeps it. Nobody deletes a shared conversation for everyone.
+ */
 const DELETE: ConversationChange = {
   before: { conversation: LAUNCH.id, deleted: false },
   after: { conversation: LAUNCH.id, deleted: true },
-  summary: `Delete "${LAUNCH.title}" and all its messages for everyone in it. You can't undo this.`,
+  summary: `Delete "${LAUNCH.title}" from your conversations. Everyone else in it keeps it. You can't undo this.`,
   changes: [
     { label: `"${LAUNCH.title}"`, before: "In your list", after: "Deleted" },
   ],
   affected: {
-    summary: "Everyone in it loses it and all its messages",
+    summary: "Everyone else keeps it and all its messages",
     count: 1,
-    people: [{ name: RAJ.name, email: RAJ.email, effect: "loses" }],
+    people: [{ name: RAJ.name, email: RAJ.email, effect: "changes" }],
   },
 };
 
@@ -186,7 +193,58 @@ const REMOVE: ConversationChange = {
   },
 };
 
+const ARCHIVE: ConversationChange = {
+  before: { conversation: INVOICES.id, archived: false },
+  after: { conversation: INVOICES.id, archived: true },
+  summary: `Archived "${INVOICES.title}"`,
+  changes: [
+    { label: `"${INVOICES.title}"`, before: "In your list", after: "Archived" },
+  ],
+};
+
+const UNARCHIVE: ConversationChange = {
+  before: { conversation: INVOICES.id, archived: true },
+  after: { conversation: INVOICES.id, archived: false },
+  summary: `Unarchived "${INVOICES.title}"`,
+  changes: [
+    { label: `"${INVOICES.title}"`, before: "Archived", after: "In your list" },
+  ],
+};
+
+const MOVE_PIN: ConversationChange = {
+  before: { conversation: BUDGET.id, pinPosition: 2 },
+  after: { conversation: BUDGET.id, pinPosition: 1 },
+  summary: `Moved "${BUDGET.title}" above "${OFFSITE.title}" in your pins`,
+  changes: [{ label: `"${BUDGET.title}"`, before: "Pin 2", after: "Pin 1" }],
+};
+
+/** A subthread Ledger started for work from its main chat, which it drives until taken over. */
+export const PRICING = {
+  id: "conv-pricing",
+  title: "Pricing page draft",
+  pinned: false,
+  group: false,
+  current: false,
+  ...ledger,
+};
+
+const TAKE_OVER: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "bot" },
+  after: { conversation: PRICING.id, driver: "person" },
+  summary: `Took over "${PRICING.title}" from Ledger`,
+  changes: [{ label: "Driver", before: "Bot", after: "You" }],
+};
+
+const HAND_BACK: ConversationChange = {
+  before: { conversation: PRICING.id, driver: "person" },
+  after: { conversation: PRICING.id, driver: "bot" },
+  summary: `Handed "${PRICING.title}" back to Ledger`,
+  changes: [{ label: "Driver", before: "You", after: "Bot" }],
+};
+
 /** The server's sentences for what it refuses (conversation-words.ts, conversations-manage.ts). */
+export const NOT_PINNED =
+  "That conversation isn't pinned. Pin it first, then move it among your pins.";
 export const NOT_STARTER =
   "Only the person who started this conversation can rename it.";
 export const DELETE_UNATTENDED =
@@ -218,7 +276,28 @@ const refused = (
   result: `Refused. ${reason}`,
 });
 
+/** A list narrowed by Bot and by three yes-or-no filters, as the server says it narrowed it. */
+export const FILTERS = {
+  bot: "Ledger",
+  unread: true,
+  shared: false,
+  needsInput: true,
+};
+
 export const CONVERSATION_CALLS: ConversationCall[] = [
+  // A list narrowed to Ledger's one-to-one conversations that are unread and wait on the person.
+  ran({
+    id: "call-conversations-filtered",
+    scene: "conversations-filtered",
+    ask: "Which of my Ledger chats need me and haven't been read?",
+    tool: "manage_conversation",
+    args: { action: "list", ...FILTERS },
+    output: {
+      action: "list",
+      filters: FILTERS,
+      conversations: LISTED.filter((one) => one.id === "conv-budget"),
+    },
+  }),
   // The list, then a pin made from it.
   ran({
     id: "call-conversations-list",
@@ -385,6 +464,123 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
     },
     CREATOR_STAYS,
   ),
+
+  // Archive, unarchive, and a pin moved up among the pins.
+  ran({
+    id: "call-conversations-archive",
+    scene: "conversations-archive",
+    ask: "Archive the invoices one, it's done.",
+    tool: "manage_conversation",
+    args: { action: "archive", conversation: "Northwind invoices" },
+    change: ARCHIVE,
+    output: {
+      action: "archive",
+      conversation: { ...INVOICES, archivedAt: ago(0) },
+    },
+  }),
+  ran({
+    id: "call-conversations-unarchive",
+    scene: "conversations-archive",
+    ask: "Actually, bring it back.",
+    tool: "manage_conversation",
+    args: { action: "unarchive", conversation: "Northwind invoices" },
+    change: UNARCHIVE,
+    output: {
+      action: "unarchive",
+      conversation: { ...INVOICES, archivedAt: null },
+    },
+  }),
+  ran({
+    id: "call-conversations-move-pin",
+    scene: "conversations-archive",
+    ask: "Put the budget pin above the Lisbon one.",
+    tool: "manage_conversation",
+    args: {
+      action: "move_pin",
+      conversation: "Q3 budget",
+      before: "Offsite venues",
+    },
+    change: MOVE_PIN,
+    output: {
+      action: "move_pin",
+      conversation: { ...BUDGET, pinned: true },
+      conversations: [
+        { ...BUDGET, pinned: true, lastMessageAt: null },
+        { ...OFFSITE, lastMessageAt: null },
+      ].map(({ group: _group, ...rest }) => rest),
+    },
+  }),
+  refused(
+    {
+      id: "call-conversations-move-pin-refused",
+      scene: "conversations-archive",
+      ask: "And move the launch one above it.",
+      tool: "manage_conversation",
+      args: { action: "move_pin", conversation: "launch plan" },
+    },
+    NOT_PINNED,
+  ),
+  // The subthreads the person's Bots are driving, as their list's filter shows them; then one of
+  // them taken over, then handed back with what to do next.
+  ran({
+    id: "call-conversations-driven",
+    scene: "conversations-driver",
+    ask: "Which subthreads are my Bots driving?",
+    tool: "manage_conversation",
+    args: { action: "list", driver: "bot" },
+    output: {
+      action: "list",
+      filters: { driver: "bot" },
+      conversations: [
+        {
+          ...PRICING,
+          lastMessageAt: ago(0.5 * HOUR),
+          driver: "bot",
+          state: "working",
+        },
+      ].map(({ group: _group, ...rest }) => rest),
+    },
+  }),
+  ran({
+    id: "call-conversations-take-over",
+    scene: "conversations-driver",
+    ask: "Take over the pricing subthread.",
+    tool: "manage_conversation",
+    args: { action: "take_over", conversation: "pricing" },
+    change: TAKE_OVER,
+    output: {
+      action: "take_over",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "person",
+        tookOver: true,
+        run: 4,
+      },
+    },
+  }),
+  ran({
+    id: "call-conversations-hand-back",
+    scene: "conversations-driver",
+    ask: "Hand it back to Ledger and tell it to send the draft.",
+    tool: "manage_conversation",
+    args: {
+      action: "hand_back",
+      conversation: "pricing",
+      note: "Send the draft.",
+    },
+    change: HAND_BACK,
+    output: {
+      action: "hand_back",
+      conversation: PRICING,
+      driver: {
+        conversationId: PRICING.id,
+        driver: "bot",
+        tookOver: false,
+        run: 5,
+      },
+    },
+  }),
 ];
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */

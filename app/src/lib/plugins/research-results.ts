@@ -34,6 +34,27 @@ export type ResearchSource = {
   published?: string;
 };
 
+/**
+ * What a finished read of one page says beside its step: the page's title, and the site it is on
+ * after it ("Download Python | Python.org · python.org"), as a research app names a page it read by
+ * its headline and its publisher. Undefined when the read came back with no title (a JSON or
+ * plain-text address), or with more than one page: the line says the site, as it does while the
+ * read is under way and no title is known yet.
+ *
+ * The title was in every read's answer, and drawn only once the step was opened: the line itself
+ * said only the site (`patch-diff.githubusercontent.com`) through a whole run of reads.
+ */
+export function pageReadName(
+  sources: readonly ResearchSource[] | null | undefined,
+): string | undefined {
+  if (sources?.length !== 1) return undefined;
+  const [page] = sources;
+  if (!page?.title) return undefined;
+  // A title that is only the site would say it twice.
+  if (page.title.toLowerCase() === page.site.toLowerCase()) return undefined;
+  return `${page.title} · ${page.site}`;
+}
+
 /** Longer than this and the card would be the page itself; the link is there for the rest. */
 const MAX_EXCERPT = 1200;
 

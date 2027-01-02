@@ -1,0 +1,1094 @@
+/* Written by `bun run tokens:generate` from tokens/src/redesign.ts and tokens/src/finishes.ts. Don't edit it: change those. */
+
+/*
+ * First, and so beneath what follows at the same weight: outside a finish, and outside the new
+ * design, a finish's roles are the scheme's own tokens (the focus indigo for the Bot's colour, which
+ * Home and Inbox are drawn in, today's selected row, the main action's fill), and the glass is solid.
+ */
+:root {
+  --bot: var(--ring);
+  --bot-accent: var(--ring);
+  --bot-selected: var(--sidebar-accent);
+  --bot-marker: var(--ring);
+  --bot-message: var(--muted);
+  --bot-action: var(--primary);
+  --bot-action-ink: var(--primary-foreground);
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: var(--muted);
+  --bot-idle-ink: var(--muted-foreground);
+  --bot-ready: var(--primary);
+  --bot-ready-ink: var(--primary-foreground);
+  --bot-choice: var(--secondary);
+  --bot-choice-ink: var(--secondary-foreground);
+  --bot-choice-edge: var(--border);
+  --bot-choice-hover: var(--muted);
+  --bot-signal: var(--ring);
+  --soft: var(--muted-foreground);
+  --rail: var(--sidebar);
+  --enabled: var(--primary);
+  --hero: var(--primary);
+  --alert: var(--destructive);
+  --page-danger: var(--destructive);
+  --reply-bubble: var(--muted);
+  --composer-face: var(--card);
+  --dock-fill: var(--card);
+  --dock-edge: var(--border);
+  --glass-base: var(--popover);
+  --glass-light: transparent;
+  --glass-edge: var(--border);
+  --glass-under-dock: black;
+  --maker-face: var(--popover);
+  --draft-edge: var(--border);
+  --float-tint: var(--card);
+  --float-rim: transparent;
+  --page-active: var(--accent);
+  --page-pale: var(--muted);
+  --page-line: var(--border);
+  --page-field: var(--input);
+  --page-accent: var(--primary);
+  --meter-empty: var(--muted);
+  --run-gauge-glow: transparent;
+  --bill-hero-cyan: transparent;
+  --bill-hero-violet: transparent;
+  --bill-hero-from: var(--card);
+  --bill-hero-mid: var(--card);
+  --bill-hero-to: var(--card);
+  --day-column: var(--primary);
+  --day-column-end: var(--primary);
+  --day-column-picked: var(--primary);
+  --day-column-picked-end: var(--primary);
+  --near-limit: var(--warning);
+  --end-call: var(--destructive);
+  --switch-thumb: var(--background);
+  --switch-off: color-mix(in srgb, var(--muted-foreground) 64%, var(--background));
+  --initials: color-mix(in srgb, var(--ring) 18%, var(--background));
+  --sweep: var(--muted);
+  --chosen: var(--sidebar-accent);
+  --chosen-named: var(--sidebar-accent);
+  --backdrop: color-mix(in srgb, black 50%, transparent);
+  --saturation: 100%;
+  --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
+  --elevation-draft: 0 2px 5px -3px #13162b18, 0 8px 25px -10px #13162b1a;
+  --elevation-dialog: 0 14px 55px #0002;
+  --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
+  --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
+}
+
+/*
+ * With the switch off, the parts drawn in the new design's look either way keep the design's own
+ * value of the tokens they keep (redesign.ts, BOTH_DESIGNS), as they were drawn before those were
+ * tokens.
+ */
+:root:not([data-redesign]) [data-org-card] {
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+}
+
+/*
+ * The new design's surfaces, glass and shadows, under `data-redesign`, in every skin
+ * (tokens/src/redesign-css.ts says why the selectors are written this way).
+ */
+:root:where([data-redesign]) {
+  --background: #FFFFFF;
+  --foreground: #101116;
+  --card: color-mix(in srgb, #101116 3.2%, #FFFFFF);
+  --card-foreground: #101116;
+  --popover: #FFFFFF;
+  --popover-foreground: #101116;
+  --primary: #101116;
+  --primary-foreground: #FFFFFF;
+  --muted-foreground: #56585D;
+  --accent: #1011160C;
+  --accent-foreground: #101116;
+  --border: #1011161A;
+  --input: #1011161A;
+  --ring: #5E6AD2;
+  --sidebar: #EFF0F3;
+  --sidebar-foreground: #101116;
+  --sidebar-border: #1011161A;
+  --sidebar-ring: #5E6AD2;
+  --soft: #696B73;
+  --rail: #F8F9FA;
+  --enabled: #515DCE;
+  --hero: #DB6745;
+  --alert: oklch(0.477 0.143 44);
+  --page-danger: #B22636;
+  --reply-bubble: color-mix(in srgb, #101116 5.9%, #FFFFFF);
+  --composer-face: #FFFFFF;
+  --dock-fill: color-mix(in srgb, #FFFFFF 97%, #101116 3%);
+  --dock-edge: color-mix(in srgb, #101116 11%, transparent);
+  --glass-base: #FFFFFF;
+  --glass-light: #FFFFFFDE;
+  --glass-edge: #2022370B;
+  --glass-under-dock: #00000008;
+  --maker-face: #FFFFFFF6;
+  --draft-edge: #25273726;
+  --float-tint: color-mix(in srgb, #101116 1.75%, #FFFFFF);
+  --float-rim: #FFFFFFD9;
+  --page-active: color-mix(in srgb, #101116 7.2%, transparent);
+  --page-pale: color-mix(in srgb, #101116 4.1%, #FFFFFF);
+  --page-line: color-mix(in srgb, #101116 8.5%, transparent);
+  --page-field: color-mix(in srgb, #101116 18%, transparent);
+  --page-accent: #5155BE;
+  --meter-empty: #1418361A;
+  --run-gauge-glow: #7644EA21;
+  --bill-hero-cyan: #A7EDFB63;
+  --bill-hero-violet: #D8C7FF86;
+  --bill-hero-from: #F3F5FF;
+  --bill-hero-mid: #EBEFFF;
+  --bill-hero-to: #EEF6FF;
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+  --end-call: #BF3936;
+  --near-limit: #D28D35;
+  --switch-thumb: #FFFFFF;
+  --switch-off: color-mix(in srgb, #56585D 64%, #FFFFFF);
+  --initials: color-mix(in srgb, #5E6AD2 18%, #FFFFFF);
+  --sweep: color-mix(in srgb, #101116 9%, #FFFFFF);
+  --chosen: color-mix(in srgb, #5E6AD2 10%, #EFF0F3);
+  --chosen-named: color-mix(in srgb, #5E6AD2 16%, #EFF0F3);
+  --backdrop: #0B0C132B;
+  --saturation: 130%;
+  --elevation-glaze: 0 3px 8px -4px #0e15231c, 0 14px 38px -10px #10152626;
+  --elevation-draft: 0 2px 5px -3px #13162b18, 0 8px 25px -10px #13162b1a;
+  --elevation-dialog: 0 14px 55px #0002;
+  --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
+  --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
+  /* Every rectilinear corner is 3px: rows, action fills, menus, panels (theme.css's scales). */
+  --radius: 3px;
+  --radius-sm-scale: 1;
+  --radius-md-scale: 1;
+  --radius-xl-scale: 1;
+  --radius-2xl-scale: 1;
+  --radius-3xl-scale: 1;
+  --radius-4xl-scale: 1;
+}
+
+.dark:where([data-redesign]) {
+  --background: #171719;
+  --foreground: #F2F2F4;
+  --card: color-mix(in srgb, white 4.4%, #171719);
+  --card-foreground: #F2F2F4;
+  --popover: #242428;
+  --popover-foreground: #F2F2F4;
+  --primary: #F2F2F4;
+  --primary-foreground: #171719;
+  --muted-foreground: #B7B7BC;
+  --accent: #FFFFFF0E;
+  --accent-foreground: #F2F2F4;
+  --border: #F2F2F421;
+  --input: #F2F2F421;
+  --ring: #9DA5F9;
+  --sidebar: #0B0B0E;
+  --sidebar-foreground: #F2F2F4;
+  --sidebar-border: #F2F2F421;
+  --sidebar-ring: #9DA5F9;
+  --soft: #A4A4A5;
+  --rail: #111114;
+  --enabled: #6976DB;
+  --hero: #DB6745;
+  --alert: oklch(0.783 0.156 60.7);
+  --page-danger: #FF98A4;
+  --reply-bubble: color-mix(in srgb, #F2F2F4 6.7%, #171719);
+  --composer-face: #262626;
+  --dock-fill: color-mix(in srgb, #171719 94%, #F2F2F4 6%);
+  --dock-edge: color-mix(in srgb, #F2F2F4 11%, transparent);
+  --glass-base: #242428;
+  --glass-light: #FFFFFF19;
+  --glass-edge: #FFFFFF08;
+  --glass-under-dock: #00000008;
+  --maker-face: #1D1D1FF5;
+  --draft-edge: #FFFFFF19;
+  --float-tint: color-mix(in srgb, white 3.1%, #171719);
+  --float-rim: #FFFFFF08;
+  --page-active: color-mix(in srgb, #F2F2F4 7.2%, transparent);
+  --page-pale: color-mix(in srgb, #F2F2F4 4.1%, #171719);
+  --page-line: color-mix(in srgb, #F2F2F4 8.5%, transparent);
+  --page-field: color-mix(in srgb, #F2F2F4 18%, transparent);
+  --page-accent: #B9BEFF;
+  --meter-empty: #D9DEFF29;
+  --run-gauge-glow: #7644EA21;
+  --bill-hero-cyan: #3098BC37;
+  --bill-hero-violet: #8A61DC36;
+  --bill-hero-from: #23232E;
+  --bill-hero-mid: #25283E;
+  --bill-hero-to: #232A3F;
+  --day-column: #9B97FC;
+  --day-column-end: #686DD2;
+  --day-column-picked: #8D84FF;
+  --day-column-picked-end: #5158D3;
+  --end-call: #BF3936;
+  --near-limit: #D28D35;
+  --switch-thumb: #171719;
+  --switch-off: color-mix(in srgb, #B7B7BC 64%, #171719);
+  --initials: color-mix(in srgb, #9DA5F9 18%, #171719);
+  --sweep: color-mix(in srgb, #F2F2F4 9%, #171719);
+  --chosen: color-mix(in srgb, #9DA5F9 10%, #0B0B0E);
+  --chosen-named: color-mix(in srgb, #9DA5F9 16%, #0B0B0E);
+  --backdrop: #0B0C132B;
+  --saturation: 128%;
+  --elevation-glaze: 0 3px 7px -3px #0004, 0 16px 40px -10px #0008;
+  --elevation-draft: 0 2px 5px -3px #0002, 0 10px 26px -9px #0005;
+  --elevation-dialog: 0 14px 55px #0002;
+  --elevation-desk: 0 6px 18px -4px #0001, 0 26px 88px -10px #10101640;
+  --elevation-dock: 0 -3px 14px -9px #0002;
+  --elevation-reply-tools: 0 4px 16px #0002;
+  --elevation-reply-tray: 0 5px 18px #0002;
+  --elevation-thumb: 0 1px 2px #0001;
+  --elevation-set-tabs: 0 1px 4px #0001, 0 0 1px #0001;
+  --elevation-call-detail: 0 6px 22px -6px #14152030;
+  --elevation-pop-desk: 0 9px 34px #0002, 0 2px 5px #0001;
+  --elevation-skip: 0 2px 12px #0002;
+}
+
+/* The body's type: 14px/1.42, tracked in slightly, as the design sets it. */
+:root:where([data-redesign]) body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The phone layout, one name for both of its conditions: `phone:rounded-composer-phone`. */
+@custom-variant phone {
+  @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+    @slot;
+  }
+}
+
+/* A touch screen at any width: `touch:`. A finger or a phone's window, where targets are 44px: `tap:`. */
+@custom-variant touch {
+  @media (pointer: coarse) {
+    @slot;
+  }
+}
+@custom-variant tap {
+  @media (max-width: 820px), (pointer: coarse) {
+    @slot;
+  }
+}
+
+/* Selected text is the Bot's colour at 25% over the canvas, in its finish (the focus indigo outside one). */
+:root:where([data-redesign]) ::selection {
+  background: color-mix(in srgb, var(--bot) 25%, var(--background));
+  color: var(--foreground);
+}
+
+/* The 16 finishes. */
+:root:where([data-redesign]) [data-finish="ruby"], :root:where([data-redesign])[data-finish="ruby"] {
+  --bot: #A3074B;
+  --bot-accent: #A3074B;
+  --bot-selected: #FEC5D0;
+  --bot-marker: #A3074B;
+  --bot-message: #FEDDE3;
+  --bot-action: #A3074B;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F2DCE6;
+  --bot-idle-ink: #7C264F;
+  --bot-ready: #A3074B;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #EFD5E0;
+  --bot-choice-ink: #480D2A;
+  --bot-choice-edge: #9D5869;
+  --bot-choice-hover: color-mix(in srgb, #A3074B 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1823 4.99);
+}
+:root:where([data-redesign]) [data-finish="ruby"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="ruby"] {
+  --bot: #FC3B80;
+  --bot-accent: #FC3B80;
+  --bot-selected: #592935;
+  --bot-marker: #FC3B80;
+  --bot-message: #46242C;
+  --bot-action: #FC3B80;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4D2A36;
+  --bot-idle-ink: #E080A5;
+  --bot-ready: #FC3B80;
+  --bot-ready-ink: #171719;
+  --bot-choice: #572B3B;
+  --bot-choice-ink: #F4C6D8;
+  --bot-choice-edge: #BF6A7F;
+  --bot-choice-hover: color-mix(in srgb, #FC3B80 30%, #262626);
+  --bot-signal: oklch(0.79 0.2298 5.05);
+}
+:root:where([data-redesign]) [data-finish="red"], :root:where([data-redesign])[data-finish="red"] {
+  --bot: #EA0E33;
+  --bot-accent: #EA0E33;
+  --bot-selected: #FEC7C3;
+  --bot-marker: #EA0E33;
+  --bot-message: #FEDEDC;
+  --bot-action: #EA0E33;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #FCDDE2;
+  --bot-idle-ink: #A32A42;
+  --bot-ready: #EA0E33;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #FBD6DC;
+  --bot-choice-ink: #631021;
+  --bot-choice-edge: #AB504E;
+  --bot-choice-hover: color-mix(in srgb, #EA0E33 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.2356 23.03);
+}
+:root:where([data-redesign]) [data-finish="red"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="red"] {
+  --bot: #FC7876;
+  --bot-accent: #FC7876;
+  --bot-selected: #5B2928;
+  --bot-marker: #FC7876;
+  --bot-message: #472523;
+  --bot-action: #FC7876;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4D3534;
+  --bot-idle-ink: #E09EA0;
+  --bot-ready: #FC7876;
+  --bot-ready-ink: #171719;
+  --bot-choice: #573938;
+  --bot-choice-ink: #F4D5D6;
+  --bot-choice-edge: #B27572;
+  --bot-choice-hover: color-mix(in srgb, #FC7876 30%, #262626);
+  --bot-signal: oklch(0.79 0.162 22.79);
+}
+:root:where([data-redesign]) [data-finish="orange"], :root:where([data-redesign])[data-finish="orange"] {
+  --bot: #C56509;
+  --bot-accent: #C56509;
+  --bot-selected: #FECAA9;
+  --bot-marker: #BA5B00;
+  --bot-message: #FEE0CD;
+  --bot-action: #BA5B00;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F7E9DD;
+  --bot-idle-ink: #8F5A2B;
+  --bot-ready: #BA5B00;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #F5E5D5;
+  --bot-choice-ink: #553111;
+  --bot-choice-edge: #936444;
+  --bot-choice-hover: color-mix(in srgb, #C56509 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1495 54.22);
+}
+:root:where([data-redesign]) [data-finish="orange"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="orange"] {
+  --bot: #FD964C;
+  --bot-accent: #FD964C;
+  --bot-selected: #572F10;
+  --bot-marker: #FD964C;
+  --bot-message: #442815;
+  --bot-action: #FD964C;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4D3A2D;
+  --bot-idle-ink: #E0AD8B;
+  --bot-ready: #FD964C;
+  --bot-ready-ink: #171719;
+  --bot-choice: #57402F;
+  --bot-choice-ink: #F5DCCC;
+  --bot-choice-edge: #AB7C5D;
+  --bot-choice-hover: color-mix(in srgb, #FD964C 30%, #262626);
+  --bot-signal: oklch(0.79 0.1518 53.82);
+}
+:root:where([data-redesign]) [data-finish="yellow"], :root:where([data-redesign])[data-finish="yellow"] {
+  --bot: #9B7C09;
+  --bot-accent: #9B7C09;
+  --bot-selected: #EDD48F;
+  --bot-marker: #917200;
+  --bot-message: #F5E6BD;
+  --bot-action: #917200;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F1EDDD;
+  --bot-idle-ink: #77662B;
+  --bot-ready: #917200;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #EEE9D5;
+  --bot-choice-ink: #453A11;
+  --bot-choice-edge: #7E6F46;
+  --bot-choice-hover: color-mix(in srgb, #9B7C09 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1203 90.75);
+}
+:root:where([data-redesign]) [data-finish="yellow"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="yellow"] {
+  --bot: #F7C821;
+  --bot-accent: #F7C821;
+  --bot-selected: #483904;
+  --bot-marker: #F7C821;
+  --bot-message: #3A2F0C;
+  --bot-action: #F7C821;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4C4325;
+  --bot-idle-ink: #DDC675;
+  --bot-ready: #F7C821;
+  --bot-ready-ink: #171719;
+  --bot-choice: #564B25;
+  --bot-choice-ink: #F3E8C1;
+  --bot-choice-edge: #9A864C;
+  --bot-choice-hover: color-mix(in srgb, #F7C821 30%, #262626);
+  --bot-signal: oklch(0.8501 0.1678 90.8);
+}
+:root:where([data-redesign]) [data-finish="citron"], :root:where([data-redesign])[data-finish="citron"] {
+  --bot: #668308;
+  --bot-accent: #668308;
+  --bot-selected: #C9E19E;
+  --bot-marker: #668308;
+  --bot-message: #DFEEC5;
+  --bot-action: #637F00;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #EAEEDC;
+  --bot-idle-ink: #5A6A2A;
+  --bot-ready: #637F00;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #E5EAD5;
+  --bot-choice-ink: #313C11;
+  --bot-choice-edge: #687749;
+  --bot-choice-hover: color-mix(in srgb, #668308 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.138 123.89);
+}
+:root:where([data-redesign]) [data-finish="citron"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="citron"] {
+  --bot: #B4E422;
+  --bot-accent: #B4E422;
+  --bot-selected: #334110;
+  --bot-marker: #B4E422;
+  --bot-message: #2A3415;
+  --bot-action: #B4E422;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #404825;
+  --bot-idle-ink: #BCD476;
+  --bot-ready: #B4E422;
+  --bot-ready-ink: #171719;
+  --bot-choice: #475225;
+  --bot-choice-ink: #E3EFC2;
+  --bot-choice-edge: #7B924D;
+  --bot-choice-hover: color-mix(in srgb, #B4E422 30%, #262626);
+  --bot-signal: oklch(0.8545 0.2046 123.95);
+}
+:root:where([data-redesign]) [data-finish="mint"], :root:where([data-redesign])[data-finish="mint"] {
+  --bot: #0A8D4B;
+  --bot-accent: #0A8D4B;
+  --bot-selected: #A7E8BA;
+  --bot-marker: #008847;
+  --bot-message: #CCF2D6;
+  --bot-action: #008847;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #DDEFE6;
+  --bot-idle-ink: #28704F;
+  --bot-ready: #008847;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #D5ECE0;
+  --bot-choice-ink: #0E402A;
+  --bot-choice-edge: #4E7D5C;
+  --bot-choice-hover: color-mix(in srgb, #0A8D4B 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1429 153.01);
+}
+:root:where([data-redesign]) [data-finish="mint"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="mint"] {
+  --bot: #21D978;
+  --bot-accent: #21D978;
+  --bot-selected: #164528;
+  --bot-marker: #21D978;
+  --bot-message: #193723;
+  --bot-action: #21D978;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #254635;
+  --bot-idle-ink: #73CFA1;
+  --bot-ready: #21D978;
+  --bot-ready-ink: #171719;
+  --bot-choice: #254F39;
+  --bot-choice-ink: #C0ECD6;
+  --bot-choice-edge: #59986D;
+  --bot-choice-hover: color-mix(in srgb, #21D978 30%, #262626);
+  --bot-signal: oklch(0.79 0.1938 152.97);
+}
+:root:where([data-redesign]) [data-finish="teal"], :root:where([data-redesign])[data-finish="teal"] {
+  --bot: #0A8983;
+  --bot-accent: #0A8983;
+  --bot-selected: #8AEAE3;
+  --bot-marker: #00847F;
+  --bot-message: #BDF4EF;
+  --bot-action: #00847F;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #DDEEEE;
+  --bot-idle-ink: #286E6E;
+  --bot-ready: #00847F;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #D5EBEA;
+  --bot-choice-ink: #0E3F3F;
+  --bot-choice-edge: #4D7A76;
+  --bot-choice-hover: color-mix(in srgb, #0A8983 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.0968 189.32);
+}
+:root:where([data-redesign]) [data-finish="teal"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="teal"] {
+  --bot: #22D5CD;
+  --bot-accent: #22D5CD;
+  --bot-selected: #054441;
+  --bot-marker: #22D5CD;
+  --bot-message: #033835;
+  --bot-action: #22D5CD;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #254644;
+  --bot-idle-ink: #73CDCB;
+  --bot-ready: #22D5CD;
+  --bot-ready-ink: #171719;
+  --bot-choice: #254E4C;
+  --bot-choice-ink: #C0EBEB;
+  --bot-choice-edge: #589490;
+  --bot-choice-hover: color-mix(in srgb, #22D5CD 30%, #262626);
+  --bot-signal: oklch(0.79 0.1318 189.89);
+}
+:root:where([data-redesign]) [data-finish="sky"], :root:where([data-redesign])[data-finish="sky"] {
+  --bot: #0978D6;
+  --bot-accent: #0978D6;
+  --bot-selected: #BADAFE;
+  --bot-marker: #0978D6;
+  --bot-message: #D7E9FE;
+  --bot-action: #0777D5;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #DDECF9;
+  --bot-idle-ink: #27649C;
+  --bot-ready: #0777D5;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #D5E8F8;
+  --bot-choice-ink: #0D385F;
+  --bot-choice-edge: #4A73A1;
+  --bot-choice-hover: color-mix(in srgb, #0978D6 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1682 252.2);
+}
+:root:where([data-redesign]) [data-finish="sky"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="sky"] {
+  --bot: #69AFFC;
+  --bot-accent: #69AFFC;
+  --bot-selected: #1B3C5F;
+  --bot-marker: #69AFFC;
+  --bot-message: #1B3149;
+  --bot-action: #69AFFC;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #323F4D;
+  --bot-idle-ink: #96BAE3;
+  --bot-ready: #69AFFC;
+  --bot-ready-ink: #171719;
+  --bot-choice: #354657;
+  --bot-choice-ink: #D1E2F6;
+  --bot-choice-edge: #6C8BAE;
+  --bot-choice-hover: color-mix(in srgb, #69AFFC 30%, #262626);
+  --bot-signal: oklch(0.79 0.1329 252.09);
+}
+:root:where([data-redesign]) [data-finish="cobalt"], :root:where([data-redesign])[data-finish="cobalt"] {
+  --bot: #332FFC;
+  --bot-accent: #332FFC;
+  --bot-selected: #C7D5FE;
+  --bot-marker: #332FFC;
+  --bot-message: #DEE6FE;
+  --bot-action: #332FFC;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #E2E2FF;
+  --bot-idle-ink: #3E3CB0;
+  --bot-ready: #332FFC;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #DCDCFE;
+  --bot-choice-ink: #1D1C6D;
+  --bot-choice-edge: #5068C3;
+  --bot-choice-hover: color-mix(in srgb, #332FFC 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.2825 270.12);
+}
+:root:where([data-redesign]) [data-finish="cobalt"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="cobalt"] {
+  --bot: #6D8BFB;
+  --bot-accent: #6D8BFB;
+  --bot-selected: #2C3860;
+  --bot-marker: #6D8BFB;
+  --bot-message: #262E4A;
+  --bot-action: #6D8BFB;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #33384C;
+  --bot-idle-ink: #98A8E2;
+  --bot-ready: #6D8BFB;
+  --bot-ready-ink: #171719;
+  --bot-choice: #363D57;
+  --bot-choice-ink: #D2D9F6;
+  --bot-choice-edge: #7485B9;
+  --bot-choice-hover: color-mix(in srgb, #6D8BFB 30%, #262626);
+  --bot-signal: oklch(0.79 0.1688 270.05);
+}
+:root:where([data-redesign]) [data-finish="lilac"], :root:where([data-redesign])[data-finish="lilac"] {
+  --bot: #8524FC;
+  --bot-accent: #8524FC;
+  --bot-selected: #D9CEFE;
+  --bot-marker: #8524FC;
+  --bot-message: #E8E2FE;
+  --bot-action: #8524FC;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #EEE0FF;
+  --bot-idle-ink: #6B36B0;
+  --bot-ready: #8524FC;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #EADAFE;
+  --bot-choice-ink: #3C186D;
+  --bot-choice-edge: #775CB9;
+  --bot-choice-hover: color-mix(in srgb, #8524FC 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.2784 295.08);
+}
+:root:where([data-redesign]) [data-finish="lilac"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="lilac"] {
+  --bot: #B094FC;
+  --bot-accent: #B094FC;
+  --bot-selected: #3D325C;
+  --bot-marker: #B094FC;
+  --bot-message: #322A47;
+  --bot-action: #B094FC;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #3F3A4D;
+  --bot-idle-ink: #BAACE3;
+  --bot-ready: #B094FC;
+  --bot-ready-ink: #171719;
+  --bot-choice: #463F57;
+  --bot-choice-ink: #E2DBF6;
+  --bot-choice-edge: #8A7FAF;
+  --bot-choice-hover: color-mix(in srgb, #B094FC 30%, #262626);
+  --bot-signal: oklch(0.79 0.1489 294.86);
+}
+:root:where([data-redesign]) [data-finish="pink"], :root:where([data-redesign])[data-finish="pink"] {
+  --bot: #D40C95;
+  --bot-accent: #D40C95;
+  --bot-selected: #FEC2E0;
+  --bot-marker: #D40C95;
+  --bot-message: #FEDCED;
+  --bot-action: #D40C95;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F9DDF0;
+  --bot-idle-ink: #972978;
+  --bot-ready: #D40C95;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #F8D6ED;
+  --bot-choice-ink: #5A0F46;
+  --bot-choice-edge: #A24F7E;
+  --bot-choice-hover: color-mix(in srgb, #D40C95 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.2404 347.01);
+}
+:root:where([data-redesign]) [data-finish="pink"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="pink"] {
+  --bot: #FC71C2;
+  --bot-accent: #FC71C2;
+  --bot-selected: #552942;
+  --bot-marker: #FC71C2;
+  --bot-message: #432535;
+  --bot-action: #FC71C2;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4D3442;
+  --bot-idle-ink: #E09AC6;
+  --bot-ready: #FC71C2;
+  --bot-ready-ink: #171719;
+  --bot-choice: #57374A;
+  --bot-choice-ink: #F4D3E8;
+  --bot-choice-edge: #B07193;
+  --bot-choice-hover: color-mix(in srgb, #FC71C2 30%, #262626);
+  --bot-signal: oklch(0.79 0.1903 346.73);
+}
+:root:where([data-redesign]) [data-finish="white"], :root:where([data-redesign])[data-finish="white"] {
+  --bot: #70717C;
+  --bot-accent: #FFFFFF;
+  --bot-selected: #FFFFFF;
+  --bot-marker: #70717C;
+  --bot-message: #FFFFFF;
+  --bot-action: #FFFFFF;
+  --bot-action-ink: #101116;
+  --bot-stroke: #70717C;
+  --bot-edge: #C4C6CC;
+  --bot-idle: #EBEBED;
+  --bot-idle-ink: #60606A;
+  --bot-ready: #FFFFFF;
+  --bot-ready-ink: #101116;
+  --bot-choice: #E7E7E9;
+  --bot-choice-ink: #34353D;
+  --bot-choice-edge: #756E70;
+  --bot-choice-hover: color-mix(in srgb, #70717C 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.017 281.69);
+}
+:root:where([data-redesign]) [data-finish="white"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="white"] {
+  --bot: #F8F8FA;
+  --bot-accent: #F8F8FA;
+  --bot-selected: #444447;
+  --bot-marker: #F8F8FA;
+  --bot-message: #343436;
+  --bot-action: #F8F8FA;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #4C4C4C;
+  --bot-idle-ink: #DEDEE2;
+  --bot-ready: #F8F8FA;
+  --bot-ready-ink: #171719;
+  --bot-choice: #565657;
+  --bot-choice-ink: #F3F3F5;
+  --bot-choice-edge: #888787;
+  --bot-choice-hover: color-mix(in srgb, #F8F8FA 30%, #262626);
+  --bot-signal: oklch(0.9797 0.0026 286.35);
+}
+:root:where([data-redesign]) [data-finish="silver"], :root:where([data-redesign])[data-finish="silver"] {
+  --bot: #576A7F;
+  --bot-accent: #576A7F;
+  --bot-selected: #C0CEDE;
+  --bot-marker: #576A7F;
+  --bot-message: #DAE3EE;
+  --bot-action: #576A7F;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #E7EAED;
+  --bot-idle-ink: #525C6C;
+  --bot-ready: #576A7F;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #E2E6E9;
+  --bot-choice-ink: #2B333E;
+  --bot-choice-edge: #68717C;
+  --bot-choice-hover: color-mix(in srgb, #576A7F 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.0405 251.17);
+}
+:root:where([data-redesign]) [data-finish="silver"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="silver"] {
+  --bot: #BBCCDF;
+  --bot-accent: #BBCCDF;
+  --bot-selected: #363F48;
+  --bot-marker: #BBCCDF;
+  --bot-message: #2A3036;
+  --bot-action: #BBCCDF;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #414447;
+  --bot-idle-ink: #BFC8D4;
+  --bot-ready: #BBCCDF;
+  --bot-ready-ink: #171719;
+  --bot-choice: #484C51;
+  --bot-choice-ink: #E5E9EF;
+  --bot-choice-edge: #818991;
+  --bot-choice-hover: color-mix(in srgb, #BBCCDF 30%, #262626);
+  --bot-signal: oklch(0.8383 0.0324 251.16);
+}
+:root:where([data-redesign]) [data-finish="gold"], :root:where([data-redesign])[data-finish="gold"] {
+  --bot: #966508;
+  --bot-accent: #966508;
+  --bot-selected: #E4C7A0;
+  --bot-marker: #966508;
+  --bot-message: #F0E0CA;
+  --bot-action: #966508;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F0E9DC;
+  --bot-idle-ink: #755A2A;
+  --bot-ready: #966508;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #EDE5D5;
+  --bot-choice-ink: #433111;
+  --bot-choice-edge: #846C4A;
+  --bot-choice-hover: color-mix(in srgb, #966508 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1127 74.92);
+}
+:root:where([data-redesign]) [data-finish="gold"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="gold"] {
+  --bot: #EBC062;
+  --bot-accent: #EBC062;
+  --bot-selected: #493C1F;
+  --bot-marker: #EBC062;
+  --bot-message: #372E1C;
+  --bot-action: #EBC062;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #494231;
+  --bot-idle-ink: #D8C296;
+  --bot-ready: #EBC062;
+  --bot-ready-ink: #171719;
+  --bot-choice: #534934;
+  --bot-choice-ink: #F0E6D1;
+  --bot-choice-edge: #98855E;
+  --bot-choice-hover: color-mix(in srgb, #EBC062 30%, #262626);
+  --bot-signal: oklch(0.8273 0.1226 84.92);
+}
+:root:where([data-redesign]) [data-finish="bronze"], :root:where([data-redesign])[data-finish="bronze"] {
+  --bot: #95502A;
+  --bot-accent: #95502A;
+  --bot-selected: #EFC1AA;
+  --bot-marker: #95502A;
+  --bot-message: #F6DCCF;
+  --bot-action: #95502A;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #F0E7E1;
+  --bot-idle-ink: #744E3D;
+  --bot-ready: #95502A;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #EDE1DB;
+  --bot-choice-ink: #43291E;
+  --bot-choice-edge: #8B6755;
+  --bot-choice-hover: color-mix(in srgb, #95502A 25%, #FFFFFF);
+  --bot-signal: oklch(0.455 0.1058 47.7);
+}
+:root:where([data-redesign]) [data-finish="bronze"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="bronze"] {
+  --bot: #E69A6A;
+  --bot-accent: #E69A6A;
+  --bot-selected: #523625;
+  --bot-marker: #E69A6A;
+  --bot-message: #3C2B20;
+  --bot-action: #E69A6A;
+  --bot-action-ink: #171719;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #493B32;
+  --bot-idle-ink: #D5AF9A;
+  --bot-ready: #E69A6A;
+  --bot-ready-ink: #171719;
+  --bot-choice: #524136;
+  --bot-choice-ink: #EFDDD3;
+  --bot-choice-edge: #A27F6A;
+  --bot-choice-hover: color-mix(in srgb, #E69A6A 30%, #262626);
+  --bot-signal: oklch(0.79 0.1112 52.57);
+}
+:root:where([data-redesign]) [data-finish="black"], :root:where([data-redesign])[data-finish="black"] {
+  --bot: #111114;
+  --bot-accent: #111114;
+  --bot-selected: #CDCECF;
+  --bot-marker: #111114;
+  --bot-message: #E5E5E6;
+  --bot-action: #111114;
+  --bot-action-ink: #ffffff;
+  --bot-stroke: transparent;
+  --bot-edge: transparent;
+  --bot-idle: #DEDEDE;
+  --bot-idle-ink: #2C2C31;
+  --bot-ready: #111114;
+  --bot-ready-ink: #FFFFFF;
+  --bot-choice: #D7D7D7;
+  --bot-choice-ink: #101115;
+  --bot-choice-edge: #726F70;
+  --bot-choice-hover: color-mix(in srgb, #111114 25%, #FFFFFF);
+  --bot-signal: oklch(0.179 0.0061 285.77);
+}
+:root:where([data-redesign]) [data-finish="black"]:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *), .dark:where([data-redesign])[data-finish="black"] {
+  --bot: #A3A5AF;
+  --bot-accent: #08090C;
+  --bot-selected: #08090C;
+  --bot-marker: #A3A5AF;
+  --bot-message: #0B0C0F;
+  --bot-action: #08090C;
+  --bot-action-ink: #f2f2f4;
+  --bot-stroke: #A3A5AF;
+  --bot-edge: #414248;
+  --bot-idle: #3D3D3F;
+  --bot-idle-ink: #B4B4BD;
+  --bot-ready: #08090C;
+  --bot-ready-ink: #F2F2F4;
+  --bot-choice: #434346;
+  --bot-choice-ink: #DFE0E3;
+  --bot-choice-edge: #8B8687;
+  --bot-choice-hover: color-mix(in srgb, #A3A5AF 30%, #262626);
+  --bot-signal: oklch(0.79 0.0146 276.98);
+}
+
+@theme inline {
+  --color-bot: var(--bot);
+  --color-bot-accent: var(--bot-accent);
+  --color-bot-selected: var(--bot-selected);
+  --color-bot-marker: var(--bot-marker);
+  --color-bot-message: var(--bot-message);
+  --color-bot-action: var(--bot-action);
+  --color-bot-action-ink: var(--bot-action-ink);
+  --color-bot-stroke: var(--bot-stroke);
+  --color-bot-edge: var(--bot-edge);
+  --color-bot-idle: var(--bot-idle);
+  --color-bot-idle-ink: var(--bot-idle-ink);
+  --color-bot-ready: var(--bot-ready);
+  --color-bot-ready-ink: var(--bot-ready-ink);
+  --color-bot-choice: var(--bot-choice);
+  --color-bot-choice-ink: var(--bot-choice-ink);
+  --color-bot-choice-edge: var(--bot-choice-edge);
+  --color-bot-choice-hover: var(--bot-choice-hover);
+  --color-bot-signal: var(--bot-signal);
+  --color-soft: var(--soft);
+  --color-rail: var(--rail);
+  --color-enabled: var(--enabled);
+  --color-hero: var(--hero);
+  --color-alert: var(--alert);
+  --color-page-danger: var(--page-danger);
+  --color-reply-bubble: var(--reply-bubble);
+  --color-composer-face: var(--composer-face);
+  --color-dock-fill: var(--dock-fill);
+  --color-dock-edge: var(--dock-edge);
+  --color-glass-base: var(--glass-base);
+  --color-glass-light: var(--glass-light);
+  --color-glass-edge: var(--glass-edge);
+  --color-glass-under-dock: var(--glass-under-dock);
+  --color-maker-face: var(--maker-face);
+  --color-draft-edge: var(--draft-edge);
+  --color-float-tint: var(--float-tint);
+  --color-float-rim: var(--float-rim);
+  --color-page-active: var(--page-active);
+  --color-page-pale: var(--page-pale);
+  --color-page-line: var(--page-line);
+  --color-page-field: var(--page-field);
+  --color-page-accent: var(--page-accent);
+  --color-meter-empty: var(--meter-empty);
+  --color-run-gauge-glow: var(--run-gauge-glow);
+  --color-bill-hero-cyan: var(--bill-hero-cyan);
+  --color-bill-hero-violet: var(--bill-hero-violet);
+  --color-bill-hero-from: var(--bill-hero-from);
+  --color-bill-hero-mid: var(--bill-hero-mid);
+  --color-bill-hero-to: var(--bill-hero-to);
+  --color-day-column: var(--day-column);
+  --color-day-column-end: var(--day-column-end);
+  --color-day-column-picked: var(--day-column-picked);
+  --color-day-column-picked-end: var(--day-column-picked-end);
+  --color-end-call: var(--end-call);
+  --color-near-limit: var(--near-limit);
+  --color-switch-thumb: var(--switch-thumb);
+  --color-switch-off: var(--switch-off);
+  --color-initials: var(--initials);
+  --color-sweep: var(--sweep);
+  --color-chosen: var(--chosen);
+  --color-chosen-named: var(--chosen-named);
+  --color-backdrop: var(--backdrop);
+  --shadow-glaze: var(--elevation-glaze);
+  --shadow-draft: var(--elevation-draft);
+  --shadow-dialog: var(--elevation-dialog);
+  --shadow-desk: var(--elevation-desk);
+  --shadow-dock: var(--elevation-dock);
+  --shadow-reply-tools: var(--elevation-reply-tools);
+  --shadow-reply-tray: var(--elevation-reply-tray);
+  --shadow-thumb: var(--elevation-thumb);
+  --shadow-set-tabs: var(--elevation-set-tabs);
+  --shadow-call-detail: var(--elevation-call-detail);
+  --shadow-pop-desk: var(--elevation-pop-desk);
+  --shadow-skip: var(--elevation-skip);
+}
+
+@theme {
+  --radius-composer: 28px;
+  --radius-composer-phone: 26px;
+  --radius-composer-home: 25px;
+  --radius-composer-home-phone: 24px;
+  --radius-bubble: 24px;
+  --radius-bubble-phone: 22px;
+  --radius-dock: 24px;
+  --radius-dock-narrow: 21px;
+  --radius-pill: 18px;
+  --radius-switch: 20px;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.42;
+  --text-body--letter-spacing: -0.015em;
+  --text-conversation: 0.96875rem;
+  --text-conversation--line-height: 1.62;
+  --text-conversation--letter-spacing: -0.013em;
+  --text-bubble: 0.96875rem;
+  --text-bubble--line-height: 1.58;
+  --text-input: 1rem;
+  --text-input--line-height: 1.5;
+  --text-heading: 15px;
+  --text-heading--line-height: 1.5;
+  --text-heading--letter-spacing: -0.028em;
+  --text-heading-phone: 16px;
+  --text-heading-phone--line-height: 1.3;
+  --text-heading-phone--letter-spacing: -0.02em;
+  --text-bot-name-phone: 16px;
+  --text-bot-name-phone--letter-spacing: -0.022em;
+  --text-driver: 14px;
+  --text-driver--line-height: 1.36;
+  --text-driver--letter-spacing: -0.013em;
+  --text-driver-narrow: 13px;
+  --text-driver-narrow--line-height: 1.36;
+  --text-driver-narrow--letter-spacing: -0.013em;
+  --text-driver-name: 12.5px;
+  --text-driver-name--line-height: 1.36;
+  --text-driver-name--letter-spacing: -0.013em;
+  --text-action: 13px;
+  --text-action--line-height: 1.25;
+  --text-action--letter-spacing: -0.012em;
+  --text-divider: 12px;
+  --text-divider--line-height: 17px;
+  --text-divider--letter-spacing: 0.005em;
+  --text-scope: 12px;
+  --text-scope--line-height: 21px;
+  --text-6\.25: 6.25px;
+  --text-8: 8px;
+  --text-9: 9px;
+  --text-9\.5: 9.5px;
+  --text-10: 10px;
+  --text-10\.5: 10.5px;
+  --text-11: 11px;
+  --text-11\.5: 11.5px;
+  --text-12: 12px;
+  --text-12\.3: 12.3px;
+  --text-12\.5: 12.5px;
+  --text-12\.7: 12.7px;
+  --text-12\.8: 12.8px;
+  --text-13: 13px;
+  --text-13\.5: 13.5px;
+  --text-14: 14px;
+  --text-14\.5: 14.5px;
+  --text-15: 15px;
+  --text-15\.5: 15.5px;
+  --text-16: 16px;
+  --text-17: 17px;
+  --text-18: 18px;
+  --text-19: 19px;
+  --text-20: 20px;
+  --text-21: 21px;
+  --text-22: 22px;
+  --text-23: 23px;
+  --text-24: 24px;
+  --text-26: 26px;
+  --text-28: 28px;
+  --text-30: 30px;
+  --text-32: 32px;
+  --text-35: 35px;
+  --text-40: 40px;
+}

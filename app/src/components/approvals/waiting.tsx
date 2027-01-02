@@ -1,5 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   APPROVAL_CHOICES,
   choiceWords,
@@ -17,7 +15,7 @@ import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ShareItem } from "@/components/approvals/action-details";
 import {
-  ApprovalPictures,
+  WithApprovalPictures,
   withoutPictureNames,
 } from "@/components/approvals/approval-pictures";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
@@ -28,16 +26,17 @@ import {
   IconX,
 } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
+import { MetaLine } from "@/components/meta-line";
 import {
   BoardRow,
   ROW_MENU_WIDTH,
   RowMenu,
 } from "@/components/needs-you/board-row";
 import {
+  approvalChangeOf,
   SettingsChangeRows,
-  settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
-import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,7 +71,6 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalQueueData,
@@ -81,6 +79,9 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
+import { answerLine } from "@/lib/channels/unsent";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -154,7 +155,7 @@ function QuestionRow({
         </WorkButton>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
-            {failureSaid(answer.error)}
+            {failureSaid(answerLine(answer.error))}
           </p>
         ) : null}
       </ItemFooter>
@@ -177,13 +178,11 @@ export function ApprovalDetails({
   request: WaitingRequest;
   className?: string;
 }) {
-  const words = <ApprovalWords action={request.action} className={className} />;
-  if (!request.action.pictures?.length) return words;
+  // Its screenshots first, as the card and the decision dock draw them (approval-pictures.tsx).
   return (
-    <div className="space-y-2">
-      <ApprovalPictures request={request} />
-      {words}
-    </div>
+    <WithApprovalPictures request={request}>
+      <ApprovalWords action={request.action} className={className} />
+    </WithApprovalPictures>
   );
 }
 
@@ -208,18 +207,15 @@ function ApprovalWords({
    * conversation does. FOUND IN THE END-TO-END TEST: a Bot adding a memory source was listed here by
    * its arguments, "Bot ID agent_…", "Action add_source", "Source composio-github/GITHUB_LIST_…".
    */
-  const change = settingsChangeOf(
-    action.target && typeof action.target === "object"
-      ? (action.target as { change?: unknown }).change
-      : undefined,
-  );
+  // Under its title, never the title again (`approvalChangeOf`, as every approval body reads it).
+  const change = approvalChangeOf(action);
   if (change)
     return (
       <section
         aria-label="What it would change"
         className={cn("flex flex-col gap-2", className)}
       >
-        <p className="text-sm">{change.summary}</p>
+        {change.summary ? <p className="text-sm">{change.summary}</p> : null}
         <SettingsChangeRows change={change} state="waiting" />
       </section>
     );
@@ -518,7 +514,12 @@ export function AnswerDialog({
       <DialogContent className="gap-5 sm:max-w-xl">
         <DialogHeader className="gap-3">
           <div className="flex items-center gap-2 text-muted-foreground text-xs">
-            <BotOrb name={name} seed={bot?.avatarSeed || asker} size={20} />
+            <BotOrb
+              finish={bot?.finish}
+              name={name}
+              seed={bot?.avatarSeed || null}
+              size={20}
+            />
             <MetaLine className="flex-1">
               <span className="font-medium text-foreground">{name}</span>
               <span>asked {relativeTime(question.createdAt)}</span>
@@ -555,7 +556,7 @@ export function AnswerDialog({
           <InputGroupAddon align="block-end">
             {answer.error ? (
               <InputGroupText className="text-destructive text-xs" role="alert">
-                {failureSaid(answer.error)}
+                {failureSaid(answerLine(answer.error))}
               </InputGroupText>
             ) : (
               <InputGroupText className="gap-1 font-normal text-xs">

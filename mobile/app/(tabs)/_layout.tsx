@@ -1,5 +1,7 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { useCSSVariable } from "uniwind";
+import { tabSpoken, tabsOf, waitingBadge } from "../../src/tabs-model";
+import { useRedesign } from "../../src/use-redesign";
 import { useWaitingCount } from "../../src/waiting-count";
 
 /**
@@ -11,18 +13,23 @@ const ORB_FILLED = require("../../assets/tab-orb-filled.png");
 
 /**
  * The signed-in app's tabs, in the platform's own tab bar: UIKit's on iOS (iOS 26's glass, with SF
- * Symbols), Material 3's navigation bar on Android (with Material Symbols), as icons with no words
- * under them: Chats, Bots (OpenBot's orb), Tasks and your account. Each tab is a stack of its own with
+ * Symbols), Material 3's navigation bar on Android (with Material Symbols). Each tab is a stack of its own with
  * the native header. A conversation, a Bot and the rest of what is pushed from a tab open in the app's stack
  * over the tabs, so the tab bar steps aside for them.
  *
- * Tasks' badge counts what needs the person there (app/approvals.tsx). Its route group keeps the name it had as
- * Notifications, so every address a released app or a notification opens still opens it. Everything else a person
- * sets (routines, memory, skills, connections, approvals, AI providers, organizations) is listed on Account.
+ * What the tabs are called and drawn with is ../../src/tabs-model.ts: today's Chats, Bots (OpenBot's orb), Tasks and
+ * your account, as icons with no words under them; in the new design, Subthreads, Bots, Inbox and Account, named under
+ * their icons, with Home in each tab's header. Either way each tab keeps its route group, so every address a released
+ * app or a notification opens still opens the same tab.
+ *
+ * The counting tab's badge (Tasks, or Inbox) counts what needs the person there (app/approvals.tsx). Its route group
+ * keeps the name it had as Notifications. Everything else a person sets (routines, memory, skills, connections,
+ * approvals, AI providers, organizations) is listed on Account.
  */
 export default function TabsLayout() {
   // Notifications' own reads, so the badge always says what the list shows.
   const waiting = useWaitingCount(true);
+  const { on } = useRedesign();
   const [foreground, muted, background, highlight, danger] = useCSSVariable([
     "--color-foreground",
     "--color-muted",
@@ -30,6 +37,7 @@ export default function TabsLayout() {
     "--color-sidebar-accent",
     "--color-danger",
   ]) as (string | undefined)[];
+  const badge = waitingBadge(waiting);
   return (
     <NativeTabs
       // The open tab in the text color, the rest in the quieter one: the scheme has no brand blue.
@@ -38,54 +46,39 @@ export default function TabsLayout() {
       // Android's bar on the screen's ground, with the sidebar's soft highlight behind the open tab.
       backgroundColor={background}
       indicatorColor={highlight}
+      /*
+       * The badge stays the platform's red in both designs: iOS draws its number in white and lets no app change that,
+       * so the design's ink badge would be white on white in dark.
+       */
       badgeBackgroundColor={danger}
-      labelVisibilityMode="unlabeled"
+      labelVisibilityMode={on ? "labeled" : "unlabeled"}
     >
-      <NativeTabs.Trigger name="(conversations)" accessibilityLabel="Chats">
-        <NativeTabs.Trigger.Icon
-          sf={{
-            default: "bubble.left.and.bubble.right",
-            selected: "bubble.left.and.bubble.right.fill",
-          }}
-          md="forum"
-        />
-        <NativeTabs.Trigger.Label hidden>Chats</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(bots)" accessibilityLabel="Bots">
-        <NativeTabs.Trigger.Icon
-          src={{ default: ORB, selected: ORB_FILLED }}
-          renderingMode="template"
-        />
-        <NativeTabs.Trigger.Label hidden>Bots</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(notifications)"
-        // Icons only, so a screen reader is told what the tab is, and how many need the person behind it.
-        accessibilityLabel={
-          waiting > 0 ? `Tasks, ${waiting} need you` : "Tasks"
-        }
-      >
-        <NativeTabs.Trigger.Icon
-          sf={{ default: "checklist", selected: "checklist.checked" }}
-          md="checklist"
-        />
-        <NativeTabs.Trigger.Label hidden>Tasks</NativeTabs.Trigger.Label>
-        {waiting > 0 ? (
-          <NativeTabs.Trigger.Badge>
-            {waiting > 99 ? "99+" : String(waiting)}
-          </NativeTabs.Trigger.Badge>
-        ) : null}
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(account)" accessibilityLabel="Account">
-        <NativeTabs.Trigger.Icon
-          sf={{
-            default: "person.crop.circle",
-            selected: "person.crop.circle.fill",
-          }}
-          md="account_circle"
-        />
-        <NativeTabs.Trigger.Label hidden>Account</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      {tabsOf(on).map((tab) => (
+        <NativeTabs.Trigger
+          key={tab.route}
+          name={tab.route}
+          // Spoken: the tab's name, and how many need the person behind the counting one.
+          accessibilityLabel={tabSpoken(tab, waiting)}
+        >
+          {tab.glyph.kind === "orb" ? (
+            <NativeTabs.Trigger.Icon
+              src={{ default: ORB, selected: ORB_FILLED }}
+              renderingMode="template"
+            />
+          ) : (
+            <NativeTabs.Trigger.Icon
+              sf={{ default: tab.glyph.sf, selected: tab.glyph.sfSelected }}
+              md={tab.glyph.md}
+            />
+          )}
+          <NativeTabs.Trigger.Label hidden={!tab.labelShown}>
+            {tab.label}
+          </NativeTabs.Trigger.Label>
+          {tab.counts && badge ? (
+            <NativeTabs.Trigger.Badge>{badge}</NativeTabs.Trigger.Badge>
+          ) : null}
+        </NativeTabs.Trigger>
+      ))}
     </NativeTabs>
   );
 }

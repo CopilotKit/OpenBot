@@ -1,6 +1,8 @@
-import { IconLayoutSidebar } from "@/components/icons";
 import type { ReactNode } from "react";
+import { IconLayoutSidebar } from "@/components/icons";
 
+import { RailsToggle } from "@/components/redesign-shell/rails-toggle";
+import { useOptionalShell } from "@/components/redesign-shell/shell-state";
 import { Button } from "@/components/ui/button";
 import { useOptionalSidebar } from "@/components/ui/sidebar";
 import {
@@ -78,6 +80,16 @@ export function useSidebarToggleVisible(): boolean {
  * contradict the label below. The state still belongs to the primitive: `toggleSidebar` is its hook.
  */
 export function SidebarToggle({ className }: { className?: string }) {
+  /*
+   * In the new design's frame this place at a head's start is where its rails toggle goes, as the
+   * design's chat head draws it: in the head's row, the title after it, never over it. The frame has
+   * no sidebar of today's; the frame is for the life of the page, so the branch never changes.
+   */
+  if (useOptionalShell()) return <RailsToggle inHead />;
+  return <TodaysSidebarToggle className={className} />;
+}
+
+function TodaysSidebarToggle({ className }: { className?: string }) {
   const sidebar = useOptionalSidebar();
   const visible = useSidebarToggleVisible();
   if (!sidebar || !visible) return null;
@@ -128,7 +140,7 @@ export function SidebarToggle({ className }: { className?: string }) {
  */
 export function SidebarToggleBar({ children }: { children?: ReactNode }) {
   return (
-    <div className="h-12 shrink-0 flex items-center px-3">
+    <div className="h-[48px] shrink-0 flex items-center px-[12px] phone:ps-[8px]">
       <SidebarToggle />
       {children ? <div className="ml-auto">{children}</div> : null}
     </div>

@@ -4,8 +4,12 @@ import { HandoffPanel } from "@/components/agents/handoff-panel";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { SetupSections } from "@/components/bot-profile/setup";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { toBotSettings } from "./-bot-settings-address";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/setup")({
+  // In the new design: Setup, in Bot settings beside the Bot's chat.
+  beforeLoad: ({ context, params }) =>
+    toBotSettings(context.queryClient, params.agentId, "/setup"),
   component: SetupPage,
 });
 

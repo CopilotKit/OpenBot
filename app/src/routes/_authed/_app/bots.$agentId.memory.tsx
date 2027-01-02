@@ -2,6 +2,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { MemorySources } from "@/components/memory/sources";
 import { deploymentOffersMemory } from "@/lib/deployment/queries";
+import { toBotSettings } from "./-bot-settings-address";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/memory")({
   /*
@@ -9,7 +10,14 @@ export const Route = createFileRoute("/_authed/_app/bots/$agentId/memory")({
    * check-ins too, which are on its Routines page now, so an old link there opens that.
    */
   beforeLoad: async ({ context, params }) => {
-    if (!(await deploymentOffersMemory(context.queryClient))) {
+    const offered = await deploymentOffersMemory(context.queryClient);
+    // In the new design: Memory (or Routines), in Bot settings beside the Bot's chat.
+    await toBotSettings(
+      context.queryClient,
+      params.agentId,
+      offered ? "/memory" : "/routines",
+    );
+    if (!offered) {
       throw redirect({
         to: "/bots/$agentId/routines",
         params: { agentId: params.agentId },

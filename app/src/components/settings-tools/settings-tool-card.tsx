@@ -1,4 +1,6 @@
+import { useNamedAnswer } from "@/lib/chief-of-staff/coordinator";
 import type { CardPlace } from "@/lib/copilot/carry-on";
+import { ROUTINES_REF_PREFIX, SETTINGS_REF_PREFIX } from "./carded-names";
 import {
   ROUTINES_TOOL_PREFIX,
   routinesToolOf,
@@ -21,13 +23,11 @@ import {
   authoringSettingsApprovalBodies,
   authoringSettingsToolCards,
 } from "./settings-tool-cards-authoring";
-import { botSpendSettingsToolCards } from "./settings-tool-cards-bot-spend";
-import { botAuditSettingsToolCards } from "./settings-tool-cards-bot-audit";
-import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
 import {
   botAppRequestSettingsApprovalBodies,
   botAppRequestSettingsToolCards,
 } from "./settings-tool-cards-bot-app-requests";
+import { botAuditSettingsToolCards } from "./settings-tool-cards-bot-audit";
 import {
   botConnectorSettingsApprovalBodies,
   botConnectorSettingsToolCards,
@@ -45,6 +45,12 @@ import {
   botRoutinesSettingsToolCards,
 } from "./settings-tool-cards-bot-routines";
 import {
+  botSharingSettingsApprovalBodies,
+  botSharingSettingsToolCards,
+} from "./settings-tool-cards-bot-sharing";
+import { botSpendSettingsToolCards } from "./settings-tool-cards-bot-spend";
+import { botUsageSettingsToolCards } from "./settings-tool-cards-bot-usage";
+import {
   botSettingsApprovalBodies,
   botSettingsToolCards,
 } from "./settings-tool-cards-bots";
@@ -53,13 +59,10 @@ import {
   bugSettingsToolCards,
 } from "./settings-tool-cards-bugs";
 import {
-  botSharingSettingsApprovalBodies,
-  botSharingSettingsToolCards,
-} from "./settings-tool-cards-bot-sharing";
-import {
   chiefOfStaffSettingsApprovalBodies,
   chiefOfStaffSettingsToolCards,
 } from "./settings-tool-cards-chief-of-staff";
+import { connectorsSettingsToolCards } from "./settings-tool-cards-connectors";
 import {
   conversationSettingsApprovalBodies,
   conversationSettingsToolCards,
@@ -92,6 +95,7 @@ import {
 } from "./settings-tool-cards-licence";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
+import { orgUsageSettingsToolCards } from "./settings-tool-cards-org-usage";
 import {
   organizationSettingsApprovalBodies,
   organizationSettingsToolCards,
@@ -113,13 +117,17 @@ import {
   skillsSettingsToolCards,
 } from "./settings-tool-cards-skills";
 import {
-  tasksListSettingsApprovalBodies,
-  tasksListSettingsToolCards,
-} from "./settings-tool-cards-tasks-list";
+  stopJobsSettingsApprovalBodies,
+  stopJobsSettingsToolCards,
+} from "./settings-tool-cards-stop-jobs";
 import {
   supportSettingsApprovalBodies,
   supportSettingsToolCards,
 } from "./settings-tool-cards-support";
+import {
+  tasksListSettingsApprovalBodies,
+  tasksListSettingsToolCards,
+} from "./settings-tool-cards-tasks-list";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -132,11 +140,13 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...skillsSettingsToolCards,
   ...learnedSettingsToolCards,
   ...docsSettingsToolCards,
+  ...connectorsSettingsToolCards,
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
   ...mineSettingsToolCards,
   ...chiefOfStaffSettingsToolCards,
   ...usageSettingsToolCards,
+  ...orgUsageSettingsToolCards,
   ...historySyncSettingsToolCards,
   ...bugSettingsToolCards,
   ...licenceSettingsToolCards,
@@ -157,6 +167,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botSpendSettingsToolCards,
   ...botAuditSettingsToolCards,
   ...supportSettingsToolCards,
+  ...stopJobsSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
@@ -191,12 +202,10 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...botConnectorSettingsApprovalBodies,
   ...botAppRequestSettingsApprovalBodies,
   ...supportSettingsApprovalBodies,
+  ...stopJobsSettingsApprovalBodies,
 };
 
-/** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
-export const SETTINGS_REF_PREFIX = "openbot-settings/";
-/** The Routines app's half of a tool's ref (`routines/<tool>`). */
-const ROUTINES_REF_PREFIX = "routines/";
+export { SETTINGS_REF_PREFIX };
 
 /** One of a registry's entries by its tool's name, never an inherited key. */
 function own<Value>(
@@ -224,8 +233,8 @@ export function cardedToolNames(): string[] {
 
 /**
  * Every settings and Routines tool drawn as a card here, by ref (`openbot-settings/add_custom_mcp`),
- * for the run to declare (`lib/copilot/drawn-cards.ts`). A settings tool with no card is drawn as a
- * plain line, and its result is never said to have one.
+ * read from the cards. The run declares the same list from carded-names.ts, which loads without the
+ * cards; tests/drawn-cards.test.ts holds the two to each other.
  */
 export function drawnSettingsToolRefs(): string[] {
   return [
@@ -266,6 +275,33 @@ export function settingsApprovalBodyFor(
 }
 
 /**
+ * A settings or Routines tool's own approval body, by the ref the approval names it by, or nothing.
+ * For the approval card, which loads the cards only when it draws one (lazy-cards.tsx).
+ */
+export function OwnApprovalBody({
+  toolRef,
+  args,
+  change,
+}: {
+  toolRef: string;
+  args: Record<string, unknown>;
+  change: Parameters<SettingsApprovalBody>[0]["change"];
+}) {
+  // Every Bot the change names is said by the one rule, never the server's name for the coordinator's.
+  const named = useNamedAnswer();
+  const own = settingsApprovalBodyFor(toolRef);
+  if (!own) return null;
+  const namedChange = {
+    ...change,
+    before: named.value(change.before),
+    after: named.value(change.after),
+  };
+  return (
+    <own.Body args={named.record(args)} change={namedChange} tool={own.tool} />
+  );
+}
+
+/**
  * One settings call, drawn by its tool's card: what the transcript draws in place of the plain tool
  * line, live as it streams and from history after a reload.
  */
@@ -281,14 +317,17 @@ export function SettingsToolCall({
   /** Where this call sits in the conversation, for a card that may carry the task on. */
   place?: CardPlace;
 }) {
+  // Every Bot the answer names is said by the one rule, never the server's name for the coordinator's.
+  const named = useNamedAnswer();
   const tool = settingsToolOf(name) ?? routinesToolOf(name);
   const Card = settingsToolCardFor(name);
   if (!tool || !Card) return null;
   const read = settingsResult(result);
+  const namedOutput = read.output ? named.record(read.output) : null;
   return (
     <Card
-      args={settingsArgs(args)}
-      output={read.output}
+      args={named.record(settingsArgs(args))}
+      output={namedOutput}
       state={read.state}
       tool={tool}
       {...(read.reason ? { reason: read.reason } : {})}

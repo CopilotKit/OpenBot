@@ -6,6 +6,7 @@ import { ManageSection } from "@/components/bot-profile/manage";
 import type { AgentProfile } from "@/lib/agents/queries";
 import type { ResetPlan } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import {
   botOperationPath,
   botPath,
@@ -72,14 +73,14 @@ function serving() {
 }
 
 /** The one write a press sent: a POST to the operation's address, with a key of its own. */
-function expectOneWrite(path: string) {
+function expectOneWrite(path: string, body?: unknown) {
   const writes = requests.filter((request) => request.method !== "GET");
   expect(writes).toEqual([
     {
       method: "POST",
       path,
       key: expect.stringMatching(/^[0-9a-f]{32}$/),
-      body: undefined,
+      body,
     },
   ]);
 }
@@ -104,6 +105,9 @@ function draw(
       edition,
     });
   }
+  // Today's design: Duplicate makes the copy here. Known up front, so the page reads nothing else
+  // whichever organization an earlier test left current.
+  client.setQueryData(deploymentKeys.redesign(currentOrganizationId()), false);
   return render(
     <QueryClientProvider client={client}>
       <ManageSection
@@ -175,7 +179,10 @@ test("duplicating opens the copy", async () => {
   await waitFor(() =>
     expect(onDuplicated).toHaveBeenCalledWith("expenses-copy"),
   );
-  expectOneWrite(botOperationPath("expenses", "duplicate"));
+  // The copy starts with none of the person's connected apps; they give it the ones it needs.
+  expectOneWrite(botOperationPath("expenses", "duplicate"), {
+    connectedApps: "none",
+  });
 });
 
 /*
@@ -272,6 +279,8 @@ function servingResetPlan(plan: Partial<ResetPlan> = { conversations: 1 }) {
   requests.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const sent = sentRequest(input, init);
+    // A read the page makes on its own (what the server offers) answers nothing and isn't a reset.
+    if (sent.method === "GET") return Response.json({});
     requests.push(sent);
     const { validateOnly } = sent.body as { validateOnly: boolean };
     return resetResponse(plan, validateOnly);

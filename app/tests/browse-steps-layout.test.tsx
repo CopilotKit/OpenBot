@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's browse steps, opened in a real conversation in a real browser.
@@ -56,40 +56,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -151,22 +117,6 @@ async function open(
   return page;
 }
 
-/**
- * The app's stylesheet for every class now on the page, and its fonts loaded. Again once a line is
- * opened: a folded line draws its rows only then (`useDrawnOnceOpened`, tool-line.tsx, #2782).
- */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
-  await page.evaluate(() => document.fonts.ready);
-}
-
 const WINDOWS: Window[] = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -224,10 +174,10 @@ describe.skipIf(!asked)("a Bot's browse steps, opened", () => {
               ),
             ).toBe(false);
             const long = rows.nth(4);
-            expect((await long.boundingBox())?.height ?? 99).toBeLessThan(28);
+            expect((await drawnBox(long))?.height ?? 99).toBeLessThan(28);
             const detail = long.locator("span.truncate");
-            const box = await detail.boundingBox();
-            const row = await long.boundingBox();
+            const box = await drawnBox(detail);
+            const row = await drawnBox(long);
             expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
               (row?.x ?? 0) + (row?.width ?? 0) + 0.5,
             );

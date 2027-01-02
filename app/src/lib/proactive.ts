@@ -2,6 +2,7 @@ import {
   mutationOptions,
   type QueryClient,
   queryOptions,
+  useQuery,
 } from "@tanstack/react-query";
 import {
   createCheckIn,
@@ -34,6 +35,7 @@ import type {
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { checkInItemKeys } from "@/lib/check-in-items/queries";
+import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
@@ -127,6 +129,34 @@ export const NOTE_MAX_CHARACTERS = 2000;
 
 /** A Bot's Proactivity, paused for the person because nothing it raised got an answer. */
 export type ProactivityPause = CheckInPause;
+
+/**
+ * The pause a check-in carries, or null. While its Bot is paused it doesn't run, and its `nextRunAt`
+ * is no time it will run, so every list that shows it says Paused, never a next time. A server from
+ * before `pause` sends none: null, and the Bot's own pause read (`proactivityPauseQueryOptions`)
+ * still says it where a screen asks.
+ */
+export function checkInPause(
+  checkIn: { pause?: ProactivityPause | null } | null | undefined,
+): ProactivityPause | null {
+  return checkIn?.pause ?? null;
+}
+
+/**
+ * The pause on one check-in, read from the person's check-ins, for a screen that knows it only by id
+ * (the Chief of Staff's own check-in): null while it isn't paused, or before the list is read.
+ */
+export function useCheckInPause(
+  checkInId: string | null | undefined,
+): ProactivityPause | null {
+  const settings = useQuery({
+    ...proactiveSettingsQueryOptions(),
+    enabled: Boolean(checkInId),
+  });
+  return checkInPause(
+    settings.data?.find((setting) => setting.id === checkInId),
+  );
+}
 
 /** Why an item wasn't useful, as the person picks it. The request's own words. */
 export type NotUsefulReason = NonNullable<
@@ -345,6 +375,22 @@ const settleProactive = (queryClient: QueryClient) => () =>
   ]);
 
 /**
+ * WHERE WORK ON IT TAKES THE PERSON, whichever way the server answered: the conversation it made for
+ * the item, or the task's own conversation, where the server has already started the Bot (`started`,
+ * so nothing is sent). Null for Hide, which starts nothing. The design's Work on it "opens the
+ * returned chat" either way; the task's answer used to be dropped, so with task threads on the
+ * finding's page stayed put and said "This is done." while the Bot worked elsewhere (seen in real use).
+ */
+export function workConversation(
+  work: ItemWork | undefined | null,
+): ItemConversation | null {
+  if (work?.conversation) return work.conversation;
+  if (work?.task)
+    return { id: work.task.conversationId, message: "", started: true };
+  return null;
+}
+
+/**
  * Work on an item, or Hide it. Either takes it off every list once the server has answered: the Bots
  * page, the Bot's page and the skins all read the one suggestions query, and the item leaves it then.
  * It used to stay, "Starting…", until the suggestions, the settings, every task and the badge's
@@ -367,7 +413,8 @@ export const resolveSuggestionMutationOptions = (
     mutationFn: ({ id, action }: { id: string; action: "start" | "dismiss" }) =>
       resolveSuggestion(id, action),
     onSuccess: (work, { id }) => {
-      if (work?.conversation) openConversation?.(work.conversation);
+      const opened = workConversation(work);
+      if (opened) openConversation?.(opened);
       queryClient.setQueryData<ProactiveSuggestion[]>(
         proactiveKeys.suggestions,
         (items) => items?.filter((item) => item.id !== id),
@@ -464,7 +511,12 @@ export const writeNoteMutationOptions = (queryClient: QueryClient) =>
     },
   });
 
-/** Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now. */
+/**
+ * Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now.
+ * Every list that shows its check-ins takes the answer at once (the pause is the Bot's, so each of
+ * them is back on), then reads again: the check-ins, the Chief of Staff, whose next look moves, and
+ * the morning brief, which doesn't come while the Chief of Staff's check-ins are paused.
+ */
 export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ botId }: { botId: string }) =>
@@ -473,7 +525,25 @@ export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
       }),
     onSuccess: (_, { botId }) => {
       queryClient.setQueryData(proactiveKeys.pause(botId), null);
-      inBackground(settleProactive(queryClient)());
+      queryClient.setQueryData<ProactiveSettingsBody>(
+        proactiveKeys.settings,
+        (body) =>
+          body && {
+            ...body,
+            settings: body.settings.map((setting) =>
+              setting.botId === botId && setting.pause
+                ? { ...setting, pause: null }
+                : setting,
+            ),
+          },
+      );
+      inBackground(
+        settleProactive(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.state }),
+        queryClient.invalidateQueries({
+          queryKey: tasksListKeys.briefSettings,
+        }),
+      );
     },
   });
 

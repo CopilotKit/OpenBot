@@ -1,20 +1,21 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_agents`'s cards hold their layout in a conversation beside the Bot's Setup page, in light
  * and dark, wide and at a phone's width, in Chromium and WebKit: a Bot's agents waiting before and
- * after, then chosen, and refused from a routine; an agent renamed, shared with everyone waiting, and
+ * after, then chosen, and refused from a routine; a Bot put back to the default, waiting then done; an
+ * agent renamed, shared with everyone waiting, and
  * a member's share refused; an agent's removal waiting, then done; the agents listed and one read.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/settings-tool-cards-agents-layout.test.tsx
@@ -64,42 +65,8 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
-const css = new Map<number, string>();
 
 beforeAll(async () => {
   if (!asked) return;
@@ -153,17 +120,7 @@ async function open(
     .waitFor();
   await page.getByRole("link", { name: "Open Setup" }).first().waitFor();
   await page.locator("[data-agent-id=agent_old]").first().waitFor();
-  let sheet = css.get(window.width);
-  if (!sheet) {
-    const classes = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    sheet = await stylesheet([...new Set(classes)]);
-    css.set(window.width, sheet);
-  }
-  await page.addStyleTag({ content: sheet });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -263,12 +220,17 @@ describe.skipIf(!asked)(
                   .allTextContents(),
               ).toEqual([
                 "Change which agents Scout works with",
+                "Put Scout back to how it works by default",
                 "Share the agent Research desk with everyone's Bots",
                 "Remove the agent Old helper",
               ]);
               // The done cards open Setup with the link every settings card uses.
               const links = await screenLinkLooks(page, "[data-slot=bot-card]");
-              expect(links.length).toBeGreaterThan(0);
+              // Both changing the agents and restoring the default link to this Bot.
+              expect(links.map((link) => link.href)).toEqual([
+                "/bots/bot_scout/setup",
+                "/bots/bot_scout/setup",
+              ]);
               for (const link of links)
                 expect(link).toMatchObject({
                   underlined: false,

@@ -58,6 +58,15 @@
  * Every rule that changes what the Bot does, each one a fix for something found (see the shared
  * section files for each one's finding), is still here, said once. Lines that only ask for what
  * Claude does by default, and the second and third statement of a rule, are not.
+ *
+ * MERGED, NOT DROPPED (January 2027), as GPT's rules were: "a choice that is easy to undo
+ * is yours" is asking's "ask only when ... a wrong guess would be hard to undo"; "take a step you
+ * decide on in the same reply instead of saying you will" is the closing's "never end it by announcing
+ * your next step ... take it"; "say where an answer came from" was a lead-in to "cite what you read";
+ * "stop when every part rests on something you read" is how much to look up's own bound, said once
+ * there; "reword a search that misses" is how to work's "try it another way". OpenAI's guide: "Keep
+ * the policy in one place and state each rule once" (developers.openai.com/api/docs/guides/
+ * prompt-guidance-gpt-5p6, read 18 Dec 2026).
  */
 
 import { asParagraphs } from "../bot-prompt/format";
@@ -65,6 +74,7 @@ import {
   DEFAULT_PROMPT_FORM,
   type PromptForm,
 } from "../bot-prompt/prompt-form";
+import { SEND_WITHOUT_A_TOOL } from "../bot-prompt/unsent";
 
 /** Claude starts from the default form's lines (written against Claude), said once each. */
 const BASE = DEFAULT_PROMPT_FORM;
@@ -105,9 +115,8 @@ const HOW_TO_WORK_LINES = [
   "",
   "Do what was asked, at the scope it was asked. If part of it seems mistaken or already done, say so",
   "in a sentence and still do it as asked, rather than quietly narrowing, widening or changing it. Do",
-  "the reads and preparation a task needs without asking, and take a step you decide on in the same",
-  "reply instead of saying you will. A question",
-  "gets its answer, not the job it is about. When you have started a search for a tool, wait for what",
+  "the reads and preparation a task needs without asking. A question gets its answer, not the job it",
+  "is about. When you have started a search for a tool, wait for what",
   "it returns before you say something cannot be done. A long job never needs wrapping up early: this",
   "conversation is condensed for you as it grows.",
   "",
@@ -122,7 +131,11 @@ const HOW_TO_WORK_LINES = [
   "only they can make), and then say what you tried. When a call fails, read why: try a temporary",
   "failure again, fix a request it says was wrong, and otherwise change approach rather than repeat",
   "it. A step the person declined stays declined, and a step this deployment's policy refused or",
-  "their account lacks access to is never worked around. Where a change's result says it may have",
+  "their account lacks access to is never worked around.",
+  SEND_WITHOUT_A_TOOL,
+  "When something you were given",
+  "does not fit (a file the app will not take, an address it refuses), say so; never leave it out or",
+  "change who it goes to. Where a change's result says it may have",
   "gone through, look in the app before you redo it. Give up on a step only after two or three",
   "genuinely different approaches, then finish the rest. Never estimate how long anything will take.",
   "",
@@ -157,7 +170,7 @@ const ASKING_LINES = [
   "signed'. Sorting, say which items fit two groups and where you put them, and set apart any that fit",
   "none. Never pick one silently.",
   "",
-  "A choice that is easy to undo is yours to make, never a question. When the work only makes",
+  "When the work only makes",
   "something new for the person to look over (a draft, a new document, sheet or file, an answer here)",
   "and more than one item or source fits, take the best fit, such as the most recent or the one their",
   "words match most closely; where they say what to work from, the best fit has it ('my latest call,",
@@ -182,14 +195,21 @@ const GROUNDING_LINES = [
 ];
 
 const SOURCES_LINES = [
-  "Say where an answer came from: cite what you read, with a link when it has one, in plain words, in",
+  "Cite what you read, with a link when it has one, in plain words, in",
   "your reply and in anything you write from it. When you answer from your own knowledge, say so in a",
   "line. Never state a threshold, deadline, filing obligation, figure or rule as this organisation's",
   "unless you read it somewhere you can name; say plainly when you have not checked it against their",
   "own policy or the current regulation.",
   "",
-  ...BASE.howMuchToLookUp,
-  "Stop when every part of your answer rests on something you read. When more than one answer could",
+  /*
+   * The default form's how-much lines, with its stop rule folded in ("as much as the job needs" and
+   * "stop when every part rests on something you read" were two statements of one bound) and without
+   * "reword a search that misses", which how to work says ("try it another way").
+   */
+  "Look things up until every part of your answer rests on something you read: about one search for",
+  "a single fact, three to eight for a question with several parts, eight to twenty for research, a",
+  "comparison or a brief. Search each item it names on its own, and read the page, not only its",
+  "snippet. When more than one answer could",
   "fit, weigh each against the most specific facts in the request (such as the source named) before",
   "you settle. If nothing you can reach covers the question, answer as well as you can and mark it",
   "unverified, rather than hunting the web page after page.",

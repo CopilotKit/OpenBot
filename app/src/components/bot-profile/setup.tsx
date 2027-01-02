@@ -51,11 +51,16 @@ import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotSharing } from "@/lib/agents/sharing";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
+
+/** What a Bot that comes with OpenBot is, said on Setup today and in Bot settings. */
+export const SYSTEM_OWNED_SAID =
+  "Comes with OpenBot. It doesn't belong to a person.";
 
 /**
  * Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else.
@@ -70,6 +75,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  const told = useBotInstructionsText(agent);
   // Only what was picked or switched: every other field stays as the server has it.
   const save = (patch: Partial<AgentFormValues>) =>
     update.mutateAsync({ agentId: agent.id, input: botChange(patch) });
@@ -81,7 +87,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
           <IdentityForm agent={agent} />
         ) : (
           <PageRows>
-            {identityFieldsOf(agent).map((entry, index) => (
+            {identityFieldsOf(agent, told).map((entry, index) => (
               <Fragment key={entry.slug}>
                 {index > 0 ? <Separator /> : null}
                 <FieldRow agent={agent} entry={entry} />
@@ -121,9 +127,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
               <Item size="sm">
                 <ItemContent>
                   <ItemTitle>System owned</ItemTitle>
-                  <ItemDescription>
-                    Comes with OpenBot. It doesn't belong to a person.
-                  </ItemDescription>
+                  <ItemDescription>{SYSTEM_OWNED_SAID}</ItemDescription>
                 </ItemContent>
               </Item>
             </>
@@ -152,18 +156,23 @@ function FieldRow({
   agent,
   entry,
   className,
+  onOpen,
 }: {
   agent: AgentProfile;
   entry: SetupField;
   /** For the description, where the row's text is the point (an address in full). */
   className?: string;
+  /** Opens the field's page in place, in place of a link to its screen. */
+  onOpen?: () => void;
 }) {
   return (
     <Item
       render={
-        agent.canManage ? (
+        !agent.canManage ? undefined : onOpen ? (
+          <button onClick={onOpen} type="button" />
+        ) : (
           <Link {...setupFieldLink(agent.id, entry.slug)} />
-        ) : undefined
+        )
       }
       size="sm"
     >
@@ -290,40 +299,12 @@ export function IsolatedRow({
    */
   words?: { title: string; description: string };
 }) {
-  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
-  const { data: mine } = useQuery(myCapabilitiesQueryOptions());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Failure | null>(null);
-  const available = capabilities?.isolatedBots ?? false;
-  // OpenBot Cloud gives each person one computer; the row says so and where a Bot can have its own.
-  const cloud = capabilities?.hostedSignIn === true;
-  const allowed = mine?.capabilities.isolatedComputers !== false;
-  const isPublic = agent.visibility === "public";
-  // A Bot that comes with OpenBot belongs to nobody, and the switch is a person's.
-  const editable =
-    agent.canManage &&
-    !agent.systemOwned &&
-    (agent.isolated || (available && allowed));
-
-  // Whether the row says this OpenBot can't give a Bot a computer of its own.
-  const deploymentCant = agent.isolated
-    ? !agent.isolationActive && agent.isolationOffReason === "deployment"
-    : !available;
-  const summary = agent.systemOwned
-    ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
-    : agent.isolated
-      ? agent.isolationActive
-        ? (words?.description ?? isolatedExplained(isPublic))
-        : agent.isolationOffReason === "admin"
-          ? ISOLATION_WITHDRAWN
-          : agent.isolationOffReason === "deployment"
-            ? isolationGone(cloud)
-            : sharedSummary(isPublic)
-      : !available
-        ? isolationUnavailable(cloud)
-        : !allowed && agent.canManage
-          ? ISOLATION_NOT_ALLOWED
-          : (words?.description ?? sharedSummary(isPublic));
+  const { cloud, deploymentCant, editable, summary } = useIsolatedState(
+    agent,
+    words?.description,
+  );
 
   return (
     <Item size="sm">
@@ -366,6 +347,48 @@ export function IsolatedRow({
   );
 }
 
+/**
+ * The Isolated switch's state, for every row that draws it (`IsolatedRow`, and Bot settings in the
+ * new design): whether it may be switched, and what is actually happening, in words. `working` is the
+ * sentence said wherever the switch does what it says (on and working, or off and free to turn on);
+ * every other case keeps its own sentence (withdrawn, gone, unavailable).
+ */
+export function useIsolatedState(agent: AgentProfile, working?: string) {
+  const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  const { data: mine } = useQuery(myCapabilitiesQueryOptions());
+  const available = capabilities?.isolatedBots ?? false;
+  // OpenBot Cloud gives each person one computer; the row says so and where a Bot can have its own.
+  const cloud = capabilities?.hostedSignIn === true;
+  const allowed = mine?.capabilities.isolatedComputers !== false;
+  const isPublic = agent.visibility === "public";
+  // A Bot that comes with OpenBot belongs to nobody, and the switch is a person's.
+  const editable =
+    agent.canManage &&
+    !agent.systemOwned &&
+    (agent.isolated || (available && allowed));
+
+  // Whether the row says this OpenBot can't give a Bot a computer of its own.
+  const deploymentCant = agent.isolated
+    ? !agent.isolationActive && agent.isolationOffReason === "deployment"
+    : !available;
+  const summary = agent.systemOwned
+    ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
+    : agent.isolated
+      ? agent.isolationActive
+        ? (working ?? isolatedExplained(isPublic))
+        : agent.isolationOffReason === "admin"
+          ? ISOLATION_WITHDRAWN
+          : agent.isolationOffReason === "deployment"
+            ? isolationGone(cloud)
+            : sharedSummary(isPublic)
+      : !available
+        ? isolationUnavailable(cloud)
+        : !allowed && agent.canManage
+          ? ISOLATION_NOT_ALLOWED
+          : (working ?? sharedSummary(isPublic));
+  return { cloud, deploymentCant, editable, summary };
+}
+
 /** Where a Bot without a computer of its own runs: on the computer of whoever is using it. */
 function sharedSummary(isPublic: boolean): string {
   return isPublic
@@ -387,7 +410,17 @@ function sharedSummary(isPublic: boolean): string {
  * Last, for a Bot OpenBot doesn't run, whether it may run on this OpenBot's models: an admin's switch
  * (`model-gateway-row.tsx`).
  */
-function ConnectionSection({ agent }: { agent: AgentProfile }) {
+export function ConnectionSection({
+  agent,
+  open,
+}: {
+  agent: AgentProfile;
+  /**
+   * Where the Agent URL and Key rows lead, when they open pages of their own in place (Bot settings'
+   * side panel) rather than today's screens at their addresses.
+   */
+  open?: { agentUrl: () => void; key: () => void };
+}) {
   if (!hasConnection(agent)) return null;
   const editable = agent.canManage;
   return (
@@ -397,11 +430,18 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
           agent={agent}
           className="line-clamp-none break-all font-mono"
           entry={AGENT_URL_FIELD}
+          onOpen={open?.agentUrl}
         />
         <Separator />
         <Item
           data-bot-key=""
-          render={editable ? <Link {...botKeyLink(agent.id)} /> : undefined}
+          render={
+            !editable ? undefined : open ? (
+              <button onClick={open.key} type="button" />
+            ) : (
+              <Link {...botKeyLink(agent.id)} />
+            )
+          }
           size="sm"
         >
           <ItemContent>

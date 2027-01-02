@@ -1,3 +1,5 @@
+import { withoutTitle } from "@openbot/shared/title-once";
+import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import {
@@ -7,6 +9,7 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
+import { type CardBot, CardMark } from "./card-bot";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";
 
 /**
@@ -152,6 +155,30 @@ export function settingsChangeOf(value: unknown): SettingsChange | null {
     ...(change.protection !== undefined
       ? { protection: change.protection }
       : {}),
+  };
+}
+
+/**
+ * The change an approval would make, as every approval body draws it (the conversation's card, the
+ * decision dock, Inbox): its summary never opens by saying the card's title again
+ * (shared/title-once.ts). The stop-all card read "Stop 2 jobs in this conversation" over "Stop 2 jobs
+ * in this conversation. What each finished stays done". Null when the approval makes no change.
+ */
+export function approvalChangeOf(action: {
+  toolRef: string;
+  scope: string;
+  args?: unknown;
+  target?: unknown;
+}): SettingsChange | null {
+  const change = settingsChangeOf(
+    action.target && typeof action.target === "object"
+      ? (action.target as { change?: unknown }).change
+      : undefined,
+  );
+  if (!change) return null;
+  return {
+    ...change,
+    summary: withoutTitle(approvalPhrase(action), change.summary),
   };
 }
 
@@ -315,9 +342,12 @@ export function SettingsChangeCard({
   lead,
   children,
   stateLabels,
+  bot,
 }: {
   /** What was changed, as its screen is titled: "Your settings", "Organization settings". */
   title: string;
+  /** The one Bot it changes, drawn as its orb in place of the icon's tile, the icon at its foot. */
+  bot?: CardBot | null;
   /**
    * The badge's words where a card's change is not a change to a setting: an app added reads
    * "Added", not "Changed". Each state left out keeps the shared word.
@@ -353,9 +383,7 @@ export function SettingsChangeCard({
           body && "border-border border-b",
         )}
       >
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-          <Icon aria-hidden className="size-4 text-muted-foreground" />
-        </div>
+        <CardMark bot={bot} icon={Icon} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             {/* Wraps rather than cut off: a title like "Change which Bots your Chief of Staff

@@ -359,8 +359,8 @@ export const getTurnOnSupportAccessUrl = (organizationId: string) => {
 };
 
 /**
- * Turn support access on for 4 hours, 24 hours or 7 days from now. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, it is set to end that long from now. It ends by itself at expiresAt. Every admin of the organization is told, and it is recorded on the audit trail. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
- * @summary Let support enter the organization for a while
+ * Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. It is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Let support enter the organization until a time the admin picks
  */
 export const turnOnSupportAccess = async (
   organizationId: string,
@@ -449,8 +449,8 @@ export type TurnOnSupportAccessMutationVariables = {
 };
 
 /**
- * Turn support access on for 4 hours, 24 hours or 7 days from now. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, it is set to end that long from now. It ends by itself at expiresAt. Every admin of the organization is told, and it is recorded on the audit trail. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
- * @summary Let support enter the organization for a while
+ * Turn support access on until expiresAt, a time the admin picks: at least 5 minutes from now and at most 90 days from now. An app from before expiresAt sends duration instead (4 hours, 24 hours or 7 days from now), which is still served. Send one of the two; both, neither, or an end outside those bounds is 400 VALIDATION_ERROR. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, its end moves to the new one, earlier or later. It ends by itself at expiresAt, and an admin can turn it off before then. It is recorded on the audit trail with its end. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Let support enter the organization until a time the admin picks
  */
 export const useTurnOnSupportAccess = <
   TError =

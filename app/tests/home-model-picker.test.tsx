@@ -18,7 +18,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { Toaster, toast } from "@/components/ui/toast";
@@ -46,7 +46,12 @@ import {
   catalogueView,
   modelChoiceConversation,
 } from "./models-api";
+import { answerNewDesignReads } from "./new-design-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 await drawHomeWithoutSidebarToggle();
 
@@ -129,6 +134,8 @@ let trail: string[] = [];
 let saved: ConversationModel = { model: null, effort: null };
 /** How the Bot works: on OpenBot's model itself, or handing work to agents. */
 let mode: "self" | "orchestrate" = "self";
+/** Whether the server offers the new design, where Bots set to hand work out do (task threads). */
+let redesign = false;
 /** Whether the Bot's Bot admin allows it only GPT-6.1 Terra (Bot Admin). */
 let botAllowsOnlyTerra = false;
 /** The Bot each catalogue read named, or null for none. */
@@ -225,6 +232,10 @@ beforeAll(() => {
           ],
           canManage: true,
         });
+      // getDeployment, read only for its `redesign` here; today's design unless a test turns it on.
+      // On, the reads the new design adds are answered as the server answers them.
+      const newDesign = answerNewDesignReads(url, redesign);
+      if (newDesign) return newDesign;
       if (url.pathname === botGrantsPath(BOT)) return botGrantsResponse();
       if (url.pathname === botComponentsPath(BOT))
         return botComponentsResponse();
@@ -291,9 +302,11 @@ afterEach(() => {
   trail = [];
   saved = { model: null, effort: null };
   mode = "self";
+  redesign = false;
   bot.runsOnOpenBotModel = true;
   botAllowsOnlyTerra = false;
   catalogueReads = [];
+  document.documentElement.removeAttribute("data-redesign");
 });
 
 afterAll(async () => {
@@ -401,8 +414,37 @@ test("a model picked on the home composer is saved with the default Bot's conver
 });
 
 /*
- * Task threads are hidden for now (`TASK_THREADS_OFFERED`), and OpenBot runs every Bot as one that
- * does the work itself, so a Bot set to hand work out takes the pick like any Bot on OpenBot's model.
+ * Wherever the server offers the new design, task threads are on through that same switch, and a
+ * Bot set to hand work out does. Its own turn in the conversation still answers on the person's pick
+ * (the server's bot-agents/run-model.ts), as Claude Code's /model sets the main conversation's model
+ * while a subagent with a model of its own keeps it. So the pick is saved before the run, as for any
+ * Bot on OpenBot's model.
+ *
+ * FOUND IN 1.5 (1 Jan 2027): the pick was dropped here, and every main chat said Auto, held on.
+ */
+test("in the new design, a routed Bot set to hand work to agents takes the pick for its own turn", async () => {
+  mode = "orchestrate";
+  redesign = true;
+  const view = renderHome();
+  const user = userEvent.setup({ document });
+
+  await pickTerraExtraHigh(view, user);
+  await user.click(await view.findByRole("textbox", { name: "Message" }));
+  await user.keyboard("Plan the launch.{Enter}");
+
+  await waitFor(() => expect(trail).toContain("run"), { timeout: 5000 });
+  expect(trail.slice(0, 3)).toEqual([
+    "create",
+    "save gpt-6.1-terra xhigh",
+    "run",
+  ]);
+  expect(saved).toEqual({ model: "gpt-6.1-terra", effort: "xhigh" });
+});
+
+/*
+ * In today's design task threads are hidden (`TASK_THREADS_OFFERED`), and OpenBot runs every Bot as
+ * one that does the work itself, so a Bot set to hand work out takes the pick like any Bot on
+ * OpenBot's model.
  */
 test("a routed Bot set to hand work to agents takes the pick, as a Bot that does the work itself", async () => {
   mode = "orchestrate";
@@ -445,6 +487,88 @@ test("a routed Bot that picks its own model saves no pick, and says so", async (
     ),
   ).toBeTruthy();
   expect(view.queryByText(/agent/i)).toBeNull();
+});
+
+/*
+ * ONE RULE FOR EVERY BOX'S MODEL CONTROL (lib/models/model-control.ts), through the real boxes.
+ *
+ * FOUND IN THE END-TO-END RUN (1 Jan 2027): in the new design the General Assistant's main chat and
+ * subthreads had no model control while Home showed one for it. The server reads a built-in Bot
+ * nobody set as handing work out there, and the conversation's box hid its control for such a Bot,
+ * while Home's asked only whether it runs on OpenBot's model. The design draws "Auto" in its box
+ * (`returnChat`): the picker, opening on Auto. Such a Bot's own turn answers on the person's pick
+ * (the server's bot-agents/run-model.ts), so it is offered the picker like any other.
+ */
+const control = () =>
+  document.querySelector<HTMLElement>('[data-slot="composer-model"]');
+
+/** The new design, drawn as its frame draws it, with the server offering it. */
+function drawNewDesign() {
+  redesign = true;
+  document.documentElement.setAttribute("data-redesign", "");
+}
+
+test("in the new design, a Bot that hands work out gets the picker in its conversation and on Home, and its pick is saved", async () => {
+  drawNewDesign();
+  mode = "orchestrate";
+  const conversation = renderHome(`/channel/${channel.id}`);
+  const user = userEvent.setup({ document });
+  await user.click(
+    await conversation.findByRole("combobox", { name: /^Model: GPT-5\.5/ }),
+  );
+  await user.click(
+    within(await conversation.findByRole("dialog")).getByRole("option", {
+      name: "GPT-6.1 Terra",
+    }),
+  );
+  await waitFor(() =>
+    expect(trail.some((step) => step.startsWith("save gpt-6.1-terra"))).toBe(
+      true,
+    ),
+  );
+  expect(saved.model).toBe("gpt-6.1-terra");
+  // No held Auto switch: the person's pick is the Bot's model here.
+  expect(
+    conversation.queryByRole("switch", {
+      name: "Auto · OpenBot picks the model",
+    }),
+  ).toBeNull();
+  cleanup();
+
+  // Home with the box on that Bot offers the same picker.
+  const home = renderHome(`/?bot=${BOT}`);
+  expect(await home.findByRole("combobox", { name: /^Model: / })).toBeTruthy();
+});
+
+/*
+ * A Bot connected over plain AG-UI that hands work out gets exactly what a built-in one gets: OpenBot
+ * answers its own turn in the conversation, on the person's pick, so its box offers the picker. One
+ * that does the work itself picks its own model and gets none (below).
+ */
+test("in the new design, a connected Bot that hands work out gets the picker too", async () => {
+  drawNewDesign();
+  mode = "orchestrate";
+  bot.runsOnOpenBotModel = false;
+  const view = renderHome(`/channel/${channel.id}`);
+  expect(
+    await view.findByRole("combobox", { name: /^Model: GPT-5\.5/ }),
+  ).toBeTruthy();
+});
+
+test("in the new design, a Bot that does the work itself gets the picker in its conversation, and one on its own model gets none", async () => {
+  drawNewDesign();
+  const picks = renderHome(`/channel/${channel.id}`);
+  expect(
+    await picks.findByRole("combobox", { name: /^Model: GPT-5\.5/ }),
+  ).toBeTruthy();
+  cleanup();
+
+  bot.runsOnOpenBotModel = false;
+  queryClient.clear();
+  const own = renderHome(`/channel/${channel.id}`);
+  await own.findByRole("textbox", { name: /^Message/ });
+  await act(() => settleReactWork());
+  expect(control()).toBeNull();
 });
 
 /*

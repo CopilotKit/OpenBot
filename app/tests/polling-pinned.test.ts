@@ -35,6 +35,8 @@ const MECHANISM = new Set(["lib/live/hinted.ts", "query-client.ts"]);
 const POLLS: Record<string, number> = {
   "components/artifacts/viewer/artifact-viewer.tsx": 1,
   "components/bot-profile/computer-state.tsx": 1,
+  // Bot settings' Computer page: how the computer stands, read again only while it starts, as the Computer page does.
+  "components/bot-settings/computer-settings.tsx": 1,
   "components/browser/learning-next.tsx": 1,
   "components/channels/connect-app-card.tsx": 1,
   "components/computer/computer-view.tsx": 1,

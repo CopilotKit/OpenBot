@@ -258,4 +258,35 @@ describe("mergeStoredMessages", () => {
       behind(STORED_ANSWER.length),
     );
   });
+
+  /*
+   * SEEN IN REAL USE: no day label over any message. The screen's copy of each
+   * message came from the join's snapshot, with no time, and won over the store's timed copy.
+   */
+  test("the store's time for a message is kept on the screen's copy of it, whoever's words are kept", () => {
+    const at = "2026-12-31T09:30:00.000Z";
+    const local: Message[] = [
+      question,
+      { id: "answer-1", role: "assistant", content: STORED_ANSWER },
+    ];
+    // As the store reads them back: each message with the time it was written.
+    const plain: Message[] = [
+      question,
+      {
+        id: "answer-1",
+        role: "assistant",
+        content: STORED_ANSWER.slice(0, 60),
+      },
+    ];
+    const stored: Message[] = plain.map((message) =>
+      Object.assign({}, message, { createdAt: at }),
+    );
+    const merged = mergeStoredMessages(local, stored);
+    expect(merged.map((m) => (m as { createdAt?: string }).createdAt)).toEqual([
+      at,
+      at,
+    ]);
+    // The screen's longer words stand.
+    expect(merged[1]?.content).toBe(STORED_ANSWER);
+  });
 });

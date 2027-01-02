@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { formatDate } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -551,8 +552,7 @@ export function useBrokeredAccount(input: {
           return;
         }
         report({
-          message:
-            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
+          message: `This connector needs a key. Open it on ${CONNECTORS_PAGE} and choose Connect.`,
         });
         return;
       }
@@ -723,8 +723,7 @@ export function useBrokeredAccount(input: {
       }
       if (start === null) {
         report({
-          message:
-            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
+          message: `This connector needs a key. Open it on ${CONNECTORS_PAGE} and choose Connect.`,
         });
         return;
       }

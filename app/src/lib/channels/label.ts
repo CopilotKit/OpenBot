@@ -1,4 +1,8 @@
-import { untitledLine as serverUntitledLine } from "@openbot/shared/conversation-title";
+import {
+  untitledLine as serverUntitledLine,
+  shownTitle,
+  UNTITLED_SUBTHREAD,
+} from "@openbot/shared/conversation-title";
 import { openingOf } from "@/lib/voice/cut";
 import { startedOpening } from "./started-openings";
 
@@ -58,8 +62,9 @@ export function conversationBotNames(
 }
 
 /**
- * What a conversation is called, as the sidebar shows it: its summary once it has been named, its
- * {@link untitledLine} until then, or empty for one nobody has used yet.
+ * What a conversation is called, by the one rule every list reads ({@link sidebarTitle}): its name,
+ * else the person's first words, or empty for one nobody has named or used yet, where the caller
+ * says what stands in. Never a message anybody else said.
  *
  * Never `name`, which for a one-Bot conversation is its Bot's: a dialog that asked "Delete Personal
  * Assistant?" read as deleting the Bot.
@@ -68,7 +73,52 @@ export function conversationTitle(channel: {
   id?: string;
   summary?: string | null;
   opening?: string | null;
-  lastMessage?: string | null;
 }): string {
-  return (channel.summary || untitledLine(channel) || "").trim();
+  const title = sidebarTitle({ ...channel, main: false }, "");
+  return title === UNTITLED_SUBTHREAD ? "" : title;
+}
+
+/**
+ * What a subthread, a group or a shared conversation is called wherever the new design names it:
+ * its row in the list (Home's, a Bot's, For review), the heading over it, the question before
+ * leaving it. One rule, the phone's rows too (OpenBot Mobile's `listRow`): its name (`summary`,
+ * which the server fills with the name given, the sweep's, else its task's or finding's title), else
+ * the person's own first words while it is being named, else "New subthread". Never a message
+ * anybody else said, and never its Bots' names (`name`), which read as the Bot: a shared
+ * conversation was headed "General Assistant, Courier" and its Leave asked about losing "General
+ * Assistant".
+ *
+ * SEEN IN REAL USE: For review titled a row the Bot was waiting in with its question
+ * ("I've asked you which day to che..."), beside its siblings called by their task, because the
+ * title fell through to the last message.
+ */
+export function subthreadTitle(channel: {
+  id?: string;
+  summary?: string | null;
+  opening?: string | null;
+}): string {
+  return sidebarTitle({ ...channel, main: false }, "");
+}
+
+/**
+ * What the new design calls a conversation in every list, main chats included: the sidebar, its
+ * search and a Bot's Activity. The one rule (shared/conversation-title.ts `shownTitle`, which the
+ * server's search matches by too): a main chat "Chat with {Bot}", any other its name, else the
+ * person's first words (the server's, or the words this page started it with before the server has
+ * them), else "New subthread". Never a message.
+ */
+export function sidebarTitle(
+  channel: {
+    id?: string;
+    main?: boolean | null;
+    summary?: string | null;
+    opening?: string | null;
+  },
+  botName: string,
+): string {
+  return shownTitle(
+    channel,
+    botName,
+    channel.id ? startedOpening(channel.id) : undefined,
+  );
 }

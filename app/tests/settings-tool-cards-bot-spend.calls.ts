@@ -14,7 +14,7 @@ const NOTES = [
   "Spend is estimated from the tokens each run reported, at each model's public list price; what a provider bills can differ.",
   "Months are calendar months in UTC.",
 ];
-const SCREENS = [{ label: "Bot Admin", path: "/bot-admin/bots/bag_7f3c21d9" }];
+const SCREENS = [{ label: "Bot Admin", path: "/bot-admin/bag_7f3c21d9" }];
 const MONTH = {
   periodStart: "2026-12-01T00:00:00.000Z",
   resetsAt: "2027-01-01T00:00:00.000Z",

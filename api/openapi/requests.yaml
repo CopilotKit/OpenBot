@@ -1,0 +1,1144 @@
+# Requests: everything a Bot is waiting on a person for (a question, an approval, a run paused at
+# its limit), as one record with its own id and version, listed per Bot and per person, answered by
+# id and version, put off with Later, and closed with a receipt the server writes.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/people/{personId}/requests:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Requests]
+      operationId: listRequests
+      summary: List what a person's Bots are waiting on them for
+      description: >-
+        Return one page of the requests that wait on the person: every
+        question, approval and run paused at its limit their Bots asked them,
+        however it was asked (OpenBot's tools, a card the Bot drew, a Bot
+        that paused its own run, a task, a routine or a check-in), by any
+        Bot, built in or connected over AG-UI, in their own
+        conversations and in shared ones where they are the person asked.
+        Every one, however many and however old, a page at a time, newest
+        raised first, then by id. With botId, only the requests that belong
+        to that Bot's conversations: those it asked, and those a Bot it
+        handed work to asked on its behalf. With conversationId, only those
+        raised in that conversation. With state closed, the requests that
+        were answered, ran out of time or were withdrawn, each with its
+        receipt, newest closed first. Only the person themselves may read
+        them. A missing cursor starts at the first page and nextCursor null
+        ends the list. A client hears that the list changed from the
+        conversationEvents socket of api/asyncapi.yaml (dataChanged with
+        requests), then reads it again. A client offers this only where
+        getDeployment says requests.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      parameters:
+        - name: botId
+          in: query
+          required: false
+          description: Only the requests that belong to this Bot's conversations.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: conversationId
+          in: query
+          required: false
+          description: Only the requests raised in this conversation.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: state
+          in: query
+          required: false
+          description: >-
+            open (the default): the requests still waiting. closed: the ones
+            that no longer wait, with their receipts.
+          schema:
+            $ref: '#/components/schemas/BotRequestStateFilter'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of requests.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequestPage'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/BotRequestPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './approvals.yaml#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    get:
+      tags: [Requests]
+      operationId: getRequest
+      summary: Read one request as it stands
+      description: >-
+        Return one request as it stands now: still waiting, at which version,
+        or closed and how (its receipt). This is how a client checks whether
+        an answer it sent arrived, when the connection dropped before the
+        answer came back: a read changes nothing. Only the person themselves
+        may read it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The request.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                approval:
+                  $ref: '#/components/examples/BotRequestApprovalExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './approvals.yaml#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/answer:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    post:
+      tags: [Requests]
+      operationId: answerRequest
+      summary: Answer a request
+      description: >-
+        Answer one request at the version the person saw: a question with the
+        person's words (response), an approval with one of its
+        allowedDecisions (decision), a run paused at its limit with keep_going
+        or stop (choice). A question that asks for a file (question.wants
+        file) takes one the person uploaded to its conversation and hasn't
+        sent (file), with or without words. A file that isn't the person's,
+        isn't in that conversation or was already sent is refused with 400,
+        as is a file given to a request that doesn't ask for one. It is the
+        same answer, under the same rules, as the
+        operation of its kind (respondToQuestion, decideApproval,
+        respondToConversationQuestion, decideConversationApproval,
+        answerPausedRun): what an approval may be allowed for, and who may
+        answer, are those rules. The answer goes to that version only. A
+        request that changed since (a new version: what it asks, its answers
+        or whom it waits on) is refused with 409 REQUEST_CHANGED, carrying
+        the request as it stands now and the answer that was not sent
+        (unsent), so the person reviews the new version; nothing is applied
+        to it. A request no longer waiting (answered here or elsewhere, from
+        Slack, Teams or another tab; out of time; withdrawn because its work
+        stopped or the conversation moved on) is refused with 409
+        REQUEST_CLOSED, carrying the request and its receipt, and unsent.
+        The first answer wins. Nothing a person types in a conversation ever
+        answers an approval: only this operation and the operations of its
+        kind do. Sending again with the same Idempotency-Key answers once.
+        Every answer is recorded on the audit trail. Only the person
+        themselves may answer it.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerBotRequestBody'
+            examples:
+              allowOnce:
+                value:
+                  version: 1
+                  decision: allow_once
+              question:
+                value:
+                  version: 2
+                  response: Only the ones from the payments team.
+              keepGoing:
+                value:
+                  version: 1
+                  choice: keep_going
+              file:
+                value:
+                  version: 1
+                  file:
+                    attachmentId: 9f1c2a4e-6b1d-4c1e-9a8f-2d3b4c5d6e7f
+      responses:
+        '200':
+          description: >-
+            The request, answered, with its receipt. The receipt's outcome
+            says what came of it so far: an approval's action may still be
+            running (pending).
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                answered:
+                  $ref: '#/components/examples/BotRequestAnsweredExample'
+        '400':
+          $ref: '#/components/responses/BotRequestAnswerRefused'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotRequestNotTheirs'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: '#/components/responses/BotRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/requests/{requestId}/later:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotRequestId'
+    put:
+      tags: [Requests]
+      operationId: deferRequest
+      summary: Put a request off until later
+      description: >-
+        Mark one waiting request Later for the person, at the version they
+        saw, on every device they use. Later changes only how the request is
+        listed: it carries later and stops counting as waiting on the person
+        (counts.later), and it stays open, unanswered, at its source.
+        Nothing is decided, dismissed or stopped, and the Bot is told
+        nothing. Later holds for that version only: when the request changes
+        (a new version) it comes back by itself. A request no longer waiting
+        is refused with 409 REQUEST_CLOSED, and one that changed since with
+        409 REQUEST_CHANGED. Asking twice is harmless. Only the person
+        themselves may put it off.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeferBotRequestBody'
+            examples:
+              later:
+                value:
+                  version: 1
+      responses:
+        '200':
+          description: The request, put off until later.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                later:
+                  $ref: '#/components/examples/BotRequestLaterExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './approvals.yaml#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: '#/components/responses/BotRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Requests]
+      operationId: bringBackRequest
+      summary: Bring a request back from Later
+      description: >-
+        Take a request out of Later, so it waits on the person with the rest
+        again. Nothing is answered. A request that isn't in Later, or no
+        longer waits, is answered as it stands, so asking twice is harmless.
+        Only the person themselves may bring it back.
+      security:
+        - webSession: []
+        - appOAuth: [approvals:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The request as it stands, no longer in Later.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRequest'
+              examples:
+                back:
+                  $ref: '#/components/examples/BotRequestApprovalExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './approvals.yaml#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotRequestNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: The request's id (BotRequest.id).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+  schemas:
+    BotRequestKind:
+      type: string
+      description: >-
+        What the request asks. question: the Bot asks something the person
+        answers in words, or by picking one of its options, or by filling in
+        what its responseSchema describes. approval: the Bot asks before it
+        does something, and the person allows it or denies it. run_limit: a
+        run nobody was watching reached its step or spending limit and asks
+        whether to keep going. A client reads a kind it doesn't know as other,
+        shows its subject, and offers to open its conversation.
+      x-extensible-enum: [question, approval, run_limit]
+    BotRequestState:
+      type: string
+      description: >-
+        Where the request stands. open: it waits on the person. answered: it
+        was answered, here or elsewhere; the receipt says how and by whom.
+        expired: its time ran out (expiresAt) before anyone answered.
+        withdrawn: it no longer waits and was never answered: its work was
+        stopped, the conversation went on without it, or it was deleted
+        (receipt.reason says which). A client reads a state it doesn't know as
+        closed.
+      x-extensible-enum: [open, answered, expired, withdrawn]
+    BotRequestStateFilter:
+      type: string
+      description: open lists the requests still waiting; closed lists the rest.
+      enum: [open, closed]
+    BotRequestSourceKind:
+      type: string
+      description: >-
+        Which of OpenBot's records the request stands for, so an app that
+        draws that record's card finds it: approval (listApprovals, and a
+        shared conversation's wait, listConversationWaits), question
+        (listQuestions, and a shared conversation's wait), paused_run (a run
+        paused at its limit, answerPausedRun), card (an approval card, a
+        choice or a form a Bot drew in the conversation, answered on the
+        card), interrupt (a Bot that paused its own run, AG-UI's interrupt,
+        answered in the conversation). A client reads a kind it doesn't know
+        as nothing it acts on.
+      x-extensible-enum: [approval, question, paused_run, card, interrupt]
+    BotRequestSource:
+      type: object
+      description: The record the request stands for. Never changes.
+      required: [kind, id]
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotRequestSourceKind'
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            That record's id: an approval's, a question's, or a paused run's
+            (TaskListPausedRun.id). For a card or an interrupt, opaque: it is
+            answered in its conversation, at toolCallId or interruptId.
+    BotRequestAnsweredIn:
+      type: string
+      description: >-
+        Where the request is answered. here: with answerRequest. conversation:
+        only in its conversation, on the card the Bot drew there (a card) or
+        as the conversation's next turn (a Bot that paused its own run, on a
+        server that doesn't hold such a pause as an approval): a client shows
+        it and opens the conversation at it, and answerRequest refuses it. A
+        client reads a value it doesn't know as conversation.
+      x-extensible-enum: [here, conversation]
+    BotRequestJobState:
+      type: string
+      description: >-
+        Where the work that asked stands. working: it carries on with
+        something else. waiting: it waits on this request, or on another of
+        the person's. stopping: the person asked it to stop and the server
+        hasn't confirmed it has: its requests take no answer meanwhile, and a
+        client shows the work as stopping, never as stopped. stopped: it
+        stopped. finished: it ended before it was stopped, with its result.
+        failed: it ended without finishing. A client reads a state it doesn't
+        know as working.
+      x-extensible-enum: [working, waiting, stopping, stopped, finished, failed]
+    BotRequestJob:
+      type: object
+      description: >-
+        The piece of work that asked: a task, or a run of a routine, a goal, a
+        check-in or a conversation.
+      required: [taskId, runId, title, state, canStop]
+      properties:
+        taskId:
+          type: [string, 'null']
+          description: >-
+            The task that asked (getTask, stopTask), or null when the work is
+            not a task.
+        runId:
+          type: [string, 'null']
+          description: >-
+            The run that asked, as its events on the threadStream channel name
+            it (stopConversationRun), or null when it isn't running now.
+        title:
+          type: [string, 'null']
+          description: The work's title, in plain words, or null when it has none.
+        state:
+          $ref: '#/components/schemas/BotRequestJobState'
+        canStop:
+          type: boolean
+          description: >-
+            Whether a client offers Stop for this work beside the request.
+            True while the work is open (working or waiting), an approval
+            waiting included: stopping the work is not deciding the
+            approval, which closes unrun. False once it is stopping or
+            ended. Stopping the work withdraws its open questions, approvals
+            and paused runs: each closes as withdrawn, with receipt.reason
+            stopped, once the server confirms the stop.
+    BotRequestLater:
+      type: object
+      description: >-
+        The person put this request off until later (deferRequest), at its
+        current version.
+      required: [at]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When they put it off.
+    BotRequestAnswer:
+      type: object
+      description: >-
+        What the request was answered with: the field of its kind. Absent from
+        the receipt for anyone but the person who answered, and for an answer
+        typed in words when it may hold something private.
+      properties:
+        decision:
+          $ref: './approvals.yaml#/components/schemas/ApprovalDecisionAnswer'
+        choice:
+          $ref: './tasks.yaml#/components/schemas/PausedRunChoiceAnswer'
+        response:
+          description: >-
+            A question's answer: the person's words, or what they filled in,
+            as sent. Any JSON value.
+        file:
+          $ref: '#/components/schemas/BotRequestGivenFile'
+    BotRequestGivenFile:
+      type: object
+      required: [attachmentId, name, mimeType]
+      description: >-
+        The file a person gave in answer to a question that asked for one
+        (Question.wants file): the attachment as getAttachment serves it. The
+        Bot is handed the file with the answer, never its bytes in a tool
+        call.
+      properties:
+        attachmentId:
+          type: string
+          minLength: 1
+          description: The attachment's id, as uploadConversationAttachment gave it.
+        name:
+          type: string
+          description: The file's name.
+        mimeType:
+          type: string
+          description: The file's type, as the server stored it.
+    BotRequestOutcome:
+      type: string
+      description: >-
+        What came of the answer, as far as the server knows. pending: the
+        work carries on with it and hasn't said yet (an allowed action may
+        still be running). done: it was acted on (an allowed action ran; a
+        question's answer reached the Bot; a paused run carried on or wrapped
+        up). not_done: it was answered, but the action failed or was not run
+        (message says why). declined: it was denied, so nothing was done.
+        unknown: the server can't tell whether it was acted on, and never
+        claims it was. A client reads an outcome it doesn't know as unknown,
+        and never says an allowed action happened unless the outcome is done.
+      x-extensible-enum: [pending, done, not_done, declined, unknown]
+    BotRequestClosedReason:
+      type: string
+      description: >-
+        Why a withdrawn request stopped waiting. stopped: its work was
+        stopped. moved_on: the conversation went on without it. deleted: its
+        conversation or its work was deleted. dismissed: the person put a
+        question down unanswered after its work ended (dismissQuestion).
+        access_lost: the person can no longer answer it, as when they left a
+        shared conversation. changed: the person changed the work it was
+        for, so what it asked about is no longer what the work will do. A
+        client reads a reason it doesn't know as withdrawn.
+      x-extensible-enum:
+        [stopped, moved_on, deleted, dismissed, access_lost, changed]
+    BotRequestVia:
+      type: string
+      description: >-
+        Where it was answered: in an OpenBot app, from Slack, from Teams, or
+        by a standing rule of the person's or their organization's. A client
+        reads a value it doesn't know as elsewhere.
+      x-extensible-enum: [app, slack, teams, rule]
+    BotRequestReceipt:
+      type: object
+      description: >-
+        How a closed request closed, as the server recorded it. Written by the
+        server when it closes, never by a client, and the same wherever it is
+        read. Null while the request is open.
+      required: [closedAt, outcome]
+      properties:
+        closedAt:
+          type: string
+          format: date-time
+          description: When it stopped waiting.
+        answeredBy:
+          type: [string, 'null']
+          description: >-
+            The person who answered it, or null when nobody did (expired,
+            withdrawn, or answered by a rule).
+        via:
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestVia'
+            - type: 'null'
+          description: Where it was answered, or null when it wasn't.
+        answer:
+          $ref: '#/components/schemas/BotRequestAnswer'
+        version:
+          type: [integer, 'null']
+          minimum: 1
+          description: The version that was answered, or null when it wasn't.
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestClosedReason'
+            - type: 'null'
+          description: On a withdrawn request, why; null otherwise.
+        outcome:
+          $ref: '#/components/schemas/BotRequestOutcome'
+        message:
+          type: [string, 'null']
+          description: >-
+            The sentence that says what came of it, in the person's words, or
+            null when there is nothing more to say than the outcome.
+        organizationId:
+          type: string
+          description: >-
+            The organization the request was raised in. Absent on a receipt
+            from a server from before it said.
+        botId:
+          type: string
+          description: >-
+            The Bot whose request it was (the same as the request's botId).
+            Absent on a receipt from a server from before it said.
+        taskId:
+          type: [string, 'null']
+          description: >-
+            The job that asked (getTask), or null when it was asked outside
+            one. Absent on a receipt from a server from before it said.
+        runId:
+          type: [string, 'null']
+          description: >-
+            The run that asked, or null when no run is known. Absent on a
+            receipt from a server from before it said.
+        actionId:
+          type: [string, 'null']
+          description: >-
+            On an approval, OpenBot's own id for the action the answer let
+            go out (the same id on every retry of it), or null when nothing
+            went out. Absent otherwise.
+        correctedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When a later result from the app changed the outcome (an action
+            whose outcome was unknown turned out to have gone out, or not),
+            or null when the outcome is as first recorded. The outcome and
+            message already say the corrected result. Absent on a receipt from
+            a server from before it said.
+    BotRequest:
+      type: object
+      description: >-
+        One thing a Bot is waiting on a person for, or was: a question, an
+        approval or a run paused at its limit, as one record with its own id
+        and version. It follows AG-UI's interrupt: an id the answer names, an
+        optional expiry, the reason it asks, and the shape of the answer it
+        wants; a Bot that paused its own run (an AG-UI interrupt) is a
+        request with that interrupt's id (interruptId). The same request is
+        the same record wherever it is shown (the Bot's conversation, a
+        task, the Tasks list, a notification), so answering it anywhere
+        closes it everywhere.
+      required:
+        - id
+        - version
+        - kind
+        - state
+        - botId
+        - askingBotId
+        - conversationId
+        - askedFor
+        - canAnswer
+        - answeredIn
+        - subject
+        - message
+        - raisedAt
+        - updatedAt
+        - expiresAt
+        - interruptId
+        - toolCallId
+        - responseSchema
+        - source
+        - job
+        - later
+        - receipt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: The request's id, stable for its whole life. Opaque.
+        version:
+          type: integer
+          minimum: 1
+          description: >-
+            Which version of the request this is, 1 first. It goes up whenever
+            what it asks changes: its subject or message, what it would do,
+            the answers it takes, whom it waits on, or its expiry. An answer
+            or a Later names the version the person saw, and is refused for
+            any other. Only ever goes up.
+        kind:
+          $ref: '#/components/schemas/BotRequestKind'
+        state:
+          $ref: '#/components/schemas/BotRequestState'
+        botId:
+          type: string
+          description: >-
+            The Bot whose conversation it belongs to, and whose list of
+            requests it is on: for work one Bot handed to another, the Bot
+            that handed it on.
+        askingBotId:
+          type: string
+          description: The Bot that asked. The same as botId unless it was handed work.
+        conversationId:
+          type: [string, 'null']
+          description: >-
+            The conversation it was raised in, or null for a run that has none
+            (a scheduled check, the Chief of Staff's look).
+        askedFor:
+          type: string
+          description: The person it waits on, the only one who may answer it.
+        canAnswer:
+          type: boolean
+          description: >-
+            Whether the reader may answer it now with answerRequest: they are
+            askedFor, it is open, it is answered here, and its work isn't
+            stopping. A client offers no answer where this is false.
+        answeredIn:
+          $ref: '#/components/schemas/BotRequestAnsweredIn'
+        subject:
+          type: string
+          minLength: 1
+          description: >-
+            What is being decided, in a few plain words: the question, or what
+            the action would do. Not the work's title, which job.title gives.
+        message:
+          type: [string, 'null']
+          description: >-
+            More of what the Bot asks, in its words, or null when the subject
+            says it all.
+        options:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: >-
+            On a question, the answers it offers to pick from; on a card a Bot
+            drew (answeredIn conversation), the answers the card offers, as it
+            labels them. Absent where the person writes the answer.
+        allowedDecisions:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items:
+            $ref: './approvals.yaml#/components/schemas/ApprovalDecisionAnswer'
+          description: >-
+            On an approval, the decisions answerRequest takes from the reader,
+            in the order a card offers them, exactly as
+            Approval.allowedDecisions says: allow once and deny, and for the
+            conversation or always only where OpenBot's approval rules let it
+            be remembered. Empty once it is closed, or for a reader who may
+            not answer.
+        allowedChoices:
+          type: array
+          uniqueItems: true
+          maxItems: 8
+          items:
+            $ref: './tasks.yaml#/components/schemas/PausedRunChoiceAnswer'
+          description: On a run paused at its limit, the choices it takes.
+        raisedAt:
+          type: string
+          format: date-time
+          description: When the Bot asked.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it last changed (a new version, Later, or closing).
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When it stops taking an answer, as the Bot set it (AG-UI's
+            expiresAt), or null when it waits as long as it takes.
+        interruptId:
+          type: [string, 'null']
+          description: >-
+            When a Bot paused its own run to ask (an AG-UI interrupt), that
+            interrupt's id, which the answer carries back to the Bot; null
+            otherwise.
+        toolCallId:
+          type: [string, 'null']
+          description: >-
+            The tool call in the conversation the request is about, so a
+            screen draws it where the call is; null when it isn't about one.
+        responseSchema:
+          description: >-
+            On a question that asks for something to fill in, the JSON Schema
+            of the answer it wants (AG-UI's responseSchema), which the answer
+            is checked against; null otherwise. Any JSON value.
+        source:
+          $ref: '#/components/schemas/BotRequestSource'
+        job:
+          description: The work that asked, or null when it was asked outside any.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestJob'
+            - type: 'null'
+        later:
+          description: >-
+            Set when the reader put it off until later at this version; null
+            otherwise. A new version clears it.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestLater'
+            - type: 'null'
+        receipt:
+          description: How it closed, once it is closed; null while it is open.
+          oneOf:
+            - $ref: '#/components/schemas/BotRequestReceipt'
+            - type: 'null'
+        question:
+          description: >-
+            On a question, the question as listQuestions gives it, so a client
+            draws the card it already draws. Absent otherwise.
+          $ref: './approvals.yaml#/components/schemas/Question'
+        approval:
+          description: >-
+            On an approval, the approval as listApprovals gives it: the action,
+            its account and target, and why it asks. Absent otherwise.
+          $ref: './approvals.yaml#/components/schemas/Approval'
+        pausedRun:
+          description: >-
+            On a run paused at its limit, the run as the Tasks list gives it.
+            Absent otherwise.
+          $ref: './tasks.yaml#/components/schemas/TaskListPausedRun'
+    BotRequestCounts:
+      type: object
+      description: How many open requests wait on the person, whatever the page, with the same botId and conversationId.
+      required: [open, later]
+      properties:
+        open:
+          type: integer
+          minimum: 0
+          description: Open and not put off until later.
+        later:
+          type: integer
+          minimum: 0
+          description: Open and put off until later.
+    BotRequestPage:
+      type: object
+      required: [requests, counts, nextCursor]
+      properties:
+        requests:
+          type: array
+          description: Newest raised first, then by id; with state closed, newest closed first.
+          items:
+            $ref: '#/components/schemas/BotRequest'
+        counts:
+          $ref: '#/components/schemas/BotRequestCounts'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    AnswerBotRequestBody:
+      type: object
+      additionalProperties: false
+      required: [version]
+      description: >-
+        The version the person saw, and the one field of the request's kind:
+        decision for an approval, response for a question, choice for a run
+        paused at its limit. Any other field is refused.
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version the person answered (BotRequest.version).
+        decision:
+          $ref: './approvals.yaml#/components/schemas/ApprovalDecision'
+        response:
+          description: >-
+            A question's answer: the person's words, one of its options, or,
+            where it has a responseSchema, what fits that schema. Words are
+            trimmed and hold at most 6000 characters. Any JSON value.
+        file:
+          type: object
+          additionalProperties: false
+          required: [attachmentId]
+          description: >-
+            On a question that asks for a file (question.wants file), the file
+            the person gives: one they uploaded to the request's conversation
+            with uploadConversationAttachment and haven't sent yet. Words in
+            response may go with it.
+          properties:
+            attachmentId:
+              type: string
+              minLength: 1
+              maxLength: 200
+        choice:
+          $ref: './tasks.yaml#/components/schemas/PausedRunChoice'
+    DeferBotRequestBody:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version the person put off (BotRequest.version).
+    BotRequestConflictProblem:
+      description: >-
+        The request changed since the person saw it (REQUEST_CHANGED), or no
+        longer waits (REQUEST_CLOSED). Nothing was applied.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          properties:
+            request:
+              $ref: '#/components/schemas/BotRequest'
+            unsent:
+              $ref: '#/components/schemas/BotRequestAnswer'
+  responses:
+    BotRequestNotFound:
+      description: The person has no such request, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/request-not-found
+                title: Request not found.
+                status: 404
+                detail: This request could not be found.
+                code: REQUEST_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestNotTheirs:
+      description: >-
+        The caller asked about somebody else's requests, which only that
+        person may answer (PERMISSION_DENIED); or it waits on another person
+        in a shared conversation (CONVERSATION_ONLY_ASKER); or the caller may
+        only read the conversation it was asked in (CONVERSATION_READ_ONLY).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notYours:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only they can see or answer what their Bots are waiting on.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestAnswerRefused:
+      description: >-
+        The answer doesn't fit the request: a field of another kind, a
+        decision it doesn't take (not in allowedDecisions), an answer that
+        doesn't fit its responseSchema, an answer past its expiry other than
+        deny, or a request that is answered only in its conversation
+        (answeredIn conversation). Nothing was applied, and the request still
+        waits.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            asksEveryTime:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Your admin set this to ask every time. Allow it once, or deny it.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            wrongKind:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: This approval takes a decision, not a written answer.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRequestConflict:
+      description: >-
+        The request changed since the person saw it (REQUEST_CHANGED): a new
+        version waits, carried in request, for them to review. Or it no
+        longer waits (REQUEST_CLOSED): answered here or elsewhere, out of
+        time, or withdrawn; request carries its receipt. Either way nothing
+        was applied, and unsent holds the answer that was not sent, so a
+        client can offer to copy or discard it. Or the Idempotency-Key was
+        already used with a different body (IDEMPOTENCY_CONFLICT).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/BotRequestConflictProblem'
+          examples:
+            changed:
+              $ref: '#/components/examples/BotRequestChangedExample'
+            closed:
+              $ref: '#/components/examples/BotRequestClosedExample'
+  examples:
+    BotRequestApprovalExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: open
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: true
+        answeredIn: here
+        subject: Post the summary to #marketing
+        message: null
+        allowedDecisions: [allow_once, allow_conversation, allow_always, deny]
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:12:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source: { kind: approval, id: apr_51 }
+        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: true }
+        later: null
+        receipt: null
+    BotRequestLaterExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: open
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: true
+        answeredIn: here
+        subject: Post the summary to #marketing
+        message: null
+        allowedDecisions: [allow_once, allow_conversation, allow_always, deny]
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:20:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source: { kind: approval, id: apr_51 }
+        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: waiting, canStop: true }
+        later: { at: '2026-12-31T09:20:00Z' }
+        receipt: null
+    BotRequestAnsweredExample:
+      value:
+        id: rq_7f3a2c
+        version: 1
+        kind: approval
+        state: answered
+        botId: bot_research
+        askingBotId: bot_research
+        conversationId: conv_42
+        askedFor: person_ada
+        canAnswer: false
+        answeredIn: here
+        subject: Post the summary to #marketing
+        message: null
+        allowedDecisions: []
+        raisedAt: '2026-12-31T09:12:00Z'
+        updatedAt: '2026-12-31T09:21:00Z'
+        expiresAt: null
+        interruptId: null
+        toolCallId: call_9
+        responseSchema: null
+        source: { kind: approval, id: apr_51 }
+        job: { taskId: task_8, runId: run_3, title: Weekly summary, state: working, canStop: true }
+        later: null
+        receipt:
+          closedAt: '2026-12-31T09:21:00Z'
+          answeredBy: person_ada
+          via: app
+          answer: { decision: allow_once }
+          version: 1
+          reason: null
+          outcome: pending
+          message: null
+    BotRequestPageExample:
+      value:
+        requests:
+          - id: rq_91be04
+            version: 2
+            kind: question
+            state: open
+            botId: bot_research
+            askingBotId: bot_research
+            conversationId: conv_42
+            askedFor: person_ada
+            canAnswer: true
+            answeredIn: here
+            subject: Include drafts?
+            message: Two of the open pull requests are drafts.
+            options: [Include drafts, Skip drafts]
+            raisedAt: '2026-12-31T09:15:00Z'
+            updatedAt: '2026-12-31T09:16:00Z'
+            expiresAt: null
+            interruptId: null
+            toolCallId: null
+            responseSchema: null
+            source: { kind: question, id: q_77 }
+            job: { taskId: task_9, runId: null, title: Billing pull requests, state: waiting, canStop: true }
+            later: null
+            receipt: null
+        counts: { open: 1, later: 0 }
+        nextCursor: null
+    BotRequestChangedExample:
+      value:
+        type: https://open.bot/errors/request-changed
+        title: This request changed.
+        status: 409
+        detail: This request changed. Review it again.
+        code: REQUEST_CHANGED
+        category: conflict
+        retryable: false
+        requestId: req_example
+        traceId: trace_example
+        unsent: { response: Only the ones from the payments team. }
+    BotRequestClosedExample:
+      value:
+        type: https://open.bot/errors/request-closed
+        title: This request was already answered.
+        status: 409
+        detail: Somebody already answered that.
+        code: REQUEST_CLOSED
+        category: conflict
+        retryable: false
+        requestId: req_example
+        traceId: trace_example
+        unsent: { decision: allow_once }

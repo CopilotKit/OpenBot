@@ -4,6 +4,7 @@
 import type { DirectoryAppEntryConnectsWith } from "./directoryAppEntryConnectsWith";
 import type { DirectoryAppEntrySource } from "./directoryAppEntrySource";
 import type { DirectoryKeyVersion } from "./directoryKeyVersion";
+import type { DirectoryMatchedAction } from "./directoryMatchedAction";
 
 /**
  * An app from the wider app directory.
@@ -57,4 +58,5 @@ export interface DirectoryAppEntry {
   /** How a person connects the app once it is added. */
   connectsWith: DirectoryAppEntryConnectsWith;
   keyVersion?: DirectoryKeyVersion;
+  matchedAction?: DirectoryMatchedAction | null;
 }

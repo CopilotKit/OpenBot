@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { OpensInNewDesign } from "@/components/bot-settings/bots-address";
 import { EditRoutineRoutePage } from "@/components/routines/edit-routine-page";
 import { searchTextEntry } from "@/lib/search-text";
 
@@ -19,5 +20,10 @@ export const Route = createFileRoute(
 function EditRoutineRoute() {
   const { routineId } = Route.useParams();
   const { agentId } = Route.useSearch();
-  return <EditRoutineRoutePage agentId={agentId} routineId={routineId} />;
+  // The new design: the routine's view in the side panel, with Edit open over it (bots-address.tsx).
+  return (
+    <OpensInNewDesign>
+      <EditRoutineRoutePage agentId={agentId} routineId={routineId} />
+    </OpensInNewDesign>
+  );
 }

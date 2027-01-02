@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * On Routines, a section with no panel, the strip lights Routines, and it can always be chosen
@@ -61,8 +62,16 @@ const CONVERSATION = {
   lastReadAt: "2026-11-20T10:00:00.000Z",
 };
 
+/** The person's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "user" }],
+  { canCreate: true },
+);
+
 /** What the server answers: a person of a company's own OpenBot with one Bot and its conversation. */
 function answer(path: string): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   switch (path) {
     case `${ORGANIZATION}/conversations`:
       return conversationPage([CONVERSATION]);
@@ -102,21 +111,6 @@ function answer(path: string): unknown {
         ssoConfigured: false,
         ssoRequired: false,
       };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role: "user",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      };
     default:
       return undefined;
   }
@@ -142,40 +136,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;

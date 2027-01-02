@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TopBanner } from "@/components/layout/top-banner";
 import { WithContactLink } from "@/components/licence/when-ended";
 import { buttonVariants } from "@/components/ui/button";
 import { usePaymentStanding } from "@/lib/licence/read-only";
@@ -65,7 +66,7 @@ export function PlanBanner() {
   const blocked = needsCard(plan, payment);
   if (!blocked && !waiting && !noPage) return null;
   return (
-    <aside
+    <TopBanner
       aria-label="Plan"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -87,7 +88,7 @@ export function PlanBanner() {
           {cardAction(plan)}
         </a>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }
 

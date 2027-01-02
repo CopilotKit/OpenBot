@@ -28,7 +28,8 @@ const skillsSearchSchema = z.object({
 
 export const Route = createFileRoute("/_authed/_app/skills")({
   // Plugins shares its heading across Skills, Your apps and the app directories.
-  staticData: { arrival: "plugins" },
+  // The new design draws Skills in Settings, under Every Bot.
+  staticData: { arrival: "plugins", settings: "every-bot" },
   validateSearch: skillsSearchSchema,
   beforeLoad: ({ search }) => {
     if (search.edit !== undefined) {

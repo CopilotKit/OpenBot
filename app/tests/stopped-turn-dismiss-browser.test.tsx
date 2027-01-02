@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -74,13 +74,12 @@ type Scene = {
   runs: number;
   recorded: unknown[];
   stored: unknown[];
-  delegation: Promise<void>;
+  delegation?: Promise<void>;
 };
 const fresh = (): Scene => ({
   runs: 0,
   recorded: [],
   stored: [],
-  delegation: Promise.resolve(),
 });
 let scene: Scene = fresh();
 
@@ -157,9 +156,11 @@ async function answer(request: Request): Promise<Response | undefined> {
     await scene.delegation;
     return json(DELEGATION);
   }
-  if (path === BOT_PATH) return json({ bot: BOT });
+  // Only the new design reads the delegation, and only for a connected Bot.
+  const bot = scene.delegation ? { ...BOT, runsOnOpenBotModel: false } : BOT;
+  if (path === BOT_PATH) return json({ bot });
   if (path === `${ORGANIZATION}/bots`)
-    return json({ bots: [BOT], nextCursor: null });
+    return json({ bots: [bot], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
   if (path === `${BOT_PATH}/components`)
     return json({ components: [], nextCursor: null });
@@ -177,6 +178,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     });
   if (path === `${ORGANIZATION}/deployment`)
     return json({
+      redesign: Boolean(scene.delegation),
       generativeUi: true,
       selfHostBanner: false,
       localEvaluation: false,
@@ -250,40 +252,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -330,16 +298,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/** Styled for everything now on the page. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 async function shoot(
   page: Page,

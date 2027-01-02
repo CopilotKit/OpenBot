@@ -19,21 +19,21 @@ import { setDefaultTimeout, test } from "./renderer-crash";
 setDefaultTimeout(180_000);
 
 /**
- * A SEND WITH NO BOX OF ITS OWN, CUT OFF AS ITS PAGE GOES, IS NEVER LOST AND NEVER SENT TWICE. NOR
- * IS ONE TYPED IN THE BOX, WHOSE WORDS THE BOX PUTS BACK ITSELF.
+ * A SEND WITH NO BOX OF ITS OWN, CUT OFF AS ITS PAGE GOES, IS NEVER LOST AND NEVER SENT TWICE.
  *
  * A starter, a button a Bot drew and a new conversation's first message (typed on Home) have no box
  * of their own: when one fails, its words go in the conversation's box (`putInBox`). A page that goes
  * away while the run's request is out sees that request fail even when the server has the message,
  * and put the words in the box all the same: the next page showed the message, its answer, and the
- * same words in the box, ready to send twice. Now what went in is recorded under the message's id,
- * and the next page takes it out again when the thread has that id, unless the person changed the
- * words since (`takeBackDelivered`). A message the server never got comes back in the box and is
- * said as not sent, as before.
+ * same words in the box, ready to send twice (CI on #4776). Now what went in is recorded under the
+ * message's id, and the next page takes it out again when the thread has that id, unless the person
+ * changed the words since (`takeBackDelivered`). A message typed in the box, whose words the box
+ * puts back itself (composer.tsx), is recorded and settled the same way. A message the server never
+ * got comes back in the box and is said as not sent, as before.
  *
  * The page hears a failure while the server has the message: the runtime stores the run and answers
  * 502, as a proxy cut off mid-request does; the page is then loaded again. The real conversation
- * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-fails-out-loud.fixture.tsx`.
+ * (`ChannelChat`) against `conversation-browser-scene.ts`; the page is `send-fails-no-box.fixture.tsx`.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-leaves-with-page-browser.test.tsx
  */
@@ -44,24 +44,30 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .filter(Boolean);
 
 const ORGANIZATION = "/api/v2/organizations/default";
-const BOT = {
+const LEAD = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
   name: "General Assistant",
   mine: true,
   canManage: true,
   systemOwned: false,
+  hidden: false,
+  packageBotId: BOT_ID as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
   visibility: "private" as const,
-  // One OpenBot starts with, so it offers the starter tasks (shared/starter-tour.ts).
-  packageBotId: "personal-assistant",
 };
 
-/** What the person asks that the Bot answers with a button (`offer_next_step`, the fixture's). */
-const ASKS_FOR_STEP = "What should I do next?";
-/** The button the Bot draws, and what it asks in the person's name. */
-const BUTTON = "Draft the renewal note";
-const BUTTON_ASKS = "Draft the renewal note for Northwind.";
+const OFFER_TOOL = "offer_next_step";
+const OFFER_ASK = "Offer me a next step.";
+const OFFERED = "Draft the launch email";
 const ANSWER = "On it.";
+
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { "cache-control": "private, no-store" },
+  });
 
 type Said = { id?: string; role: string; content?: unknown };
 const lastSaid = (body: { messages?: Said[] } | null | undefined) =>
@@ -81,13 +87,13 @@ let takenIds: string[] = [];
 
 let server: ConversationServer;
 
-async function also(request: Request): Promise<Response | undefined> {
-  const path = new URL(request.url).pathname;
+async function mainChatServer(request: Request): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  const path = url.pathname;
   if (runs !== "go" && path.endsWith("/run")) {
     const body = (await request.json()) as { messages?: Said[] };
     const person = lastSaid(body);
-    if (runs === "never")
-      return Response.json({ detail: "Unavailable." }, { status: 503 });
+    if (runs === "never") return json({ detail: "Unavailable." }, 503);
     if (person?.id) takenIds.push(person.id);
     server.scene().posted.push(body);
     server.scene().stored = [
@@ -95,36 +101,59 @@ async function also(request: Request): Promise<Response | undefined> {
       ...(person ? [person] : []),
       { id: `answer-${takenIds.length}`, role: "assistant", content: ANSWER },
     ];
-    return Response.json({ detail: "Bad gateway." }, { status: 502 });
+    return json({ detail: "Bad gateway." }, 502);
   }
-  if (path === `${ORGANIZATION}/bots/${BOT_ID}`)
-    return Response.json({ bot: BOT });
-  if (path === `${ORGANIZATION}/bots`)
-    return Response.json({ bots: [BOT], nextCursor: null });
-  if (path === `${ORGANIZATION}/people/me/preferences`)
-    return Response.json({
-      messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
-      dismissedNotices: [],
-      // The starter tasks are offered in this conversation.
-      starterTourChannelId: CONVERSATION,
+  if (path === `${ORGANIZATION}/deployment`)
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      requests: true,
+      mainConversations: true,
     });
+  if (path === `${ORGANIZATION}/bots`)
+    return json({ bots: [LEAD], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/requests`)
+    return json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
+    });
+  if (path === `${ORGANIZATION}/people/me/approvals`)
+    return json({ approvals: [], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/questions`)
+    return json({ questions: [], nextCursor: null });
+  if (
+    path === `${ORGANIZATION}/conversations` &&
+    url.searchParams.has("subthreadsOf")
+  )
+    return json({ conversations: [], nextCursor: null });
+  if (path.endsWith("/files")) return json({ items: [], nextCursor: null });
   return undefined;
 }
 
 /** The run that draws the Bot's button, as the runtime streams it. */
 function offer({ runId, person }: { runId: string; person: string }) {
-  if (person !== ASKS_FOR_STEP) return undefined;
+  if (!person.includes(OFFER_ASK)) return undefined;
+  const lineId = `said-${runId}`;
   const callId = `offer-${runId}`;
-  const stepId = `step-${runId}`;
-  const args = JSON.stringify({ label: BUTTON, ask: BUTTON_ASKS });
+  const args = JSON.stringify({ label: OFFERED });
+  const line = "Here is one to start with.";
   return {
     events: [
+      { type: "TEXT_MESSAGE_START", messageId: lineId, role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId: lineId, delta: line },
+      { type: "TEXT_MESSAGE_END", messageId: lineId },
       {
         type: "TOOL_CALL_START",
         toolCallId: callId,
-        toolCallName: "offer_next_step",
-        parentMessageId: stepId,
+        toolCallName: OFFER_TOOL,
+        parentMessageId: lineId,
       },
       { type: "TOOL_CALL_ARGS", toolCallId: callId, delta: args },
       { type: "TOOL_CALL_END", toolCallId: callId },
@@ -132,20 +161,20 @@ function offer({ runId, person }: { runId: string; person: string }) {
         type: "TOOL_CALL_RESULT",
         messageId: `result-${callId}`,
         toolCallId: callId,
-        content: "Offered.",
+        content: "Shown.",
         role: "tool",
       },
     ],
     stored: [
       {
-        id: stepId,
+        id: lineId,
         role: "assistant",
-        content: "",
+        content: line,
         toolCalls: [
           {
             id: callId,
             type: "function",
-            function: { name: "offer_next_step", arguments: args },
+            function: { name: OFFER_TOOL, arguments: args },
           },
         ],
       },
@@ -153,7 +182,7 @@ function offer({ runId, person }: { runId: string; person: string }) {
         id: `result-${callId}`,
         role: "tool",
         toolCallId: callId,
-        content: "Offered.",
+        content: "Shown.",
       },
     ],
   };
@@ -165,8 +194,8 @@ beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
     answer: ANSWER,
-    fixture: "send-fails-out-loud.fixture.tsx",
-    also,
+    fixture: "send-fails-no-box.fixture.tsx",
+    also: mainChatServer,
     turn: offer,
   });
   await launchBrowserEngines(
@@ -184,23 +213,23 @@ afterAll(async () => {
 beforeEach(() => {
   server?.reset();
   server?.holdsRuns(false);
-  server?.firstRunInCreate(false);
   runs = "go";
   takenIds = [];
 });
 
-/** A page of its own, in a browser context of its own, so nothing one test kept reaches the next. */
 async function open(engine: string, path = `/channel/${CONVERSATION}`) {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
-  const context = await browser.newContext({
+  const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
     reducedMotion: "reduce",
   });
-  atTestEnd(() => context.close());
-  const page = await context.newPage();
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}${path}`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
   await box(page).waitFor({ timeout: 30_000 });
   return page;
 }
@@ -208,6 +237,9 @@ async function open(engine: string, path = `/channel/${CONVERSATION}`) {
 /** The page loaded again, as a reload or the tab opened again after it went. */
 async function loadAgain(page: Page) {
   await page.reload();
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
   await box(page).waitFor({ timeout: 30_000 });
 }
 
@@ -215,7 +247,7 @@ async function send(page: Page, text: string) {
   await box(page).click();
   await page.keyboard.type(text);
   await sendable(page);
-  await page.getByRole("button", { name: "Send message" }).click();
+  await page.locator('[data-slot="composer-send"]').click();
 }
 
 const notice = (page: Page) =>
@@ -238,35 +270,16 @@ type NoBoxSend = {
   send: (page: Page) => Promise<string>;
 };
 
-/** A starter task in the conversation: pressed, and the words it sends (their start). */
+/** The Bot's starter in its empty main chat's first view: pressed, and the words it sends. */
 const STARTER: NoBoxSend = {
   name: "a starter",
   async send(page) {
-    const starter = page
-      .getByRole("region", { name: "Starter tasks" })
-      .getByRole("button", { name: "Chart Hacker News" });
-    await starter.waitFor({ timeout: 30_000 });
-    await starter.click();
-    return "Use web search to find the top 10 stories";
-  },
-};
-
-/** A button the Bot drew, from a turn that went: pressed once the turn is over. */
-const BOTS_BUTTON: NoBoxSend = {
-  name: "a button a Bot drew",
-  async send(page) {
-    const before = runs;
-    runs = "go";
-    await send(page, ASKS_FOR_STEP);
-    const button = page.getByRole("log").getByRole("button", { name: BUTTON });
+    const button = page.locator(".first-greeting").getByRole("button").first();
     await button.waitFor({ timeout: 30_000 });
-    await expectSettled(() => server.scene().current?.over).toBe(true);
-    await expectSettled(() =>
-      page.getByRole("button", { name: "Stop the Bot" }).count(),
-    ).toBe(0);
-    runs = before;
+    // at once: the starter is drawn (waited for above), and its words don't change.
+    const words = (await button.innerText()).trim();
     await button.click();
-    return BUTTON_ASKS;
+    return words;
   },
 };
 
@@ -284,12 +297,28 @@ const SENDS: NoBoxSend[] = [
       return words;
     },
   },
-  BOTS_BUTTON,
+  {
+    name: "a button a Bot drew",
+    async send(page) {
+      const before = runs;
+      runs = "go";
+      await send(page, OFFER_ASK);
+      const button = page.getByRole("button", { name: OFFERED });
+      await button.waitFor({ timeout: 30_000 });
+      await expectSettled(() => server.scene().current?.over).toBe(true);
+      await expectSettled(() =>
+        page.locator('[data-slot="composer-stop"]').count(),
+      ).toBe(0);
+      runs = before;
+      await button.click();
+      return OFFERED;
+    },
+  },
   {
     name: "a new conversation's first message, typed on Home",
     path: "/home",
     async send(page) {
-      const words = "What meetings do I have today?";
+      const words = "Draft the renewal note for Northwind.";
       await send(page, words);
       await expectSettled(() => new URL(page.url()).pathname).toBe(
         `/channel/${CONVERSATION}`,
@@ -321,11 +350,7 @@ describe.skipIf(!asked)(
 
           runs = "go";
           await loadAgain(page);
-          await page
-            .getByRole("log")
-            .getByText(ANSWER)
-            .first()
-            .waitFor({ timeout: 30_000 });
+          await page.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
           await expectSettled(async () => (await typed(page)).trim()).toBe("");
           await expectSettled(async () =>
             (await keptDrafts(page)).includes(words),
@@ -367,15 +392,11 @@ describe.skipIf(!asked)(
         });
       }
 
-    /*
-     * The Bot's button, whose words sit on one line of the box, so End reaches their end in every
-     * engine (a starter's run over several lines, where End stops at the line's end).
-     */
     for (const engine of engines)
       test(`words the server has, changed by the person in the box since: left as they are, in ${engine}`, async () => {
         const page = await open(engine);
         runs = "taken";
-        const words = await BOTS_BUTTON.send(page);
+        const words = await STARTER.send(page);
         await failedHere(page, words);
         await box(page).click();
         await page.keyboard.press("End");
@@ -387,11 +408,7 @@ describe.skipIf(!asked)(
 
         runs = "go";
         await loadAgain(page);
-        await page
-          .getByRole("log")
-          .getByText(ANSWER)
-          .first()
-          .waitFor({ timeout: 30_000 });
+        await page.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
         await expectSettled(async () => (await typed(page)).trim()).toBe(
           changed,
         );

@@ -1,5 +1,14 @@
+import {
+  DELETE_BY_KIND,
+  type DeleteKind,
+  deleteByKindOutcome,
+  deleteConversationOutcome,
+  deleteConversationQuestion,
+} from "@openbot/shared/conversation-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { useEdition } from "@/components/edition/for-a-team";
+import { ConfirmDialog } from "@/components/shared-conversation/people-dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,33 +18,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useEdition } from "@/components/edition/for-a-team";
 import { deleteChannelMutationOptions } from "@/lib/channels/mutations";
-import { deleteQuestion } from "@/lib/delete-question";
 import { failureSaid } from "@/lib/load-failure";
 
 /**
- * The question, naming the conversation by what the sidebar calls it (`conversationTitle`). A
- * conversation nobody has used yet has no name to quote.
+ * The question, naming the conversation by what the sidebar calls it (`conversationTitle`), and what
+ * deleting it does: said once in shared/conversation-actions.ts, so OpenBot Mobile asks the same.
  */
-export function deleteConversationQuestion(title: string): string {
-  return deleteQuestion(title, "Delete this conversation?");
-}
-
-/**
- * What deleting it does: the conversation and its messages go, the Bot stays, and it can't be
- * undone. Only a team has other people in a conversation, and there the server's delete takes only
- * the person out: it leaves their list, and everyone else keeps it with all its messages, as a group
- * chat deleted in Microsoft Teams does. The personal edition has one person, and an edition not
- * known yet is told nothing that could be wrong for either.
- */
-export function deleteConversationOutcome(
-  edition: "team" | "personal" | undefined,
-): string {
-  return edition === "team"
-    ? "This deletes the conversation and all its messages. If other people are in it, it only leaves your list, and they keep it with all its messages. The Bot stays. You can't undo this."
-    : "This deletes the conversation and all its messages. The Bot stays. You can't undo this.";
-}
+export { deleteConversationOutcome, deleteConversationQuestion };
 
 /**
  * Confirms deleting a conversation, naming it, and deletes it.
@@ -56,7 +46,16 @@ export function DeleteConversationDialog({
   onOpenChange,
   open,
   title,
+  kind,
+  onDeleted,
 }: {
+  /**
+   * The new design: what is deleted, which names the question ("Delete group?", "Delete subthread?"). Left out, the
+   * old design's question names the conversation itself.
+   */
+  kind?: DeleteKind;
+  /** Runs once the server has deleted it, before the dialog closes: the list says so. */
+  onDeleted?: () => void;
   channelId: string;
   /** Navigates away from the conversation. Only passed where it is the one on screen. */
   leave?: () => Promise<unknown>;
@@ -83,8 +82,28 @@ export function DeleteConversationDialog({
       // The error is on the mutation and rendered below; leaving it open says "not done".
       return;
     }
+    onDeleted?.();
     onOpenChange(false);
   };
+
+  // The subthread menu and the open subthread use the same confirmation as Leave,
+  // including its bottom sheet on phones. Deleting still acts only for this person.
+  if (kind)
+    return (
+      <ConfirmDialog
+        action={deleteChannel.isPending ? "Deleting…" : DELETE_BY_KIND.confirm}
+        description={deleteByKindOutcome(kind, title, edition)}
+        destructive
+        error={
+          deleteChannel.error ? failureSaid(deleteChannel.error) : undefined
+        }
+        onConfirm={() => void confirm()}
+        onOpenChange={onOpenChange}
+        open={open}
+        pending={deleteChannel.isPending}
+        title={DELETE_BY_KIND[kind].title}
+      />
+    );
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -112,7 +131,7 @@ export function DeleteConversationDialog({
             size="sm"
             variant="destructive"
           >
-            {deleteChannel.isPending ? "Deleting…" : "Delete"}
+            {deleteChannel.isPending ? "Deleting…" : DELETE_BY_KIND.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

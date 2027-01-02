@@ -40,10 +40,12 @@ import {
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   type ChannelSummary,
   channelListQueryOptions,
@@ -243,10 +245,12 @@ function ConversationRow({
   const movable = mayMoveConversation({
     offered: useChangesConversationBots(),
     botCount: channel.agentIds.length,
-    startedByYou: channel.canRename,
+    startedByYou: ownsConversation(channel),
     task: channel.task,
+    main: channel.main,
   });
   const botId = channel.agentIds[0];
+  const deletable = mayDeleteConversation(channel);
   const group = opensAsGroup(channel);
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
@@ -339,9 +343,15 @@ function ConversationRow({
             Move to…
           </FuseButton>
         ) : null}
-        <FuseButton icon={IconTrash} onClick={() => setConfirming(true)} small>
-          Delete
-        </FuseButton>
+        {deletable ? (
+          <FuseButton
+            icon={IconTrash}
+            onClick={() => setConfirming(true)}
+            small
+          >
+            Delete
+          </FuseButton>
+        ) : null}
       </div>
       <ErrorNotice failure={setPinned.error} />
       {movable && botId ? (
@@ -353,13 +363,17 @@ function ConversationRow({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channel.id}
-        leave={channel.id === openId ? () => navigate({ to: "/" }) : undefined}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={conversationTitle(channel)}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channel.id}
+          leave={
+            channel.id === openId ? () => navigate({ to: "/" }) : undefined
+          }
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={conversationTitle(channel)}
+        />
+      ) : null}
     </div>
   );
 }

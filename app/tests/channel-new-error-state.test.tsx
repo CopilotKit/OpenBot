@@ -34,14 +34,16 @@ import {
   deploymentKeys,
 } from "@/lib/deployment/queries";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
+import { BOTS_PATH, botPath } from "./bots-api";
 import {
   NewBotCreationStub,
   SidebarToggleStub,
 } from "./channel-new-error-state.fixture";
-import { CONVERSATIONS_PATH } from "./conversations-api";
+import { CONVERSATIONS_PATH, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 const NativeResponse = globalThis.Response;
+const originalFetch = globalThis.fetch;
 
 beforeAll(() => GlobalRegistrator.register());
 
@@ -70,6 +72,7 @@ afterEach(() => {
   try {
     cleanup();
   } finally {
+    globalThis.fetch = originalFetch;
     restoreComponents();
     expect(NewBotSheetModule.NewBotSheet).toBe(realNewBotSheet);
     expect(SidebarToggleModule.SidebarToggle).toBe(realSidebarToggle);
@@ -137,31 +140,22 @@ function queryClientWithEdition(
   return queryClient;
 }
 
-function queryClientWithFailingAgents() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  queryClient.setQueryData(agentKeys.list(false), undefined);
-  queryClient.setQueryDefaults(agentKeys.list(false), {
-    queryFn: async () => {
-      throw new Error("roster exploded");
-    },
-    retry: false,
-  });
-  return queryClient;
-}
-
-function queryClientWithHiddenDetail(
-  agents: AgentProfile[],
-  agentId: string,
-  queryFn: () => Promise<AgentProfile>,
+/** Fail the real list or detail request. The route supplies its own query function, so a
+ * query default cannot stand in for the response. */
+function botRead(
+  path: string,
+  answer = (): Response | Promise<Response> =>
+    new NativeResponse(null, { status: 500 }),
 ) {
-  const queryClient = queryClientWithAgents(agents);
-  queryClient.setQueryDefaults(agentKeys.detail(agentId), {
-    queryFn,
-    retry: false,
-  });
-  return queryClient;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.invalid");
+      if (url.pathname === path && (init?.method ?? "GET") === "GET")
+        return answer();
+      return new NativeResponse(null, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
 }
 
 /**
@@ -263,27 +257,87 @@ const SEVERAL_BOTS = [
   agent({ id: "research-assistant", name: "Research Assistant" }),
 ];
 
-test("/channel/new reports a failed initial roster load", async () => {
-  const view = renderChannelNew(queryClientWithFailingAgents());
+for (const redesign of [false, true]) {
+  test(`/channel/new reports a failed initial roster load, then retries from the keyboard in the ${redesign ? "new" : "current"} design`, async () => {
+    const queryClient = new QueryClient({
+      // The route owns the manual retry. No timer or second automatic attempt in this test.
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(deploymentKeys.redesign("default"), redesign);
+    const retry = Promise.withResolvers<Response>();
+    let reads = 0;
+    botRead(BOTS_PATH, () =>
+      ++reads === 1 ? new NativeResponse(null, { status: 500 }) : retry.promise,
+    );
+    const view = renderChannelNew(queryClient);
 
-  expect((await view.findByRole("alert")).textContent).toBe(
-    "Couldn't load your Bots. Try again in a moment.",
+    expect((await view.findByRole("alert")).textContent).toBe(
+      "Couldn't load your Bots. Try again in a moment.",
+    );
+    expect(
+      queryClient.getQueryState(agentKeys.list(false))?.error,
+    ).toMatchObject({ status: 500 });
+    expect(view.queryByText("No agents found.")).toBeNull();
+    await expectMessageComposerDisabled(view, true);
+    const again = view.getByRole("button", { name: "Try again" });
+    // Mounting the transcript and drawing mentions must not ask for the roster again.
+    expect(reads).toBe(1);
+
+    const user = userEvent.setup({ document });
+    act(() => again.focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(again.getAttribute("aria-busy")).toBe("true"));
+    expect(document.activeElement).toBe(again);
+    await expectMessageComposerDisabled(view, true);
+    await user.keyboard("{Enter}");
+    expect(reads).toBe(2);
+
+    retry.resolve(
+      NativeResponse.json({ bots: [GENERAL_ASSISTANT], nextCursor: null }),
+    );
+    await expectMessageComposerDisabled(view, false);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(again.isConnected).toBe(false);
+    expect(document.activeElement).toBe(
+      view.getByRole("textbox", { name: "Message" }),
+    );
+    await user.keyboard("Check this");
+    expect(
+      view.getByRole("textbox", { name: "Message" }).textContent,
+    ).toContain("Check this");
+    expect(reads).toBe(2);
+  });
+}
+
+test("/channel/new respects a hold instead of offering to retry early", async () => {
+  const message = "OpenBot is moving this organization. Try again in a moment.";
+  botRead(BOTS_PATH, () => {
+    const reply = problem(503, message);
+    reply.headers.set("Retry-After", "20");
+    return reply;
+  });
+  const view = renderChannelNew(
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    }),
   );
-  expect(view.queryByText("No agents found.")).toBeNull();
+  const alert = await view.findByRole("alert");
+  expect(alert.querySelector("[data-held]")?.textContent).toBe(message);
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
   await expectMessageComposerDisabled(view, true);
 });
 
 test("/channel/new reports a failed URL-selected hidden detail load", async () => {
-  const view = renderChannelNew(
-    queryClientWithHiddenDetail([GENERAL_ASSISTANT], "hidden-bot", async () => {
-      throw new Error("detail exploded");
-    }),
-    "/channel/new?agent=hidden-bot",
-  );
+  botRead(botPath("hidden-bot"));
+  const queryClient = queryClientWithAgents([GENERAL_ASSISTANT]);
+  const view = renderChannelNew(queryClient, "/channel/new?agent=hidden-bot");
 
   expect((await view.findByRole("alert")).textContent).toBe(
     "Couldn't load that Bot. Try again in a moment.",
   );
+  expect(
+    queryClient.getQueryState(agentKeys.detail("hidden-bot"))?.error,
+  ).toMatchObject({ status: 500 });
   expect(view.queryByText("No agents found.")).toBeNull();
   await expectMessageComposerDisabled(view, true);
 });
@@ -362,16 +416,19 @@ test("/channel/new keeps a usable hidden detail when a background refetch fails"
     name: "Hidden Bot",
     title: "Hidden Bot",
   });
-  const queryClient = queryClientWithHiddenDetail(
-    [GENERAL_ASSISTANT],
-    "hidden-bot",
-    async () => {
-      throw new Error("background detail exploded");
-    },
-  );
-  queryClient.setQueryData(agentKeys.detail("hidden-bot"), hiddenBot);
+  botRead(botPath("hidden-bot"));
+  const queryClient = queryClientWithAgents([GENERAL_ASSISTANT]);
+  const key = agentKeys.detail("hidden-bot");
+  queryClient.setQueryDefaults(key, { staleTime: 0 });
+  queryClient.setQueryData(key, hiddenBot, { updatedAt: 0 });
   const view = renderChannelNew(queryClient, "/channel/new?agent=hidden-bot");
 
+  await waitFor(() =>
+    expect(queryClient.getQueryState(key)?.error).toMatchObject({
+      status: 500,
+    }),
+  );
+  expect(queryClient.getQueryData<AgentProfile>(key)).toEqual(hiddenBot);
   expect(view.queryByRole("alert")).toBeNull();
   await expectMessageComposerDisabled(view, false);
 });

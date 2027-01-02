@@ -34,7 +34,8 @@ export default function ConversationInfo() {
     return {
       id,
       name: bot?.name ?? "Bot",
-      seed: bot?.avatarSeed || id,
+      seed: bot?.avatarSeed ?? null,
+      finish: bot?.finish,
       title: bot?.title,
     };
   });
@@ -46,7 +47,12 @@ export default function ConversationInfo() {
         <View className="flex-row">
           {members.slice(0, 4).map((bot, index) => (
             <View key={bot.id} className={index > 0 ? "-ml-5" : undefined}>
-              <BotOrb seed={bot.seed} name={bot.name} size={64} />
+              <BotOrb
+                seed={bot.seed}
+                finish={bot.finish}
+                name={bot.name}
+                size={64}
+              />
             </View>
           ))}
         </View>
@@ -68,6 +74,7 @@ export default function ConversationInfo() {
               key={bot.id}
               name={bot.name}
               seed={bot.seed}
+              finish={bot.finish}
               title={bot.title}
               onPress={() =>
                 router.push({ pathname: "/bot", params: { botId: bot.id } })

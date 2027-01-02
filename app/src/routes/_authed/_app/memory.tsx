@@ -1,8 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconDownload } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import { MemoryList, RememberFact } from "@/components/memory/memories";
+import { ByBotSection } from "@/components/settings/by-bot-section";
+import { CommandRow } from "@/components/settings/command-row";
+import { Separator } from "@/components/ui/separator";
 import {
   Item,
   ItemActions,
@@ -13,9 +17,12 @@ import {
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deploymentOffersMemory } from "@/lib/deployment/queries";
 import {
+  botOwnFacts,
+  memoriesQueryOptions,
   memoryPagesQueryOptions,
   memorySourcesQueryOptions,
 } from "@/lib/memory";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /**
@@ -39,9 +46,54 @@ export const Route = createFileRoute("/_authed/_app/memory")({
       memorySourcesQueryOptions(),
     ]),
   component: MemoryPage,
+  // The new design draws Memory in Settings, under Every Bot.
+  staticData: { settings: "every-bot" },
 });
 
 function MemoryPage() {
+  const drawn = useRedesignDrawn();
+  const memories = useQuery({ ...memoriesQueryOptions(), enabled: drawn }).data;
+  /*
+   * The new design: the facts every Bot shares, with the two ways to add to them as rows under the
+   * list (Add fact, the same form as today's button; Import facts, today's import page), then each
+   * Bot with the facts of its own, opening that Bot's Memory page.
+   */
+  if (drawn)
+    return (
+      <PageShell
+        className="@container"
+        description="These facts are available to every Bot."
+        title="Memory"
+      >
+        <MemoryList
+          after={
+            <PageRows>
+              <RememberFact variant="row" />
+              <Separator />
+              <CommandRow
+                icon={IconDownload}
+                link={{ to: "/memory/import" }}
+                row="import-facts"
+              >
+                Import facts
+              </CommandRow>
+            </PageRows>
+          }
+        />
+        <ByBotSection
+          count={(bot) =>
+            memories === undefined
+              ? undefined
+              : botOwnFacts(memories, bot.id).length
+          }
+          link={(bot) => ({
+            to: "/bots/$agentId/memory",
+            params: { agentId: bot.id },
+          })}
+          noun="fact"
+        />
+      </PageShell>
+    );
   return (
     <PageShell
       action={<RememberFact />}

@@ -1492,6 +1492,8 @@ export const listChiefOfStaffClosedItemsResponseItemsItemItemNextStepsItemMax = 
 
 export const listChiefOfStaffClosedItemsResponseItemsItemItemNextStepsMax = 3;
 
+export const listChiefOfStaffClosedItemsResponseItemsItemItemExcerptMax = 1000;
+
 export const ListChiefOfStaffClosedItemsResponse = zod.object({
   items: zod
     .array(
@@ -1590,7 +1592,49 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .string()
                 .nullish()
                 .describe(
-                  "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+                  "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (`task` names it), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+                ),
+              task: zod
+                .union([
+                  zod
+                    .object({
+                      id: zod.string().describe("The task's id."),
+                      conversationId: zod
+                        .string()
+                        .describe("The task's own conversation."),
+                    })
+                    .describe("The task Work on it made of an item."),
+                  zod.null(),
+                ])
+                .optional()
+                .describe(
+                  "Where Work on it made the item a task (a server that runs tasks in conversations of their own): the task, whose state getTask reads, and its conversation, where the work goes on. Null while it is open, where it became no task, and once that conversation is deleted. A server from before leaves it out.",
+                ),
+              workFailure: zod
+                .union([
+                  zod
+                    .object({
+                      reason: zod
+                        .string()
+                        .describe("Why, as the turn's failure said it."),
+                      at: zod.iso
+                        .datetime({ offset: true })
+                        .describe("When it failed."),
+                      conversationId: zod
+                        .string()
+                        .nullable()
+                        .describe(
+                          "The item's own conversation, where the turn ran, or null once it is deleted.",
+                        ),
+                    })
+                    .describe(
+                      "Why the work Work on it started on an item couldn't finish.",
+                    ),
+                  zod.null(),
+                ])
+                .optional()
+                .describe(
+                  "Where the turn Work on it started in the item's own conversation couldn't finish: why, when, and that conversation. The item is back on the person's lists, open, and Work on it tries again there. Null while nothing failed, once Work on it is pressed again, and where the item became a task (the task says its own state). A server from before leaves it out.",
                 ),
               nextSteps: zod
                 .array(
@@ -1621,6 +1665,19 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .optional()
                 .describe(
                   "What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff's look for a Chief of Staff's item. Absent when neither, and from a server from before.",
+                ),
+              excerpt: zod
+                .string()
+                .max(listChiefOfStaffClosedItemsResponseItemsItemItemExcerptMax)
+                .nullish()
+                .describe(
+                  "What the Bot read in its source when it raised the item, quoted as it saw it, for a preview beside the source: at most 1000 characters, with anything that looks like a secret taken out. Null when the Bot quoted nothing. Absent from a server from before.",
+                ),
+              openedAt: zod.iso
+                .datetime({ offset: true })
+                .nullish()
+                .describe(
+                  "When the caller first opened the item (markCheckInItemOpened), or null until they do. Absent from a server from before.",
                 ),
             })
             .describe(

@@ -2,6 +2,7 @@ import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { RECORDER_COLLECTS_SHORT } from "@openbot/shared/recorder-disclosure";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AddressBar,
   ClearBrowserDialog,
@@ -88,11 +89,14 @@ export function BotBrowserBar({
   end,
   actions,
   notice,
+  recordHost,
   children,
 }: {
   botId: string;
   state: BotBrowserApiState | undefined;
   onNavigated?: () => void;
+  /** Where Record is drawn instead of the toolbar's end: the new design's window head. Its state stays here. */
+  recordHost?: HTMLElement | null;
   /** At the start of the tabs' row: whose browser this is. */
   start?: ReactNode;
   /** At the far end of the tabs' row: the way out. */
@@ -168,6 +172,7 @@ export function BotBrowserBar({
             asked={asked}
             botId={botId}
             notice={notice}
+            recordHost={recordHost}
             state={state}
             address={
               <AddressBar
@@ -369,6 +374,7 @@ function BotToolbar({
   asked,
   actions,
   notice,
+  recordHost,
 }: {
   botId: string;
   state: BotBrowserApiState;
@@ -376,6 +382,7 @@ function BotToolbar({
   asked: { error: Error | null; at: number }[];
   actions?: ReactNode;
   notice?: ReactNode;
+  recordHost?: HTMLElement | null;
 }) {
   const language = narrationLanguage();
   const learning = useLearningOffered();
@@ -402,50 +409,46 @@ function BotToolbar({
     ...asked,
     { error: recording.error, at: recording.failedAt },
   ]);
+  /*
+   * Recording teaches Learning: where the organization has no Learning there is no Record at all. Where the Bots share
+   * one computer, so another Bot could read the person's Recorder connection, it is refused.
+   */
+  const record = !learning ? null : state.recordRefused ? (
+    <RecordRefused reason={state.recordRefused} />
+  ) : recording.theirs ? (
+    <span className="text-muted-foreground text-sm">Someone is recording</span>
+  ) : (
+    // Quiet beside the wheel's button, the action this toolbar is for: two solid buttons side by side, Record and Hand
+    // back, were the loudest thing over the Bot's page.
+    <RecordingBar recording={recording} variant="ghost" words={TEACH_WORDS}>
+      {/*
+        Narration is always offered where Record is, with the wheel or without: the switch only keeps the person's
+        choice. Their microphone opens only while their own recording runs, which takes the wheel.
+      */}
+      <NarrationSwitch
+        narration={narration}
+        recording={recording.phase !== "idle"}
+        onChange={(on) => {
+          narration.setOn(on);
+          choice.choose(on);
+        }}
+      />
+      {/* What the Recorder keeps, said before Record, quieter than what to do. */}
+      {recording.phase === "idle" ? (
+        <p className="text-pretty text-muted-foreground text-xs leading-relaxed">
+          {RECORDER_COLLECTS_SHORT}
+        </p>
+      ) : null}
+    </RecordingBar>
+  );
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-background pr-3">
         {address}
         {/* Record and Take control work without the wheel: above the layer that offers it (computer-view.tsx). */}
         <div className="relative z-20 ml-auto flex items-center gap-2 py-1.5 pl-2">
-          {/*
-            Recording teaches Learning: where the organization has no Learning there is no Record at all. Where the
-            Bots share one computer, so another Bot could read the person's Recorder connection, it is refused.
-          */}
-          {!learning ? null : state.recordRefused ? (
-            <RecordRefused reason={state.recordRefused} />
-          ) : recording.theirs ? (
-            <span className="text-muted-foreground text-sm">
-              Someone is recording
-            </span>
-          ) : (
-            // Quiet beside the wheel's button, the action this toolbar is for: two solid buttons side by side, Record
-            // and Hand back, were the loudest thing over the Bot's page.
-            <RecordingBar
-              recording={recording}
-              variant="ghost"
-              words={TEACH_WORDS}
-            >
-              {/*
-                Narration is always offered where Record is, with the wheel or without: the switch only keeps the
-                person's choice. Their microphone opens only while their own recording runs, which takes the wheel.
-              */}
-              <NarrationSwitch
-                narration={narration}
-                recording={recording.phase !== "idle"}
-                onChange={(on) => {
-                  narration.setOn(on);
-                  choice.choose(on);
-                }}
-              />
-              {/* What the Recorder keeps, said before Record, quieter than what to do. */}
-              {recording.phase === "idle" ? (
-                <p className="text-pretty text-muted-foreground text-xs leading-relaxed">
-                  {RECORDER_COLLECTS_SHORT}
-                </p>
-              ) : null}
-            </RecordingBar>
-          )}
+          {/* In the new design Record is in the window's head; its state, and a recording, stay with this toolbar. */}
+          {recordHost ? createPortal(record, recordHost) : record}
           {actions}
         </div>
       </div>

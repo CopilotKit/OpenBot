@@ -1,15 +1,23 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
 import {
+  IconAiMagic,
   IconChalkboardTeacher,
   IconChevronRight,
+  IconCloudUpload,
   IconDots,
+  IconPlayerRecord,
+  IconPlus,
 } from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
 import { PluginsPage } from "@/components/plugins/plugins-page";
+import { ByBotSection } from "@/components/settings/by-bot-section";
+import { CommandRow } from "@/components/settings/command-row";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import { LearningReview } from "@/components/settings/learning-review";
 import {
   LearningSharing,
@@ -45,6 +53,7 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import {
   type Skill,
@@ -88,6 +97,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const personal = paths.edition === "personal";
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
+  const drawn = useRedesignDrawn();
   const browser = useQuery(browserStateQueryOptions());
   // Where the organization has no Learning: no Learning section, no learned skills, no teaching.
   const learning = useLearningOffered();
@@ -127,8 +137,16 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const mine = skills.filter((skill) => skill.ownerUserId === me.data?.id);
   const everyBot = skills.filter((skill) => skill.ownerUserId === null);
 
+  // The new design marks each skill with its glyph.
+  const glyph = drawn ? (
+    <ItemMedia variant="icon">
+      <IconAiMagic />
+    </ItemMedia>
+  ) : null;
+
   const writtenRow = (skill: Skill) => (
-    <Item size="sm">
+    <Item data-row="skill" size="sm">
+      {glyph}
       {/*
        * The name and summary open the skill's screen. The menu sits beside that link, not inside
        * it, so the row can't be one link through `render`, and has no chevron: a chevron outside
@@ -203,7 +221,12 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     const held = bots.filter((bot) => skill.grantedTo.includes(bot.id)).length;
     return (
       // A real link with no children: children passed to `render` replace the row's own.
-      <Item render={<Link {...paths.skill(skill.slug)} />} size="sm">
+      <Item
+        data-row="skill"
+        render={<Link {...paths.skill(skill.slug)} />}
+        size="sm"
+      >
+        {glyph}
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -242,11 +265,13 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
           {everyBot.map((skill, index) => (
             <StaggerItem index={index} key={skill.id}>
               <Item
+                data-row="skill"
                 render={
                   <Link params={{ slug: skill.slug }} to="/skills/$slug" />
                 }
                 size="sm"
               >
+                {glyph}
                 <ItemContent>
                   <ItemTitle>{skill.title}</ItemTitle>
                   {skill.summary ? (
@@ -263,6 +288,53 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
         </PageRows>
       </PageSection>
     ) : null;
+
+  /*
+   * Teach a Bot, today's flow (`/browser`): there only where it is today, where the organization has
+   * Learning and OpenBot can run a browser for the person. Nothing new is offered here.
+   */
+  const teachable = learning && browser.data?.available === true;
+  const teach =
+    drawn && teachable && !query ? (
+      <PageSection>
+        <PageRows>
+          <SettingsLinkRow
+            description="Show a Bot a task once in your browser."
+            icon={IconPlayerRecord}
+            link={{ to: "/browser" }}
+            row="teach"
+            title={TEACH_A_BOT}
+          />
+        </PageRows>
+      </PageSection>
+    ) : null;
+
+  /*
+   * The new design's adding, as rows under the skills rather than the toolbar's Add skill menu: the
+   * same two choices, New skill (today's form) and Upload skill (today's file picker).
+   */
+  const commands = drawn ? (
+    <PageRows>
+      <CommandRow
+        icon={IconPlus}
+        link={
+          personal ? paths.newSkill() : { to: "/skills", search: { new: true } }
+        }
+        row="new-skill"
+      >
+        New skill
+      </CommandRow>
+      <Separator />
+      <CommandRow
+        disabled={upload.pending}
+        icon={IconCloudUpload}
+        onClick={upload.pick}
+        row="upload-skill"
+      >
+        {upload.pending ? "Uploading…" : "Upload skill"}
+      </CommandRow>
+    </PageRows>
+  ) : null;
 
   return (
     <DetailPanel
@@ -295,6 +367,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
       >
         {upload.input}
         {upload.notice}
+        {teach}
         {error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {failureSaid(error)}
@@ -314,7 +387,8 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             <>
               {learning && !query ? (
                 <PageSection title="Learning">
-                  {browser.data?.available && (
+                  {/* The new design draws it as Teach a Bot, at the top (`teach`). */}
+                  {!drawn && teachable && (
                     <PageRows>
                       <Item render={<Link to="/browser" />} size="sm">
                         <ItemMedia variant="icon">
@@ -338,10 +412,32 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
                 </PageSection>
               ) : null}
               {workspace}
+              {/* The new design: each Bot with skills of its own, opening its Skills page. */}
+              {/*
+               * The new design: every Bot with the skills it has, its own and the organization's
+               * (the design counts both), as its Skills page's "Skills it has" lists them: from the
+               * one skill list, never a read per Bot (a Bot's grants are large).
+               */}
+              {drawn && !query ? (
+                <ByBotSection
+                  count={(bot) =>
+                    skillList.data?.filter((skill) =>
+                      skill.grantedTo.includes(bot.id),
+                    ).length
+                  }
+                  link={(bot) => ({
+                    to: "/bots/$agentId/skills",
+                    params: { agentId: bot.id },
+                  })}
+                />
+              ) : null}
             </>
           }
+          // The new design's "Every Bot": the skills the person's Bots can use, then adding one.
+          commands={commands}
           heldAbove={heldAbove}
           search={query}
+          title={drawn ? "Every Bot" : "Your skills"}
           written={written}
           writtenKnown={writtenKnown}
         />

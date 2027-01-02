@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/app-name.ts, shared/event-name.ts, shared/research.ts, shared/connect-prompt.ts, shared/live-check-in.ts, shared/chief-of-staff-schedule.ts, shared/proactivity-look-words.ts, shared/person-time-zone.ts, shared/scheduled-time.ts, shared/openbot-notes.ts, shared/orchestration.ts, shared/time-text.ts, shared/bot-looking.ts, shared/paused-look.ts and shared/desktop-step.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -17,7 +17,6 @@ var __export = (target, all) => {
     });
 };
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 var exports_iso = {};
 __export(exports_iso, {
   ZodISODate: () => ZodISODate,
@@ -231,7 +230,6 @@ function vendorName(slug) {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -786,7 +784,6 @@ function constantCatch(value) {
   return fn;
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a;
 var _zodDesc = { value: undefined, enumerable: false };
 var _E = "captureStackTrace" in Error ? Error : null;
@@ -904,7 +901,6 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -1019,7 +1015,6 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -1166,7 +1161,6 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$/;
@@ -1224,7 +1218,6 @@ var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1540,7 +1533,6 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -1582,14 +1574,12 @@ ${content.join(`
   }
 }
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -3142,7 +3132,6 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 class $ZodCyclicError extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -3411,7 +3400,6 @@ function isBackEdge(ctx, value) {
   const backEdges = ctx[STATE]?.backEdges;
   return backEdges !== undefined && isRef(value) && backEdges.has(value);
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -3533,7 +3521,6 @@ function en_default() {
     localeError: error()
   };
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a2;
 class $ZodRegistry {
   constructor() {
@@ -3580,7 +3567,6 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -4028,7 +4014,6 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
@@ -4551,7 +4536,6 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
   if (agg[key] === undefined || value > agg[key])
     agg[key] = value;
@@ -5076,7 +5060,6 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
   Object.defineProperty(proto, key, {
@@ -5121,7 +5104,6 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, undefi
   Parent: Error
 });
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -5135,7 +5117,6 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -6023,7 +6004,6 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// node_modules/.bun/zod@4.6.7/node_modules/zod/v4/classic/iso.js
 function datetime2(params) {
   return _isoDateTime(ZodISODateTime, params);
 }
@@ -6170,7 +6150,8 @@ var note = string2().max(500).optional().describe("What changed in this version,
 var artifactCreateParameters = object({
   kind: _enum(ARTIFACT_KIND_NAMES).describe("What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for what the typed kinds can't hold or show."),
   title: string2().min(1).max(200).describe("What it is called."),
-  content: artifactContentParameter
+  content: artifactContentParameter,
+  drawing: string2().min(1).max(200).optional().describe("Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. For an interface you wrote (generateSandboxedUi) or a component you showed (a card or chart), which have no surfaceId, the id of the tool call that drew it. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.")
 });
 var artifactEditParameters = object({
   id: artifactId,
@@ -6214,6 +6195,7 @@ var artifactReadParameters = object({
 var artifactListParameters = object({
   search: string2().max(200).optional().describe("Part of an artifact's title."),
   kind: _enum(ARTIFACT_KIND_NAMES).optional(),
+  bot: string2().min(1).max(200).optional().describe("A Bot's name or id: only the artifacts made in the person's own conversations with that Bot, their pins first."),
   limit: number2().int().min(1).max(50).optional()
 });
 var artifactVersionsParameters = object({ id: artifactId });
@@ -6326,7 +6308,7 @@ var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
   [ARTIFACT_RENAME_TOOL]: "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
   [ARTIFACT_READ_TOOL]: "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
-  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, and the drawing it was made from, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
   [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
@@ -6356,9 +6338,9 @@ var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
 var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
-  "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
-  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed."
+  "Returns the exact date and time now, with its UTC offset, in the person's time zone (UTC when theirs is not known).",
+  "You have no clock of your own. The note on the person's message gives today's date and the hour this run began: use it for anything by the day (today, this week, 'as of today', a due date, what is late). Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day ('the last hour', 'this morning', hours or minutes until or since something). On a long job (past the note's hour, or after a wait) call it before such an answer."
 ].join(" ");
 var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
 
@@ -6704,6 +6686,7 @@ var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
 var FOLLOW_UP_TOOL = "follow_up";
 var STOP_TOOL = "stop";
+var WHICH_JOB_TOOL = "openbot_ask_which_job";
 var DELEGATING_GUIDANCE = [
   "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
   "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
@@ -6713,6 +6696,61 @@ var DELEGATING_GUIDANCE = [
 ].join(`
 
 `);
+var TASK_REPORT_PREFIX = "task-report:";
+function readTaskReport(messageId) {
+  if (!messageId.startsWith(TASK_REPORT_PREFIX))
+    return null;
+  const [kind, taskId] = messageId.slice(TASK_REPORT_PREFIX.length).split(":");
+  if (kind !== "result" && kind !== "needs" && kind !== "failed" && kind !== "steer")
+    return null;
+  if (!taskId)
+    return null;
+  return { kind, taskId };
+}
+var REPORT_SHAPES = [
+  "stop-received",
+  "stop",
+  "partial",
+  "held"
+];
+function readReportShape(messageId) {
+  if (!readTaskReport(messageId))
+    return null;
+  const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
+  return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+var ACKNOWLEDGED_BY = [["stop-received", "stop"]];
+function supersededAcknowledgements(messageIds) {
+  const superseded = new Set;
+  const waiting = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report)
+      continue;
+    const shape = readReportShape(id);
+    for (const [ack, outcome] of ACKNOWLEDGED_BY) {
+      const key = `${outcome}:${report.taskId}`;
+      if (shape === ack) {
+        waiting.set(key, [...waiting.get(key) ?? [], id]);
+      } else if (shape === outcome) {
+        for (const said of waiting.get(key) ?? [])
+          superseded.add(said);
+        waiting.delete(key);
+      }
+    }
+  }
+  return superseded;
+}
+function latestSteers(messageIds) {
+  const latest = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer")
+      latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+var TOLD_IT = "You told it:";
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -6783,10 +6821,10 @@ var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
   "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
-  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
-  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
-  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
+  "Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then the moment a step is done, never saving the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Cancelled is only for a step you did not do at all.",
+  "You need not tick the last step: once you have answered, every open step is shown done.",
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
@@ -7150,8 +7188,19 @@ var SEARCH_TOOLS = "search_tools";
 var CALL_FOUND_TOOL = "call_found_tool";
 
 var wholeNames = new Map;
+function knowShortenedToolNames(names) {
+  for (const [shortened, whole] of Object.entries(names))
+    if (typeof whole === "string" && whole)
+      wholeNames.set(shortened, whole);
+}
 function wholeToolName(name) {
   return wholeNames.get(name) ?? name;
+}
+var toolTitles = new Map;
+function knowToolTitles(titles) {
+  for (const [name, title] of Object.entries(titles))
+    if (typeof title === "string" && title.trim())
+      toolTitles.set(name, title);
 }
 function readToolName(given, running = false) {
   const name = wholeToolName(given);
@@ -7180,7 +7229,7 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 var SETTINGS_GUIDE_TOOLS = {
   how_do_i: {
@@ -7221,6 +7270,10 @@ var ROUTINES_SCREEN_TOOLS = {
   },
   run_check_in: { running: "Starting a look", done: "Started a look" },
   update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  run_trigger_sample: {
+    running: "Running a trigger's sample",
+    done: "Ran a trigger's sample"
+  },
   list_github_event_sources: {
     running: "Checking GitHub repositories",
     done: "Checked GitHub repositories"
@@ -7230,7 +7283,12 @@ var ROUTINES_SCREEN_TOOLS = {
     done: "Disconnected a repository"
   }
 };
-function appToolName(server, tool) {
+function appToolName(server, tool, title) {
+  const given = shownToolTitle(title, tool);
+  if (given) {
+    const app = connectorName(server);
+    return namesApp(given, app) ? { label: given } : { label: given, detail: app };
+  }
   const broker = brokeredApp(server);
   const role = researchRoleOfTool(server, tool);
   if (role)
@@ -7286,6 +7344,18 @@ function approvalPhrase(action, whose, titleOf) {
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
 var SETTINGS_APP = "openbot-settings";
+function stopJobsCount(said) {
+  if (!said || typeof said !== "object")
+    return;
+  const held = said;
+  const change = held.change && typeof held.change === "object" ? held.change : said;
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return;
+}
 function settingsAsk(tool, args, target) {
   const asked = args && typeof args === "object" ? args.action : undefined;
   switch (tool) {
@@ -7497,23 +7567,33 @@ function settingsAsk(tool, args, target) {
       return "create your Windows computer";
     case "manage_chief_of_staff":
       return {
-        set_up: "set up your Chief of Staff",
-        change_coverage: "change which Bots your Chief of Staff hears from",
-        change_instructions: "change your Chief of Staff's instructions",
-        reset_instructions: "reset your Chief of Staff's instructions"
-      }[String(asked)] ?? "change your Chief of Staff";
+        set_up: "set up your checks across Bots",
+        change_coverage: "change which Bots your checks across Bots include",
+        change_instructions: "change what matters to you in your checks across Bots",
+        reset_instructions: "reset what matters to you in your checks across Bots"
+      }[String(asked)] ?? "change your checks across Bots";
     case "manage_tasks_list":
       return {
         mark_done: "mark a task done",
         keep_open: "keep a task open",
         reopen: "reopen a task",
         retry: "try a task again",
-        stop: "stop a task"
-      }[String(asked)] ?? "change your Tasks list";
+        stop: "stop a task",
+        dismiss: "dismiss something from review",
+        restore: "bring something back to review",
+        put_off_request: "save a request for Later",
+        bring_back_request: "bring a request back from Later"
+      }[String(asked)] ?? "change your Inbox";
+    case "stop_jobs": {
+      const count = stopJobsCount(target) ?? 0;
+      if (count === 1)
+        return "stop a job in this conversation";
+      return count > 1 ? `stop ${count} jobs in this conversation` : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     case "raise_held_back_item":
-      return "raise what your Chief of Staff held back";
+      return "raise what your checks across Bots held back";
     case "manage_event_wake_ups":
       return {
         add: "add an event that wakes a proactive check",
@@ -7561,6 +7641,15 @@ function settingsAsk(tool, args, target) {
         remove_person: "take someone out of a group conversation",
         leave: "leave a group conversation"
       }[String(asked)] ?? "change your conversations";
+    case "arrange_my_bots":
+      return {
+        move: "move a Bot in your Bots",
+        create_group: "make a group of your Bots",
+        rename_group: "rename a group of your Bots",
+        fold_group: "fold or unfold a group of your Bots",
+        move_group: "move a group of your Bots",
+        remove_group: "remove a group of your Bots"
+      }[String(asked)] ?? "arrange your Bots";
     case "manage_shared_conversation":
       return {
         start: "start a shared conversation",
@@ -7615,6 +7704,8 @@ function routinesAsk(tool, target) {
       return name ? `have ${name} look now` : "have a check-in look now";
     case "update_trigger":
       return name ? `change a trigger on the goal ${name}` : "change a goal's trigger";
+    case "run_trigger_sample":
+      return name ? `start the goal ${name} with a sample event` : "start a goal with a sample event";
     case "disconnect_github_events":
       return name ? `stop ${name} sending events to your goals` : "stop a repository sending events to your goals";
     default:
@@ -7665,15 +7756,15 @@ function manageAgentsAsk(asked, args, target) {
   const change = target && typeof target === "object" ? target.change : undefined;
   const name = typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility = args && typeof args === "object" ? args.visibility : undefined;
+  const { visibility, mode } = args && typeof args === "object" ? args : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public" ? `share ${agent} with everyone's Bots` : `change ${agent}`;
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default" ? `put ${bot} back to how it works by default` : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";
@@ -7723,6 +7814,10 @@ function manageBotAsk(action, name, template = "") {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    case "pause_computer":
+      return `pause ${name ? `${name}'s` : "a Bot's"} computer for you`;
+    case "resume_computer":
+      return `resume ${name ? `${name}'s` : "a Bot's"} computer for you`;
     case "turn_on_computer":
       return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;
     default:
@@ -7776,6 +7871,28 @@ function modelGatewayAsk(action, name) {
     default:
       return `change whether ${bot} uses this OpenBot's models`;
   }
+}
+var TOOL_TITLE_MAX = 80;
+function namesApp(title, app) {
+  const words = app.trim().split(/\s+/).filter(Boolean).map(escaped).join("\\s+");
+  return words !== "" && new RegExp(`(?:^|\\s)${words}(?=\\s|$)`, "i").test(title);
+}
+function shownToolTitle(value, name) {
+  if (typeof value !== "string")
+    return;
+  let said = value.replace(/\s+/g, " ").trim();
+  if (!said)
+    return;
+  if (name && said.toLowerCase() === name.toLowerCase())
+    return;
+  if (!/\s/.test(said) && /[_.]|[a-z]-[a-z]/i.test(said))
+    return;
+  if (said.length > TOOL_TITLE_MAX) {
+    const cut = said.slice(0, TOOL_TITLE_MAX);
+    const space = cut.lastIndexOf(" ");
+    said = `${(space > TOOL_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+  return said;
 }
 function approvalParts(action, titleOf, whose) {
   if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
@@ -7836,9 +7953,9 @@ function approvalParts(action, titleOf, whose) {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
+    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1), action.toolTitle);
     const words = lowerFirst(label);
-    const place = namedApp(app, titleOf);
+    const place = appName(app, titleOf?.(app) ?? action.appTitle);
     const said = detail === undefined && place !== app && label.includes(place);
     return {
       action: action.account ? `${words} from ${action.account}` : words,
@@ -8147,6 +8264,14 @@ var OWN_TOOLS = {
     done: "Told a task more"
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks"
+  },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean"
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",
@@ -8600,17 +8725,20 @@ function containsPhrase(haystack, needle) {
 var ALREADY_FETCHED_OPENING = "Already fetched earlier in this run";
 var STEER_MARK = "[OpenBot: you are repeating yourself]";
 var UNSEEN_CARD_OPENING = "No card is shown to the person for this.";
+var SHOWN_CARD_OPENING = "Shown to the person as a card above your reply:";
 var GUIDE_TOOLS_OPENING = "The tools this answer names are not among the tools you can call directly:";
 var ALREADY_FETCHED = /^\s*Already fetched earlier in this run\b[^\n]*\n*/;
 var GUIDE_TOOLS_NOTE = /\n+The tools this answer names are not among the tools you can call directly:[\s\S]*$/;
 var STEER_NOTE = /\s*\[OpenBot: you are repeating yourself\][^\n]*\s*$/;
 var UNSEEN_CARD_NOTE = /\s*No card is shown to the person for this\.[^\n]*\s*$/;
+var SHOWN_CARD_ON_OUTCOME = /^((?:Ran|Partly ran|Already done): [^\n]*?) Shown to the person as a card above your reply:[^\n]*/;
+var SHOWN_CARD_NOTE = /\s*Shown to the person as a card above your reply:[^\n]*\s*$/;
 var NOTE_FIELD = "openbot_note";
 function withoutNotes(text, card = true) {
   const outer = text.replace(ALREADY_FETCHED, "").replace(STEER_NOTE, "").replace(GUIDE_TOOLS_NOTE, "");
   if (!card)
     return outer;
-  return withoutNoteField(outer) ?? outer.replace(UNSEEN_CARD_NOTE, "");
+  return withoutNoteField(outer) ?? outer.replace(SHOWN_CARD_ON_OUTCOME, "$1").replace(SHOWN_CARD_NOTE, "").replace(UNSEEN_CARD_NOTE, "");
 }
 function withoutNoteField(text) {
   const trimmed = text.trim();
@@ -8625,7 +8753,7 @@ function withoutNoteField(text) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     return;
   const { [NOTE_FIELD]: note, ...answer } = parsed;
-  return typeof note === "string" && note.startsWith(UNSEEN_CARD_OPENING) ? JSON.stringify(answer) : text;
+  return typeof note === "string" && (note.startsWith(UNSEEN_CARD_OPENING) || note.startsWith(SHOWN_CARD_OPENING)) ? JSON.stringify(answer) : text;
 }
 function encodedString(text) {
   const trimmed = text.trim();
@@ -8639,7 +8767,7 @@ function encodedString(text) {
   }
 }
 function withoutOpenBotNotes(text) {
-  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
+  if (!text.includes(ALREADY_FETCHED_OPENING) && !text.includes(STEER_MARK) && !text.includes(UNSEEN_CARD_OPENING) && !text.includes(SHOWN_CARD_OPENING) && !text.includes(GUIDE_TOOLS_OPENING))
     return text;
   const whole = encodedString(text);
   if (whole !== undefined) {
@@ -8992,7 +9120,6 @@ function lookSentences(look) {
     lookCostSentence(look)
   ].filter(Boolean).join(" ");
 }
-// node_modules/.bun/cldr-bcp47@49.0.0/node_modules/cldr-bcp47/bcp47/timezone.json
 var timezone_default = {
   version: {
     _number: "$Revision$"
@@ -11224,6 +11351,7 @@ export {
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  TOLD_IT,
   activityLookRun,
   appName,
   approvalPhrase,
@@ -11237,6 +11365,9 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  knowShortenedToolNames,
+  knowToolTitles,
+  latestSteers,
   lookRunning,
   lookSentences,
   lookWaitsOnYou,
@@ -11246,6 +11377,7 @@ export {
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
+  readTaskReport,
   readToolName,
   researchRoleOfToolName,
   routinesAsk,
@@ -11259,6 +11391,7 @@ export {
   scheduleZoneNamed,
   settingsAsk,
   shareWords,
+  supersededAcknowledgements,
   unbreakable,
   withoutOpenBotNotes,
   zoneName

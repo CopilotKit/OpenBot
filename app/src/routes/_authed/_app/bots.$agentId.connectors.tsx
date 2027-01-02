@@ -4,6 +4,7 @@ import { ConnectorsTab } from "@/components/bot-connectors/connectors-tab";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 import { searchTextEntry } from "@/lib/search-text";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * A Bot's Connectors (Bot admin): each app it uses, with one level per action, and its own computer.
@@ -15,13 +16,15 @@ import { searchTextEntry } from "@/lib/search-text";
  * `?open=` is an app to show open, as after Add connector.
  */
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/connectors")({
-  beforeLoad: ({ context, params, search }) =>
-    openInBotAdmin(
+  beforeLoad: async ({ context, params, search }) => {
+    await openInBotAdmin(
       context.queryClient,
       params.agentId,
       "/bot-admin/$botId/connectors",
       search.open ? { open: search.open } : undefined,
-    ),
+    );
+    await toBotSettings(context.queryClient, params.agentId, "/connectors");
+  },
   component: ConnectorsPage,
   validateSearch: (search: Record<string, unknown>): { open?: string } => ({
     ...searchTextEntry("open", search.open),

@@ -42,6 +42,7 @@ const isUnknownCommand = unknownDesktopCommand;
 export function onePasswordAvailableQueryOptions() {
   return queryOptions({
     queryKey: onePasswordKeys.available,
+    // no request: OpenBot Desktop's own answer, asked of the app, not of a server.
     queryFn: async (): Promise<boolean> => {
       if (desktopShell() === null) return false;
       try {

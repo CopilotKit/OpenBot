@@ -27,8 +27,9 @@ import {
  * discarded, and nothing is discarded when that read fails. The discard goes as a failed start.
  *
  * Everything below `fetch` is real: the generated client, the send, the read and the delete. The
- * server here stores the message, then drops the connection before answering. It deletes as OpenBot's
- * server does today: for everybody, a failed start's discard too, and never refuses one.
+ * server here stores the message, then drops the connection before answering. It deletes as an OpenBot
+ * server released before 1.5 does: for everybody, a failed start's discard too, and never refuses one.
+ * The app must not lose the message against that server either.
  */
 const NativeResponse = globalThis.Response;
 const CONVERSATION = "lost-answer";
@@ -84,7 +85,7 @@ beforeAll(() => {
       ) {
         const failed = url.searchParams.get("discardFailedStart") === "true";
         discards.push(failed ? "failed start" : "delete");
-        // As the server does today: gone for everybody in it, whatever it holds.
+        // As a server before 1.5 does: gone for everybody in it, whatever it holds.
         stored = [];
         return noContent();
       }

@@ -124,6 +124,18 @@ export const ListConnectionsResponse = zod.object({
             .describe(
               "Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount.",
             ),
+          accountName: zod
+            .string()
+            .nullish()
+            .describe(
+              "Who the person's default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn't say. Absent from a server that doesn't say.",
+            ),
+          botIds: zod
+            .array(zod.string())
+            .optional()
+            .describe(
+              "The Bots the person can use that can use this connection now: each given at least one of the app's actions (grantedTo of the app's tools), by id. Absent from a server that doesn't say.",
+            ),
         })
         .describe(
           "A person's connection to an app: their own account there, which their Bots act as. Never the credential behind it.",
@@ -236,6 +248,18 @@ export const GetConnectionResponse = zod
       .boolean()
       .describe(
         "Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount.",
+      ),
+    accountName: zod
+      .string()
+      .nullish()
+      .describe(
+        "Who the person's default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn't say. Absent from a server that doesn't say.",
+      ),
+    botIds: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "The Bots the person can use that can use this connection now: each given at least one of the app's actions (grantedTo of the app's tools), by id. Absent from a server that doesn't say.",
       ),
   })
   .describe(

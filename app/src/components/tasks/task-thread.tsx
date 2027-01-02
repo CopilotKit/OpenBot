@@ -7,13 +7,10 @@ import {
   formatDateTime,
   formatTime,
 } from "@openbot/shared/time-text";
-import {
-  QueryClientContext,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { SentByBot } from "@/components/channels/message-tools";
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -26,10 +23,13 @@ import {
   STOPPED_BY_OPENBOT_ICON,
   STOPPED_BY_YOU_ICON,
 } from "@/components/tasks/stop-icons";
+import { WorkItemMenu } from "@/components/tasks/work-item-menu";
 import { Button } from "@/components/ui/button";
 import { statusWash } from "@/components/ui/status-tint";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
+import { useListWords } from "@/lib/inbox/design-words";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
@@ -37,10 +37,10 @@ import { helperSender } from "@/lib/tasks/opened-by";
 import {
   type BotTask,
   failureSentence,
+  jobEnded,
+  jobStateOf,
   type Reaction,
   reactionsQueryOptions,
-  stoppedByOpenBot,
-  stoppedByYou,
   TASK_DONE_LABEL,
   TASK_FAILED_LABEL,
   TASK_STOPPED,
@@ -67,7 +67,7 @@ import { queryClient } from "@/query-client";
  * Where a task stands, in the words its card uses. The states A2A gives a task (working,
  * input-required, completed, failed), in the person's words.
  */
-type CardState =
+export type CardState =
   | "working"
   | "needs"
   | "done"
@@ -80,15 +80,31 @@ type CardState =
  * status is `failed` either way, and only a stop sets `stoppedAt`. One OpenBot stopped before its Bot
  * finished (`stopped`: the step limit, or a Bot that kept repeating) is neither: it waits on a reply.
  */
-function cardState(
-  task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
+export function cardState(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+      }
+    | undefined,
 ): CardState {
-  const status = task?.status;
-  if (status === "needs_input") return "needs";
-  if (status === "failed") return stoppedByYou(task) ? "stopped" : "failed";
-  if (status === "ready_for_review" || status === "resolved") return "done";
-  if (task && stoppedByOpenBot(task)) return "stopped_short";
-  return "working";
+  /*
+   * A server that says the job's state is read by it first: it is the one word for where the job
+   * stands, and says Stopped for the person's own stop. An older server, or a state this app doesn't
+   * know, is read by its status, as before.
+   */
+  // An ended job, by the one rule every place that shows a job reads (`jobEnded`).
+  const ended = jobEnded(task);
+  if (ended) return ended;
+  switch (jobStateOf(task)) {
+    case "accepted":
+    case "at_work":
+      return "working";
+    case "waiting_for_you":
+      return "needs";
+  }
+  return task?.status === "needs_input" ? "needs" : "working";
 }
 
 const STATE: Record<
@@ -102,7 +118,7 @@ const STATE: Record<
     text: "text-muted-foreground",
   },
   needs: {
-    label: "Needs you",
+    label: "Needs your input",
     icon: IconHandStop,
     dot: "bg-warning",
     text: "text-warning",
@@ -143,7 +159,7 @@ const STATE: Record<
  * something that passes (a rate limit, a service that did not answer) and waits. Undefined when it
  * is not waiting, when the time has passed, and once it is no longer working.
  */
-function tryingAgainAt(
+export function tryingAgainAt(
   task: BotTask | undefined,
   state: CardState,
   now: number,
@@ -185,7 +201,7 @@ function tryingAgain(at: number, now: number): ReactNode {
  * A task waiting to try again says that and when in place of its last activity, which would read
  * as a task gone quiet. `now` is the card's clock, so the line and the card change together.
  */
-function TaskTimes({
+export function TaskTimes({
   task,
   state,
   now,
@@ -348,6 +364,7 @@ export function TaskCard({
     enabled: Boolean(taskId),
   });
   const state = cardState(taskId ? (task.data ?? undefined) : undefined);
+  const redesign = useRedesign();
   const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
@@ -391,7 +408,17 @@ export function TaskCard({
           : undefined
       }
       action={
-        channelId ? (
+        /*
+         * The new design's work item: its menu holds Review request, Write a reply, Later, Take over,
+         * the way into its subthread and Stop (`WorkItemMenu`), in place of the two buttons.
+         */
+        redesign && taskId ? (
+          <WorkItemMenu
+            channelId={channelId ?? null}
+            taskId={taskId}
+            title={task.data?.title ?? title}
+          />
+        ) : channelId ? (
           <>
             {taskId && (state === "working" || state === "needs") ? (
               <StopTask onError={setStopError} taskId={taskId} />
@@ -464,8 +491,9 @@ function TaskFrame({
   below?: ReactNode;
   children?: ReactNode;
 }) {
-  const { label: word, text } = STATE[state];
-  const label = said ?? word;
+  const { text } = STATE[state];
+  const labelOf = useStateLabel();
+  const label = said ?? labelOf(state);
   return (
     <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
       <section
@@ -506,6 +534,12 @@ function TaskFrame({
  * that it couldn't finish. The words are the Bot's own, drawn by the transcript; this frames them
  * with the task they are about and the way into its thread.
  */
+/** A state's words, with the person's input named as the design that is on names it. */
+export function useStateLabel(): (state: CardState) => string {
+  const words = useListWords();
+  return (state) => (state === "needs" ? words.input : STATE[state].label);
+}
+
 export function TaskReport({
   taskId,
   kind,
@@ -525,6 +559,8 @@ export function TaskReport({
   children: ReactNode;
 }) {
   const task = useQuery(taskQueryOptions(taskId));
+  const listWords = useListWords();
+  const labelOf = useStateLabel();
   const title = task.data?.title;
   const channelId = task.data?.channelId;
   const live = cardState(task.data ?? undefined);
@@ -685,11 +721,11 @@ export function TaskReport({
           <p className={cn("font-medium text-xs", STATE[state].text)}>
             {kind === "needs"
               ? answered
-                ? "Needed you"
-                : "Needs you"
+                ? listWords.inputAnswered
+                : listWords.input
               : cutShort && task.data
-                ? (taskStateLabel(task.data) ?? STATE[state].label)
-                : STATE[state].label}
+                ? (taskStateLabel(task.data) ?? labelOf(state))
+                : labelOf(state)}
             {title ? (
               <span className="text-muted-foreground"> · {title}</span>
             ) : null}
@@ -759,6 +795,7 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
 
 function ThreadLink({ thread }: { thread: LinkedThread }) {
   const task = useQuery(taskQueryOptions(thread.taskId));
+  const labelOf = useStateLabel();
   // A task this OpenBot has no such task for has no thread here to lead into.
   if (task.data === null) return null;
   const state = cardState(task.data ?? { status: thread.status as TaskStatus });
@@ -776,8 +813,8 @@ function ThreadLink({ thread }: { thread: LinkedThread }) {
           </span>
           <span className={cn("block text-xs", STATE[state].text)}>
             {state === "stopped_short" && task.data
-              ? (taskStateLabel(task.data) ?? STATE[state].label)
-              : STATE[state].label}
+              ? (taskStateLabel(task.data) ?? labelOf(state))
+              : labelOf(state)}
           </span>
         </span>
         <IconArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
@@ -800,6 +837,8 @@ export function SentFromBot({
 }) {
   const { data: tasks } = useQuery(taskListQueryOptions());
   const task = tasks?.find((task) => task.threadId === threadId);
+  const redesign = useRedesign();
+  if (redesign) return <SentByTaskBot task={task} text={brief} />;
   return (
     <div
       className="flex w-full flex-col items-end gap-1"
@@ -817,10 +856,8 @@ export function SentFromBot({
 
 /**
  * Which Bot sent a task, on the line that opens its thread: "Sent from" the Bot and the way back to
- * the conversation that asked for it. The sender is the task's own Bot (`lib/tasks/opened-by.ts`),
- * which is also the Bot doing the work. Which of its agents runs the work (`task.agent`, often the
- * built-in one named OpenBot) is not whom it was sent to, so this line never names it; the task's
- * card says it ("X is on it").
+ * the conversation that asked for it. The Bot sent it to itself, so no receiver is named: which of its
+ * agents runs the work is said on the task's card (`agentLine`), never as another Bot (`openedBy`).
  *
  * A task's thread now opens with the app's own line for it (`shared/turn-origin.ts`), not the brief
  * in the person's name (David, 2026-12-08). The line keeps what the brief's label said and where it
@@ -829,6 +866,65 @@ export function SentFromBot({
 export function TaskSentFrom({ taskId }: { taskId: string }) {
   const { data: task } = useQuery(taskQueryOptions(taskId));
   return <SentFromLabel task={task ?? undefined} />;
+}
+
+/**
+ * The request that opens a task's thread in the new design: the design's message "sent by {Bot}"
+ * (`SentByBot`), with the Bot's orb in its saved finish. "sent by {Bot}" keeps the way back to the
+ * conversation that asked for the task, and names nobody else, as the design's line does.
+ */
+export function TaskSentByBot({
+  taskId,
+  text,
+}: {
+  taskId: string;
+  text: string;
+}) {
+  const { data: task } = useQuery(taskQueryOptions(taskId));
+  return <SentByTaskBot task={task ?? undefined} text={text} />;
+}
+
+function SentByTaskBot({
+  task,
+  text,
+}: {
+  task: BotTask | undefined;
+  text: string;
+}) {
+  const { data: bots } = useQuery(agentListQueryOptions());
+  // Sent by the Bot that handed the work out, which is the Bot doing it (`openedBy`).
+  const sender = helperSender(task);
+  const bot = bots?.find((bot) => bot.id === sender);
+  const name = bot?.name ?? "your Bot";
+  const sentBy = (
+    <>
+      sent by <bdi>{name}</bdi>
+    </>
+  );
+  return (
+    <SentByBot
+      bot={{
+        name,
+        seed: bot?.avatarSeed ?? null,
+        finish: bot?.finish ?? null,
+      }}
+      by={
+        task?.originChannelId ? (
+          <Link
+            className="rounded-md outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            params={{ channelId: task.originChannelId }}
+            to="/channel/$channelId"
+          >
+            {sentBy}
+          </Link>
+        ) : (
+          sentBy
+        )
+      }
+    >
+      {text}
+    </SentByBot>
+  );
 }
 
 function SentFromLabel({ task }: { task: BotTask | undefined }) {
@@ -854,30 +950,43 @@ function SentFromLabel({ task }: { task: BotTask | undefined }) {
   );
 }
 
-/** The reactions on one of the person's messages, read with the rest of its conversation's. */
-export function MessageReactions(props: {
-  threadId: string;
-  messageId: string;
-}) {
-  /*
-   * The transcript is drawn without the app's query client in places (a preview, a test of how it
-   * scrolls), as it is without CopilotKit's. With none there is nothing to read reactions with.
-   */
-  const client = useContext(QueryClientContext);
-  return client ? <ReadReactions {...props} /> : null;
+const Reactions = createContext<ReadonlyMap<string, Reaction[]> | undefined>(
+  undefined,
+);
+
+function byMessage(all: Reaction[]) {
+  // Group once per thread and keep each message's server order on Safari 16 too.
+  const groups = new Map<string, Reaction[]>();
+  for (const reaction of all) {
+    const rows = groups.get(reaction.messageId);
+    if (rows) rows.push(reaction);
+    else groups.set(reaction.messageId, [reaction]);
+  }
+  return groups;
 }
 
-function ReadReactions({
+/**
+ * One reader per transcript. A failed query has no fresh data, so a reader on each
+ * message retried the whole thread whenever scrolling mounted another row. Keeping
+ * the reader here also leaves the query client's reconnect and turn refresh intact.
+ */
+export function ThreadReactions({
   threadId,
-  messageId,
+  children,
 }: {
-  threadId: string;
-  messageId: string;
+  threadId?: string;
+  children: ReactNode;
 }) {
-  const { data: reactions } = useQuery({
-    ...reactionsQueryOptions(threadId),
-    select: (all) => all.filter((reaction) => reaction.messageId === messageId),
+  const { data } = useQuery({
+    ...reactionsQueryOptions(threadId ?? ""),
+    enabled: Boolean(threadId),
+    select: byMessage,
   });
+  return <Reactions.Provider value={data}>{children}</Reactions.Provider>;
+}
+
+export function MessageReactions({ messageId }: { messageId: string }) {
+  const reactions = useContext(Reactions)?.get(messageId);
   return reactions?.length ? <ReactionChips reactions={reactions} /> : null;
 }
 

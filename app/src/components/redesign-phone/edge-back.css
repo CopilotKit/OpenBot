@@ -1,0 +1,53 @@
+/*
+ * THE CUE OF THE SWIPE THAT GOES BACK (edge-back.tsx). The design's values: prototype 5308-5314.
+ * A 42px glass circle, off the screen's left edge until a swipe moves it in; at 76px it takes the
+ * Bot's action fill and ink. Never under the finger: it takes no pointer.
+ */
+
+/*
+ * Where Back is, the transcript leaves only its vertical scroll (and zoom) to the browser, so a
+ * sideways swipe reaches the page as a swipe instead of being taken for a pan and cancelled
+ * (prototype 5306). A table or code that scrolls across scrolls itself: touch-action stops at the
+ * nearest scroller.
+ */
+:root[data-redesign]
+  [data-phone-reading-layer]:has([data-phone-back])
+  [data-phone-transcript] {
+  @variant phone {
+    touch-action: pan-y pinch-zoom;
+  }
+}
+
+:root[data-redesign] .phone-back-cue {
+  display: none;
+}
+
+:root[data-redesign] .phone-back-cue[data-active] {
+  @variant phone {
+    position: fixed;
+    z-index: 8;
+    left: -44px;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    pointer-events: none;
+    color: var(--muted-foreground);
+    /* The design's glass face (components/ui/glass.css). */
+    background: var(--glass-face);
+    box-shadow:
+      inset 0 0 0 1px var(--glass-edge),
+      var(--elevation-glaze);
+
+    & svg {
+      width: 21px;
+      height: 21px;
+    }
+
+    &[data-ready] {
+      color: var(--bot-action-ink);
+      background: var(--bot-action);
+    }
+  }
+}

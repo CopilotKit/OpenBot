@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   IconChevronRight,
   IconCpu,
@@ -19,6 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { templateIcon } from "@/lib/bot-templates/library";
 import { CardLabel, CardRows } from "./admin-card-parts";
 import type { BotRef, PlacedSkill, TemplateView } from "./bot-tool-results";
+import { CardBotOrb } from "./card-bot";
 
 /**
  * How `manage_bot` draws the Bots page's Templates tab in a conversation: a template as the tab draws
@@ -144,11 +144,7 @@ export function FromTemplateBody({
           <Item size="sm">
             <ItemMedia {...(bot ? {} : { variant: "icon" as const })}>
               {bot ? (
-                <AbstractAvatar
-                  name={bot.name}
-                  seed={bot.avatarSeed}
-                  size={28}
-                />
+                <CardBotOrb bot={bot} size={28} />
               ) : (
                 <IconSparkles aria-hidden="true" />
               )}

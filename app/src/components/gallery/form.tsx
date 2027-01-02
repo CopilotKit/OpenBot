@@ -11,6 +11,7 @@ import {
   unansweredLine,
 } from "@/lib/copilot/unanswered";
 import { useSendAnswer } from "@/lib/copilot/use-send-answer";
+import { useListWords } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import { Badge, GalleryFrame } from "./frame";
 
@@ -165,15 +166,13 @@ function FormEntry({
   const prefix = useId();
   const [values, setValues] = useState(new Map<string, string>());
   const [errors, setErrors] = useState(new Map<string, string>());
-  const { sending, error, send } = useSendAnswer(
-    respond,
-    "Couldn't send your answers. Try again.",
-  );
+  const { sending, error, send } = useSendAnswer(respond);
   const [submitted, setSubmitted] = useState<FormAnswer | null>(null);
   const sendingRef = useRef(false);
   // Once the call is over its result is the record, whatever was sent from here.
   const answer = complete ? result : submitted;
   const finished = complete || answer !== null;
+  const listWords = useListWords();
 
   async function submit(form: HTMLFormElement) {
     if (!respond || sendingRef.current || finished) return;
@@ -230,7 +229,7 @@ function FormEntry({
       caption={args.description}
       action={
         <Badge tone={answer ? "positive" : finished ? "neutral" : "caution"}>
-          {answer ? "Submitted" : finished ? NOT_ANSWERED : "Waiting on you"}
+          {answer ? "Submitted" : finished ? NOT_ANSWERED : listWords.waiting}
         </Badge>
       }
       // Under the fields, outside the fold: a long form still shows the button that sends it.

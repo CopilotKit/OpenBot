@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  botsAddress,
+  OpenBotsAddress,
+} from "@/components/bot-settings/bots-address";
 import { BotRoster, ROSTER_SECTIONS } from "@/components/bots/bot-roster";
 import { BotsNavigation } from "@/components/bots/bots-navigation";
 import { PageNewBotSheet } from "@/components/bots/page-new-bot-sheet";
@@ -24,6 +28,7 @@ import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import {
@@ -35,6 +40,10 @@ import { loadFirstScreen } from "@/lib/route-data";
 /**
  * Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. A link
  * with an agent's address opens it to connect that agent (`botsPageSearch`).
+ *
+ * In the new design this is an address only: Explore Bots, or New Bot, opened over Home
+ * (components/bot-settings/bots-address.tsx). A link inside the app opens them over the screen it is
+ * on and never reaches here.
  */
 export const Route = createFileRoute("/_authed/_app/bots/")({
   validateSearch: botsPageSearch,
@@ -68,6 +77,19 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
 });
 
 function BotsPage() {
+  const search = Route.useSearch();
+  const redesign = useRedesign();
+  // The new design has no Bots page: its address opens Explore Bots, or New Bot, over Home.
+  if (redesign)
+    return (
+      <OpenBotsAddress
+        address={botsAddress("/bots", search) ?? { kind: "explore" }}
+      />
+    );
+  return <TodaysBotsPage />;
+}
+
+function TodaysBotsPage() {
   const { new: creating, agentAddress } = Route.useSearch();
   const navigate = Route.useNavigate();
   const personal =

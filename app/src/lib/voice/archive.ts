@@ -4,7 +4,11 @@ import type {
   VoiceSessionPage,
   VoiceSessionRecord,
 } from "@openbot/shared/voice-session";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  usePrefetchQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type { VoiceSession } from "@/lib/api/generated/model";
 import {
   listVoiceSessions,
@@ -159,10 +163,16 @@ export function saveVoiceSession(
 }
 
 export function useVoiceArchive(channelId: string) {
-  const saved = useQuery(voiceSessionQueryOptions(channelId), queryClient);
+  const archive = voiceSessionQueryOptions(channelId);
+  // Start the same read during render, before the chat's controls queue their
+  // reads. Otherwise a quick Send can time out waiting for the saved call
+  // before the browser has even sent its request. Only an open chat asks.
+  usePrefetchQuery(archive, queryClient);
+  const saved = useQuery(archive, queryClient);
   const { data: pending = [] } = useQuery(
     {
       queryKey: keys.pending(channelId),
+      // no request: the calls this browser kept, read from the page's own storage.
       queryFn: (): VoiceChatEntry[] => [],
       initialData: (): VoiceChatEntry[] =>
         recoverVoiceCalls(channelId).map((call) => ({
@@ -209,6 +219,23 @@ export async function loadVoiceArchive(
 ): Promise<VoiceChatEntry[]> {
   await queryClient.ensureQueryData(voiceSessionQueryOptions(channelId));
   return cachedVoiceArchive(channelId);
+}
+
+/**
+ * What a call starts from of the calls before it in this conversation: read, else what this page
+ * holds. A call is never ended, nor held, because the calls before it couldn't be read (OpenBot busy,
+ * or any other failure): it starts without them, as a message sent then does (channel-chat.tsx,
+ * `priorCalls`). Only the call's own refusal is the call's to say.
+ *
+ * FOUND IN REVIEW, 2 JAN 2027: the saved calls' read turns its retries off, and a read refused busy
+ * with nothing to show is no longer asked again by itself, so pressing Call while OpenBot was busy
+ * ended the call at once, over context it can do without.
+ */
+export async function earlierCallsContext(channelId: string): Promise<string> {
+  const calls = await loadVoiceArchive(channelId).catch(() =>
+    cachedVoiceArchive(channelId),
+  );
+  return voiceArchiveContext(calls).slice(-6000);
 }
 
 export function cachedVoiceArchive(channelId: string): VoiceChatEntry[] {

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import type { Bot } from "@/lib/api/generated/model";
 import type { RuleBehaviour } from "@/lib/approvals";
 import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
@@ -12,17 +11,19 @@ import {
   SETUP_CHECKLIST_PATH,
   setupChecklistResponse,
 } from "./admin-settings-api";
-import { APPS_PATH, appBody } from "./apps-api";
 import { approvalInboxResponse, type TestInbox } from "./approvals-api";
+import { APPS_PATH, appBody } from "./apps-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
+import { still } from "./page-still";
+import { style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * Every list of approval rules in a real browser: Admin → Approvals' organization rules, Settings →
@@ -162,9 +163,24 @@ const INBOX: TestInbox = {
 
 const json = (body: unknown) => Response.json(body);
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /** What the API answers for one request, or undefined for an address these screens never ask. */
 function answer(method: string, url: URL): Response | undefined {
   const path = url.pathname;
+  const listed = NORTHWIND.answer(url, { method });
+  if (listed) return json(listed);
   if (method !== "GET") return undefined;
   if (path === DEPLOYMENT_PATH)
     return deploymentResponse({
@@ -204,22 +220,6 @@ function answer(method: string, url: URL): Response | undefined {
   // Settings' sidebar: Setup with nothing left to do, and the one organization.
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
-  if (path === "/api/v2/people/me/organizations")
-    return json({
-      organizations: [
-        {
-          id: "default",
-          slug: "northwind",
-          name: "Northwind Freight",
-          role: "owner",
-          active: true,
-          personal: false,
-          joinedAt: "2026-11-01T09:00:00.000Z",
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
-    });
   if (path === `${ORGANIZATION}/reviewer-guidance`)
     return json({ guidance: null });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.
@@ -267,42 +267,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(
-    Bun.resolveSync("tailwindcss/package.json", APP_DIR),
-  );
-  const entry = join(APP_DIR, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -372,31 +336,6 @@ const SCREENS: Screen[] = [
     removable: mine.filter((rule) => rule.botId === "expenses").length,
   },
 ];
-
-/** Each stylesheet built so far, by the classes it was built for. */
-const css = new Map<string, string>();
-
-/** Styles the page for the classes on it now, as the app's build styles it. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const key = [...new Set(classes)].sort().join(" ");
-  let sheet = css.get(key);
-  if (!sheet) {
-    sheet = await stylesheet(key.split(" "));
-    css.set(key, sheet);
-  }
-  await page.evaluate((content) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = content;
-  }, sheet);
-}
 
 async function open(
   screen: Screen,

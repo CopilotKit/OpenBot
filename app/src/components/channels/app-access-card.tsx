@@ -24,6 +24,7 @@ import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -126,7 +127,10 @@ function LiveAppAccessCard({
   const access = live.data ? asRefused(live.data, prompt) : null;
   const name = access?.displayName ?? prompt.title;
   // Only asked for by "Let Research Bot use your Gmail?", the one sentence that names the Bot.
-  const bot = useQuery(agentQueryOptions(agentId)).data?.name;
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const listed = useListedBot();
+  const read = useQuery(agentQueryOptions(agentId)).data;
+  const bot = read ? listed.from(read.id, read.name) : undefined;
   const edition =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition ?? "team";
   // An admin is offered the step itself, so the sentence never tells them to ask one.
@@ -179,7 +183,7 @@ function LiveAppAccessCard({
   const becameReady = blockedWhenAsked || sawBlocked;
   /*
    * A RUN NOBODY COULD ANSWER CARRIED ON WITHOUT THE APP (`ConnectPrompt.carriedOn`). FOUND ON A
-   * WALK-AWAY TASK (candidate 4, HX-06): a Reconnect card was put up with nobody there, and the task
+   * WALK-AWAY TASK (HX-06): a Reconnect card was put up with nobody there, and the task
    * then read Needs you. Claude Code's unattended runs ask nobody: the call is refused, Claude is told
    * nobody can approve it, the run carries on, and a server that needs signing in is said in a notice
    * (code.claude.com/docs/en/headless, /mcp). So this is OpenBot's notice, drawn as the run guard's:
@@ -295,7 +299,7 @@ function LiveAppAccessCard({
       variant="outline"
     >
       <ItemMedia className="self-start" variant="icon">
-        <PluginLogo logo={access?.logo} />
+        <PluginLogo appId={prompt.serverId} logo={access?.logo} name={name} />
       </ItemMedia>
       <ItemContent className="basis-44">
         <ItemTitle>{name}</ItemTitle>
@@ -345,7 +349,7 @@ function CarriedOnNotice({
       variant="outline"
     >
       <ItemMedia variant="icon">
-        <PluginLogo logo={logo} />
+        <PluginLogo appId={serverId} logo={logo} name={name} />
       </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="text-sm">

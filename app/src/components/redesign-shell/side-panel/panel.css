@@ -1,0 +1,387 @@
+/*
+ * The side panel, the rails toggle and focus mode. Drawn only under <html data-redesign>.
+ *
+ * Sizes are the design's measured ones; colours, corners, shadows and the body type are the new
+ * design's tokens (redesign.css). These rules sit
+ * outside any layer on purpose, so they win over the Sheet primitive's utility classes where the
+ * panel is drawn as a sheet below 1,120px.
+ */
+
+/* ---------- The rails toggle ---------- */
+
+.redesign-shell .shell-rails-toggle {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+.redesign-shell .shell-rails-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.redesign-shell[data-small] .shell-rails-toggle {
+  top: 5px;
+  left: 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0 6px;
+  color: var(--foreground);
+}
+
+/*
+ * A PAGE'S OWN BACK TAKES THE CORNER (`data-page-back`): the toggle sits where the page draws its
+ * Back, so a page that has one draws no toggle, as the design's Inbox pages do (a finding, Inbox from
+ * a Bot's tasks). Seen in real use: the toggle covered the finding page's Back, so the
+ * page had no way back. Settings' navigation hides it the same way (settings-frame.css).
+ */
+.redesign-shell:has([data-page-back]) .shell-rails-toggle:not([data-in-head]) {
+  display: none;
+}
+
+/* ---------- Settings' openers while the rail is hidden ---------- */
+
+/* Focus mode, away from Home: the gear beside the rails toggle (prototype #collapsedGear, -3px). */
+.redesign-shell .shell-collapsed-gear {
+  position: absolute;
+  top: 12px;
+  left: 45px;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+.redesign-shell .shell-collapsed-gear svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Home in focus mode: the plan entry at the head's end (prototype #homeUsage, 32px high). */
+.redesign-shell .shell-home-billing {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 5;
+  height: 32px;
+  gap: 6px;
+  color: var(--muted-foreground);
+}
+
+/* Home on a phone: after the toggle, 44px high, 11px in (prototype #homeUsage on a phone). */
+.redesign-shell[data-small] .shell-home-billing {
+  top: 2px;
+  right: auto;
+  left: 52px;
+  height: 44px;
+  padding-inline: 11px;
+  font-size: 13px;
+  color: var(--foreground);
+}
+
+/*
+ * In a page's head (`data-in-head`) it is the head's first button, in its row, as the design's
+ * `.cHead` draws `#toggleRails`: the title starts after it and can never sit under it. The head
+ * keeps the design's inset, 16px at a computer and 8px on a phone; its own row parts the toggle from
+ * the title. On a phone a head with its own way back (a subthread's) shows that instead, as the
+ * design does in a thread.
+ */
+.redesign-shell .shell-rails-toggle[data-in-head] {
+  position: static;
+  flex: none;
+}
+
+.redesign-shell [data-slot="conversation-header"]:has([data-in-head]) {
+  padding-inline-start: 16px;
+}
+
+.redesign-shell[data-small]
+  [data-slot="conversation-header"]:has([data-in-head]) {
+  padding-inline: 8px;
+}
+
+.redesign-shell[data-small]
+  [data-slot="conversation-header"]:has([data-phone-back])
+  .shell-rails-toggle[data-in-head] {
+  display: none;
+}
+
+/* ---------- Mod+B and focus mode ---------- */
+
+/* The list's wrapper adds no box of its own: the list lays out as the rails' own column. */
+.redesign-shell .shell-list:not([hidden]) {
+  display: contents;
+}
+
+/* A small screen's rails over the page. */
+.redesign-shell[data-small] .shell-rails[data-overlay] {
+  width: min(375px, 96vw);
+}
+
+.redesign-shell[data-small] .shell-rails[data-overlay] > .shell-list > * {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* ---------- The side panel ---------- */
+
+:root[data-redesign] .side-panel {
+  --side-panel-bar: var(--shell-bar, 56px);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(342px, 28vw, 475px);
+  min-width: 0;
+  max-width: 100%;
+  /* The paper the page is drawn on. */
+  background: var(--background);
+  color: var(--foreground);
+  border-left: 1px solid var(--border);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+/*
+ * Beside the page, it sits above the page's own layers. Over the page, the sheet keeps the
+ * primitive's stacking, above its backdrop: a lower layer here put the panel under the backdrop's
+ * blur.
+ */
+:root[data-redesign] .side-panel:not([data-compact]) {
+  position: relative;
+  z-index: 4;
+}
+
+/* Below 1,120px: over the page, from the right edge, on the sheet's own backdrop. */
+:root[data-redesign] .side-panel[data-compact] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  gap: 0;
+  width: min(430px, 100%);
+  height: 100%;
+  max-width: 100%;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: var(--shadow-dialog);
+  padding: 0;
+}
+
+@media (max-width: 590px) {
+  :root[data-redesign] .side-panel[data-compact] {
+    width: 100%;
+    border: 0;
+  }
+}
+
+/* A phone list (Subthreads, Bots) fills the screen, with the phone's own head and tab bar around it. */
+:root[data-redesign] .side-panel[data-full-screen] {
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-redesign] .side-panel-phone-footer {
+  flex: none;
+}
+
+:root[data-redesign] .side-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: var(--side-panel-bar);
+  padding: 0 20px;
+}
+
+:root[data-redesign] .side-panel-head button {
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .side-panel-head button:hover {
+  color: var(--foreground);
+}
+
+:root[data-redesign] .side-panel-head > button:first-child {
+  margin-left: -10px;
+}
+
+:root[data-redesign] .side-panel-title {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: var(--text-15);
+  font-weight: 610;
+  line-height: var(--text-body--line-height);
+  letter-spacing: -0.035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  outline: 0;
+}
+
+/*
+ * The title takes focus as the panel lands, for a screen reader; its mark shows only for the
+ * keyboard (`data-input`, lib/input-modality.ts), never for the focus a click or an address gave it.
+ */
+:root[data-redesign][data-input="keyboard"] .side-panel-title:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-color: var(--ring);
+  text-underline-offset: 4px;
+}
+
+:root[data-redesign] .side-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 24px;
+  scrollbar-width: thin;
+}
+
+/* A row in a panel: what a panel's lists are made of. */
+:root[data-redesign] .side-panel-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 42px;
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-13\.5);
+  text-align: left;
+  color: var(--foreground);
+}
+
+/* The grip on the panel's left edge, between the bars. */
+:root[data-redesign] .side-panel-grip {
+  position: absolute;
+  top: var(--side-panel-bar);
+  bottom: var(--side-panel-bar);
+  left: -13px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+:root[data-redesign] .side-panel-grip::before {
+  content: "";
+  width: 3px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--border);
+}
+
+:root[data-redesign] .side-panel-grip:is(:hover, :focus-visible)::before {
+  background: var(--muted-foreground);
+}
+
+:root[data-redesign] .side-panel-grip:focus-visible {
+  outline: none;
+}
+
+/*
+ * The phone layout (`data-phone`, set from the frame's one phone test): a taller title and rows sized
+ * for a finger.
+ */
+:root[data-redesign] .side-panel[data-phone] .side-panel-head {
+  gap: 0;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 8px;
+}
+
+/*
+ * A button in the phone's head is a finger's 44px at least, as the design's `.wHead button`: an icon
+ * button grows to it, and a button with words in it (the Subthreads title, which chooses the Bot)
+ * keeps the width of its words. A fixed 44px squeezed that title to "All Bc" and dropped its
+ * chevron to a second line.
+ */
+:root[data-redesign] .side-panel[data-phone] .side-panel-head button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--foreground);
+}
+
+:root[data-redesign]
+  .side-panel[data-phone]
+  .side-panel-head
+  > button:first-child {
+  margin-left: 0;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-title {
+  margin-inline-start: 12px;
+  font-size: var(--text-18);
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+
+/*
+ * The phone's two lists, Subthreads and Bots: the design's one 54px bar (Home or Back, the title, its
+ * controls), below the phone's own top area, and the larger title.
+ */
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-head {
+  box-sizing: content-box;
+  height: 54px;
+  min-height: 54px;
+  padding-top: var(--phone-top-area, 0px);
+  padding-inline: 4px 8px;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="chats"]
+  .side-panel-title {
+  margin-inline-start: 0;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone][data-panel="bots"]
+  .side-panel-title {
+  margin-inline-start: 5px;
+}
+
+:root[data-redesign]
+  .side-panel[data-phone]:is([data-panel="chats"], [data-panel="bots"])
+  .side-panel-title {
+  font-size: var(--text-20);
+  font-weight: 615;
+  line-height: 1.18;
+  letter-spacing: -0.034em;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-body {
+  padding: 4px 8px calc(20px + env(safe-area-inset-bottom));
+  scroll-padding-block: 8px calc(36px + env(safe-area-inset-bottom));
+}
+
+/* The phone's Subthreads and Bots: centred at 620px on a wide phone held sideways. */
+:root[data-redesign]
+  .side-panel[data-phone][data-full-screen]
+  .side-panel-body {
+  padding-inline: max(8px, calc((100% - 620px) / 2));
+  padding-bottom: 12px;
+}
+
+:root[data-redesign] .side-panel[data-phone] .side-panel-row {
+  min-height: 48px;
+  font-size: var(--text-15);
+}

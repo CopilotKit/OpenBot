@@ -1726,6 +1726,17 @@ export const getOrganizationPlanPriceResponsePriceOneMonthlyCentsMin = 0;
 
 export const getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin = 0;
 
+export const getOrganizationPlanPriceResponsePriceOneRatesBandsItemFromSeatMin = 1;
+
+export const getOrganizationPlanPriceResponsePriceOneRatesBandsItemToSeatMin = 1;
+
+export const getOrganizationPlanPriceResponsePriceOneRatesBandsItemCentsPerSeatMin = 0;
+
+export const getOrganizationPlanPriceResponsePriceOneRatesBandsMin = 1;
+export const getOrganizationPlanPriceResponsePriceOneRatesBandsMax = 20;
+
+export const getOrganizationPlanPriceResponsePriceOneRatesLastListedSeatMin = 1;
+
 export const GetOrganizationPlanPriceResponse = zod
   .object({
     price: zod
@@ -1746,9 +1757,58 @@ export const GetOrganizationPlanPriceResponse = zod
               .int()
               .min(getOrganizationPlanPriceResponsePriceOneNextSeatCentsMin)
               .describe("What one more seat adds to that each month."),
+            rates: zod
+              .object({
+                bands: zod
+                  .array(
+                    zod
+                      .object({
+                        fromSeat: zod
+                          .int()
+                          .min(
+                            getOrganizationPlanPriceResponsePriceOneRatesBandsItemFromSeatMin,
+                          )
+                          .describe("The band's first seat."),
+                        toSeat: zod
+                          .int()
+                          .min(
+                            getOrganizationPlanPriceResponsePriceOneRatesBandsItemToSeatMin,
+                          )
+                          .describe("The band's last seat."),
+                        centsPerSeat: zod
+                          .int()
+                          .min(
+                            getOrganizationPlanPriceResponsePriceOneRatesBandsItemCentsPerSeatMin,
+                          )
+                          .describe(
+                            "What each seat in the band costs a month.",
+                          ),
+                      })
+                      .describe(
+                        "One band of the price list, in US cents before sales tax.",
+                      ),
+                  )
+                  .min(getOrganizationPlanPriceResponsePriceOneRatesBandsMin)
+                  .max(getOrganizationPlanPriceResponsePriceOneRatesBandsMax)
+                  .describe(
+                    "The bands in order, the first from seat 1, each starting on the seat after the one before ends.",
+                  ),
+                lastListedSeat: zod
+                  .int()
+                  .min(
+                    getOrganizationPlanPriceResponsePriceOneRatesLastListedSeatMin,
+                  )
+                  .describe(
+                    "The last seat with a list price: the last band's toSeat. More seats than this are charged as this many.",
+                  ),
+              })
+              .optional()
+              .describe(
+                "The price list the seats are charged by, so a person can see what another number of seats would cost. Each seat costs the price of the band it falls in: the first band's seats at its price, the next band's at its own, and so on. Past lastListedSeat, the organization pays for lastListedSeat seats until a price is agreed with sales. Absent where the server has no price list to give, and from a server that predates it: then show seats, monthlyCents and nextSeatCents alone.",
+              ),
           })
           .describe(
-            "The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another.",
+            "The price of an organization's seats, in US cents, before sales tax. Show these amounts as they are. Don't work out one from another. To price another number of seats, use rates where it is given.",
           ),
         zod.null(),
       ])

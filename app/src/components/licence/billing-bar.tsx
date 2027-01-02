@@ -8,6 +8,7 @@ import {
 } from "react";
 import { IconAlertTriangle, IconLock, IconX } from "@/components/icons";
 import { everyPageBar } from "@/components/layout/every-page-bar";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -28,7 +29,7 @@ import {
 import { billingNoticeClosedMutationOptions } from "@/lib/licence/mutations";
 import { useBilling } from "@/lib/licence/use-billing";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { planKeys, usePlan } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -56,7 +57,7 @@ export const BillingBanner = bar.InFrame;
 export function BillingLayer({ children }: { children: ReactNode }) {
   const { billing, status, cloud } = useBilling();
   const check = useBillingCheck();
-  const name = useCurrentOrganizationName();
+  const name = useCurrentOrganizationInWords();
   const organization = cloud ? name : undefined;
   useReadTogether(status);
   useAskAsItOpens(status === "locked" && billing?.canPay === true, check);
@@ -226,13 +227,14 @@ function Notice({
   children?: ReactNode;
 }) {
   return (
-    <aside
+    <TopBanner
       aria-label="Payment"
       className={cn(
         "flex shrink-0 items-start gap-3 border-b border-border px-4 py-3",
         statusFill[tone],
       )}
       data-billing-bar={state}
+      tone={tone}
     >
       {icon}
       {/* The button beside the words where there is room, and under them where there isn't. */}
@@ -257,6 +259,6 @@ function Notice({
           <IconX />
         </Button>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }

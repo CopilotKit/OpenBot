@@ -1,4 +1,8 @@
 import type { Message } from "@ag-ui/core";
+import {
+  SHARED_NOTE,
+  startedFromLine,
+} from "@openbot/shared/new-conversation-words";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -30,33 +34,30 @@ import { seedMessage } from "@/components/channels/transcript-messages";
 import { useUnsentNotice } from "@/components/channels/unsent-notice";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { Button } from "@/components/ui/button";
 import {
   type AgentProfile,
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import {
-  takesNoModelChoice,
-  useBotTakesModelChoice,
-} from "@/lib/bot-agents/queries";
+import { takesNoModelChoice } from "@/lib/bot-agents/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { useStartedFrom } from "@/lib/channels/started-from";
+import { useListedBots } from "@/lib/chief-of-staff/coordinator";
 import {
   useAttachmentLimits,
-  useSharedConversations,
+  useSharedConversationsStart,
 } from "@/lib/deployment/queries";
 import {
   type Failure,
   failureOf,
   failureSaid,
+  isHeld,
   loadFailure,
 } from "@/lib/load-failure";
-import {
-  useDraftModel,
-  usePickedBotModel,
-  usePickerCatalogue,
-} from "@/lib/models/run-model";
+import { useBoxModelControl } from "@/lib/models/model-control";
+import { useDraftModel, usePickedBotModel } from "@/lib/models/run-model";
 import { findBotOrganization } from "@/lib/organizations/link-organization";
 import {
   useAnyBotSkillCommands,
@@ -204,11 +205,18 @@ function NewConversation({ composition }: { composition: string }) {
   });
   const {
     data: profiles,
-    isError: rosterError,
+    isFetched: rosterAnswered,
+    isFetching: readingRoster,
+    refetch: retryRoster,
     error: rosterFailure,
   } = useQuery(agentListQueryOptions());
+  /**
+   * The Bots this page offers, in To:, with `@` and as the fallback: never the coordinator's in the
+   * new design (the one rule every list reads). A link that names it still opens it.
+   */
+  const offered = useListedBots(profiles);
   /** Who OpenBot can send to when nobody is in To:. Undefined only when the person has no Bot. */
-  const fallback = fallbackBot(profiles);
+  const fallback = fallbackBot(offered);
   const [error, setError] = useState<Failure | null>(null);
   /*
    * A first message that wasn't sent: the app's notice over the box, with Try again, as a
@@ -268,7 +276,7 @@ function NewConversation({ composition }: { composition: string }) {
     needsUrlAgentDetail && detailPending && !detailError;
   const urlAgentDetailFailed = needsUrlAgentDetail && detailError && !fetched;
   const loadError =
-    rosterError && profiles === undefined
+    rosterAnswered && profiles === undefined
       ? loadFailure(
           rosterFailure,
           "Couldn't load your Bots. Try again in a moment.",
@@ -320,8 +328,9 @@ function NewConversation({ composition }: { composition: string }) {
         to: { botIds: picked.map((bot) => bot.id), people },
       });
   }, [draftKey, picked, people]);
-  // Offered to named people only: everyone else gets today's To:, Bots alone.
-  const offersShared = useSharedConversations();
+  // Offered to named people only, with somebody else in the organization: everyone else gets
+  // today's To:, Bots alone.
+  const offersShared = useSharedConversationsStart();
   const shared = offersShared && startsShared(recipients, people);
   /** The person themselves, whom To: never offers. */
   const meId = useQuery(currentUserQueryOptions()).data?.id;
@@ -358,11 +367,7 @@ function NewConversation({ composition }: { composition: string }) {
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
    */
-  const takesModel = useBotTakesModelChoice(
-    !group && selected.length === 1 ? selected[0] : undefined,
-  );
-  // Not a Bot that hands work out: it answers on its own model.
-  const pickable = !group && selected.length === 1 && takesModel;
+  const single = !group && selected.length === 1 ? selected[0] : undefined;
   /*
    * Nobody in To: is home's composer, and so is its model picker: it starts on the catalogue's
    * default, and the pick is saved with the default Bot's conversation, or says that Bot
@@ -374,11 +379,17 @@ function NewConversation({ composition }: { composition: string }) {
     openBotPicks && mentioned
       ? profiles?.find((profile) => profile.id === mentioned)
       : undefined;
-  // The chosen Bot's list: only the models it allows, where Bot Admin narrows it.
-  const models = usePickerCatalogue(
-    { botId: pickable ? selected[0]?.id : mentionedBot?.id },
-    pickable || openBotPicks,
+  /*
+   * The one rule every box shares (`useBoxModelControl`), on the chosen Bot's list: only the models
+   * it allows, where Bot Admin narrows it. Nobody in To: takes the pick until the Bot is known.
+   */
+  const modelControl = useBoxModelControl(
+    openBotPicks ? (mentionedBot ?? null) : single,
+    { botId: openBotPicks ? mentionedBot?.id : single?.id },
   );
+  const models = modelControl.models;
+  // A Bot that takes the pick is sent it, one that hands work out included.
+  const pickable = !openBotPicks && modelControl.taking === "pick";
   const draftModel = useDraftModel(
     pickable ? models.data : undefined,
     pickable ? selected[0]?.defaultModel : undefined,
@@ -586,7 +597,8 @@ function NewConversation({ composition }: { composition: string }) {
     }
   };
 
-  if (profiles === undefined && !rosterError) return null;
+  // Only the first wait is blank. A retry keeps the notice, its focus and the disabled box.
+  if (profiles === undefined && !rosterAnswered) return null;
 
   return (
     <div className="flex h-full flex-col">
@@ -610,7 +622,7 @@ function NewConversation({ composition }: { composition: string }) {
           open={pickerOpen}
           people={offersShared ? people : []}
           peopleOffered={offersShared}
-          roster={profiles ?? []}
+          roster={offered ?? []}
         />
       </div>
       {startedFrom ? (
@@ -618,20 +630,16 @@ function NewConversation({ composition }: { composition: string }) {
           className="border-b border-border px-4 py-2 text-muted-foreground text-xs"
           data-slot="started-from"
         >
-          A new shared conversation with the people and Bots from{" "}
-          {startedFrom.name}.{" "}
-          {startedFrom.group ? "That group" : "That conversation"} stays as it
-          is, and nothing said there is copied.
-          {leftOut > 0
-            ? ` ${leftOut === 1 ? "One of its Bots isn't" : `${leftOut} of its Bots aren't`} yours to share, so ${leftOut === 1 ? "it's" : "they're"} left out.`
-            : ""}
+          {startedFromLine({
+            name: startedFrom.name,
+            group: startedFrom.group,
+            leftOut,
+          })}
         </p>
       ) : null}
       {shared ? (
         <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
-          Bots here work for the conversation, so they can't use anyone's
-          personal accounts or memory. To ask one, start a message with @ and
-          its name.
+          {SHARED_NOTE}
         </p>
       ) : null}
       <NewBotSheet
@@ -669,7 +677,7 @@ function NewConversation({ composition }: { composition: string }) {
          * sent, so the people it is with are the ones picked here, and a first message can address
          * one of them as every later one can.
          */
-        agents={toAgentOptions(selected.length ? selected : profiles)}
+        agents={toAgentOptions(selected.length ? selected : offered)}
         // The message is what the page is for, so the caret starts in it, with or without a Bot
         // in To:. A Bot the URL names is waited for first (the caret comes once it is read).
         autoFocus
@@ -695,12 +703,9 @@ function NewConversation({ composition }: { composition: string }) {
             <>
               {openBotPicks ? (
                 <ModelPicker
-                  // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
-                  catalogue={
-                    mentionedBot?.runsOnOpenBotModel === false
-                      ? undefined
-                      : models.data
-                  }
+                  // None for a Bot on a model of its own; Auto alone where one model is all there is.
+                  autoOnly={modelControl.autoOnly}
+                  catalogue={modelControl.catalogue}
                   defaultModel={pickedBotModel.defaultModel}
                   defaultPick={pickedBotModel.defaultPick}
                   disabled={!fallback}
@@ -709,7 +714,8 @@ function NewConversation({ composition }: { composition: string }) {
                 />
               ) : (
                 <ModelPicker
-                  catalogue={pickable ? models.data : undefined}
+                  autoOnly={modelControl.autoOnly}
+                  catalogue={modelControl.catalogue}
                   defaultModel={draftModel.defaultModel}
                   defaultPick={draftModel.defaultPick}
                   onChange={draftModel.choose}
@@ -774,9 +780,24 @@ function NewConversation({ composition }: { composition: string }) {
         sendAgainKey={draftKey}
         notice={
           loadError || error ? (
-            <p className="px-3.5 pb-2 text-sm text-destructive" role="alert">
-              {loadError ?? failureSaid(error)}
-            </p>
+            <div className="flex items-center gap-3 px-3.5 pb-2">
+              <p className="text-sm text-destructive" role="alert">
+                {loadError ?? failureSaid(error)}
+              </p>
+              {profiles === undefined && !isHeld(rosterFailure) && (
+                <Button
+                  aria-busy={readingRoster}
+                  className="shrink-0 phone:min-h-11"
+                  disabled={readingRoster}
+                  focusableWhenDisabled
+                  onClick={() => void retryRoster()}
+                  size="sm"
+                  variant="outline"
+                >
+                  {readingRoster ? "Trying again…" : "Try again"}
+                </Button>
+              )}
+            </div>
           ) : unsent.notice ? (
             unsent.notice
           ) : askedForBot && recipients.length === 0 ? (

@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { OpenBotUpdateDot } from "@/components/admin/openbot-update-notice";
@@ -30,8 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
-import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
-import { desktopShell } from "@/lib/desktop/shell";
+import { useConnectElsewhereOffered } from "@/lib/desktop/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { useBackToApp } from "@/lib/history-trail";
 import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
@@ -54,7 +52,6 @@ import {
   useOpenSection,
 } from "@/lib/sections";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
-import { AttentionNotices } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
 import { navigationRender } from "../edition/team-features-dialog";
 import {
@@ -186,11 +183,7 @@ function PageItem({ item }: { item: NavigationLink }) {
  * Settings → Computer at Connection, whose rows say what each choice does before anything happens.
  */
 function ConnectInsteadItem() {
-  const connection = useQuery({
-    ...desktopConnectionQueryOptions(),
-    enabled: desktopShell() !== null,
-  }).data;
-  if (connection?.mode !== "local" || !connection.canConnect) return null;
+  if (!useConnectElsewhereOffered(false)) return null;
   return (
     <>
       <DropdownMenuSeparator />
@@ -396,7 +389,6 @@ export function SectionStrip({ area }: { area?: SettingsArea }) {
         <ConfigurationLinks items={primary} />
       ) : (
         <>
-          <AttentionNotices />
           <PanelItem icon={IconMessages} id={CONVERSATIONS} label="Chats" />
           {primary.map((item) =>
             sectionHasPanel(item.id) ? (

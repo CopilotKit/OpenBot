@@ -1,5 +1,5 @@
 import type { UpdateReadiness } from "@openbot/shared/desktop-updates";
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { desktopShell } from "./shell";
 
 /**
@@ -200,6 +200,7 @@ const EARLIER_STOPPING_EVERY_MS = 1_000;
 export function earlierOpenBotQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.earlier,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: async (): Promise<EarlierOpenBot | null> => {
       try {
         return (
@@ -291,6 +292,7 @@ export function desktopLacksCommand(refusal: unknown): boolean {
 export function desktopConnectionQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.connection,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: async (): Promise<DesktopConnection> => {
       if (desktopShell() === null) return ON_THIS_COMPUTER;
       try {
@@ -317,6 +319,24 @@ export function desktopConnectionQueryOptions() {
 }
 
 /**
+ * Whether an account menu offers "Connect to an OpenBot": OpenBot Desktop showing the OpenBot on
+ * this computer, in a desktop app that can connect elsewhere (OpenBot Cloud or a company's own), with
+ * nobody signed in here. Where there is a Sign out, it sits in that place instead. One rule for
+ * every account menu, the new design's and today's.
+ */
+export function useConnectElsewhereOffered(signOutOffered: boolean): boolean {
+  const connection = useQuery({
+    ...desktopConnectionQueryOptions(),
+    enabled: desktopShell() !== null,
+  }).data;
+  return (
+    !signOutOffered &&
+    connection?.mode === "local" &&
+    connection.canConnect === true
+  );
+}
+
+/**
  * How often Settings, This computer measures memory again while it shows: as often as OpenBot
  * Desktop's Status window does. Each measure has Docker sample every container (`docker stats`), which
  * starts a process for each, so it is not a figure to follow second by second.
@@ -333,6 +353,7 @@ export const DESKTOP_MEMORY_EVERY_MS = 30_000;
 export function desktopStatusQueryOptions({ memory }: { memory: boolean }) {
   return queryOptions({
     queryKey: desktopKeys.status(memory),
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<DesktopStatus> => invokeDesktop("status", { memory }),
     refetchInterval: memory ? DESKTOP_MEMORY_EVERY_MS : false,
   });
@@ -346,6 +367,7 @@ export function desktopStatusQueryOptions({ memory }: { memory: boolean }) {
 export function intelligenceReadinessQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.intelligence,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: async (): Promise<IntelligenceReadiness> =>
       (
         await invokeDesktop<{ readiness: IntelligenceReadiness }>(
@@ -366,6 +388,7 @@ export function intelligenceReadinessQueryOptions() {
 export function desktopAppUpdateQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.appUpdate,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<DesktopAppUpdate> => invokeDesktop("update_offer"),
     enabled: desktopShell() !== null,
     retry: false,
@@ -389,6 +412,7 @@ export function desktopAppUpdateQueryOptions() {
 export function desktopLicenceQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.licence,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: async (): Promise<DesktopLicence | null> => {
       try {
         return (await invokeDesktop<DesktopLicence | null>("licence")) ?? null;
@@ -424,6 +448,7 @@ export function desktopAppVersion(
 export function desktopAiConnectionQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.aiConnection,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<DesktopAiConnection> => invokeDesktop("ai_connection"),
     enabled: desktopShell() !== null,
     retry: false,
@@ -437,6 +462,7 @@ export function desktopAiConnectionQueryOptions() {
 export function desktopUsageDataQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.usageData,
+    // no request: OpenBot Desktop's own state, asked of the app, not of a server.
     queryFn: (): Promise<DesktopUsageData> => invokeDesktop("usage_data"),
     enabled: desktopShell() !== null,
     retry: false,

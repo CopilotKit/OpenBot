@@ -19,6 +19,7 @@ import { DEFAULT_THEME } from "../src/components/artifacts/kinds/designs";
 import { resolveThemeVariables } from "../src/components/artifacts/kinds/theme-colors";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet, drawnClasses } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -451,6 +452,13 @@ describe("the artifacts kit", () => {
     expect(code).toContain('"check"');
     for (const other of ['"trash"', '"brand-github"', '"layout-dashboard"'])
       expect(`${other}: ${code.includes(other)}`).toBe(`${other}: false`);
+    // Every icon the page carries, by name: the one it draws and no other. Anything at the top of
+    // the icons module that the page's bundler can't leave out (a spread, a property read, a
+    // component named there) keeps the icons around it, and shows here by name.
+    const iconsMade = [
+      ...code.matchAll(/\b(?:defineIcon|drawIcon)\(\s*"([\w-]+)"/g),
+    ].map((match) => match[1]);
+    expect(iconsMade).toEqual(["check"]);
   });
 
   /*
@@ -535,46 +543,6 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
   let browser: Browser;
   let script: string;
 
-  /** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-  async function appStylesheet(classes: string[]) {
-    const entry = join(APP, "src", "styles.css");
-    const compiler = await compile(readFileSync(entry, "utf8"), {
-      base: dirname(entry),
-      loadStylesheet: async (id, base) => {
-        let path: string;
-        if (id === "tailwindcss")
-          path = join(APP, "node_modules/tailwindcss/index.css");
-        else if (id.startsWith(".")) path = join(base, id);
-        else {
-          const [scope, name, ...rest] = id.split("/");
-          const pkgName = scope?.startsWith("@") ? `${scope}/${name}` : scope;
-          const sub = scope?.startsWith("@") ? rest : [name, ...rest];
-          const dir = dirname(Bun.resolveSync(`${pkgName}/package.json`, APP));
-          const pkg = JSON.parse(
-            readFileSync(join(dir, "package.json"), "utf8"),
-          );
-          const key = sub.filter(Boolean).length ? `./${sub.join("/")}` : ".";
-          const exported = pkg.exports?.[key];
-          const file =
-            typeof exported === "string"
-              ? exported
-              : (exported?.style ??
-                exported?.default ??
-                pkg.style ??
-                pkg.main ??
-                "index.css");
-          path = join(dir, file);
-        }
-        return {
-          path,
-          base: dirname(path),
-          content: readFileSync(path, "utf8"),
-        };
-      },
-    });
-    return compiler.build(classes);
-  }
-
   /** The default artifact design's custom properties, light on `:root` and dark on `.dark`. */
   function defaultDesignOverTokens() {
     const block = (selector: string, mode: "light" | "dark") =>
@@ -641,20 +609,14 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
     async (theme) => {
       // A first pass with no stylesheet, to know which classes the page uses.
       const bare = await draw("", theme);
-      const classes = await bare.evaluate(() => [
-        ...new Set(
-          [...document.querySelectorAll("[class]")].flatMap((element) => [
-            ...element.classList,
-          ]),
-        ),
-      ]);
+      const classes = await drawnClasses(bare);
       await bare.close();
 
       const fromKit = await draw(await kitStylesheet(classes), theme);
       // A page is drawn in the default artifact design ("Ink and blue"), as an unthemed deck or
       // document is in the app: the app's primitives, with the default's colours over the tokens.
       const fromApp = await draw(
-        (await appStylesheet(classes)) + defaultDesignOverTokens(),
+        (await appStylesheet()) + defaultDesignOverTokens(),
         theme,
       );
       try {
@@ -722,11 +684,11 @@ describe.if(browserAsked)("a page built from the kit, in a browser", () => {
   }, 60_000);
 
   // Dialog runs on Base UI's store, which reads use-sync-external-store: the kit's ES module of it.
-  test("a Dialog from the kit opens and closes", async () => {
+  test("a Dialog from the kit opens, switches tabs and closes", async () => {
     const dialogScript = (
       await bundlePage(
         `
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@openbot/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, Tabs, TabsList, TabsTrigger, TabsContent } from "@openbot/ui";
 import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(
@@ -735,6 +697,14 @@ createRoot(document.getElementById("root")!).render(
     <DialogContent>
       <DialogTitle>Plan details</DialogTitle>
       <DialogDescription>Three steps, due Friday.</DialogDescription>
+      <Tabs defaultValue="plan">
+        <TabsList aria-label="Details">
+          <TabsTrigger value="plan">Plan</TabsTrigger>
+          <TabsTrigger value="people">People</TabsTrigger>
+        </TabsList>
+        <TabsContent value="plan">Print labels</TabsContent>
+        <TabsContent value="people">Operations</TabsContent>
+      </Tabs>
     </DialogContent>
   </Dialog>,
 );
@@ -753,6 +723,13 @@ createRoot(document.getElementById("root")!).render(
       await page.getByRole("button", { name: "Details" }).click();
       const dialog = page.getByRole("dialog", { name: "Plan details" });
       await dialog.waitFor();
+      await dialog.getByRole("tab", { name: "Plan", selected: true }).focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await dialog
+        .getByRole("tab", { name: "People", selected: true })
+        .waitFor();
+      await dialog.getByRole("tabpanel", { name: "People" }).waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       expect(errors).toEqual([]);

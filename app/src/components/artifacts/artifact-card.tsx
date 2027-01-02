@@ -4,8 +4,12 @@ import { type ReactNode, useEffect } from "react";
 import { IconAlertTriangle, IconArrowUpRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import type { ArtifactDrawing } from "@openbot/shared/artifacts/tools";
 import type { ArtifactSnapshot } from "@/lib/artifacts/card";
-import { noteArtifactVersion } from "@/lib/artifacts/live";
+import {
+  noteArtifactMadeFromDrawing,
+  noteArtifactVersion,
+} from "@/lib/artifacts/live";
 import { artifactQueryOptions } from "@/lib/artifacts/queries";
 import { artifactGone, artifactReadRefused } from "@/lib/artifacts/refusal";
 import { kindName } from "@/lib/artifacts/words";
@@ -31,11 +35,14 @@ import { KindIcon } from "./kind-icon";
 export function ArtifactCard({
   artifact,
   onOpen,
+  madeFrom,
   children,
 }: {
   artifact: ArtifactSnapshot;
   /** What Open does. By default, the viewer opens in the panel beside the conversation. */
   onOpen?: (artifact: ArtifactSnapshot) => void;
+  /** A create's drawing, whose canvas turns Make into Open once this card is drawn. */
+  madeFrom?: ArtifactDrawing;
   /** Drawn inside the card, under its name: what a page's build warned about. */
   children?: ReactNode;
 }) {
@@ -49,6 +56,17 @@ export function ArtifactCard({
       version: artifact.version,
     });
   }, [artifact.id, artifact.version]);
+
+  // Made from a drawing: the canvas showing it opens this artifact from now on.
+  const drawingConversation = madeFrom?.conversationId;
+  const drawingSurface = madeFrom?.surfaceId;
+  useEffect(() => {
+    if (drawingConversation && drawingSurface)
+      noteArtifactMadeFromDrawing(queryClient, {
+        conversationId: drawingConversation,
+        surfaceId: drawingSurface,
+      });
+  }, [drawingConversation, drawingSurface]);
 
   const open = () => {
     if (onOpen) return onOpen(artifact);

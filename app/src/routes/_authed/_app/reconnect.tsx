@@ -316,7 +316,7 @@ function MovedAppRow({
   return (
     <Item data-moved-app={app.appId} size="sm">
       <RowMark>
-        <PluginLogo logo={logo} name={app.appName} />
+        <PluginLogo appId={app.appId} logo={logo} name={app.appName} />
       </RowMark>
       <ItemContent className="min-w-0">
         <ItemTitle>{app.appName}</ItemTitle>

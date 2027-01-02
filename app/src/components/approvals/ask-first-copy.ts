@@ -80,5 +80,13 @@ export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";
 export const SKIP_APPROVALS_WHERE =
   "To run without asking, choose Skip approvals in a conversation's message box, or on a Bot's Approvals page.";
 
-export const SKIP_APPROVALS_OFF =
-  "Your organization has Skip approvals turned off, so your Bots ask you. An admin can turn it on.";
+/*
+ * Why Skip approvals can't be on, and the rule that picks which: one source for the web and the phone
+ * (shared/approval-settings-words.ts `conversationSkipChoice`).
+ */
+export {
+  SKIP_APPROVALS_NOT_HERE,
+  SKIP_APPROVALS_NOT_SHARED,
+  SKIP_APPROVALS_NOT_TASK,
+  SKIP_APPROVALS_OFF,
+} from "@openbot/shared/approval-settings-words";

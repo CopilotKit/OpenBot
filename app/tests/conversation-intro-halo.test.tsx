@@ -1,10 +1,7 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { compile } from "tailwindcss";
 import { BotOrb } from "../src/components/agents/bot-orb";
 import { ConversationIntro } from "../src/components/channels/conversation-intro";
 import {
@@ -15,6 +12,7 @@ import {
 } from "../src/components/ui/message-scroller";
 import { deploymentKeys } from "../src/lib/deployment/queries";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -40,8 +38,6 @@ setDefaultTimeout(30_000);
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/conversation-intro-halo.test.tsx
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
-
-const APP = join(import.meta.dir, "..");
 
 /** ChatTranscript's column: centred, 768px at most, with a 16px gutter. */
 const COLUMN = "mx-auto w-full max-w-3xl px-4";
@@ -76,53 +72,6 @@ function markup(): string {
   );
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for the intro's classes, as the app's build does. */
-async function stylesheet(page: string): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  const classes = [...page.matchAll(/class="([^"]*)"/g)].flatMap((match) =>
-    (match[1] ?? "").split(/\s+/).filter(Boolean),
-  );
-  return compiler.build(classes);
-}
-
 /**
  * The page, its stylesheet and the browser, ready before any test starts. This waits for Tailwind
  * to build the stylesheet and for Chromium to say it has started (Playwright's own launch timeout
@@ -135,7 +84,7 @@ async function ready(): Promise<{
   browser: Browser;
 }> {
   const page = markup();
-  const css = await stylesheet(page);
+  const css = await stylesheet(page.split(/[\s"'<>=]+/));
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   const browser = await chromium.launch({ channel: "chromium" });
@@ -352,6 +301,7 @@ describe.skipIf(!asked)("the Bot's orb at the top of a conversation", () => {
     try {
       const orb = renderToStaticMarkup(
         <BotOrb
+          finish={null}
           name="General Assistant"
           seed="general-assistant"
           size={96}

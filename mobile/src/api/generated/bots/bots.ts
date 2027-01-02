@@ -21,6 +21,7 @@ import type {
   BotsRead,
   BotsReadResult,
   CreateBotRequest,
+  DuplicateBotRequest,
   ListBotAttentionParams,
   ListBotCompletedActivityParams,
   ListBotsParams,
@@ -118,7 +119,7 @@ export const getCreateBotUrl = (organizationId: string) => {
 };
 
 /**
- * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Create a Bot owned by the caller. With no endpoint it runs inside OpenBot on its instructions when they are sent, else on its role description; with one, OpenBot sends each turn to that AG-UI address, which the server checks before saving. A key, when given, is stored encrypted and never returned. Asking for isolated needs the caller's Isolated Bots switch and a deployment that can give a Bot a computer of its own. With connectedApps none, it starts with none of the caller's connected apps (see BotConnectedApps). A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Create a Bot
  */
 export const createBot = async (
@@ -156,7 +157,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses. A change to ownInstructions changes what any Bot the caller may change is told, apart from what it does.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -236,17 +237,18 @@ export const getDuplicateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. The copy carries the original's instructions only for a caller who may manage the original; anybody else's copy gets its name, picture and the description they can read, or a plain one, and runs on that.
+ * Make a private copy of a Bot the caller can see, owned by the caller, with its address. The copy never carries the original's key or its credential for calling OpenBot back: on the copy, hasAuth and hasCallbackToken are false. Its runs send no key until the caller sets one with updateBot's auth. The copy keeps a computer of its own only when the caller may give it one. Needs the caller's Bots switch. With connectedApps none, the copy starts with none of the caller's connected apps (see BotConnectedApps). Sent with no body, it is copied as before. The copy carries the original's instructions only for a caller who may manage the original; anybody else's copy gets its name, picture and the description they can read, or a plain one, and runs on that.
  * @summary Duplicate a Bot
  */
 export const duplicateBot = async (
   organizationId: string,
   botId: string,
+  duplicateBotRequest?: DuplicateBotRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotResponse> => {
   return apiRequest<BotResponse>(getDuplicateBotUrl(organizationId, botId), {
     ...options,
-    method: "POST",
+    ...jsonRequestOptions("POST", duplicateBotRequest, options?.headers),
   });
 };
 

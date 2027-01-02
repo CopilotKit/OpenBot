@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
@@ -60,18 +60,9 @@ beforeAll(async () => {
     .replace("/src/main.tsx", "/theme.js");
   if (!html.includes("__darkAtFirstPaint") || !html.includes("/theme.js"))
     throw new Error("index.html no longer has the shape this test reads");
-  const compiler = await compile(
-    "@theme { --spacing: 0.25rem; } @tailwind utilities;",
-  );
-  // Include the portaled options and scroll arrows before the menu first measures itself.
-  const classes = [
-    "components/settings/theme-row.tsx",
-    "components/ui/item.tsx",
-    "components/ui/select.tsx",
-  ].flatMap((file) =>
-    readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`{}]+/),
-  );
-  menuCss = compiler.build(classes);
+  // The app's whole stylesheet: the portaled options and scroll arrows are in before the menu first
+  // measures itself.
+  menuCss = await appStylesheet();
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });

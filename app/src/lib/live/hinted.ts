@@ -16,6 +16,7 @@
 /** What changed, as `DataChanged.changed` names it. A kind this app doesn't know is ignored. */
 export type HintKind =
   | "approvals"
+  | "requests"
   | "needsYou"
   | "bots"
   | "activity"
@@ -25,10 +26,12 @@ export type HintKind =
   | "components"
   | "grants"
   | "deliveries"
-  | "memory";
+  | "memory"
+  | "hostAccess";
 
 export const HINT_KINDS: readonly HintKind[] = [
   "approvals",
+  "requests",
   "needsYou",
   "bots",
   "activity",
@@ -39,6 +42,7 @@ export const HINT_KINDS: readonly HintKind[] = [
   "grants",
   "deliveries",
   "memory",
+  "hostAccess",
 ];
 
 export function isHintKind(value: unknown): value is HintKind {

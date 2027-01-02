@@ -20,9 +20,11 @@ import "@fontsource-variable/inter/wght.css";
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,
   /*
-   * An address this build does not know goes home rather than to a dead end. Home sits behind the
-   * auth gate, so the guard decides what that means: /sign for a visitor, /onboarding for somebody
-   * who has not finished it, the app for everyone else.
+   * An address this build does not know is matched by the app's catch-all (`_authed/_app/$.tsx`):
+   * the new design says so in its frame, today's goes home. This is the floor under it, for a
+   * not-found nothing else answers: home rather than a dead end. Home sits behind the auth gate, so
+   * the guard decides what that means: /sign for a visitor, /onboarding for somebody who has not
+   * finished it, the app for everyone else.
    */
   notFoundComponent: () => <Navigate replace to="/" />,
 });

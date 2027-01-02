@@ -116,7 +116,6 @@
 body {
   margin: 0;
   position: relative;
-  min-width: 20rem;
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
@@ -206,13 +205,18 @@ body {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  /*
+   * Each step is the base times its scale. The new design sets every scale to 1, so its rows,
+   * controls, menus and panels share one 3px corner (app/src/redesign.css); unset, the scales are
+   * today's.
+   */
+  --radius-sm: calc(var(--radius) * var(--radius-sm-scale, 0.6));
+  --radius-md: calc(var(--radius) * var(--radius-md-scale, 0.8));
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * var(--radius-xl-scale, 1.4));
+  --radius-2xl: calc(var(--radius) * var(--radius-2xl-scale, 1.8));
+  --radius-3xl: calc(var(--radius) * var(--radius-3xl-scale, 2.2));
+  --radius-4xl: calc(var(--radius) * var(--radius-4xl-scale, 2.6));
 }
 
 /*

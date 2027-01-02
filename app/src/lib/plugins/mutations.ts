@@ -377,6 +377,12 @@ function grantDrawings(queryClient: QueryClient, variables: PluginGrantChange) {
             ? {
                 ...skill,
                 grantedTo: switched(skill.grantedTo, agentId, granted),
+                // A switch off is an off for its owner too; on, it reaches them again.
+                switchedOffOn: switched(
+                  skill.switchedOffOn ?? [],
+                  agentId,
+                  !granted,
+                ),
               }
             : skill,
         ),

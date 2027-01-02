@@ -1,4 +1,3 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   DEFAULT_BOT_ENGINE,
   OPENBOT_HARNESS_NAME,
@@ -61,6 +60,7 @@ import {
   type SpaceTree,
   type TreeBot,
 } from "@/lib/bot-folders/tree";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import {
   type Failure,
   failureOf,
@@ -112,7 +112,8 @@ export function useBotAdminNavigation() {
 /**
  * What "New bot here" makes: a Bot that runs inside OpenBot, private, on the engine new Bots are made
  * on, as the New Bot sheet makes one from a name alone (`new-bot-sheet.tsx`). No model: it follows
- * the default until the person picks one.
+ * the default until the person picks one. It starts with none of the admin's connected apps: they
+ * give it apps on its page.
  */
 const UNTITLED_BOT = "Untitled bot";
 const NEW_BOT: CreateBotRequest = {
@@ -121,6 +122,7 @@ const NEW_BOT: CreateBotRequest = {
   roleDescription: `You are ${UNTITLED_BOT}. Help the people you work with on whatever they bring you, clearly and briefly.`,
   visibility: "private",
   harness: DEFAULT_BOT_ENGINE,
+  connectedApps: "none",
 };
 
 const NEW_FOLDER = "New folder";
@@ -312,13 +314,16 @@ function BotAdminTree({
   const deletingSpace = (deleting?.folder.space ?? "mine") as FolderSpace;
 
   return (
-    <nav aria-label="Bot admin" className="flex min-w-0 flex-col gap-4 p-2">
+    <nav
+      aria-label="Bot admin"
+      className="bot-tree flex min-w-0 flex-col gap-4 p-2"
+    >
       {onHome ? (
         <button
           aria-current={currentBotId === undefined ? "page" : undefined}
           className={cn(
             ROW,
-            "gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium",
+            "bot-tree-row gap-2.5 pl-2.5 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium",
           )}
           onClick={onHome}
           type="button"
@@ -420,7 +425,7 @@ function Section({
       aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-0.5"
     >
-      <div className="group/row flex min-w-0 items-start gap-1 pr-1 pl-2.5">
+      <div className="bot-tree-head group/row flex min-w-0 items-start gap-1 pr-1 pl-2.5">
         <div className="min-w-0 flex-1 py-1">
           <h2
             className="truncate font-semibold text-sidebar-foreground text-xs"
@@ -437,7 +442,7 @@ function Section({
         ) : null}
       </div>
       {empty ? (
-        <p className="px-2.5 py-1 text-muted-foreground text-xs">
+        <p className="bot-tree-empty px-2.5 py-1 text-muted-foreground text-xs">
           No Bots yet.
         </p>
       ) : (
@@ -461,13 +466,13 @@ function SharedSection({ bots }: { bots: TreeBot[] }) {
       className="flex min-w-0 flex-col gap-0.5"
     >
       <h2
-        className="truncate px-2.5 py-1 font-semibold text-sidebar-foreground text-xs"
+        className="bot-tree-shared truncate px-2.5 py-1 font-semibold text-sidebar-foreground text-xs"
         id="bot-admin-shared"
       >
         Shared with me
       </h2>
       {bots.length === 0 ? (
-        <p className="px-2.5 py-1 text-muted-foreground text-xs">
+        <p className="bot-tree-empty px-2.5 py-1 text-muted-foreground text-xs">
           Nobody has shared a Bot with you yet.
         </p>
       ) : (
@@ -495,7 +500,7 @@ function FolderBranch({
   const count = `${folder.botCount} ${folder.botCount === 1 ? "Bot" : "Bots"}`;
   return (
     <li className="flex min-w-0 flex-col">
-      <div className="group/row flex h-8 min-w-0 items-center gap-0.5 rounded-lg pr-1 transition-colors hover:bg-foreground/5">
+      <div className="bot-tree-row group/row flex h-8 min-w-0 items-center gap-0.5 rounded-lg pr-1 transition-colors hover:bg-foreground/5">
         {actions.renamingId === folder.id ? (
           <RenameField
             name={folder.name}
@@ -528,7 +533,7 @@ function FolderBranch({
         )}
         <span
           aria-hidden="true"
-          className="shrink-0 rounded-md bg-muted px-1.5 text-muted-foreground text-xs tabular-nums"
+          className="bot-tree-count shrink-0 rounded-md bg-muted px-1.5 text-muted-foreground text-xs tabular-nums"
           data-slot="folder-bot-count"
         >
           {folder.botCount}
@@ -541,7 +546,7 @@ function FolderBranch({
         ) : null}
       </div>
       {isOpen && hasContents ? (
-        <ul className="ml-3 flex min-w-0 flex-col gap-0.5 border-sidebar-border border-l pl-1.5">
+        <ul className="bot-tree-branch ml-3 flex min-w-0 flex-col gap-0.5 border-sidebar-border border-l pl-1.5">
           {node.folders.map((child) => (
             <FolderBranch key={child.folder.id} node={child} space={space} />
           ))}
@@ -606,7 +611,7 @@ function BotRow({
   const actions = useActions();
   const targets = botTargets(actions, bot, space, folderId);
   return (
-    <li className="group/row flex h-8 min-w-0 items-center gap-0.5 rounded-lg pr-1 transition-colors hover:bg-foreground/5">
+    <li className="bot-tree-row group/row flex h-8 min-w-0 items-center gap-0.5 rounded-lg pr-1 transition-colors hover:bg-foreground/5">
       <button
         aria-current={actions.currentBotId === bot.id ? "page" : undefined}
         className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg pl-1.5 text-left text-sm outline-hidden ring-sidebar-ring focus-visible:ring-2 aria-[current=page]:bg-foreground/5 aria-[current=page]:font-medium"
@@ -615,7 +620,12 @@ function BotRow({
       >
         {/* The name beside it says who it is, so the orb isn't read out a second time. */}
         <span aria-hidden="true" className="flex shrink-0">
-          <BotOrb name={bot.name} seed={bot.avatarSeed} size={20} />
+          <BotOrb
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={20}
+          />
         </span>
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
       </button>
@@ -742,7 +752,7 @@ function FolderMenu({ node, space }: { node: FolderNode; space: FolderSpace }) {
       >
         <IconDots aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="bot-tree-menu w-56">
         <DropdownMenuItem onClick={() => actions.startRenaming(node.folder.id)}>
           <IconPencil aria-hidden="true" />
           Rename

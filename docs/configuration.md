@@ -41,7 +41,9 @@ never at a second host or port. Two variables say how; set one of them, not both
   the socket as a whole address, and with the server in a container there is none to write without
   a public URL. Without one a checkout keeps the gateway's own port for the browser, as before. The
   socket needs a signed-in session, and the gateway still checks the join token on it. `off` or
-  unset is off, and any other value refuses to start.
+  unset is off, and any other value refuses to start. Whatever it says, the server always carries a
+  shared conversation's socket at that address, so a person taken out of the conversation is cut
+  off mid-reply on every deployment; a person's own conversations follow this setting.
 - `INTELLIGENCE_BROWSER_GATEWAY_WS_URL` names where the browser reaches the gateway when the server
   does not carry it: a path on OpenBot's own address, such as `/client`, where whatever is in front
   of OpenBot sends that path straight to the gateway (the Helm chart's Ingress or HTTPRoute does,
@@ -177,7 +179,8 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `INTELLIGENCE_PLATFORM_TOKEN`, `INTELLIGENCE_PLATFORM_TOKEN_FILE` | unset | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: the platform service token this deployment's Intelligence was given (its `CPKI_EI_PLATFORM_SERVICE_TOKEN_FILE`), given directly or in a file. Required there, and never logged. |
 | `INTELLIGENCE_PLATFORM_URL` | `INTELLIGENCE_API_URL` | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: where Intelligence's platform routes are, when not at its API's address. |
 | `OPENBOT_OWN_ORGANIZATIONS` | `false` (one shared organization) | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: `true` gives everybody an organization of their own at their first sign-in and puts nobody in `default` for signing in, as OpenBot Cloud does. Left `false`, everybody shares `default`. An OpenBot that gave everybody their own before and has it `false` now makes each of those people a member of `default` at its next start, once, and leaves them their own as an ordinary organization they own, with everything in it; somebody `default` had removed is not put back. Any value but `true` or `false` refuses to start. On Helm, `config.organizations.ownOrganizations`. |
-| `OPENBOT_TEST_ORGANIZATIONS` | unset (none) | The organizations, by id and separated by commas, whose members get new features before everybody else: today shared conversations and Bot admin, offered to the members of these organizations, in them, and to nobody else. An organization's admin can still turn shared conversations off for it. Unset, nobody is offered either. An entry that isn't an organization id, or a value that is set and names none, refuses to start. On Helm, `config.testOrganizations`, a list or a comma-separated string. |
+| `OPENBOT_TEST_ORGANIZATIONS` | unset (none) | The organizations, by id and separated by commas, whose members get new features before everybody else. Before OpenBot 1.5, that was Bot admin and shared conversations; from 1.5 every organization has both, so the list changes nothing for them. An entry that isn't an organization id, or a value that is set and names none, refuses to start. On Helm, `config.testOrganizations`, a list or a comma-separated string. |
+| `OPENBOT_SHARED_CONVERSATIONS` | `on` | Shared conversations on this whole OpenBot, for every organization on it. `off` takes them away from everyone at once; each organization's admin can also turn them off for their own organization. Anything but `on` or `off` refuses to start. On Helm, `config.sharedConversations: false`. |
 | `SMTP_HOST`          | unset (no email)                   | The mail server OpenBot sends email through. Today that is an invitation to an organization. Unset, OpenBot sends no email: the invited person sees the invitation in the app when they sign in with that address, and the inviter passes its link on. The email's link is on `OPENBOT_PUBLIC_URL` (or `BETTER_AUTH_URL`); with neither, no email is sent. When the mail server does not take a message, the invitation is still made and the inviter is told to pass the link on. With `SMTP_HOST` unset, none of the mail settings below is read. |
 | `MAIL_FROM`          | unset                              | The sender, such as `OpenBot <openbot@example.com>`. Required with `SMTP_HOST`: without it the server refuses to start. |
 | `SMTP_PORT`          | `587`, or `465` with `SMTP_SECURE=true` | The mail server's port. A value that is not a port number from 1 to 65535 refuses to start. |
@@ -193,10 +196,10 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `OPENBOT_BROKER_PROVIDER` | unset (chosen by which key is set) | `composio` or `arcade`: which broker is live when both `COMPOSIO_API_KEY` and `ARCADE_API_KEY` are set. Any other value refuses to start, and so does naming a provider whose key is unset, or setting both keys with this unset. See [Choosing the provider](plugins/arcade.md#choosing-the-provider). |
 | `PARALLEL_API_KEY`   | unset (Parallel's keyless free tier) | This deployment's own Parallel key. The default Parallel web search is reached with it in every organization, and every Bot is told to search with Parallel. Never stored or shown. On Helm, the Secret key `parallel-api-key`. See [Web research](web-research.md). |
 | `OPENBOT_COMPOSIO_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_ARCADE_CALLS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_SMTP_SENDS_PER_MINUTE_PER_ORGANIZATION`, `OPENBOT_INBOUND_EMAILS_PER_MINUTE_PER_ORGANIZATION` | `1200`, `1200`, `120`, `600` | How many calls one organization may make in a minute to each account the deployment shares: Composio, Arcade, the mail server, and mail to Bots' trigger addresses. Set each to the organization's share of that vendor plan's own limit. A value that is not a whole number of 1 or more refuses to start. |
-| `OPENBOT_TASK_THREADS` | unset (off)                        | `on`, `true` or `1` lets a Bot hand a person's ask into a task thread of its own, shown as a "Working" card in the conversation. Off, every Bot does the work itself in the conversation, and a task started earlier keeps its card and its thread. |
+| `OPENBOT_TASK_THREADS` | unset (off)                        | `on`, `true` or `1` lets a Bot hand a person's ask into a task thread of its own, shown as a "Working" card in the conversation. Off, every Bot does the work itself in the conversation, and a task started earlier keeps its card and its thread. Wherever the new design is on (`OPENBOT_REDESIGN`), task threads are on too, whatever this says. |
 | `OPENBOT_OWN_GENERAL_ASSISTANT` | `true`                    | Every member of an organization gets a General Assistant of their own. `false` keeps one General Assistant the organization shares. Any other value refuses to start. On Helm, `config.ownGeneralAssistant`. |
 | `OPENBOT_DATABASE_POOL_MAX`, `OPENBOT_DATABASE_SYSTEM_POOL_MAX` | `5`, `2` | How many connections each server holds on each database, for requests and for the work across organizations. A server also holds two more of its own and its lock connections, so each server holds both + 2 + `OPENBOT_DATABASE_LOCK_POOL_MAX`: see [How many database connections](#how-many-database-connections). A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.max` and `database.pool.systemMax`. |
-| `OPENBOT_DATABASE_LOCK_POOL_MAX` | `2`                     | The most lock connections each server holds on each database at once: one for each piece of work that must run one at a time across every server (making a person's Chief of Staff, an import, a cleanup sweep), held while it runs. More such work waits for one to be free, up to a minute. A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.lockMax`. |
+| `OPENBOT_DATABASE_LOCK_POOL_MAX` | `2`                     | The most lock connections each server holds on each database at once: one for each piece of work that must run one at a time across every server (setting up a person's checks across Bots, an import, a cleanup sweep), held while it runs. More such work waits for one to be free, up to a minute. A value that is not a whole number of 1 or more refuses to start. On Helm, `database.pool.lockMax`. |
 | `OPENBOT_DATABASE_IDLE_SECONDS` | `60`                      | How long a pooled connection may sit unused before it is closed. `0` keeps it. On Helm, `database.pool.idleTimeoutSeconds`. |
 | `OPENBOT_DATABASE_WAIT_SECONDS` | `120`                     | How long a starting server, and `openbot migrate`, wait for a database that doesn't take their connection yet (full, failing over, still starting). Each attempt is one connection, and the waits between them back off with jitter, up to 15 seconds each. The server isn't ready while it waits. Past this, it exits saying why, and is started again. A value that is not a whole number of 1 or more refuses to start. On Helm, the `wait-for-database` step before the server reads `server.waitForDatabaseSeconds` (`900`). |
 | `OPENBOT_REQUEST_LIMITS` | on                             | How much one person, API key and organization may ask of each server at once and per minute; over it, a request is refused with 429 and `Retry-After`. `off` turns the limits off; any value but `on` or `off` refuses to start. Each limit is `OPENBOT_LIMIT_{PERSON,API_KEY,ORGANIZATION,DEVICE_REGISTRATION}_{PER_MINUTE,BURST,CONCURRENT}`, the share of the request pool is `OPENBOT_LIMIT_PERSON_CONNECTIONS` and `OPENBOT_LIMIT_ORGANIZATION_CONNECTIONS`, and `OPENBOT_REQUEST_STATEMENT_TIMEOUT_MS` (`15000`, `0` for none) is how long one statement may run. Counted per server. On Helm, `server.requestLimits`. |
@@ -241,10 +244,10 @@ ones it held on 1.1.2, refuses to start too and names them, since their Bots cou
 `intelligence-platform` keeps them.
 
 **`OPENBOT_SHARED_CONVERSATIONS_PEOPLE`**, a list of sign-in emails that were offered shared
-conversations, is no longer read: shared conversations follow `OPENBOT_TEST_ORGANIZATIONS`, as Bot
-admin does. An OpenBot that still sets it starts as before, says once at start that it is ignored,
-and offers nobody anything for being on it. Remove it, and name the organizations those people
-work in in `OPENBOT_TEST_ORGANIZATIONS` instead.
+conversations, is no longer read: shared conversations are offered to every member of each
+organization. An OpenBot that still sets it starts as before, says once at start that it is ignored,
+and offers nobody anything for being on it. Remove it. To take shared conversations away from
+everyone on the OpenBot, set `OPENBOT_SHARED_CONVERSATIONS=off`.
 
 The component catalogue has separate per-Bot grants. Its sortable data table (`showTable`),
 interactive form (`askForm`), and other compiled components and the ones an admin writes remain
@@ -719,7 +722,7 @@ The built-in Bots call a gateway's Chat Completions API (`/chat/completions`), w
 
 The model picker in a Bot's composer offers the models the deployment's credential can use, and how hard each one can think, per conversation and turn by turn: a change applies to the next message. It applies to built-in Bots and to the harness picked in setup when it is OpenBot's own LangGraph or Claude Agent SDK harness; a Bot on any other framework picks its own model.
 
-Who decides what is offered depends on who uses the deployment. With `OPENBOT_SINGLE_USER=true` (OpenBot Desktop among them), the one person is offered every model the credential lists, and no allowlist narrows it. In a team, people pick among the models an admin allows in Admin, AI providers; until an admin allows one, people get the default and see no picker. An allowed model the provider stops listing drops out on its own, and a pick saved on it runs on the default. "Only allowed models" in the same place also refuses runs on any other model, a remote Bot's own included.
+Who decides what is offered depends on who uses the deployment. With `OPENBOT_SINGLE_USER=true` (OpenBot Desktop among them), the one person is offered every model the credential lists, and no allowlist narrows it. In a team, people pick among the models an admin allows in Admin, AI providers; until an admin allows one, people get the default and see no picker (in the new design, a picker that says Auto and offers nothing else, as it does wherever one model is all there is). An allowed model the provider stops listing drops out on its own, and a pick saved on it runs on the default. "Only allowed models" in the same place also refuses runs on any other model, a remote Bot's own included.
 
 | Signed in with | Models listed from | Thinking levels from |
 | -------------- | ------------------ | -------------------- |
@@ -1507,9 +1510,12 @@ Nothing here needs setting.
 
 A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
 from the models of the AI connections the person's runs can use now, as the model picker offers them
-(an admin's allowed models apply). A model that isn't connected starts nothing, and the Bot is told
-which ones are. A Bot at its own address given a model runs that subagent on OpenBot's own runner,
-as that Bot, since the model at its address isn't OpenBot's to choose. Nothing here needs setting.
+(an admin's allowed models apply). A job a Bot's main chat or subthread hands out can be given one the
+same way, and its conversation then runs on that model, as if the person had picked it there. The list
+is read as each one starts, so a connection added or removed while a conversation goes counts at
+once. A model that isn't connected starts nothing, and the Bot is told which ones are. A Bot at its
+own address given a model runs that subagent on OpenBot's own runner, as that Bot, since the model at
+its address isn't OpenBot's to choose. Nothing here needs setting.
 
 ## Slack and Microsoft Teams (OpenTag pairing)
 
@@ -1521,7 +1527,7 @@ Slack app of its own.
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OPENTAG_SHARED_SECRET`         | Enables the pairing. At least 32 characters. OpenTag must send `Authorization: Bearer <secret>` (its `AGENT_AUTH_HEADER`), and OpenBot sends the same header on proactive posts. |
 | `OPENTAG_URL`                   | OpenTag's `http(s)` base URL, for messages sent when no Slack turn is open (replies after an approval, responsibility progress, questions). Without it those sends fail visibly in the outbox, and Slack triggers are refused because channel membership cannot be checked. Setting it, or the icon template, without `OPENTAG_SHARED_SECRET` refuses to start. |
-| `OPENTAG_BOT_ICON_URL_TEMPLATE` | Optional `https` PNG URL with `{seed}` (the Bot's avatar seed) or `{agentId}`, used as the Bot's Slack icon on proactive posts.                                                    |
+| `OPENTAG_BOT_ICON_URL_TEMPLATE` | Optional `https` PNG URL with `{seed}` (the Bot's avatar seed) or `{agentId}`, used as the Bot's Slack icon on proactive posts. `{finish}` (the name of the Bot's saved finish) and `{color}` (its colour, six hex digits) are empty when nobody chose a finish, so the icon can be drawn in the chosen finish and from `{seed}` otherwise. |
 
 Point OpenTag's `AGENT_URL` at `<public URL>/api/delivery/webhooks/opentag/agent`. A person links
 their Slack or Teams identity from a Bot's page, under **Reaching you**: OpenBot shows a one-time `link <code>` message,

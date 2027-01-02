@@ -1,0 +1,1131 @@
+/*
+ * THE NEW DESIGN'S MESSAGE BOX: its glass, Send and Stop, and the controls in it (message-box.tsx).
+ * Quick replies are Button's `choice` variant; ::selection is in app/src/redesign.css.
+ *
+ * Only under the `redesign` switch in the default skin (`:root[data-redesign]`), so
+ * today's design never sees any of it. Every value is the design's own; the colours are the tokens
+ * app/src/redesign.css writes (`--composer-face`, `--draft-edge`, `--glass-light`, `--elevation-draft`,
+ * the Bot's finish roles `--bot-*` from `data-finish` on the conversation).
+ *
+ * THREE LAYERS, IN ORDER, AS CHROME ASKS FOR TRANSPARENCY (build the sturdy surface, then add glass
+ * where it's welcome; developer.chrome.com/blog/css-prefers-reduced-transparency):
+ *   1. The opaque box: what every browser draws, and what stays where glass isn't welcome.
+ *   2. The glass, where the browser can blur (`@supports backdrop-filter`) and the page isn't marked
+ *      `data-reduce-transparency` (OpenBot Desktop sets it from the Mac's own Reduce transparency,
+ *      which Safari doesn't expose: WebKit bug 175497). In a conversation the transcript runs on under it.
+ *   3. Reduced transparency, increased contrast and forced colours take the glass away again, and
+ *      the overlap with it.
+ *
+ * ONE FILTER. Only the stack's glass layer (`message-box-glass`) filters what is behind it: over the
+ * box alone, or over a question and the box together. Nothing that wraps it may fade, filter, mask
+ * or clip, or the blur silently shows nothing (Filter Effects 2, backdrop root; held by
+ * app/tests/message-box-glass-browser.test.tsx).
+ */
+
+/* 1. The opaque box. */
+
+:root:where([data-redesign]) [data-slot="message-box-stack"] {
+  position: relative;
+  /* The glass layer sits under the box and the question, and above nothing else. */
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+/* The stack carries the corner (`rounded-composer`, on a phone `-phone`: message-box.tsx); its glass and box take it. */
+:root:where([data-redesign]) [data-slot="message-box-glass"] {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* A narrow column takes the phone's corner. */
+@container (max-width: 559px) {
+  :root:where([data-redesign])
+    [data-slot="message-box-stack"][data-place="conversation"]
+    > :is([data-slot="message-box-glass"], [data-slot="composer"]) {
+    border-radius: var(--radius-composer-phone);
+  }
+}
+
+:root:where([data-redesign]) [data-slot="composer"][data-glass] {
+  --bloom: color-mix(in srgb, var(--bot) 6%, transparent);
+  position: relative;
+  border: 1px solid var(--draft-edge);
+  border-radius: inherit;
+  background: var(--composer-face);
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    var(--elevation-draft);
+  padding: 8px 8px 8px 11px;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.2s;
+}
+
+:root:where([data-redesign]) [data-slot="composer"][data-glass]:focus-within {
+  border-color: color-mix(in srgb, var(--bot) 42%, var(--draft-edge));
+  box-shadow:
+    inset 0 1px 0 var(--glass-light),
+    0 2px 10px -4px var(--bloom),
+    0 9px 30px -11px var(--bloom),
+    var(--elevation-draft);
+}
+
+/* Home's box: 10px in, a neutral edge while it waits focused, the Bot's once there are words. */
+:root:where([data-redesign])
+  [data-place="home"]
+  [data-slot="composer"][data-glass] {
+  padding: 10px;
+}
+
+:root:where([data-redesign])
+  [data-place="home"]
+  [data-slot="composer"][data-glass]:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--background));
+  box-shadow:
+    0 3px 14px -7px #10111617,
+    0 8px 32px -13px #1011161c;
+}
+
+:root:where([data-redesign])
+  [data-place="home"]
+  [data-slot="composer"][data-glass][data-typing]:has(
+    [contenteditable]:focus-visible
+  ) {
+  border-color: color-mix(in srgb, var(--bot) 58%, var(--background));
+}
+
+:root:where([data-redesign])
+  [data-place="home"]
+  [data-glass][data-full]
+  [data-slot="composer-bar"] {
+  row-gap: 18px;
+  column-gap: 6px;
+}
+
+/*
+ * HOME'S RECIPIENT (the design's `#homeRecipient`): the words across the top, then the pill, + and the
+ * controls on one row under them. The pill takes the row's room; + and the controls keep theirs.
+ */
+:root:where([data-redesign]) [data-place="home"] [data-glass][data-recipient] {
+  padding-inline-start: 8px;
+  --recipient-tint: color-mix(in srgb, var(--bot) 7%, var(--accent));
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full][data-recipient]
+  [data-slot="composer-bar"] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full][data-recipient]
+  [data-slot="composer-bar"]
+  > [data-slot="composer-input"] {
+  margin: 7px 11px 0;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-recipient]
+  [data-slot="composer-recipient"] {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full][data-recipient]
+  [data-slot="composer-bar-start"] {
+  grid-column: 2;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full][data-recipient]
+  [data-slot="composer-bar-end"] {
+  grid-column: 3;
+}
+
+:root:where([data-redesign]) .home-recipient {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  min-width: 0;
+  max-width: min(100%, 256px);
+  padding-block: 0;
+  padding-inline: 8px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 540;
+  line-height: 1.35;
+  cursor: pointer;
+  outline: none;
+}
+
+:root:where([data-redesign])
+  .home-recipient:is([data-popup-open], :focus-visible) {
+  background: var(--recipient-tint);
+}
+
+:root:where([data-redesign]) .home-recipient:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+@media (hover: hover) {
+  :root:where([data-redesign]) .home-recipient:not(:disabled):hover {
+    background: var(--recipient-tint);
+  }
+}
+
+:root:where([data-redesign]) .home-recipient:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+:root:where([data-redesign]) .home-recipient-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root:where([data-redesign]) .home-recipient-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  transition: transform 0.16s ease;
+}
+
+:root:where([data-redesign])
+  .home-recipient[data-popup-open]
+  .home-recipient-chevron {
+  transform: rotate(180deg);
+}
+
+/*
+ * Leave space between Search Bots, its focus ring and the first result. Text fields match
+ * :focus-visible even on pointer-open. Keep a single visible edge then, with the page search's
+ * 2px ring when the keyboard takes over. An outline survives forced colours.
+ */
+:root:where([data-redesign]) .home-recipient-menu [data-slot="input-group"] {
+  margin: --spacing(2) --spacing(3);
+  height: --spacing(11);
+  background: var(--page-pale);
+}
+
+:root:where([data-redesign]) .home-recipient-menu input {
+  font-size: var(--text-input);
+}
+
+:root:where([data-redesign])
+  .home-recipient-menu
+  [data-slot="input-group"]:has(input:focus-visible) {
+  border-color: var(--muted-foreground);
+  box-shadow: none;
+}
+
+:root:where([data-redesign])[data-input="keyboard"]
+  .home-recipient-menu
+  [data-slot="input-group"]:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
+/* A phone: the pill as tall as every other control, a little tighter. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign]) .home-recipient-menu [data-slot="search-clear"] {
+    margin: 0;
+    padding: 0;
+  }
+
+  :root:where([data-redesign])
+    .home-recipient-menu
+    [data-slot="search-clear"]
+    button {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
+  :root:where([data-redesign]) .home-recipient {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    gap: 6px;
+    letter-spacing: -0.018em;
+  }
+  :root:where([data-redesign])
+    [data-glass][data-full][data-recipient]
+    [data-slot="composer-bar"]
+    > [data-slot="composer-input"] {
+    margin: 8px 13px 0;
+    padding: 4px 0;
+    min-height: 32px;
+  }
+}
+
+@media (max-width: 369px) {
+  :root:where([data-redesign]) .home-recipient {
+    padding: 0 5px;
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+
+/*
+ * A NARROW BOX, Home's and a new subthread draft's (the design's `@container
+ * (max-width:588px)` on its box): the model and approvals leave the row for the message options (+),
+ * which open them (`useNarrowBox`). Their buttons stay in the box, unseen and out of the row, at the +
+ * end, so the menus they open rise from there. `data-narrow` is set from the same measure
+ * (use-narrow-home-box.ts).
+ */
+:root:where([data-redesign]:not([data-skin]))
+  [data-slot="home-pickers"][data-narrow] {
+  position: absolute;
+  inset-inline-start: 10px;
+  bottom: 10px;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/*
+ * A NEW SUBTHREAD'S DRAFT: the pill beside the model, as tall as the controls there (the design's
+ * `#changeBot`). A phone's draft has none: its Bot is the one it was opened from.
+ */
+:root:where([data-redesign]:not([data-skin]))
+  .home-recipient[data-in-conversation] {
+  height: 32px;
+  min-height: 32px;
+  gap: 7px;
+  padding-inline: 8px 9px;
+  font-weight: 500;
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign]:not([data-skin]))
+    .home-recipient[data-in-conversation] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:where([data-redesign]) [data-slot="composer"][data-glass] {
+    transition: none;
+  }
+  :root:where([data-redesign]) .home-recipient-chevron {
+    transition: none;
+  }
+  :root:where([data-redesign]) .home-recipient-menu,
+  :root:where([data-redesign]) .home-recipient-menu [data-slot="input-group"] {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* The editor: 16px on every device, a caret and a selection in the Bot's colour. */
+:root:where([data-redesign])
+  [data-slot="composer"][data-glass]
+  .prompt-area-editor {
+  font-size: var(--text-input);
+  line-height: 24px;
+  caret-color: color-mix(in srgb, var(--bot) 63%, var(--foreground));
+}
+
+:root:where([data-redesign])
+  [data-slot="composer"][data-glass]
+  [contenteditable]:focus-visible {
+  /* The box shows focus with its edge and glow. */
+  outline: none;
+}
+
+/* The controls: one row with the words between them, or the words across a row of their own. */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  /* The pickers' own narrow forms answer to this row (`CONTROLS_ROW`'s container, frame.ts). */
+  container: composer-row / inline-size;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar-start"],
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar-end"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar-start"] {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar-end"] {
+  grid-column: 3;
+  grid-row: 1;
+  flex: none;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-bar"]
+  > [data-slot="composer-input"] {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full]
+  [data-slot="composer-bar"]
+  > [data-slot="composer-input"] {
+  grid-column: 1 / -1;
+  margin: 6px 12px 1px 10px;
+}
+
+/*
+ * The placeholder is one line, as the empty row is (`useFittingPlaceholder` shortens it first): never
+ * wrapped under the row and cut off there. PromptArea draws it last in its editor's wrapper. The same
+ * in every one-line box (the Routines sentence box), where it ends in an ellipsis as the design's does.
+ */
+:root:where([data-redesign])
+  :is([data-glass], [data-slot="composer"][data-one-line])
+  [data-slot="composer-input"]
+  .prompt-area-editor
+  ~ div[aria-hidden="true"]:last-child {
+  right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * On their own row the controls take the width + leaves: two columns, the second as narrow as it
+ * must be, so the pickers give way, never Send.
+ */
+:root:where([data-redesign])
+  [data-glass][data-full]
+  [data-slot="composer-bar"] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full]
+  [data-slot="composer-bar-end"] {
+  grid-column: 2;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-bar-end"]
+  > :not(
+    [data-slot="composer-send"],
+    [data-slot="composer-stop"],
+    [data-slot="composer-dictate"]
+  ) {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+:root:where([data-redesign])
+  [data-glass][data-full]
+  [data-slot="composer-bar-start"],
+:root:where([data-redesign])
+  [data-glass][data-full]
+  [data-slot="composer-bar-end"] {
+  grid-row: 2;
+}
+
+/* A computer's box on one line: a little more room above and below, and at its end. */
+@media (min-width: 821px) and (min-height: 501px), (min-width: 951px) {
+  :root:where([data-redesign])
+    [data-slot="composer"][data-glass]:not([data-full]) {
+    padding-block: 9px;
+    padding-inline-end: 10px;
+  }
+}
+
+/* Round controls: +, @ and the microphone, 34px; Send and Stop, 34px. */
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-attach"],
+    [data-slot="composer-mention"],
+    [data-slot="composer-dictate"]
+  ) {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted-foreground);
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-attach"] svg {
+  width: 21px;
+  height: 21px;
+}
+
+/*
+ * The design's @ (`#tagBot`): a 29px circle with a 19px mark, 1px after + (`#composer .barStart`), so
+ * the words start 9px after it, where the team scene measures them (geometry: + at 472, words at 545).
+ */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-mention"] {
+  width: 29px;
+  min-width: 29px;
+}
+
+@media (min-width: 821px) and (min-height: 501px), (min-width: 951px) {
+  :root:where([data-redesign])
+    [data-glass]
+    [data-slot="composer-bar-start"]:has([data-slot="composer-mention"]) {
+    gap: 1px;
+  }
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-mention"] svg {
+  width: 19px;
+  height: 19px;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-dictate"] {
+  margin-inline-end: 6px;
+}
+
+/* The Bot and model pickers in the box: pills. */
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-model"],
+    [data-slot="composer-bot"],
+    [data-slot="composer-approvals"]
+  ) {
+  height: 32px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+/*
+ * Send: the Bot's ready fill and ink. Empty: the native disabled button on the Bot's idle fill, at
+ * full strength, with no hover and no press. Stop: a neutral square of ink, the same size.
+ */
+:root:where([data-redesign])
+  [data-glass]
+  :is([data-slot="composer-send"], [data-slot="composer-stop"]) {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-send"] {
+  background: var(--bot-ready);
+  color: var(--bot-ready-ink);
+  box-shadow: inset 0 0 0 1px var(--bot-stroke);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-send"]:enabled:hover {
+  background: color-mix(in srgb, var(--bot-ready) 90%, var(--foreground));
+  color: var(--bot-ready-ink);
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-send"]:disabled {
+  opacity: 1;
+  background: var(--bot-idle);
+  color: var(--bot-idle-ink);
+  box-shadow: none;
+  cursor: default;
+  transform: none;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-send"] svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.85;
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-stop"] {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-stop"]:hover {
+  background: color-mix(in srgb, var(--foreground) 90%, var(--background));
+  color: var(--background);
+}
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-stop"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A phone: every control a 44px circle, the box 6px in, the words always on a row of their own. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign]) [data-slot="composer"][data-glass] {
+    padding: 6px;
+  }
+  :root:where([data-redesign])
+    [data-glass]
+    :is(
+      [data-slot="composer-attach"],
+      [data-slot="composer-mention"],
+      [data-slot="composer-dictate"],
+      [data-slot="composer-send"],
+      [data-slot="composer-stop"]
+    ) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+  :root:where([data-redesign]) [data-glass] [data-slot="composer-send"] svg {
+    width: 22px;
+    height: 22px;
+  }
+  :root:where([data-redesign]) [data-glass] [data-slot="composer-dictate"] {
+    margin-inline-end: 3px;
+  }
+  :root:where([data-redesign])
+    [data-glass][data-full]
+    [data-slot="composer-bar"] {
+    column-gap: 2px;
+    row-gap: 5px;
+  }
+  :root:where([data-redesign])
+    [data-place="home"]
+    [data-slot="composer"][data-glass] {
+    padding: 6px;
+  }
+  :root:where([data-redesign])
+    [data-place="home"]
+    [data-glass][data-full]
+    [data-slot="composer-bar"] {
+    row-gap: 10px;
+    column-gap: 0;
+  }
+  :root:where([data-redesign])
+    [data-glass]
+    :is([data-slot="composer-bar-start"], [data-slot="composer-bar-end"]) {
+    gap: 0;
+  }
+  :root:where([data-redesign])
+    [data-glass][data-full]
+    [data-slot="composer-bar"]
+    > [data-slot="composer-input"] {
+    margin: 3px 13px 1px;
+    padding: 6px 0;
+    min-height: 36px;
+  }
+}
+
+/*
+ * DICTATION (the design's `#dictation` and `.audioLine`, in the box in place of the draft): Cancel,
+ * the time, what is heard, Stop and transcribe, Transcribe and send, 8px apart on a 52px line. The
+ * meter is drawn in the Bot's colour (`.meter i`, `--hero`); a problem in the alert colour and a wait
+ * in the muted one, at the notice size (`.noticeLine`, `.dictNote`: 12px).
+ */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-dictation"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-inline: 8px 1px;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > :is(button, time) {
+  flex: none;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-dictate-cancel"],
+    [data-slot="composer-dictate-stop"]
+  ) {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted-foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  :is(
+    [data-slot="composer-dictate-cancel"],
+    [data-slot="composer-dictate-stop"],
+    [data-slot="composer-dictate-send"]
+  )
+  svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Transcribe and send is Send: the same ready fill and ink, the same size. */
+:root:where([data-redesign]) [data-glass] [data-slot="composer-dictate-send"] {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bot-ready);
+  color: var(--bot-ready-ink);
+  box-shadow: inset 0 0 0 1px var(--bot-stroke);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]:enabled:hover {
+  background: color-mix(in srgb, var(--bot-ready) 90%, var(--foreground));
+  color: var(--bot-ready-ink);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]:disabled {
+  opacity: 1;
+  background: var(--bot-idle);
+  color: var(--bot-idle-ink);
+  box-shadow: none;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-send"]
+  svg {
+  stroke-width: 1.85;
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation-meter"] {
+  height: 40px;
+  color: var(--bot);
+}
+
+/* The words as they are heard: one line, the newest at the end, the oldest giving way at the start. */
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation-heard"] {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--foreground);
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > :is([role="status"], [role="alert"]) {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* A problem in the alert colour; on a phone muted, as the design's notice zone has it there. */
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictation"]
+  > [data-slot="composer-dictate-error"] {
+  color: var(--destructive);
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign])
+    [data-glass]
+    [data-slot="composer-dictation"]
+    > [data-slot="composer-dictate-error"] {
+    color: var(--muted-foreground);
+  }
+}
+
+:root:where([data-redesign])
+  [data-glass]
+  [data-slot="composer-dictate-recover"] {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--foreground);
+}
+
+@container (max-width: 449px) {
+  :root:where([data-redesign]) [data-glass] [data-slot="composer-dictation"] {
+    gap: 3px;
+    padding-inline-start: 1px;
+  }
+}
+
+/* A phone: every control a 44px circle, as the rest of the box. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  :root:where([data-redesign])
+    [data-glass]
+    :is(
+      [data-slot="composer-dictate-cancel"],
+      [data-slot="composer-dictate-stop"],
+      [data-slot="composer-dictate-send"],
+      [data-slot="composer-dictate-recover"]
+    ) {
+    min-width: 44px;
+    height: 44px;
+  }
+  :root:where([data-redesign])
+    [data-glass]
+    :is(
+      [data-slot="composer-dictate-cancel"],
+      [data-slot="composer-dictate-stop"],
+      [data-slot="composer-dictate-send"]
+    ) {
+    width: 44px;
+  }
+}
+
+/* 2. The glass, where the browser can blur and the page welcomes it. */
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"] {
+    --frost: 46%;
+    --sheen: #ffffff90;
+    --glint: #2424400c;
+    --rim-end: #24244008;
+    --lens: blur(16px) saturate(144%);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency])).dark
+    [data-slot="message-box-stack"] {
+    --frost: 50%;
+    --end-light: #ffffff06;
+    --sheen: #ffffff12;
+    --glint: #ffffff38;
+    --rim-end: #ffffff20;
+  }
+  /* Home's field shows through a little more than a moving conversation, under its own 13px. */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-place="home"] {
+    --frost: 34%;
+    --lens: blur(13px) saturate(150%);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency])).dark
+    [data-slot="message-box-stack"][data-place="home"] {
+    --frost: 44%;
+    --lens: blur(13px) grayscale(1);
+  }
+
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-glass"] {
+    display: block;
+    -webkit-backdrop-filter: var(--lens);
+    backdrop-filter: var(--lens);
+  }
+
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="composer"][data-glass] {
+    background:
+      linear-gradient(154deg, var(--sheen), transparent 24%),
+      linear-gradient(110deg, transparent 75%, var(--end-light, var(--bloom))),
+      color-mix(in srgb, var(--composer-face) var(--frost), transparent);
+  }
+
+  /* With a question: one surface over both, 58% neutral and a 3% hint of the Bot in its corner. */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-question] {
+    --frost: 18%;
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-question]
+    > [data-slot="message-box-glass"] {
+    border-radius: 24px 24px 27px 27px;
+    background:
+      linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--bot) 3%, transparent),
+        transparent 50%
+      ),
+      color-mix(in srgb, var(--composer-face) 58%, transparent);
+  }
+  /*
+   * The conversation's decision dock on that surface (`MessageBoxDock`): its rim and shadow stay, its
+   * fill is the glass's, so the transcript shows through it blurred.
+   *
+   * ALWAYS, with a notice above the stack too (no overlap). The dock's surface runs on 27px under the
+   * box's top edge, to fill the box's rounded corners, and the box on this surface is see-through. A
+   * dock that kept its own fill there showed it through the box: a band across the box's top, the
+   * dock's edge cutting through its words, in light most of all (found in dogfooding, an approval in
+   * the dock under a notice). On the one sheet nothing of the dock is drawn inside the box.
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background: none;
+  }
+
+  /* A fine rim, light at its top left. */
+  @supports (mask-composite: exclude) {
+    :root:where([data-redesign]:not([data-reduce-transparency]))
+      [data-slot="composer"][data-glass]::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      padding: 1px;
+      border-radius: inherit;
+      pointer-events: none;
+      background: linear-gradient(
+        130deg,
+        var(--glint),
+        transparent 29%,
+        transparent 74%,
+        var(--rim-end)
+      );
+      mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      mask-composite: exclude;
+    }
+  }
+
+  /*
+   * THE TRANSCRIPT UNDER THE GLASS (use-underlap.ts writes `--composer-height` and `data-underlap`).
+   * It reaches the overlap under the box, ends in a spacer as tall, and fades out under the box's
+   * last 24px.
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"] {
+    --underlap: calc(var(--composer-height, 56px) + 8px);
+    --sheet-start: calc(100% - var(--underlap) + 8px);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap]
+    > [data-slot="conversation-transcript"] {
+    margin-bottom: calc(-1 * var(--underlap, 0px));
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap]
+    [data-slot="composer-column"] {
+    position: relative;
+    z-index: 1;
+    padding-top: 8px;
+    /* The column's own margins let the transcript under them take the wheel and the pointer. */
+    pointer-events: none;
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap]
+    [data-slot="composer-column"]
+    > * {
+    pointer-events: auto;
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-viewport"] {
+    scroll-padding-bottom: calc(var(--underlap) + 16px);
+    mask-image: linear-gradient(
+      transparent 0,
+      #000 var(--fade-start, 0px),
+      #000 var(--sheet-start),
+      var(--fade-under, #000e calc(100% - 24px)),
+      transparent 100%
+    );
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-viewport"]::after {
+    content: "";
+    display: block;
+    height: var(--underlap);
+  }
+  /*
+   * The content fills what the spacer leaves, not the whole pane: filling it all, a conversation
+   * shorter than the pane still scrolled by the spacer's height and opened with its top under the
+   * head (the person's first message hidden in a skin with no intro above it, the Bot's orb cut flat
+   * in OpenBot's own).
+   */
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-content"] {
+    min-height: calc(100% - var(--underlap));
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]
+    [data-slot="message-scroller-button"][data-direction="end"] {
+    bottom: calc(var(--underlap) + 16px);
+  }
+  /* In dark, a neutral charcoal under the box, so the glass stays charcoal over the page's blue-black. */
+  :root:where([data-redesign]:not([data-reduce-transparency])).dark
+    [data-slot="conversation"][data-underlap="on"]
+    > [data-slot="conversation-transcript"] {
+    background: linear-gradient(
+      to top,
+      #171717 calc(var(--underlap) - 8px),
+      transparent calc(var(--underlap) - 8px)
+    );
+  }
+}
+
+/*
+ * THE GUARD FOR A DROPPED BLUR, WebKit only (Safari, and OpenBot Desktop on a Mac). WebKit can skip a
+ * backdrop filter in some compositing paths: during a scroll, in a snapshot, on a layer change. So
+ * under the glass the transcript is lowered to 6%: if the filter is skipped, the words behind are
+ * all but invisible. When the filter does draw, the lens boosts that faint layer back around the
+ * page's white (light) or charcoal (dark), so the glass looks as it does elsewhere.
+ * Chromium and Firefox don't take `-webkit-backdrop-filter`, so they never see this.
+ */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"] {
+    --fade-under: #0001 var(--sheet-start), #0001 calc(100% - 14px);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-place="conversation"] {
+    --lens: invert(1) brightness(11) invert(1) blur(16px) saturate(150%);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency])).dark
+    [data-slot="message-box-stack"][data-place="conversation"] {
+    --lens: brightness(3.85) contrast(2.66) blur(16px) saturate(144%);
+  }
+}
+
+/*
+ * WITH THE DECISION DOCK ON THE GLASS, NOTHING IS READ THROUGH IT. The dock's words sit on the
+ * glass, so what scrolls under it must not compete with them: at 93% and blurred, a short line of the
+ * transcript (a hand-off row, a step) still read through the dock and ran into "Write a reply". So
+ * under the whole sheet the transcript is lowered to 3% (`glass-under-dock`; at WebKit's 6%, a
+ * skipped blur still left a ghost of the row), after a short fade at the sheet's top edge (the dock's own top padding), and WebKit's lens does not boost it back
+ * there. The glass keeps its blur and tint; the transcript still runs on under it, softly.
+ */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="conversation"][data-underlap="on"]:has(
+      [data-slot="message-box-stack"] [data-slot="request-dock"]
+    ) {
+    --fade-under:
+      var(--glass-under-dock) calc(var(--sheet-start) + 12px),
+      var(--glass-under-dock) calc(100% - 14px);
+  }
+  :root:where([data-redesign]:not([data-reduce-transparency]))
+    [data-slot="message-box-stack"][data-place="conversation"]:has(
+      [data-slot="request-dock"]
+    ) {
+    --lens: blur(16px) saturate(144%);
+  }
+}
+
+/* 3. Reduced transparency, increased contrast, forced colours: opaque, and no overlap. */
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  :root:where([data-redesign]) [data-slot="message-box-glass"] {
+    display: none;
+  }
+  :root:where([data-redesign]) [data-slot="composer"][data-glass] {
+    background: var(--composer-face);
+    border-color: var(--border);
+  }
+  :root:where([data-redesign]) [data-slot="composer"][data-glass]::before {
+    display: none;
+  }
+  /* The dock's own opaque fill back (request-dock.css), under the opaque box that covers its tuck. */
+  :root:where([data-redesign])
+    [data-slot="message-box-stack"]
+    [data-slot="request-dock"]::before {
+    background:
+      linear-gradient(
+        145deg,
+        color-mix(in srgb, var(--rd-hero) 3.5%, transparent),
+        transparent 50%
+      ),
+      var(--rd-fill);
+  }
+  :root:where([data-redesign]) [data-slot="conversation"][data-underlap] {
+    --underlap: 0px;
+  }
+  :root:where([data-redesign])
+    [data-slot="conversation"][data-underlap]
+    [data-slot="message-scroller-viewport"] {
+    /* Back to the transcript's own fade: at its top only (below). */
+    mask-image: linear-gradient(transparent, #000 var(--fade-start, 0px));
+  }
+  :root:where([data-redesign])
+    [data-slot="conversation"][data-underlap]
+    > [data-slot="conversation-transcript"] {
+    background: none;
+  }
+}
+
+/*
+ * THE TRANSCRIPT'S TOP, AT A COMPUTER (the design's `readingAbove`). Scrolled past its top
+ * (`data-reading-above`, chat-transcript.tsx), the words fade in over 32px under the top bar rather
+ * than being cut off at its edge, where they read as running under it. On a phone there is no fade:
+ * the transcript runs on under the reading header, which blurs it (phone-states.css).
+ */
+@media (min-width: 821px) and (min-height: 501px), (min-width: 951px) {
+  :root:where([data-redesign])
+    [data-slot="message-scroller-viewport"][data-reading-above] {
+    --fade-start: 32px;
+    mask-image: linear-gradient(transparent, #000 var(--fade-start));
+  }
+}
+
+/* Forced colours remove inset edges: a system outline keeps Send and the quick replies drawn. */
+@media (forced-colors: active) {
+  :root:where([data-redesign])
+    [data-glass]
+    [data-slot="composer-send"]:disabled {
+    color: GrayText;
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
+  :root:where([data-redesign])
+    :is(
+      [data-glass] [data-slot="composer-send"]:enabled,
+      [data-slot="quick-reply"]
+    ):not(:focus-visible) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  :root:where([data-redesign]) [data-slot="composer"][data-glass]:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

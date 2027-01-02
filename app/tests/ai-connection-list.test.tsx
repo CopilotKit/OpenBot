@@ -58,7 +58,7 @@ import {
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
-import { MODEL_CATALOGUE_PATH, OFFERED_CATALOGUE } from "./models-api";
+import { catalogueView, providerCatalogue } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -184,9 +184,43 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const body =
     typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   calls.push({ method, path, body });
-  // A running connection's page reads it for its Images row (OFFERED_CATALOGUE says why it's here).
-  if (path === MODEL_CATALOGUE_PATH && method === "GET")
-    return json(200, GetModelCatalogueResponse.parse(OFFERED_CATALOGUE));
+  if (method === "GET" && catalogueView(url) === "offered") {
+    // Only the working Gemini key makes pictures, whether it is the default or beside Claude.
+    const google = orgList?.find(
+      (one) =>
+        one.provider === "google" && one.ready && one.login === "endpoint",
+    );
+    const images = google
+      ? [
+          {
+            id: "gemini-3.1-flash-image",
+            label: "Nano Banana 2",
+            vendor: "google",
+            edits: true,
+          },
+        ]
+      : [];
+    const catalogue = google?.isDefault
+      ? providerCatalogue(
+          "google",
+          {
+            id: "gemini-3.8-flash",
+            label: "Gemini 3.8 Flash",
+            vendor: "google",
+          },
+          images,
+        )
+      : providerCatalogue(
+          "claude",
+          {
+            id: "claude-opus-5-5",
+            label: "Claude Opus 5.5",
+            vendor: "anthropic",
+          },
+          images,
+        );
+    return json(200, GetModelCatalogueResponse.parse(catalogue));
+  }
   if (path === `${ORG}/ai-connection` && method === "GET")
     return json(200, GetAiConnectionResponse.parse(orgConnection));
   if (path === `${ORG}/ai-connection` && method === "PUT") {
@@ -487,7 +521,8 @@ async function disconnectConfirmed(
 
 test("404 for the list draws today's single row, for the organization", async () => {
   const { view } = renderAt("/settings/providers");
-  await view.findByText("Anthropic");
+  // Titled by the connection's name, as the list titles it: a Claude plan.
+  await view.findByText("Claude plan");
   expect(view.queryByText("Connect another AI")).toBeNull();
   expect(calls.some((call) => call.path === `${ORG}/ai-connections`)).toBe(
     true,
@@ -498,7 +533,7 @@ test("404 for the list draws today's single row, for a person's own AI", async (
   personal = PERSONAL;
   const { view } = renderAt("/settings/providers");
   await view.findByText("Your AI");
-  expect((await view.findAllByText("Anthropic")).length).toBeGreaterThan(0);
+  expect((await view.findAllByText("Claude plan")).length).toBeGreaterThan(0);
   expect(view.queryByText("Connect another AI")).toBeNull();
   expect(view.queryByText("Connect your AI")).toBeNull();
 });
@@ -1069,6 +1104,9 @@ for (const isDefault of [false, true]) {
     expect(
       await view.findByRole("heading", { name: "Google Gemini API key" }),
     ).toBeDefined();
+    // A ready connection now reads the Images row. Wait for the model the
+    // catalogue offers before checking that the whole page is clear of errors.
+    await view.findByText(/Nano Banana 2/);
     // No notice, judged once the page's reads have settled, a retry's wait included: a read that
     // fails draws its notice only after its retry, so an earlier look proves nothing.
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));

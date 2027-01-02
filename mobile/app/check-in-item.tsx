@@ -1,6 +1,7 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { authClient } from "../src/auth";
 import { ItemCard } from "../src/check-ins";
+import { NEW_CHECKS_WORDS } from "../src/checks-words";
 import {
   BotOrb,
   Notice,
@@ -9,9 +10,12 @@ import {
   ScrollScreen,
   Section,
 } from "../src/components";
+import { InboxSearchHeader } from "../src/inbox/inbox-search";
 import { queries } from "../src/queries";
+import { useListedConversation } from "../src/use-listed-bots";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * One thing a Bot's Proactivity raised, on its own: where a notification about it opens, as Slack's and Gemini's open
@@ -25,14 +29,27 @@ export default function CheckInItemScreen() {
   const item = useLoad(queries.checkInItem(itemId), signedIn);
   const bots = useLoad(queries.bots(), signedIn);
   const pull = usePull(item.refresh, bots.refresh);
+  // In the new design a finding is a page of Inbox, and its bar ends in the Inbox's Search, as the design's does.
+  const redesign = useRedesign(Boolean(session)).on;
+  // Every Bot this screen names goes through the one rule: the coordinator's is the checks across Bots.
+  const names = useListedConversation(redesign, signedIn);
+  // Which design it is: the same read useRedesign makes, held in the phone's cache.
+  const design = useLoad(queries.deployment(), signedIn);
   if (!session && !isPending) return <Redirect href="/" />;
 
-  const value = item.data;
+  // Nothing is named until the design and the coordinator's state are in, so its stored name never
+  // shows for a moment before the checks' replaces it. A read that fails counts as in.
+  const named =
+    names.settled && (design.data !== undefined || Boolean(design.error));
+  const value = named ? item.data : undefined;
   const seedOf = (botId: string) =>
     bots.data?.find((bot) => bot.id === botId)?.avatarSeed || undefined;
+  const finishOf = (botId: string) =>
+    bots.data?.find((bot) => bot.id === botId)?.finish;
   const bot = value
     ? bots.data?.find((one) => one.id === value.botId)
     : undefined;
+  const said = bot ? names.shown(bot.id, bot.name) : undefined;
 
   return (
     <ScrollScreen
@@ -40,27 +57,41 @@ export default function CheckInItemScreen() {
       onRefresh={pull.onRefresh}
       className="gap-6"
     >
+      {redesign ? <InboxSearchHeader /> : null}
       <Notice message={item.error} />
       {value ? (
         <ItemCard
           item={value}
-          botName={bot?.name}
+          botName={said?.name}
           highlighted
           seedOf={seedOf}
+          finishOf={finishOf}
         />
       ) : null}
-      {value && bot ? (
+      {value && bot && said?.checks ? (
+        // The checks across Bots raised it: no Bot's orb, and the row opens where the checks are set.
+        <Section title="Raised by">
+          <Rows>
+            <Row
+              title={said.name}
+              description={NEW_CHECKS_WORDS.whatItIs}
+              onPress={() => router.push("/chief-of-staff")}
+            />
+          </Rows>
+        </Section>
+      ) : value && bot && said ? (
         <Section title="Raised by">
           <Rows>
             <Row
               leading={
                 <BotOrb
-                  seed={bot.avatarSeed || bot.id}
-                  name={bot.name}
+                  seed={bot.avatarSeed ?? null}
+                  finish={bot.finish}
+                  name={said.name}
                   size={32}
                 />
               }
-              title={bot.name}
+              title={said.name}
               description="Its Proactivity, what it has learned, and what else it raised"
               onPress={() =>
                 router.push({

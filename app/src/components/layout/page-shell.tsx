@@ -13,6 +13,7 @@ import {
   useBackTo,
   useOpenedFrom,
 } from "@/lib/history-trail";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -21,6 +22,7 @@ import {
   type ShellWidth,
   WIDE_COLUMN,
 } from "./page-parts";
+import { ClosePage, RedesignPage } from "./redesign-page";
 import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 
 /**
@@ -51,7 +53,10 @@ export function PageShell({
   stableGutter,
   backButton: ownBackButton,
   close,
+  phoneTitle,
 }: {
+  /** In the new design, the title a phone's one-row bar shows in place of `title` ("Settings"). */
+  phoneTitle?: string;
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
   /** A mark beside the title, for a page about one app: its logo tile. */
@@ -106,6 +111,26 @@ export function PageShell({
    * answers nothing there, where `useRouterState` would throw.
    */
   const page = useRouter({ warn: false })?.state.location.pathname;
+
+  const redesign = useRedesignDrawn();
+  if (redesign)
+    return (
+      <RedesignPage
+        action={close ? <ClosePage close={close} action={action} /> : action}
+        backButton={backButton}
+        className={className}
+        closes={!!close}
+        description={description}
+        learnMore={learnMore}
+        media={media}
+        page={page}
+        phoneTitle={phoneTitle}
+        title={title}
+        width={width}
+      >
+        {children}
+      </RedesignPage>
+    );
 
   const header = (
     <PageHeader
@@ -179,6 +204,8 @@ export type BackButton = {
   linkProps: LinkProps;
   label: string;
   disabled?: boolean;
+  /** Runs first on a press; one that prevents the link's default has gone back itself. */
+  onClick?: (event: React.MouseEvent) => void;
 };
 
 /**
@@ -232,7 +259,8 @@ export function PageBackLink({
           {...back.linkProps}
           {...props}
           onClick={(event) => {
-            backTo?.(event);
+            back.onClick?.(event);
+            if (!event.defaultPrevented) backTo?.(event);
             props.onClick?.(event);
           }}
         />

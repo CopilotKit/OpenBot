@@ -7,6 +7,8 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+// The browser's IndexedDB, to the spec: where the files held for a draft are kept.
+import "fake-indexeddb/auto";
 import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,12 +17,14 @@ import type { ComposerDraft } from "@/components/channels/composer/draft";
 import {
   conversationDraftKey,
   putWordsInBox,
+  savedDraftKey,
+  saveHeldFiles,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { Toaster } from "@/components/ui/toast";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { pagePerson, samePersonAfterRenewal } from "@/lib/auth/person-change";
 import { authKeys } from "@/lib/auth/queries";
+import { noteFailure, recentFailures } from "@/lib/bug-reports/recent-failures";
 import { client, REQUESTS_AT_ONCE } from "@/lib/client";
 import { keepTranscript, keptTranscript } from "@/lib/copilot/kept-transcripts";
 import { startRun, turnAsked } from "@/lib/copilot/start-run";
@@ -35,6 +39,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { rememberVoiceCall } from "@/lib/voice/outbox";
 import { queryClient } from "@/query-client";
 import { Route as AuthedRoute } from "@/routes/_authed";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -48,6 +53,11 @@ import { settleReactWork } from "./settle-react-work";
  * which is Ben's now. Before, a request of Ann's refused that way was sent again under Ben's session,
  * her queued words with it; her queue was on his screen; her conversations and lists stayed in the
  * cache, there for up to a minute as who was signed in.
+ *
+ * Keeping a person's words under the person (`personalMemory`) keeps them off the next person's
+ * screen; the rest of what the page kept for the last person (the failed requests a bug report
+ * sends, the replies waiting to be announced, the folds they opened) went on as the next one's too.
+ * So a different person answered as signed in forgets the page, as a reload would.
  *
  * Against a real HTTP server standing in for OpenBot, the real gate, the real renewal, the real
  * client, and the real conversation view, composer and queue. Nothing reads who is signed in again
@@ -85,12 +95,17 @@ function answerHeld() {
   for (const go of held.splice(0)) go();
 }
 
+const organizations = new OrganizationsServed([
+  { id: "org_acme", slug: "acme", name: "Acme", role: "member" },
+]);
+
 const PEOPLE = {
   ann: { id: "person-ann", email: "ann@example.com", name: "Ann Lee" },
   ben: { id: "person-ben", email: "ben@example.com", name: "Ben Ito" },
 };
 
 async function answer(request: Request): Promise<Response> {
+  const page = organizations.answer(request);
   const path = new URL(request.url).pathname;
   if (path === EMBED_SESSION_PATH) {
     const { assertion } = (await request.json()) as { assertion: string };
@@ -121,23 +136,7 @@ async function answer(request: Request): Promise<Response> {
       { status: 500, code: "INTERNAL", detail: "Something went wrong." },
       { status: 500, headers: { "content-type": "application/problem+json" } },
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: [
-          {
-            id: "org_acme",
-            slug: "acme",
-            name: "Acme",
-            role: "member",
-            active: true,
-            personal: false,
-          },
-        ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (page) return NativeResponse.json(page);
   if (path === WHO)
     return NativeResponse.json({
       person: {
@@ -543,4 +542,223 @@ test("the same person renewed keeps what they queued, and what was refused is se
     expect(received).toEqual([{ as: "ann", text: ANNS_WORDS }]),
   );
   expect(signedInNow()).toBe("person-ann");
+});
+
+test("a host that switches people without a page load never shows the next one what the last one queued", async () => {
+  await runGate();
+  expect(signedInNow()).toBe("person-ann");
+  const ann = render(
+    <ConversationView
+      channelId={SHARED}
+      queueKey={KEY}
+      messages={[]}
+      onSubmit={async () => {}}
+      pending
+      queueWhileBusy
+    />,
+  );
+  const user = userEvent.setup({ document: ann.container.ownerDocument });
+  await user.type(ann.getByRole("textbox", { name: "Message" }), ANNS_WORDS);
+  await user.click(ann.getByRole("button", { name: "Queue message" }));
+  await waitFor(() =>
+    expect(
+      ann.container.querySelector("[aria-label^='Remove queued message']"),
+    ).not.toBeNull(),
+  );
+  ann.unmount();
+
+  // Ann signs out of the host and Ben signs in to it; the page stays. Her OpenBot session ends.
+  hostPerson = "ben";
+  session = null;
+  // The next read of who is signed in is refused and renews with the host's assertion (lib/client.ts),
+  // which is Ben's now: not sent again as him, and the refusal sends the page through the gate.
+  await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
+  expect(signedInNow()).toBe("person-ben");
+
+  const sent: string[] = [];
+  const onSubmit = async (draft: ComposerDraft) => {
+    sent.push(draft.text);
+  };
+  const ben = render(
+    <ConversationView
+      channelId={SHARED}
+      queueKey={KEY}
+      messages={[]}
+      onSubmit={onSubmit}
+      pending
+      queueWhileBusy
+    />,
+  );
+  await waitFor(() =>
+    expect(ben.getByRole("textbox", { name: "Message" })).not.toBeNull(),
+  );
+  expect(
+    ben.container.querySelector("[aria-label^='Remove queued message']"),
+  ).toBeNull();
+  expect(ben.container.textContent).not.toContain(ANNS_WORDS);
+
+  // His turn ends: nothing of Ann's goes with it.
+  ben.rerender(
+    <ConversationView
+      channelId={SHARED}
+      queueKey={KEY}
+      messages={[]}
+      onSubmit={onSubmit}
+      queueWhileBusy
+    />,
+  );
+  await settleReactWork();
+  expect(sent).toEqual([]);
+});
+
+/** The conversation events sockets the page opened, as a browser's: connecting until closed. */
+class EventsSocket {
+  static made: EventsSocket[] = [];
+  readyState = 0;
+  closed = false;
+  onopen = null;
+  onclose = null;
+  constructor(readonly url: string) {
+    EventsSocket.made.push(this);
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  close() {
+    this.closed = true;
+    this.readyState = 3;
+  }
+  send() {}
+}
+
+test("a host that switches people without a page load forgets what the page kept for the last one", async () => {
+  const PageWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = EventsSocket as unknown as typeof WebSocket;
+  EventsSocket.made = [];
+  await runGate();
+  expect(signedInNow()).toBe("person-ann");
+  // The gate opened the conversation events socket for her, on her session, before her page's reads.
+  const annsSocket = EventsSocket.made.at(-1);
+  expect(annsSocket?.closed).toBe(false);
+  // A request of Ann's failed, about a conversation only she is in: kept for her bug report.
+  const annsRequest =
+    "/api/v2/organizations/org_acme/conversations/anns-private-conversation/messages";
+  noteFailure({
+    at: Date.now(),
+    method: "GET",
+    path: annsRequest,
+    status: 500,
+  });
+  expect(recentFailures().map((failure) => failure.path)).toContain(
+    annsRequest,
+  );
+
+  hostPerson = "ben";
+  session = null;
+  await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
+  expect(signedInNow()).toBe("person-ben");
+
+  // Ben's bug report carries nothing of Ann's.
+  expect(recentFailures().map((failure) => failure.path)).not.toContain(
+    annsRequest,
+  );
+  // Nor does he hear what her socket carried: it closed as he was answered, and he has his own.
+  expect(annsSocket?.closed).toBe(true);
+  expect(EventsSocket.made.filter((socket) => !socket.closed)).toHaveLength(1);
+  globalThis.WebSocket = PageWebSocket;
+});
+
+/** The keys of the files held for drafts, as this browser's IndexedDB keeps them. */
+function heldFileKeys(): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open("openbot-composer-drafts", 1);
+    opening.onupgradeneeded = () => {
+      opening.result.createObjectStore("held-files");
+    };
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const database = opening.result;
+      const reading = database
+        .transaction("held-files", "readonly")
+        .objectStore("held-files")
+        .getAllKeys();
+      reading.onsuccess = () => {
+        database.close();
+        resolve(reading.result.map(String));
+      };
+      reading.onerror = () => {
+        database.close();
+        reject(reading.error);
+      };
+    };
+  });
+}
+
+test("the files the last person held for a draft leave the device when the host switches people", async () => {
+  await runGate();
+  expect(signedInNow()).toBe("person-ann");
+  // Ann picked a file for a draft in a conversation of hers: kept on the device for a reload.
+  const annsHeld = savedDraftKey(
+    conversationDraftKey("anns-other-conversation"),
+  );
+  if (annsHeld === undefined) throw new Error("no key for Ann's draft");
+  saveHeldFiles(annsHeld, [
+    new File(["Ann's offer letter"], "offer.txt", { type: "text/plain" }),
+  ]);
+  await waitFor(async () => expect(await heldFileKeys()).toContain(annsHeld));
+
+  hostPerson = "ben";
+  session = null;
+  await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  await runGate();
+  expect(signedInNow()).toBe("person-ben");
+
+  await waitFor(async () =>
+    expect(await heldFileKeys()).not.toContain(annsHeld),
+  );
+});
+
+test("the same person renewed again keeps what they queued", async () => {
+  await runGate();
+  const ann = render(
+    <ConversationView
+      channelId={SHARED}
+      queueKey={KEY}
+      messages={[]}
+      onSubmit={async () => {}}
+      pending
+      queueWhileBusy
+    />,
+  );
+  const user = userEvent.setup({ document: ann.container.ownerDocument });
+  await user.type(ann.getByRole("textbox", { name: "Message" }), ANNS_WORDS);
+  await user.click(ann.getByRole("button", { name: "Queue message" }));
+  await waitFor(() =>
+    expect(
+      ann.container.querySelector("[aria-label^='Remove queued message']"),
+    ).not.toBeNull(),
+  );
+  ann.unmount();
+
+  // Her session runs out and the host vouches for her again.
+  session = null;
+  await queryClient.refetchQueries({ queryKey: authKeys.currentUser() });
+  expect(signedInNow()).toBe("person-ann");
+
+  const again = render(
+    <ConversationView
+      channelId={SHARED}
+      queueKey={KEY}
+      messages={[]}
+      onSubmit={async () => {}}
+      pending
+      queueWhileBusy
+    />,
+  );
+  await waitFor(() =>
+    expect(
+      again.container.querySelector("[aria-label^='Remove queued message']"),
+    ).not.toBeNull(),
+  );
 });

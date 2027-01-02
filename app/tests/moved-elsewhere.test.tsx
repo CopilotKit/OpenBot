@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
-import { compile } from "tailwindcss";
 import type { Import } from "@/lib/api/generated/model";
 import {
   ApplyImportHeader,
@@ -14,18 +13,21 @@ import {
   GetImportVerificationResponse,
   ListImportsResponse,
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetPreferencesResponse,
   UpdatePreferencesBody,
 } from "@/lib/api/generated/people/people.zod";
 import { movedElsewhereNoticeId } from "@/lib/moves/moved-elsewhere";
-import { personBody } from "./accounts-api";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { OWN_ORGANIZATION_IN_WORDS } from "@/lib/organizations/label";
 import { expectSettled } from "../../tests/support/settled-read";
+import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
+import { styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * After a move to OpenBot Cloud, the person can tell where their Bots went and as whom they are
@@ -188,6 +190,20 @@ class FakeServer {
     this.active = active;
   }
 
+  /** The person's two organizations, as the server lists them (organizations-served.ts). */
+  private readonly organizations = new OrganizationsServed(
+    () =>
+      [
+        { ...ACME, role: "member" },
+        { ...OWN, role: "owner", personal: true },
+      ].map((one) =>
+        this.canMoveIn[one.id] === undefined
+          ? one
+          : { ...one, canMoveIn: this.canMoveIn[one.id] },
+      ),
+    { canCreate: true, active: () => this.active },
+  );
+
   organization(id: string) {
     return [ACME, OWN].find((one) => one.id === id);
   }
@@ -199,34 +215,8 @@ class FakeServer {
   answer(request: Request): Answer {
     const path = new URL(request.url()).pathname;
     const method = request.method();
-    if (path === "/api/v2/people/me/organizations")
-      return {
-        status: 200,
-        json: ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              ...ACME,
-              role: "member",
-              personal: false,
-              active: this.active === ACME.id,
-              ...(this.canMoveIn[ACME.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[ACME.id] }),
-            },
-            {
-              ...OWN,
-              role: "owner",
-              personal: true,
-              active: this.active === OWN.id,
-              ...(this.canMoveIn[OWN.id] === undefined
-                ? {}
-                : { canMoveIn: this.canMoveIn[OWN.id] }),
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      };
+    const listed = this.organizations.answer(path, { method });
+    if (listed) return { status: 200, json: listed };
     if (path === "/api/auth/organization/set-active" && method === "POST") {
       const { organizationId } = request.postDataJSON() as {
         organizationId: string;
@@ -427,9 +417,9 @@ class FakeServer {
 
 /**
  * OpenBot Desktop connected to OpenBot Cloud, as the page meets it (`__TAURI_INTERNALS__`), in the
- * organization the move went into.
+ * same organization as the session.
  */
-function desktopConnected() {
+function desktopConnected(organizationId: string) {
   const status = {
     openbotRunning: false,
     openbotHeld: false,
@@ -448,7 +438,7 @@ function desktopConnected() {
     connection: {
       mode: "connected",
       address: "https://api.open.bot",
-      organizationId: "org_sam",
+      organizationId,
       moveToCloud: false,
     },
     status,
@@ -517,40 +507,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -587,7 +543,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  if (desktop) await page.addInitScript(desktopConnected);
+  if (desktop) await page.addInitScript(desktopConnected, server.active);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
@@ -607,18 +563,6 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   return page;
-}
-
-/** Style the page for every class it draws now: what just opened brings classes of its own. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
 }
 
 async function shoot(page: Page, step: string, engine: string, theme: Theme) {
@@ -706,33 +650,44 @@ describe.skipIf(!asked)("after a move, where the Bots are", () => {
         }
       }, 60_000);
 
-      test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}`, async () => {
-        const server = new FakeServer(OWN.id);
-        const page = await open(
-          engine,
-          theme,
-          server,
-          "/settings/computer",
-          true,
-        );
-        try {
-          await page
-            .getByText("https://api.open.bot", { exact: true })
-            .waitFor();
-          // Shot before anything is asserted, so a run against the earlier page keeps its picture.
-          await page.waitForTimeout(500);
-          await shoot(page, "settings-connected", engine, theme);
-          await page.getByText("Signed in as", { exact: true }).waitFor();
-          await page
-            .getByText("sam@example.com, in Sam's organization", {
-              exact: true,
-            })
-            .waitFor();
-          expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
-        } finally {
-          await page.close();
-        }
-      }, 60_000);
+      for (const [organization, label] of [
+        [OWN, OWN_ORGANIZATION_IN_WORDS],
+        [ACME, ACME.name],
+      ] as const)
+        test(`connected from OpenBot Desktop, Settings says the account and organization it is signed in as, in ${engine}, ${theme}, ${organization.slug}`, async () => {
+          const server = new FakeServer(organization.id);
+          const page = await open(
+            engine,
+            theme,
+            server,
+            "/settings/computer",
+            true,
+          );
+          try {
+            await page
+              .getByText("https://api.open.bot", { exact: true })
+              .waitFor();
+            // The email and current organization belong to this row. The move
+            // banner may name a different organization elsewhere on the page.
+            const signedIn = page.locator("[data-slot=item]").filter({
+              has: page.getByText("Signed in as", { exact: true }),
+            });
+            await expectSettled(() =>
+              signedIn.locator("[data-slot=item-description]").innerText(),
+            ).toBe(`sam@example.com, in ${label}`);
+            await shoot(
+              page,
+              organization === OWN
+                ? "settings-connected"
+                : "settings-connected-acme",
+              engine,
+              theme,
+            );
+            expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
     }
 
   test("working where the newest move is, nothing is said", async () => {

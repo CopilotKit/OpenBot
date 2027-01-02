@@ -17,12 +17,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   channelListQueryOptions,
   channelQueryOptions,
 } from "@/lib/channels/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useOnePress } from "@/lib/one-press";
+import { type CardBot, CardBotOrb, cardBotOf, listedBot } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -52,8 +54,9 @@ type Offer = {
   current: boolean;
   /** How many routines go with it. 0 from a server that doesn't say. */
   routines: number;
-  from: { id: string; name: string };
-  suggested: { id: string; name: string } | null;
+  /** The Bots, with their seeds and saved finishes where the server sends them. */
+  from: CardBot;
+  suggested: CardBot | null;
 };
 
 const TITLE = "Move this conversation";
@@ -65,11 +68,10 @@ export function moveOfferOf(
   output: Record<string, unknown> | null,
 ): Offer | null {
   if (!output || typeof output !== "object") return null;
-  const from = output.from as Offer["from"] | undefined;
   if (typeof output.conversationId !== "string") return null;
-  if (!from || typeof from.id !== "string" || typeof from.name !== "string")
-    return null;
-  const suggested = output.suggested as Offer["suggested"] | undefined;
+  const from = cardBotOf(output.from);
+  if (!from) return null;
+  const suggested = cardBotOf(output.suggested);
   const title =
     typeof output.title === "string" && output.title.trim() !== ""
       ? output.title.trim()
@@ -87,12 +89,7 @@ export function moveOfferOf(
     current: output.current !== false,
     routines,
     from,
-    suggested:
-      suggested &&
-      typeof suggested.id === "string" &&
-      typeof suggested.name === "string"
-        ? suggested
-        : null,
+    suggested: suggested ?? null,
   };
 }
 
@@ -153,26 +150,18 @@ function ConversationLine({ id, title }: { id: string; title: string }) {
   );
 }
 
-/** A Bot as the composer's switcher draws it: its orb and its name. */
-function BotLine({
-  id,
-  name,
-  label,
-}: {
-  id: string;
-  name: string;
-  label: ReactNode;
-}) {
+/** A Bot as the composer's switcher draws it: its orb, in its saved finish, and its name. */
+function BotLine({ bot, label }: { bot: CardBot; label: ReactNode }) {
   return (
     <div
       className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
-      data-move-bot={id}
+      data-move-bot={bot.id}
     >
       <span className="flex shrink-0">
-        <ChannelAvatar participantIds={[id]} size={24} />
+        <CardBotOrb bot={bot} size={24} />
       </span>
       <span className="min-w-0 flex-1 truncate font-medium text-sm">
-        {name}
+        {bot.name}
       </span>
       <span className="shrink-0 text-muted-foreground text-xs">{label}</span>
     </div>
@@ -198,7 +187,7 @@ function ConversationMove({ offer }: { offer: Offer }) {
         .flatMap((page) => page.channels)
         .find((candidate) => candidate.id === conversationId);
       return found
-        ? { busy: found.busy === true, startedByYou: found.canRename }
+        ? { busy: found.busy === true, startedByYou: ownsConversation(found) }
         : undefined;
     },
   }).data;
@@ -253,20 +242,21 @@ function ConversationMove({ offer }: { offer: Offer }) {
             <ConversationLine id={conversationId} title={named} />
           ) : null}
           <div className="flex flex-col gap-2">
-            <BotLine id={from.id} label="Before" name={from.name} />
+            <BotLine bot={from} label="Before" />
             <IconArrowDown
               aria-hidden
               className="mx-auto size-4 text-muted-foreground"
             />
             <BotLine
-              id={now}
+              bot={
+                nowBot ? listedBot(nowBot) : { id: now, name: "Another Bot" }
+              }
               label={
                 <span className="flex items-center gap-1">
                   <IconCheck aria-hidden className="size-3.5" />
                   Now
                 </span>
               }
-              name={nowBot?.name ?? "Another Bot"}
             />
           </div>
         </div>
@@ -292,18 +282,14 @@ function ConversationMove({ offer }: { offer: Offer }) {
       >
         {named ? <ConversationLine id={conversationId} title={named} /> : null}
         <div className="flex flex-col gap-2">
-          <BotLine id={from.id} label="Now" name={from.name} />
+          <BotLine bot={from} label="Now" />
           {suggested && !choosing ? (
             <>
               <IconArrowDown
                 aria-hidden
                 className="mx-auto size-4 text-muted-foreground"
               />
-              <BotLine
-                id={suggested.id}
-                label="Suggested"
-                name={suggested.name}
-              />
+              <BotLine bot={suggested} label="Suggested" />
             </>
           ) : null}
         </div>

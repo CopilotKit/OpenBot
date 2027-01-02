@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { useState } from "react";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
@@ -261,7 +262,8 @@ export function McpAllowlistSection() {
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>
-                    People can then add it from Connectors in the sidebar.
+                    {/* Said, not linked: the row is itself a button. */}
+                    People can then add it on {CONNECTORS_PAGE}.
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

@@ -28,8 +28,10 @@
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
+import { DesignUnknownError } from "@/lib/deployment/design-unknown";
 import { cn } from "@/lib/utils";
 
 /** The status the server answers with when it is asked more than it takes from one person at once. */
@@ -79,6 +81,13 @@ export function readForOthers(meta: Record<string, unknown> | undefined) {
  * organization. Try again in a moment." is still OpenBot holding off, so it is drawn calmly too.
  */
 export function unavailableSaid(error: unknown): string | undefined {
+  /*
+   * The design couldn't be read, with no answer kept (lib/deployment/design-unknown.ts): OpenBot
+   * holding off too, whatever the read's own failure was, so the page waits it out and asks again
+   * rather than draw either design. The server's own sentence, when its 503 sent one.
+   */
+  if (error instanceof DesignUnknownError)
+    return unavailableSaid(error.cause) ?? error.message;
   if (tooManyRequests(error)) return error.said ?? BUSY;
   if (
     error instanceof ClientError &&
@@ -142,6 +151,45 @@ export function FailureNotice({
     >
       {loadFailure(error, words)}
     </p>
+  );
+}
+
+/**
+ * OPENBOT HOLDING OFF, SAID CALMLY, WITH ITS OWN TRY AGAIN. Every place a refusal that means "not
+ * now" (busy, 429; or a hold that says when to ask again) can land on, in place of what it would
+ * draw for a failure: the server's own sentence in muted type, as news (a status, never an alert),
+ * and Try again, which asks once more. Nothing when `error` is not such a refusal: the place draws its
+ * failure as it always did.
+ *
+ * As Claude and ChatGPT do: Claude's capacity message is "not an outage" and says to try again soon;
+ * ChatGPT's voice says Voice is temporarily unavailable and to start it again. Neither ends on red.
+ */
+export function HeldNotice({
+  error,
+  onTryAgain,
+  className,
+}: {
+  error: unknown;
+  onTryAgain: () => void;
+  className?: string;
+}): ReactNode {
+  const said = unavailableSaid(error);
+  if (said === undefined) return null;
+  return (
+    <div
+      aria-live="polite"
+      className={cn(
+        "flex flex-col items-center gap-2 text-center text-muted-foreground text-sm",
+        className,
+      )}
+      data-held=""
+      role="status"
+    >
+      <p>{said}</p>
+      <Button onClick={onTryAgain} size="sm" type="button" variant="outline">
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -277,6 +325,9 @@ export function loadFailureText(
  * seconds when it didn't say (a refused run, whose headers the runtime's client drops).
  */
 export function askAgainAfterMs(error: unknown): number | undefined {
+  // The server's own wait when it said one, else the design read's own, doubling (design-unknown.ts).
+  if (error instanceof DesignUnknownError)
+    return askAgainAfterMs(error.cause) ?? error.retryAfterMs;
   if (tooManyRequests(error))
     return Math.max(error.retryAfterMs ?? BUSY_WAIT_MS, BUSY_SOONEST_MS);
   return error instanceof ClientError && error.status === 503

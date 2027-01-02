@@ -325,7 +325,7 @@ test("manage_bot_spend_limit's cards: near, reached, an admin's raise, and a ref
     within(raised)
       .getByRole("link", { name: /Open Bot Admin/i })
       .getAttribute("href"),
-  ).toBe("/bot-admin/bots/bag_7f3c21d9");
+  ).toBe("/bot-admin/bag_7f3c21d9");
 
   // Refused in the server's words, with no approval asked.
   expect(within(refused).getByRole("status").textContent).toBe(

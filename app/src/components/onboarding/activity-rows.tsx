@@ -16,7 +16,7 @@ export function ActivityRows({
   const Item = revealEntries && !reduced ? motion.li : "li";
   return (
     <ul className="flex flex-col gap-3">
-      {rows.map(({ id, label, detail, logo, provider }, index) => (
+      {rows.map(({ id, label, detail, logo, provider, sidebarName }, index) => (
         <Item
           className="flex items-center gap-3 text-sm"
           key={id}
@@ -35,7 +35,13 @@ export function ActivityRows({
           {provider ? (
             <ProviderTile plain provider={providerById(provider)} />
           ) : logo ? (
-            <PluginLogo logo={logo} name={label} />
+            <PluginLogo
+              appId={
+                id.startsWith("app:") ? id.slice("app:".length) : undefined
+              }
+              logo={logo}
+              name={sidebarName ?? label}
+            />
           ) : (
             <span
               aria-hidden

@@ -43,6 +43,55 @@ export function canChoose(catalogue: ModelCatalogue | undefined): boolean {
 }
 
 /**
+ * Nothing to pick, and a default to run: one model (the server says `choosable` only for two or
+ * more), a plan, or a listing that couldn't be read. The new design's model control then says Auto
+ * and offers Auto alone.
+ */
+export function autoAlone(catalogue: ModelCatalogue | undefined): boolean {
+  return (
+    catalogue !== undefined &&
+    !canChoose(catalogue) &&
+    catalogue.models.some((model) => model.id === catalogue.default)
+  );
+}
+
+/**
+ * How a Bot's conversation takes its model (lib/bot-agents/queries.ts `BotModelTaking`): the person
+ * picks, a Bot that hands work out included; it runs a model of its own; or that is still on its way.
+ */
+export type ModelTaking = "pick" | "own" | "pending";
+
+/**
+ * What a message box's model control is: the person's picker, or Auto alone, held on, with nothing
+ * else to pick.
+ */
+export type ModelControl = "pick" | "auto";
+
+/**
+ * THE ONE RULE FOR A MESSAGE BOX'S MODEL CONTROL, shared by every box (Home, a new conversation, a
+ * subthread's draft, a conversation: a main chat or a subthread) and its narrow `+` menu, through
+ * `useBoxModelControl` (lib/models/model-control.ts). Null: no control.
+ *
+ * - A Bot on a model of its own (`own`): none, in either design. Nothing here would reach it.
+ * - A Bot that picks (`pick`), one that hands work out among them (the new design's General
+ *   Assistant in its main chat), or one not chosen yet: the picker where there is something to pick,
+ *   opening on Auto in the new design (the design's `returnChat` draws "Auto" in its box). With
+ *   nothing to pick, today's design draws none and the new design Auto alone (`autoAlone`), as the
+ *   prototype's `#models` is in every bar, its menu opening on the Auto switch.
+ * - Still on its way (`pending`): none yet, so no control shows for a moment and goes.
+ */
+export function modelControlFor(
+  catalogue: ModelCatalogue | undefined,
+  redesign: boolean,
+  taking: ModelTaking,
+): ModelControl | null {
+  if (taking === "own" || taking === "pending" || catalogue === undefined)
+    return null;
+  if (canChoose(catalogue)) return "pick";
+  return redesign && autoAlone(catalogue) ? "auto" : null;
+}
+
+/**
  * The connection a pick names, or the default one for null or absent. Undefined when it is not in
  * the catalogue: it was removed, or there is no default.
  */

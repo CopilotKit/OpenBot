@@ -1,7 +1,6 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type {
   Browser,
   BrowserServer,
@@ -9,17 +8,18 @@ import type {
   CDPSession,
   Page,
 } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { stylesheet as appStylesheet } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 import { test } from "./renderer-crash";
 import { type MeasuredPage, measuredPage } from "./renderer-memory";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A CONVERSATION WITH ONE VERY LONG TURN OPENS AGAIN, IN A REAL BROWSER, WITHOUT THE TAB RUNNING OUT
@@ -903,56 +903,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name ?? id);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name ?? id).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Every class the page has drawn since it opened, gathered as it draws. */
-const GATHER_CLASSES = () => {
-  const seen = new Set<string>();
-  (window as { classesSeen?: Set<string> }).classesSeen = seen;
-  const gather = (root: ParentNode) => {
-    for (const element of root.querySelectorAll("[class]"))
-      for (const name of element.classList) seen.add(name);
-  };
-  new MutationObserver(() => gather(document)).observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["class"],
-  });
-};
-
 /** The app's stylesheet for every class the conversations draw, served from the first frame. */
 let css = "";
 
@@ -1231,43 +1181,9 @@ beforeAll(async () => {
     servers.set(engine, launched);
     browsers.set(engine, await type.connect(launched.wsEndpoint()));
   }
-  /*
-   * A first pass, unstyled, to know which classes the stylesheet needs: the ordinary conversation
-   * with every fold opened, and the long one as it lands. Every page the tests open is then styled
-   * from its first frame, as the app is.
-   */
-  const painter = browsers.values().next().value as Browser;
-  const page = await painter.newPage({
-    viewport: { width: 1280, height: 800 },
-  });
-  try {
-    await page.addInitScript(GATHER_CLASSES);
-    const seen = new Set<string>();
-    const gathered = async () => {
-      for (const name of await page.evaluate(() => [
-        ...((window as { classesSeen?: Set<string> }).classesSeen ?? []),
-      ]))
-        seen.add(name);
-    };
-    await page.goto(`${origin()}/channel/short-turn`);
-    await answerShown(page, SHORT_NEWEST, 30_000);
-    // Every fold opened, as the rows take clicks once the join is over: tried again until they do.
-    const folded = page
-      .getByRole("region", { name: "Messages" })
-      .locator("details:not([open]) > summary");
-    for (let tries = 0; tries < 100 && (await folded.count()) > 0; tries += 1) {
-      await folded.first().click();
-      await Bun.sleep(100);
-    }
-    await expectSettled(() => folded.count()).toBe(0);
-    await gathered();
-    await page.goto(`${origin()}/channel/long-turn`);
-    await answerShown(page, LONG_NEWEST, 120_000);
-    await gathered();
-    css = await stylesheet([...seen]);
-  } finally {
-    await page.close();
-  }
+  // The app's whole stylesheet: every page the tests open is styled from its first frame, as the
+  // app is.
+  css = await appStylesheet();
 }, 300_000);
 
 afterAll(async () => {

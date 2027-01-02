@@ -42,17 +42,18 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   openSignedOutPage,
   signOutMutationOptions,
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import {
   type ChannelSummary,
   channelListQueryOptions,
@@ -425,11 +426,6 @@ function ConversationRow({
 }) {
   const emphasis = useMessageListEmphasis();
   const navigate = useNavigate();
-  const bots = useQuery(agentListQueryOptions());
-  // Each Bot's own avatar, drawn from its seed as OpenBot's Bot pages draw it.
-  const seeds = channel.agentIds.map(
-    (id) => bots.data?.find((bot) => bot.id === id)?.avatarSeed ?? id,
-  );
   const isOpen = useParams({
     strict: false,
     select: (params) =>
@@ -442,10 +438,12 @@ function ConversationRow({
   const movable = mayMoveConversation({
     offered: useChangesConversationBots(),
     botCount: channel.agentIds.length,
-    startedByYou: channel.canRename,
+    startedByYou: ownsConversation(channel),
     task: channel.task,
+    main: channel.main,
   });
   const botId = channel.agentIds[0];
+  const deletable = mayDeleteConversation(channel);
   const [problem, setProblem] = useState<Failure | null>(null);
   const title = channel.summary || untitledLine(channel) || "New conversation";
   const when = channel.lastMessageAt
@@ -470,7 +468,12 @@ function ConversationRow({
             to={group ? "/group/$channelId" : "/channel/$channelId"}
           >
             <span className="shrink-0">
-              <ChannelAvatar participantIds={seeds} size={28} typing={busy} />
+              {/* Each Bot by its id: the avatar draws it from its record's seed and finish. */}
+              <ChannelAvatar
+                participantIds={channel.agentIds}
+                size={28}
+                typing={busy}
+              />
             </span>
             <RowText line={line} name={name} strong={unread} />
             {channel.pinned ? (
@@ -508,13 +511,15 @@ function ConversationRow({
               Move to…
             </ContextMenuItem>
           ) : null}
-          <ContextMenuItem
-            onClick={() => setConfirming(true)}
-            variant="destructive"
-          >
-            <IconTrash />
-            Delete conversation…
-          </ContextMenuItem>
+          {deletable ? (
+            <ContextMenuItem
+              onClick={() => setConfirming(true)}
+              variant="destructive"
+            >
+              <IconTrash />
+              Delete conversation…
+            </ContextMenuItem>
+          ) : null}
         </ContextMenuContent>
       </ContextMenu>
       {problem ? (
@@ -534,13 +539,15 @@ function ConversationRow({
           open={moving}
         />
       ) : null}
-      <DeleteConversationDialog
-        channelId={channel.id}
-        leave={isOpen ? () => navigate({ to: "/" }) : undefined}
-        onOpenChange={setConfirming}
-        open={confirming}
-        title={conversationTitle(channel)}
-      />
+      {deletable ? (
+        <DeleteConversationDialog
+          channelId={channel.id}
+          leave={isOpen ? () => navigate({ to: "/" }) : undefined}
+          onOpenChange={setConfirming}
+          open={confirming}
+          title={conversationTitle(channel)}
+        />
+      ) : null}
     </>
   );
 }

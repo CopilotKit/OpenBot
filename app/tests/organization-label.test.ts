@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { organizationLabel } from "@/components/organizations/organization-menu";
+import { organizationInWords } from "@/lib/organizations/label";
 
 /**
  * What OpenBot calls an organization wherever it lists one, against the names organizations really
@@ -34,6 +35,25 @@ describe("organizationLabel", () => {
     expect(own("  Acme Research ")).toBe("Personal · Acme Research");
     // A company called something's organization is still told by "Personal" alone: the given form.
     expect(own("Northwind's organization")).toBe("Personal");
+  });
+
+  test("in a sentence, the person's own organization is 'your Personal organization' or the name they gave it, never the label", () => {
+    const inWords = (name: string) =>
+      organizationInWords({ personal: true, name });
+    for (const name of [
+      "Ada’s organization",
+      "Ada Lovelace's organization",
+      "My organization",
+      "luciana.m's organization",
+      "",
+    ])
+      expect(inWords(name)).toBe("your Personal organization");
+    expect(inWords("CopilotKit")).toBe("CopilotKit");
+    expect(inWords("  Acme Research ")).toBe("Acme Research");
+    expect(organizationInWords({ personal: false, name: "Acme" })).toBe("Acme");
+    expect(
+      organizationInWords({ personal: false, name: "Ada’s organization" }),
+    ).toBe("Ada’s organization");
   });
 
   test("an organization of others reads its own name", () => {

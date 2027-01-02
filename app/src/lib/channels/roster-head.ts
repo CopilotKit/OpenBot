@@ -188,6 +188,10 @@ type HeadState = {
   again: boolean;
   /** Settle busy rows when the read lands (asked for by a reconnect). */
   settleBusy: boolean;
+  /** Conversations somebody spoke in that the roster didn't hold, for the next read to look for. */
+  lookingFor: Set<string>;
+  /** How many reads of the first page, begun after somebody spoke in it, have not brought it in. */
+  missedBy: Map<string, number>;
 };
 
 const states = new WeakMap<QueryClient, HeadState>();
@@ -195,10 +199,43 @@ const states = new WeakMap<QueryClient, HeadState>();
 function stateOf(queryClient: QueryClient): HeadState {
   let state = states.get(queryClient);
   if (!state) {
-    state = { reading: false, again: false, settleBusy: false };
+    state = {
+      reading: false,
+      again: false,
+      settleBusy: false,
+      lookingFor: new Set(),
+      missedBy: new Map(),
+    };
     states.set(queryClient, state);
   }
   return state;
+}
+
+/**
+ * How many fresh reads of the roster's first page must leave out a conversation somebody just spoke
+ * in before it is taken as one the roster never lists. Two, not one: a read answered a moment before
+ * the server wrote the message would leave out a conversation that does belong at the top.
+ */
+const MISSED_READS_OFF_ROSTER = 2;
+
+/**
+ * Whether the roster never lists this conversation: somebody spoke in it, and the first page read
+ * since ({@link MISSED_READS_OFF_ROSTER} times) still didn't hold it. A subthread and a task's thread
+ * are such conversations (they are listed under their Bot, `applyToSubthreadLists`), and nothing said
+ * in them brings them onto the roster.
+ *
+ * SEEN IN REAL USE (1 Jan 2027): three short turns in a new subthread read the roster's
+ * first page about 20 times, since each event in it (a line, busy, not busy, its name) named a
+ * conversation the roster didn't hold, and each was taken as the roster being stale.
+ */
+export function neverOnRoster(
+  queryClient: QueryClient,
+  channelId: string,
+): boolean {
+  return (
+    (stateOf(queryClient).missedBy.get(channelId) ?? 0) >=
+    MISSED_READS_OFF_ROSTER
+  );
 }
 
 /** The roster's query, or undefined when nothing has read it yet. */
@@ -283,10 +320,18 @@ export function rosterPatched(queryClient: QueryClient): void {
  */
 export async function refreshRoster(
   queryClient: QueryClient,
-  { settleBusy = false }: { settleBusy?: boolean } = {},
+  {
+    settleBusy = false,
+    lookFor,
+  }: {
+    settleBusy?: boolean;
+    /** A conversation somebody spoke in that the roster didn't hold (`neverOnRoster`). */
+    lookFor?: string;
+  } = {},
 ): Promise<void> {
   const state = stateOf(queryClient);
   if (settleBusy) state.settleBusy = true;
+  if (lookFor !== undefined) state.lookingFor.add(lookFor);
   const data = queryClient.getQueryData<RosterCache>(channelKeys.list());
   if (!data) {
     await queryClient.invalidateQueries({
@@ -307,10 +352,17 @@ export async function refreshRoster(
     return;
   }
   state.reading = true;
+  // Looked for by this read: each was spoken in before it began.
+  const looking = [...state.lookingFor];
+  state.lookingFor.clear();
   try {
     let head: ChannelPage;
     try {
       head = await readRosterPage();
+      for (const id of looking)
+        if (head.channels.some((channel) => channel.id === id))
+          state.missedBy.delete(id);
+        else state.missedBy.set(id, (state.missedBy.get(id) ?? 0) + 1);
     } catch {
       // Not read: the roster is left as it is, marked stale so the next screen to draw it reads it.
       await queryClient.invalidateQueries({

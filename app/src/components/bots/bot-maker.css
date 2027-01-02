@@ -1,0 +1,998 @@
+/*
+ * New Bot in the new design (bot-maker.tsx), measured from the design: a 472px glass dialog (370px on
+ * a 390px phone, 10px from each edge), 3px corners, its own face (`--maker-face`, the design's `--mkFace`)
+ * over a 26px blur, 14px type at 1.45. Its action takes the colour of the finish chosen for the Bot
+ * (`data-finish` on the form): the fill and ink of Create Bot, the switches and checks in the finish's
+ * text-safe signal colour.
+ */
+.bot-maker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--backdrop);
+}
+
+.bot-maker {
+  --mk-pad: 26px;
+  --mk-face: var(--maker-face);
+  --mk-sunken: color-mix(in srgb, var(--foreground) 4.2%, transparent);
+  --mk-hover: var(--accent);
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  margin: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(472px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+  padding: 0;
+  text-align: start;
+  color: var(--foreground);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--mk-face);
+  box-shadow:
+    var(--elevation-dialog),
+    inset 0 1px var(--glass-light);
+  -webkit-backdrop-filter: blur(26px) saturate(1.12);
+  backdrop-filter: blur(26px) saturate(1.12);
+  font-size: 14px;
+  letter-spacing: -0.015em;
+  line-height: 1.45;
+  outline: none;
+}
+.bot-maker .mk-form {
+  --mk-action: var(--bot-signal);
+  --mk-focus: color-mix(in srgb, var(--mk-action) 80%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  max-height: calc(100dvh - 32px);
+}
+.bot-maker :is(button, input, textarea, select) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+/*
+ * The finish picker's swatches and orb keep their own round shape and focus ring (finish-picker.css).
+ * `:where` keeps this reset as weak as `.bot-maker button`, so every button's own rule still wins.
+ */
+.bot-maker button:where(:not(.finish-swatch, .finish-trigger)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bot-maker
+  :is(
+    button:where(:not(.finish-swatch)),
+    [role="radio"],
+    [role="switch"]
+  ):focus-visible {
+  outline: 2px solid var(--mk-focus);
+  outline-offset: 1px;
+}
+.bot-maker :is(h2, h3, p, small) {
+  margin: 0;
+}
+
+/* The header: Back, the screen's title, Templates on About, Close. */
+.bot-maker .mk-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 12px calc(var(--mk-pad) - 6px) 12px var(--mk-pad);
+}
+.bot-maker .mk-top h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
+  font-weight: 590;
+  letter-spacing: -0.037em;
+  line-height: 1.3;
+}
+.bot-maker .mk-icon {
+  width: 28px;
+  min-width: 44px;
+  height: 28px;
+  min-height: 44px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-icon:first-child {
+  margin-left: -6px;
+}
+.bot-maker .mk-top .mk-icon[data-make="close"] {
+  margin-inline-end: -8px;
+}
+.bot-maker .mk-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+.bot-maker .mk-text {
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 7px;
+  font-size: 13px;
+  font-weight: 480;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-text:hover {
+  color: var(--foreground);
+}
+.bot-maker .mk-text > svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The body, the one part that scrolls. */
+.bot-maker .mk-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 6px var(--mk-pad) 18px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+.bot-maker .mk-body h3 {
+  padding: 15px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 510;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
+}
+
+/* About: the orb beside the name, the palette under them, the instructions, the two rows. */
+.bot-maker .mk-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 3px 0 0;
+}
+.bot-maker .mk-avatar {
+  align-self: flex-start;
+  margin: 5px 0 0;
+}
+.bot-maker .mk-identity-field {
+  flex: 1;
+  min-width: 0;
+}
+.bot-maker label {
+  display: block;
+  font-size: 13px;
+  font-weight: 530;
+  line-height: 19px;
+}
+.bot-maker .mk-body :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 6px 0 0;
+  padding: 9px 11px;
+  background: var(--mk-sunken);
+  color: var(--foreground);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  outline: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 420;
+  line-height: 1.5;
+}
+.bot-maker .mk-body :is(input, textarea)::placeholder {
+  color: var(--muted-foreground);
+  opacity: 0.91;
+}
+.bot-maker .mk-body :is(input:not([type="checkbox"]), textarea, select):focus {
+  border-color: var(--mk-focus);
+  background: var(--background);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-action) 10%, transparent);
+}
+.bot-maker .mk-body [aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+.bot-maker .mk-body textarea {
+  height: 103px;
+  min-height: 76px;
+  max-height: 33dvh;
+  resize: vertical;
+}
+.bot-maker .mk-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: oklch(from var(--destructive) min(l, 0.48) c h);
+}
+.dark .bot-maker .mk-error {
+  color: oklch(from var(--destructive) max(l, 0.76) c h);
+}
+.bot-maker .mk-failure {
+  margin-top: 12px;
+}
+.bot-maker .mk-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-palette {
+  margin: 14px 0 0;
+}
+.bot-maker .mk-notes {
+  margin-top: 20px;
+}
+.bot-maker :is(.mk-notes, .mk-fields) > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bot-maker .mk-notes small,
+.bot-maker .mk-fields > div > small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-fields > div {
+  margin-top: 16px;
+}
+.bot-maker .mk-chip {
+  gap: 5px;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--mk-action) 13%, transparent);
+}
+.bot-maker .mk-chip > svg {
+  width: 12px;
+  height: 12px;
+}
+.bot-maker .mk-options {
+  margin-top: 14px;
+}
+.bot-maker :is(.mk-options, .mk-catalog) {
+  display: block;
+  margin-inline: -8px;
+}
+
+/* Rows: a row that opens a screen, a choice, a switch. */
+.bot-maker :is(.mk-row, .mk-choice, .mk-switch) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 8px;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 455;
+  line-height: 20px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.bot-maker .mk-switch {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+}
+.bot-maker :is(.mk-row, .mk-choice, .mk-switch):hover,
+.bot-maker :is(.mk-row, .mk-choice):active {
+  background: var(--mk-hover);
+}
+.bot-maker :is(.mk-choice, .mk-switch) {
+  gap: 13px;
+  padding-block: 12px;
+}
+.bot-maker :is(.mk-row, .mk-choice, .mk-switch) > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bot-maker :is(.mk-choice, .mk-switch) b {
+  display: block;
+  font-size: 14px;
+  font-weight: 540;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.bot-maker :is(.mk-row, .mk-choice, .mk-switch) small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 410;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-row small {
+  flex-shrink: 1;
+  max-width: 50%;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bot-maker :is(.mk-row, .mk-choice, .mk-switch) > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-row > svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+.bot-maker .mk-choice > .bot-orb {
+  flex: none;
+}
+.bot-maker .mk-check {
+  display: flex;
+  flex: none;
+  color: var(--mk-action);
+}
+.bot-maker .mk-check > svg {
+  width: 17px;
+  height: 17px;
+}
+.bot-maker .mk-switch[data-disabled] {
+  cursor: default;
+}
+.bot-maker .mk-switch[data-disabled]:hover {
+  background: none;
+}
+/* `flex: none`: the switch's root is a span, which the row's words rule above would stretch. */
+.bot-maker .mk-switch .mk-switch-control {
+  flex: none;
+  width: 32px;
+  height: 19px;
+  padding: 2px;
+  border: 0;
+}
+.bot-maker .mk-switch .mk-switch-control[data-unchecked] {
+  background: var(--muted-foreground);
+}
+.bot-maker .mk-switch .mk-switch-control[data-checked] {
+  background: var(--mk-action);
+}
+.bot-maker .mk-switch .mk-switch-control > [data-slot="switch-thumb"] {
+  width: 15px;
+  height: 15px;
+  background: white;
+  box-shadow: var(--elevation-thumb);
+}
+.bot-maker
+  .mk-switch
+  .mk-switch-control[data-checked]
+  > [data-slot="switch-thumb"] {
+  /* `translate`, as the primitive and the page's switch move it, so the moves never add up. */
+  translate: 13px 0;
+}
+.bot-maker
+  .mk-switch
+  .mk-switch-control[data-unchecked]
+  > [data-slot="switch-thumb"] {
+  translate: 0;
+}
+.bot-maker .mk-switch > [data-slot="plugin-logo"],
+.bot-maker .mk-switch > img {
+  flex: none;
+}
+.bot-maker .mk-every {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-maker .mk-every .mk-switch {
+  cursor: default;
+}
+.bot-maker .mk-space {
+  margin-top: 15px;
+}
+.bot-maker .mk-explanation {
+  margin-bottom: 15px;
+  font-size: 13px;
+  line-height: 1.56;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+/* The Connectors page, linked in the line: in the text's own colour, so it reads as the way there. */
+.bot-maker .mk-explanation a {
+  color: var(--foreground);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+.bot-maker .mk-explanation a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/*
+ * What today's sheet said, kept in the dialog's own type: the muted 13px explanation, the 12px hint
+ * under a field, and the rows. The design's policy line sits 22px under the rows (`.mkPolicy`).
+ */
+.bot-maker .mk-policy {
+  margin: 22px 0 0;
+}
+.bot-maker .mk-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.56;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-note b {
+  font-weight: 540;
+  color: var(--foreground);
+}
+.bot-maker .mk-note .mk-address {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.bot-maker .mk-template-note {
+  margin: 4px 0 0;
+  text-wrap: pretty;
+}
+.bot-maker .mk-hint a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bot-maker .mk-hint + .mk-hint {
+  margin-top: 8px;
+}
+
+/* Model's Connect an agent: the frameworks named under it, four marks beside it. */
+.bot-maker .mk-connect > span:first-of-type {
+  flex: 1;
+}
+.bot-maker .mk-connect .mk-connect-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 410;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.bot-maker .mk-marks {
+  display: flex;
+  flex: none;
+}
+.bot-maker .mk-marks > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: -6px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: 0 0 0 1.5px var(--mk-face);
+}
+.bot-maker .mk-marks > span:first-child {
+  margin-inline-start: 0;
+}
+.bot-maker .mk-marks img,
+.bot-maker .mk-marks > span > span {
+  width: 14px;
+  height: 14px;
+}
+/* The chosen one's check keeps its own width, whatever the row's text spans take. */
+.bot-maker .mk-choice > .mk-check {
+  flex: none;
+}
+.bot-maker .mk-choice > img[data-mark],
+.bot-maker .mk-row > img[data-mark],
+.bot-maker .mk-choice > span[aria-hidden="true"]:first-child,
+.bot-maker .mk-row > span[aria-hidden="true"]:first-child {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.bot-maker .mk-fields > .mk-framework {
+  display: block;
+  margin: 0 -8px;
+}
+
+/* Browse templates: the search, the categories as chips, the count, the list. */
+.bot-maker .mk-browse-all {
+  margin-top: 6px;
+}
+/*
+ * The search is the shared search box (its × and Escape clear it), drawn as the maker's own field:
+ * the box takes the field's sunken face, corner, height and focus, and the input inside it goes plain.
+ */
+.bot-maker .mk-body .mk-search {
+  height: auto;
+  min-height: 44px;
+  margin: 0;
+  background: var(--mk-sunken);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.bot-maker .mk-body .mk-search:focus-within {
+  border-color: var(--mk-focus);
+  background: var(--background);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mk-action) 10%, transparent);
+}
+.bot-maker .mk-body .mk-search input,
+.bot-maker .mk-body .mk-search input:focus {
+  min-height: 42px;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.bot-maker .mk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.bot-maker .mk-filter {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 480;
+  color: var(--muted-foreground);
+  background: var(--mk-sunken);
+}
+.bot-maker .mk-filter:hover {
+  color: var(--foreground);
+}
+.bot-maker .mk-filter[aria-pressed="true"] {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--mk-action) 13%, transparent);
+}
+.bot-maker .mk-count {
+  margin: 14px 0 4px;
+  font-size: 12.5px;
+  font-weight: 510;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-list {
+  margin-block: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-maker .mk-empty {
+  margin: 12px 0 0;
+}
+
+/* A template's details: its orb and summary, then what it does, needs, is asked, and brings. */
+.bot-maker .mk-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 3px 0 4px;
+}
+.bot-maker .mk-detail-head > :first-child {
+  flex: none;
+}
+.bot-maker .mk-detail-head > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.bot-maker .mk-detail-head b {
+  display: block;
+  font-size: 14px;
+  font-weight: 540;
+  line-height: 1.45;
+}
+.bot-maker .mk-detail-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-body .mk-detail h3 {
+  padding: 15px 0 6px;
+}
+.bot-maker .mk-detail p,
+.bot-maker .mk-detail li {
+  font-size: 13px;
+  line-height: 1.56;
+  text-wrap: pretty;
+}
+.bot-maker .mk-detail p {
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-detail ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-maker .mk-detail li > b {
+  font-weight: 540;
+}
+.bot-maker .mk-detail li > small {
+  margin-inline-start: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.bot-maker .mk-detail li > span {
+  display: block;
+  color: var(--muted-foreground);
+}
+
+/* The footer: who can use it on the left, the action in the finish on the right. */
+.bot-maker .mk-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 4px var(--mk-pad) 23px;
+}
+.bot-maker .mk-share {
+  margin-right: auto;
+  margin-left: -7px;
+}
+.bot-maker .mk-share > svg:last-child {
+  width: 13px;
+  height: 13px;
+}
+.bot-maker .mk-save {
+  min-height: 44px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 555;
+  line-height: 20px;
+  background: var(--bot-action);
+  color: var(--bot-action-ink);
+  box-shadow: inset 0 0 0 1px var(--bot-stroke);
+}
+.bot-maker .mk-save:hover {
+  background: color-mix(in srgb, var(--bot-action) 89%, var(--foreground));
+}
+.bot-maker .mk-save:focus-visible {
+  outline-offset: 3px;
+}
+.bot-maker .mk-save[aria-disabled="true"] {
+  cursor: progress;
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  .bot-maker .mk-body :is(input:not([type="checkbox"]), textarea, select) {
+    font-size: 16px;
+  }
+}
+@media (max-width: 530px) {
+  .bot-maker {
+    --mk-pad: 19px;
+    width: calc(100vw - 20px);
+  }
+  .bot-maker .mk-identity {
+    gap: 13px;
+  }
+  .bot-maker .mk-options .mk-row {
+    gap: 8px;
+  }
+  .bot-maker .mk-text {
+    padding-inline: 5px;
+  }
+  .bot-maker .mk-top {
+    gap: 4px;
+  }
+  .bot-maker .mk-foot {
+    padding-bottom: 16px;
+  }
+  .bot-maker .mk-top h2 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 475px) {
+  .bot-maker .mk-top {
+    padding-block: 8px;
+  }
+  .bot-maker .mk-foot {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .bot-maker .mk-top h2 {
+    white-space: normal;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  .bot-maker .mk-options .mk-row small {
+    max-width: 34%;
+  }
+}
+@media (max-width: 370px) {
+  .bot-maker .mk-options .mk-row small {
+    max-width: 27%;
+  }
+  .bot-maker .mk-top .mk-templates > svg {
+    display: none;
+  }
+  .bot-maker .mk-foot,
+  .bot-maker .mk-share {
+    gap: 4px;
+  }
+  .bot-maker .mk-save {
+    padding-inline: 11px;
+  }
+}
+@media (max-width: 350px) {
+  .bot-maker {
+    --mk-pad: 15px;
+  }
+  .bot-maker .mk-top {
+    gap: 1px;
+  }
+  .bot-maker .mk-options .mk-row {
+    font-size: 13px;
+  }
+  .bot-maker .mk-options .mk-row small {
+    font-size: 12px;
+    max-width: 35%;
+  }
+}
+/* A short phone screen with the palette open: everything tightens so Create Bot stays in view. */
+@media (max-height: 500px) {
+  .bot-maker .mk-palette {
+    margin-block: 8px 0;
+  }
+  .bot-maker .mk-palette + .mk-notes {
+    margin-top: 8px;
+  }
+  .bot-maker .mk-palette + .mk-notes textarea {
+    height: 76px;
+  }
+  .bot-maker .mk-palette ~ .mk-options {
+    margin-top: 6px;
+  }
+  .bot-maker .mk-body:has(.mk-palette) {
+    padding-bottom: 8px;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .bot-maker {
+    --mk-face: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .bot-maker .mk-save {
+    border: 1px solid ButtonText;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-keys])
+    .bot-maker
+    .mk-switch-control
+    > [data-slot="switch-thumb"] {
+    transition: translate 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+/*
+ * The birth: one shared element carries the chosen orb from the dialog to the new Bot's first view.
+ * Different selectors on the two sides, so Bots made one after another each get their own.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-birth="from"] .bot-maker .mk-avatar > .bot-orb,
+  :root[data-birth="to"] .first-greeting > .first-greeting-orb {
+    view-transition-name: chosen-orb;
+  }
+  :root[data-birth]::view-transition {
+    pointer-events: none;
+  }
+  :root[data-birth="to"] .first-greeting > :not(.first-greeting-orb) {
+    animation: welcome-bot 155ms 115ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  }
+  :root[data-birth]::view-transition-group(root) {
+    animation-duration: 175ms;
+  }
+  :root[data-birth]::view-transition-old(root) {
+    animation-duration: 140ms;
+    animation-timing-function: ease;
+  }
+  :root[data-birth]::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  :root[data-birth]::view-transition-group(chosen-orb) {
+    z-index: 2;
+    animation-duration: 270ms;
+    animation-delay: 30ms;
+    animation-fill-mode: both;
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  :root[data-birth]::view-transition-old(chosen-orb) {
+    animation: none;
+    mix-blend-mode: normal;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 1;
+  }
+  :root[data-birth]::view-transition-new(chosen-orb) {
+    animation: none;
+    opacity: 0;
+  }
+}
+@keyframes welcome-bot {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* A new Bot's first view (first-greeting.tsx), centred in its empty main chat. */
+.first-greeting {
+  width: min(390px, 100%);
+  max-width: min(100%, 408px);
+  margin: clamp(6px, 9vh, 110px) auto 26px;
+  text-align: center;
+}
+.first-greeting > .first-greeting-orb {
+  display: inline-block;
+  margin-bottom: 9px;
+}
+/* The Bot's starter tasks, under its first steps, left-aligned as they are over the box. */
+.first-greeting > .first-greeting-starters {
+  margin-top: 18px;
+  text-align: start;
+}
+/* The person's first chat: Home's old greeting, leading into what to do first. */
+.first-greeting > p.first-greeting-welcome {
+  margin: -6px 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.first-greeting h2 {
+  margin: 4px 0 9px;
+  font-size: 21px;
+  font-weight: 575;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.first-greeting p {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.first-greeting-rows > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  margin-block: 2px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.first-greeting-rows > button:first-child,
+.first-greeting-rows > button:hover {
+  background: var(--accent);
+}
+.first-greeting-rows > button:focus-visible {
+  outline: 2px solid var(--bot-signal);
+  outline-offset: 1px;
+}
+.first-greeting-rows > button > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 450;
+  line-height: 1.5;
+}
+.first-greeting-rows > button > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+.first-greeting-rows > button > svg:last-child {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 820px), (pointer: coarse) {
+  .first-greeting-rows > button {
+    min-height: 48px;
+    font-size: 15px;
+  }
+}
+
+/* A new subthread's first view (subthread-first-view.tsx), the design's `welcome`, in its empty draft. */
+.subthread-first-view {
+  width: min(390px, 100%);
+  margin: clamp(10px, 17vh, 180px) auto 26px;
+  text-align: center;
+}
+.subthread-first-view > .subthread-first-view-orb {
+  display: inline-block;
+  margin-bottom: 9px;
+}
+.subthread-first-view h2 {
+  margin: 0 0 20px;
+  font-size: 21px;
+  font-weight: 575;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.subthread-first-view-rows > button {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.subthread-first-view-rows > button:hover:not(:disabled) {
+  background: var(--accent);
+}
+.subthread-first-view-rows > button:focus-visible {
+  outline: 2px solid var(--bot-signal);
+  outline-offset: -2px;
+}
+.subthread-first-view-rows > button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.subthread-first-view-rows > button > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.subthread-first-view-rows > button > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-block: 2px;
+  color: var(--muted-foreground);
+}
+@media (max-width: 820px), (pointer: coarse) {
+  .subthread-first-view-rows > button {
+    min-height: 48px;
+    padding-block: 12px;
+    font-size: 15px;
+  }
+}

@@ -6,6 +6,7 @@ import {
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
+import { cardBotOf } from "./card-bot";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { openScreen, ScreenLink } from "./screen-link";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -19,7 +20,13 @@ import { SettingsReadCard } from "./settings-read-card";
 type Allowed = { allowed?: string; models?: unknown };
 type ModelsOutput = Allowed & {
   action?: "read" | "set";
-  bot?: { id?: string; name?: string };
+  /** The Bot, with its seed and saved finish (null: none chosen) where the server sends them. */
+  bot?: {
+    id?: string;
+    name?: string;
+    avatarSeed?: string;
+    finish?: string | null;
+  };
   defaultModel?: string | null;
   chosenHere?: boolean;
   screen?: { label?: string; path?: string };
@@ -154,6 +161,8 @@ export function SetBotModelsCard({
   const read = (output ?? {}) as ModelsOutput;
   const action = read.action ?? (args.action === "read" ? "read" : "set");
   const bot = typeof read.bot?.name === "string" ? read.bot.name : undefined;
+  // The Bot, drawn as its orb in the card's header.
+  const shown = cardBotOf(read.bot) ?? null;
   const screen =
     typeof read.screen?.path === "string" && state === "done"
       ? {
@@ -165,6 +174,7 @@ export function SetBotModelsCard({
   if (action === "read")
     return (
       <SettingsReadCard
+        bot={shown}
         caption={bot}
         icon={IconCpu}
         state={state}
@@ -192,6 +202,7 @@ export function SetBotModelsCard({
   };
   return (
     <SettingsChangeCard
+      bot={shown}
       change={change ? { summary: change.summary } : null}
       icon={IconCpu}
       lead={

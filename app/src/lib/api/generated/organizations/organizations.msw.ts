@@ -230,7 +230,19 @@ export const getListOrganizationPlanInvoicesResponseMock =
 
 export const getGetOrganizationPlanPriceResponseMock =
   (): OrganizationPlanPrice => ({
-    price: { seats: 3, monthlyCents: 3000, nextSeatCents: 1000 },
+    price: {
+      seats: 3,
+      monthlyCents: 1500,
+      nextSeatCents: 500,
+      rates: {
+        bands: [
+          { fromSeat: 1, toSeat: 5, centsPerSeat: 500 },
+          { fromSeat: 6, toSeat: 25, centsPerSeat: 2900 },
+          { fromSeat: 26, toSeat: 100, centsPerSeat: 1800 },
+        ],
+        lastListedSeat: 100,
+      },
+    },
   });
 
 export const getListInvitationsResponseMock = (): InvitationPage => ({

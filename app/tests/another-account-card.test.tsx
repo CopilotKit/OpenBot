@@ -46,7 +46,8 @@ import { settleReactWork } from "./settle-react-work";
  * card, reading "Gmail is ready now", and three how-to guides.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();
@@ -243,6 +244,20 @@ test("one card starts the second account's sign-in, then offers Make default for
   expect(
     view.queryByRole("button", { name: /Make .* the default/ }),
   ).toBeNull();
+});
+
+/*
+ * The card handed PluginLogo only the server's logo, which Gmail doesn't have here, so it drew a
+ * plug. It finds the mark the app ships by the app's key.
+ */
+test("an app the server has no logo for shows the mark the app ships for it", async () => {
+  serving({ accounts: [WORK] });
+  const drawn = await card(
+    mount(<ServerToolLine name={SHOW_APP_ACCESS_TOOL} result={answer} />),
+  );
+  expect(
+    drawn.querySelector("[data-slot=item-media] img")?.getAttribute("src"),
+  ).toEndWith("/brands/gmail.svg");
 });
 
 test("drawn again after the account was connected, it says so and offers no second sign-in", async () => {

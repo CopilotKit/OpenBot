@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { buttonVariants } from "@/components/ui/button";
 import { finishWindowSignIn } from "@/lib/auth/window-session";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { tellDesktopSignInFailed } from "@/lib/desktop/window-sign-in";
 
 /** What the page says when the window's sign-in didn't finish. */
@@ -23,6 +29,8 @@ export const WINDOW_SIGN_IN_FAILED_LINE =
  */
 export function WindowSignedIn() {
   const [failed, setFailed] = useState(false);
+  // The new design's card when the sign-in didn't finish (`GateCard`), where the server offers it.
+  const redesign = useGateRedesign();
 
   useEffect(() => {
     let current = true;
@@ -37,6 +45,28 @@ export function WindowSignedIn() {
   }, []);
 
   if (!failed) return <AppFrameSkeleton />;
+  if (redesign)
+    return (
+      <main>
+        <GateCard name="desktop-signed-in">
+          <GateHeading
+            alert
+            lead={WINDOW_SIGN_IN_FAILED_LINE}
+            title={WINDOW_SIGN_IN_FAILED_TITLE}
+          />
+          <FirstVisitActions>
+            <a
+              className={buttonVariants()}
+              data-first-next=""
+              data-slot="button"
+              href="/sign"
+            >
+              Sign in
+            </a>
+          </FirstVisitActions>
+        </GateCard>
+      </main>
+    );
   return (
     <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">

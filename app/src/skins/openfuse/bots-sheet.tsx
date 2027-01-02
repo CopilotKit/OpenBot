@@ -70,7 +70,17 @@ export const fuseSearchIcon = "pr-0.75 pl-3.75";
  * so neither is ever lost past a page; then every Bot by name, twenty at a time with Show more. A
  * search box above asks the server, so a Bot past the first page is found by typing its name.
  */
-export function BotsSheet({ onClose }: { onClose: () => void }) {
+export function BotsSheet({
+  onClose,
+  openChat,
+}: {
+  onClose: () => void;
+  /**
+   * How choosing a Bot on Chat opens its chat. Absent (today's frame), its one-to-one conversation
+   * from the roster; the new design's frame opens the server's main chat with it.
+   */
+  openChat?: (agentId: string) => void;
+}) {
   const { bot: centre, userId } = useFuse();
   const search = useBotSearch();
   const searching = search.query !== "";
@@ -102,6 +112,10 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
     onClose();
     // On Chat, choosing a Bot means talking to it; elsewhere the tab stays and follows the Bot.
     if (tabFor(pathname) !== "chat") return;
+    if (openChat) {
+      openChat(agentId);
+      return;
+    }
     const main = mainChannel(agentId, channels.data);
     void (main
       ? navigate({ to: "/channel/$channelId", params: { channelId: main.id } })
@@ -254,7 +268,12 @@ function BotRow({
       )}
       render={<button onClick={onChoose} type="button" />}
     >
-      <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={44} />
+      <AbstractAvatar
+        finish={agent.finish}
+        name={agent.name}
+        seed={agent.avatarSeed}
+        size={44}
+      />
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className={cn(fuseText.body, "font-medium")}>
           {agent.name}

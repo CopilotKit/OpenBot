@@ -1,5 +1,4 @@
 import { formatDateTime } from "@openbot/shared/time-text";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconBrain, IconPlugConnected } from "@/components/icons";
 import {
   Item,
@@ -17,6 +16,7 @@ import {
   bringOverOf,
   MemoryPromptBody,
 } from "./bring-memory-over-card";
+import { type CardBot, CardBotOrb, cardBotOf } from "./card-bot";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
   SettingsChangeCard,
@@ -74,7 +74,7 @@ type Memory = {
 
 type Source = {
   title: string;
-  bot: { id: string; name: string; avatarSeed: string } | null;
+  bot: CardBot | null;
   enabled: boolean;
   syncStatus: string;
   lastSyncAt: string | null;
@@ -96,11 +96,7 @@ export function sourceOf(value: unknown): Source | null {
   return {
     title: text(value.title),
     bot: bot
-      ? {
-          id: text(bot.id) || text(bot.name),
-          name: text(bot.name),
-          avatarSeed: text(bot.avatarSeed) || text(bot.id) || text(bot.name),
-        }
+      ? (cardBotOf({ ...bot, id: text(bot.id) || text(bot.name) }) ?? null)
       : null,
     enabled: value.enabled !== false,
     syncStatus: text(value.syncStatus),
@@ -198,11 +194,7 @@ export function SourceRow({
     <Item data-source={source.title} size="sm">
       {source.bot ? (
         <ItemMedia>
-          <AbstractAvatar
-            name={source.bot.name}
-            seed={source.bot.avatarSeed}
-            size={32}
-          />
+          <CardBotOrb bot={source.bot} size={32} />
         </ItemMedia>
       ) : (
         <ItemMedia variant="icon">

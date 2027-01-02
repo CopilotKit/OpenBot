@@ -28,8 +28,19 @@ import {
   researchRoleOfToolName,
   withoutOpenBotNotes,
 } from "./shared-copy/tool-name";
+import { runCancelled, TURN_STOPPED } from "./shared-copy/turn-stopped";
+
+export { TURN_STOPPED };
 
 type LiveMessage = { id: string; text: string };
+
+/**
+ * Said under a reply that failed without words of its own: what happened, and the one thing the person can do, typed
+ * in the message box as on the web app's Continue (app/src/lib/copilot/failure-words.ts).
+ */
+export const REPLY_STOPPED =
+  "This reply stopped before it finished. Ask the Bot to carry on.";
+
 /**
  * One of the Bot's tool calls, and the message it belongs to. A gallery component the phone draws is a card, drawn
  * from its arguments as they have arrived so far (streamed JSON). Any other call is a step the Bot takes: a line
@@ -73,6 +84,12 @@ export type LiveRun = {
   tools: LiveTool[];
   /** RUN_ERROR's message: why the run failed, drawn as a failed reply until the messages hold it. */
   error?: string;
+  /**
+   * The run was stopped before it finished (RUN_FINISHED with AG-UI's `cancelled` outcome, or the server's last run
+   * kept as `cancelled`): the quiet line {@link TURN_STOPPED} is drawn under it until the person sends again or
+   * another run starts ({@link stoppedNote}).
+   */
+  stopped?: boolean;
 };
 /** The runs being drawn, oldest first. */
 export type LiveRuns = LiveRun[];
@@ -170,6 +187,31 @@ const fresh = (id: string): LiveRun => ({
   tools: [],
 });
 
+/** A run whose stop is no longer said: a newer run is the last one. */
+const unstopped = (run: LiveRun): LiveRun =>
+  run.stopped ? { ...run, stopped: false } : run;
+
+/**
+ * A stopped run as it is kept once the messages hold what it wrote: its quiet line alone ({@link TURN_STOPPED}), under
+ * the turn the messages draw. The same object when it is already so.
+ */
+const lineOnly = (run: LiveRun): LiveRun =>
+  run.stopped &&
+  run.ended &&
+  run.messages.length === 0 &&
+  run.tools.length === 0 &&
+  !run.error
+    ? run
+    : { ...fresh(run.id), ended: true, stopped: true };
+
+/** The id of the line said under a stopped run, as a message's: `stopped:<run>`. */
+const STOPPED = "stopped:";
+
+/** Whether a message a live run made up is the quiet line under a run that was stopped ({@link TURN_STOPPED}). */
+export function stoppedNote(message: Pick<ConversationMessage, "id">): boolean {
+  return message.id.startsWith(STOPPED);
+}
+
 /**
  * The runs, with one to take this event where none would. The phone joins the thread a moment after it sends, when
  * the Bot's run is often under way already, and the gateway does not always replay that run's start: its words and
@@ -182,7 +224,7 @@ function adopted(runs: LiveRuns, event: LiveEvent): LiveRuns {
   if (named)
     return runs.some((run) => run.id === named)
       ? runs
-      : [...runs, fresh(named)];
+      : [...runs.map(unstopped), fresh(named)];
   const tool = toolOf(event);
   const messages = [messageOf(event), text(event.parentMessageId)];
   const holds = runs.some(
@@ -193,7 +235,10 @@ function adopted(runs: LiveRuns, event: LiveEvent): LiveRuns {
       ),
   );
   if (holds || (runs.length > 0 && !runs[runs.length - 1]?.ended)) return runs;
-  return [...runs, fresh(`${UNSTARTED}${messages[0] ?? tool ?? runs.length}`)];
+  return [
+    ...runs.map(unstopped),
+    fresh(`${UNSTARTED}${messages[0] ?? tool ?? runs.length}`),
+  ];
 }
 
 /** The runs after one more event. Events of a type it doesn't know change nothing. */
@@ -202,7 +247,8 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
     case "RUN_STARTED": {
       const id = runOf(event);
       if (!id || runs.some((run) => run.id === id)) return runs;
-      return [...runs, fresh(id)];
+      // Only the last run's stop is said: a run that starts after one puts its line away, as the web app does.
+      return [...runs.map(unstopped), fresh(id)];
     }
     case "RUN_FINISHED":
     case "RUN_ERROR": {
@@ -214,15 +260,17 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
         );
       const error =
         event.type === "RUN_ERROR"
-          ? (text(event.message)?.trim() ??
-            "This reply stopped before it finished.")
+          ? (text(event.message)?.trim() ?? REPLY_STOPPED)
           : undefined;
+      // Stopped, by the person's Stop or on the server: no failure, said quietly (shared/turn-stopped.ts).
+      const stopped = event.type === "RUN_FINISHED" && runCancelled(event);
       return at < 0
         ? runs
         : withRun(runs, at, (run) => ({
             ...run,
             ended: true,
             ...(error ? { error } : {}),
+            ...(stopped ? { stopped } : {}),
           }));
     }
     case "TEXT_MESSAGE_START":
@@ -465,9 +513,16 @@ export function settle(
         ? held
         : { read: held, afterEnd: true };
   // A run that failed stays, as its failure: the messages may not hold one (asMessages leaves it out if they do).
-  return runs.filter(
-    (run) => !run.ended || run.error || (read ? !holds(read, run) : false),
-  );
+  // A run that was stopped stays as its quiet line alone, until the person sends again or another run starts.
+  let changed = false;
+  const out = runs.flatMap((run) => {
+    if (!run.ended || run.error || (read ? !holds(read, run) : false))
+      return [run];
+    const kept = run.stopped ? lineOnly(run) : undefined;
+    if (kept !== run) changed = true;
+    return kept ? [kept] : [];
+  });
+  return changed ? out : runs;
 }
 
 /** The runs once the person sends again: a failure they have seen goes, so it isn't drawn after what they sent. */
@@ -489,6 +544,23 @@ export function failedBefore(
   return [
     ...runs.filter((run) => run.id !== runId),
     { ...fresh(runId), ended: true, error },
+  ];
+}
+
+/**
+ * The runs with the thread's last run stopped before the socket joined, as the server keeps it (the join token's
+ * `lastRun.outcome`, `cancelled`): its quiet line under the turn, as a stop heard live says it. One drawn already is
+ * marked stopped, keeping what it wrote; while another run is going, nothing older is said.
+ */
+export function stoppedBefore(runs: LiveRuns, runId: string): LiveRuns {
+  if (runs.some((run) => !run.ended)) return runs;
+  const drawn = runs.find((run) => run.id === runId);
+  if (drawn?.stopped) return runs;
+  return [
+    ...runs.filter((run) => run.id !== runId).map(unstopped),
+    drawn
+      ? { ...drawn, stopped: true }
+      : { ...fresh(runId), ended: true, stopped: true },
   ];
 }
 
@@ -672,6 +744,9 @@ export function asMessages(
       !run.messages.some((item) => failed.has(item.id))
     )
       shown.push(reply(`error:${run.id}`, run.error, "failed", []));
+    // A run that was stopped says so quietly, under what it wrote (shared/turn-stopped.ts).
+    if (run.ended && run.stopped && !run.error)
+      shown.push(reply(`${STOPPED}${run.id}`, TURN_STOPPED, "completed", []));
     if (shown.length === 0) {
       if (!run.ended && run.messages.length === 0)
         out.push(reply(`run:${run.id}`, "", "running", []));

@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { saveFile } from "@/lib/downloads";
 import { IconChartBar, IconDownload } from "@/components/icons";
 import {
   PageEmpty,
@@ -9,6 +8,12 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import {
+  UsageDays,
+  UsageRows,
+  UsageTop,
+  WhatCounts,
+} from "@/components/org-pages/usage-days";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -26,6 +31,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Segmented } from "@/components/ui/segmented";
 import {
   Select,
   SelectContent,
@@ -36,6 +42,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { saveFile } from "@/lib/downloads";
 import {
   type Failure,
   failureOf,
@@ -47,6 +54,7 @@ import {
   availableModelsQueryOptions,
   modelCatalogueQueryOptions,
 } from "@/lib/models/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   exportTokenUsageFile,
   type TokenUsage,
@@ -205,19 +213,110 @@ export function UsagePage({
 
   const first = report.data?.pages[0];
   const groups = report.data?.pages.flatMap((page) => page.groups) ?? [];
+  const redesign = useRedesignDrawn();
+  const nameOf = useGroupName(scope, groupBy);
+
+  const exportButton = (
+    <Button
+      disabled={exporting}
+      onClick={() => void exportCsv(query)}
+      variant="outline"
+    >
+      <IconDownload />
+      {exporting ? "Exporting…" : "Export CSV"}
+    </Button>
+  );
+  const failed = report.error ? (
+    <p className="text-destructive text-sm" role="alert">
+      {loadFailure(
+        report.error,
+        "Couldn't load token usage. Try again in a moment.",
+      )}
+    </p>
+  ) : null;
+  const more = report.hasNextPage ? (
+    <div className="mt-3 flex justify-center">
+      <Button
+        disabled={report.isFetchingNextPage}
+        onClick={() => void report.fetchNextPage()}
+        size="sm"
+        variant="outline"
+      >
+        {report.isFetchingNextPage ? "Loading…" : "Show more"}
+      </Button>
+    </div>
+  ) : null;
+
+  // The new design: the total and the range, one bar a period, and each group's share.
+  if (redesign)
+    return (
+      <PageShell action={exportButton} phoneTitle="Usage" title="Usage">
+        <div className="org-sized">
+          <UsageTop
+            onRange={(value) =>
+              onSearch({ ...search, range: value, interval: undefined })
+            }
+            range={range}
+            totalTokens={first?.totals.totalTokens}
+          />
+          <UsageExportNotices capped={exportCapped} error={exportError} />
+          {report.isPending ? null : failed ? (
+            failed
+          ) : first && first.totals.requests === 0 ? (
+            <PageEmpty icon={IconChartBar} title="No usage yet">
+              {scope === "organization"
+                ? "Tokens appear here once a Bot answers someone in these days."
+                : "Tokens appear here once one of your Bots answers you in these days."}
+            </PageEmpty>
+          ) : first ? (
+            <>
+              <UsageDays
+                interval={interval}
+                key={`${range}-${interval}`}
+                onInterval={(value) => onSearch({ ...search, interval: value })}
+                report={first}
+              />
+              <PageSection
+                action={
+                  choices.length > 1 ? (
+                    <Segmented
+                      label="Group by"
+                      onValueChange={(value) =>
+                        onSearch({ ...search, groupBy: value })
+                      }
+                      options={choices.map((key) => ({
+                        value: key,
+                        label: GROUPINGS[key],
+                      }))}
+                      value={groupBy}
+                    />
+                  ) : undefined
+                }
+                description={
+                  groupBy === "team"
+                    ? "A person in two teams counts in both, so the teams can add up to more than the total."
+                    : undefined
+                }
+                title={`Tokens by ${GROUP_BY[groupBy].replace(/^By /, "")}`}
+              >
+                <UsageRows
+                  groupBy={groupBy}
+                  groups={groups}
+                  nameOf={nameOf}
+                  whole={first.totals.totalTokens}
+                />
+                {more}
+              </PageSection>
+            </>
+          ) : null}
+          <WhatCounts />
+        </div>
+      </PageShell>
+    );
 
   return (
     <PageShell
-      action={
-        <Button
-          disabled={exporting}
-          onClick={() => void exportCsv(query)}
-          variant="outline"
-        >
-          <IconDownload />
-          {exporting ? "Exporting…" : "Export CSV"}
-        </Button>
-      }
+      action={exportButton}
       description={
         scope === "organization"
           ? "See how many tokens people's Bots used, and which people, teams, Bots and models used them."
@@ -288,13 +387,8 @@ export function UsagePage({
           </Select>
         </div>
         <UsageExportNotices capped={exportCapped} error={exportError} />
-        {report.isPending ? null : report.error ? (
-          <p className="text-destructive text-sm" role="alert">
-            {loadFailure(
-              report.error,
-              "Couldn't load token usage. Try again in a moment.",
-            )}
-          </p>
+        {report.isPending ? null : failed ? (
+          failed
         ) : first && first.totals.requests === 0 ? (
           <PageEmpty icon={IconChartBar} title="No usage yet">
             {scope === "organization"
@@ -327,18 +421,7 @@ export function UsagePage({
             report={first}
             scope={scope}
           />
-          {report.hasNextPage ? (
-            <div className="mt-3 flex justify-center">
-              <Button
-                disabled={report.isFetchingNextPage}
-                onClick={() => void report.fetchNextPage()}
-                size="sm"
-                variant="outline"
-              >
-                {report.isFetchingNextPage ? "Loading…" : "Show more"}
-              </Button>
-            </div>
-          ) : null}
+          {more}
         </PageSection>
       ) : null}
     </PageShell>

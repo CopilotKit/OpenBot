@@ -217,6 +217,14 @@ Each row carries the connector's **action count**, and that number is worth read
 well. There is no cap: grants remain the only ceiling, so a large connector is possible and merely never
 accidental.
 
+**Search by what a connector does, or pick a category.** Under **Browse connectors**, the search finds
+a connector by its name, its description or its category, and also by what it can do: type "send an
+email" and the connectors with a matching action are listed, each naming the action it found. A
+category narrows the list to the connectors in it. The API takes `matchActions` (search actions too;
+each entry then carries `matchedAction`, or null where it matched by name) and `category`, and lists
+every category in `categories`. Where the vendor can't be asked about actions just then, the search
+still finds connectors by name.
+
 ### 2. Enable the connector
 
 **Connect** on a directory row enables the connector and goes straight on to the presser's own consent
@@ -581,6 +589,20 @@ trail can: every shared call records the person, the Bot, what started the run, 
 the deployment's account.
 
 ## What each person does
+
+### Which account, and which Bots use it
+
+On **Connectors** (`/connections`), each connector you connected names the account it uses, its email
+or login, and says how many of your Bots use it. A connector's page shows the same account and which
+of your Bots have it. The API gives both on each connection: `accountName`, the default account's
+name as the vendor gave it (null where it gave none), and `botIds`, the Bots you can use that hold at
+least one of the connector's actions, or every Bot you can use where an admin gave the connector to
+every Bot. A Bot you can't see is never named. Both come from OpenBot's own records; for a connection
+made before OpenBot listed accounts, the vendor is asked once which account it is and the answer is
+kept. Ask any of your Bots "which account is my Gmail connected as?" or "which of my Bots use Slack?";
+it reads the same with `manage_my_connections`.
+
+### Connecting
 
 At `/connections`, a brokered connector appears beside the OAuth connectors once an
 administrator has enabled it. Open it and press **Connect**. On a consent connector — and on one whose

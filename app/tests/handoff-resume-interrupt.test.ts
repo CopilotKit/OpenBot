@@ -271,3 +271,30 @@ test("a wait the server carries on itself is let go, never answered with the rep
   ).toEqual([[CALL, "resolved"]]);
   expect(agent.pendingInterrupts).toEqual([]);
 });
+
+test("a call the server already answered has nothing to resume: no run, and no failure", async () => {
+  const { agent, run } = await reopened();
+  // The server answered the call itself when the request ended, and that answer is in the conversation.
+  agent.setMessages([
+    ...agent.messages,
+    {
+      id: "server-answer",
+      role: "tool",
+      toolCallId: CALL,
+      content: JSON.stringify({
+        ok: false,
+        requestId: REQUEST,
+        handoffStatus: "interrupted",
+        replaced: true,
+        reason: "Another conversation asked for the computer.",
+      }),
+    },
+  ]);
+  await resumeHandoffTask(
+    "bot-1",
+    { requestId: REQUEST, toolCallId: CALL },
+    agent,
+    run,
+  );
+  expect(agent.inputs).toHaveLength(1);
+});

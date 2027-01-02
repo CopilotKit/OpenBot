@@ -143,7 +143,7 @@ export function RequestRows({
 function AppTile({ group }: { group: BotAppRequestGroup }) {
   return (
     <ItemMedia variant="icon">
-      <PluginLogo logo={group.logo} name={group.appTitle} />
+      <PluginLogo appId={group.appId} logo={group.logo} name={group.appTitle} />
     </ItemMedia>
   );
 }
@@ -152,7 +152,8 @@ function AppTile({ group }: { group: BotAppRequestGroup }) {
 function BotLink({ bot }: { bot: BotAppRequestGroup["bot"] }) {
   const roster = useQuery(agentListQueryOptions());
   const seed =
-    roster.data?.find((agent) => agent.id === bot.id)?.avatarSeed ?? bot.id;
+    roster.data?.find((agent) => agent.id === bot.id)?.avatarSeed ?? null;
+  const finish = roster.data?.find((agent) => agent.id === bot.id)?.finish;
   return (
     <Link
       className="flex w-fit items-center gap-1.5 text-muted-foreground text-xs hover:text-foreground"
@@ -162,7 +163,7 @@ function BotLink({ bot }: { bot: BotAppRequestGroup["bot"] }) {
     >
       {/* The name beside it says who; the orb is the Bot's look. */}
       <span aria-hidden className="flex">
-        <BotOrb name={bot.name} seed={seed} size={16} />
+        <BotOrb finish={finish} name={bot.name} seed={seed} size={16} />
       </span>
       {bot.name}
     </Link>

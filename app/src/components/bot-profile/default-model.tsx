@@ -285,7 +285,7 @@ export function DefaultModelSection({
             </ItemActions>
           ) : null}
         </Item>
-        {canEditBot(agent) ? <AllowedModelsRow botId={agent.id} /> : null}
+        <AllowedModelsRow agent={agent} />
       </PageRows>
       {editor.editing ? (
         <Dialog
@@ -328,19 +328,35 @@ export function DefaultModelSection({
   );
 }
 
+/** What a Bot's allowed models are, said over the choice. */
+export const ALLOWED_MODELS_SAID =
+  "What people can switch to in a conversation, within what your organization and teams allow.";
+
+/**
+ * The Bot's allowed models, for whoever may choose them (Bot Admin offered, and the Bot's owner, a Bot
+ * admin of it or an admin), or undefined where nothing is offered. Setup's row and Bot settings' row
+ * on its Default model page both ask this one rule.
+ */
+export function useAllowedModels(agent: AgentProfile) {
+  const botAdmin = useBotAdmin();
+  const offered = botAdmin && canEditBot(agent);
+  const models = useQuery({
+    ...botModelsQueryOptions(agent.id),
+    enabled: offered,
+  });
+  return offered ? models.data : undefined;
+}
+
 /**
  * Allowed models, under Default model (Bot Admin only): a row with the Bot's choice that opens it,
  * drawn the way Default model opens its own. Bot admin's Overview opens the same
  * `BotAllowedModels` from its Model row. Nothing at all where Bot Admin isn't offered.
  */
-function AllowedModelsRow({ botId }: { botId: string }) {
-  const botAdmin = useBotAdmin();
-  const models = useQuery({
-    ...botModelsQueryOptions(botId),
-    enabled: botAdmin,
-  });
+function AllowedModelsRow({ agent }: { agent: AgentProfile }) {
+  const botId = agent.id;
+  const models = useAllowedModels(agent);
   const [open, setOpen] = useState(false);
-  if (!botAdmin || !models.data) return null;
+  if (!models) return null;
   return (
     <>
       <Separator />
@@ -350,7 +366,7 @@ function AllowedModelsRow({ botId }: { botId: string }) {
       >
         <ItemContent>
           <ItemTitle>Allowed models</ItemTitle>
-          <ItemDescription>{allowedModelsSummary(models.data)}</ItemDescription>
+          <ItemDescription>{allowedModelsSummary(models)}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconChevronRight className="size-4 text-muted-foreground" />
@@ -361,10 +377,7 @@ function AllowedModelsRow({ botId }: { botId: string }) {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Allowed models</DialogTitle>
-              <DialogDescription>
-                What people can switch to in a conversation, within what your
-                organization and teams allow.
-              </DialogDescription>
+              <DialogDescription>{ALLOWED_MODELS_SAID}</DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 overflow-y-auto">
               <BotAllowedModels

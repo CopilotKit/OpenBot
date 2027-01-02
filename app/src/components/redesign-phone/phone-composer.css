@@ -1,0 +1,98 @@
+/*
+ * THE MESSAGE BOX'S PICKERS ON A PHONE, in the glass box (components/message-box/message-box.css
+ * draws the box). The design's values: prototype 3940-3949 and 4000-4003.
+ *
+ * The bar's end has room for Approvals, the model, the microphone and Send, every one 44px: so on a
+ * phone the Bot picker leaves the bar, Approvals is its shield alone in a 44px circle, and the
+ * model is a pill of its name and a 13px chevron, the name cut at 63px. Under 359px wide the model
+ * is a 44px circle of its name alone, cut at 38px. Without this the pickers squeezed each other to a
+ * letter or two ("Tr…", "E…").
+ *
+ * Written under the bar (`composer-bar`) so these outweigh the box's own rule that lets every
+ * control at the bar's end shrink.
+ */
+
+:root:where([data-redesign]) [data-glass] [data-slot="composer-bar"] {
+  @variant phone {
+    & [data-slot="composer-bot"] {
+      display: none;
+    }
+
+    & [data-slot="composer-approvals"] {
+      flex: none;
+      width: 44px;
+      min-width: 44px;
+      height: 44px;
+      margin: 0;
+      border: 0;
+      padding: 0;
+      gap: 4px;
+      border-radius: 50%;
+
+      & > :is(span, svg:last-child:not(:first-child)) {
+        display: none;
+      }
+
+      & > svg:first-child {
+        width: 21px;
+        height: 21px;
+      }
+    }
+
+    & [data-slot="composer-model"] {
+      flex: none;
+      width: auto;
+      min-width: 44px;
+      max-width: 95px;
+      height: 44px;
+      margin: 0;
+      /* The design's pill has no border to take from its 95px (and its 38px name, narrow). */
+      border: 0;
+      padding: 0 8px;
+      gap: 5px;
+      border-radius: 22px;
+      font-size: 14px;
+
+      & > [data-slot="composer-model-name"] {
+        max-width: 63px;
+      }
+
+      & > svg:last-child {
+        width: 13px;
+        height: 13px;
+      }
+
+      /* The design's pill is the name and its chevron: the model's mark leaves it, whatever draws it
+         (an icon, or a provider's logo as an image or its empty tile); a stopped connection's
+         warning stays, with the name. */
+      &
+        > :not([data-slot="composer-model-name"]):first-child:not(
+          .text-destructive
+        ) {
+        display: none;
+      }
+    }
+  }
+}
+
+@media (max-width: 359px) {
+  :root:where([data-redesign])
+    [data-glass]
+    [data-slot="composer-bar"]
+    [data-slot="composer-model"] {
+    width: 44px;
+    min-width: 44px;
+    max-width: 46px;
+    padding: 0 3px;
+    font-size: 12px;
+
+    /* The name alone: every mark and the chevron leave, whatever draws them. */
+    & > :not([data-slot="composer-model-name"]) {
+      display: none;
+    }
+
+    & > [data-slot="composer-model-name"] {
+      max-width: 38px;
+    }
+  }
+}

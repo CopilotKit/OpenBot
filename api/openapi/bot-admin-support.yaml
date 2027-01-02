@@ -62,16 +62,20 @@ paths:
     put:
       tags: [Support access]
       operationId: turnOnSupportAccess
-      summary: Let support enter the organization for a while
+      summary: Let support enter the organization until a time the admin picks
       description: >-
-        Turn support access on for 4 hours, 24 hours or 7 days from now. While
-        it is on, OpenBot by CopilotKit support staff can enter the
-        organization from support's console and set up Bots: create them,
-        change their settings and share them. They can't read conversations,
-        credentials or traces, and can't turn support access on themselves.
-        Already on, it is set to end that long from now. It ends by itself at
-        expiresAt. Every admin of the organization is told, and it is
-        recorded on the audit trail. Only an admin of the organization may
+        Turn support access on until expiresAt, a time the admin picks: at
+        least 5 minutes from now and at most 90 days from now. An app from
+        before expiresAt sends duration instead (4 hours, 24 hours or 7 days
+        from now), which is still served. Send one of the two; both, neither,
+        or an end outside those bounds is 400 VALIDATION_ERROR. While it is
+        on, OpenBot by CopilotKit support staff can enter the organization
+        from support's console and set up Bots: create them, change their
+        settings and share them. They can't read conversations, credentials
+        or traces, and can't turn support access on themselves. Already on,
+        its end moves to the new one, earlier or later. It ends by itself at
+        expiresAt, and an admin can turn it off before then. It is recorded on
+        the audit trail with its end. Only an admin of the organization may
         turn it on, never a support session. Where Bot Admin isn't offered to
         the caller, 403 BOT_ADMIN_OFF.
       security:
@@ -85,9 +89,9 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportAccessRequest'
             examples:
-              day:
+              until:
                 value:
-                  duration: 24h
+                  expiresAt: '2026-12-17T17:00:00Z'
       responses:
         '200':
           description: Where support access stands now.
@@ -236,15 +240,29 @@ components:
       type: string
       enum: [4h, 24h, 7d]
       description: >-
-        How long support access stays on: 4 hours, 24 hours or 7 days. 24
-        hours is what the app offers first.
+        How long support access stays on: 4 hours, 24 hours or 7 days, as
+        apps from before expiresAt send it.
     SupportAccessRequest:
       type: object
       additionalProperties: false
-      required: [duration]
+      description: >-
+        When support access ends. Send expiresAt, or, from an app before it,
+        duration: exactly one of the two.
       properties:
+        expiresAt:
+          type: string
+          format: date-time
+          description: >-
+            When support access ends by itself: at least 5 minutes and at most
+            90 days from now. The app offers 24 hours from now first.
         duration:
           $ref: '#/components/schemas/SupportAccessDuration'
+          deprecated: true
+          x-deprecation-date: 2026-12-31
+          x-sunset: 2028-07-01
+          description: >-
+            Deprecated. Send expiresAt instead. How long from now support
+            access stays on: 4 hours, 24 hours or 7 days.
     SupportPerson:
       type: object
       required: [id, name]
@@ -324,10 +342,11 @@ components:
             $ref: '#/components/schemas/SupportEntry'
     SupportAccessDurationAnswer:
       type: string
-      x-extensible-enum: [4h, 24h, 7d]
+      x-extensible-enum: [4h, 24h, 7d, until]
       description: >-
-        How long it was set to last, as SupportAccessDuration. A later
-        OpenBot may add a length; read one you don't know by expiresAt.
+        How long it was set to last, as SupportAccessDuration, or until: the
+        admin picked its end, which is expiresAt. A later OpenBot may add a
+        length; read one you don't know by expiresAt.
     SupportAccess:
       type: object
       required: [state, recent]
@@ -341,6 +360,18 @@ components:
             as off.
         current:
           $ref: '#/components/schemas/SupportGrant'
+        earliestExpiresAt:
+          type: string
+          format: date-time
+          description: >-
+            The earliest end turnOnSupportAccess accepts as of this answer,
+            for a picker's lower bound. Absent from a server before expiresAt.
+        latestExpiresAt:
+          type: string
+          format: date-time
+          description: >-
+            The latest end turnOnSupportAccess accepts as of this answer, for
+            a picker's upper bound. Absent from a server before expiresAt.
         recent:
           type: array
           maxItems: 10
@@ -431,6 +462,8 @@ components:
     SupportAccessOffExample:
       value:
         state: 'off'
+        earliestExpiresAt: '2026-12-16T09:05:00Z'
+        latestExpiresAt: '2027-03-16T09:00:00Z'
         recent: []
     SupportAccessOnExample:
       value:
@@ -441,13 +474,15 @@ components:
             id: usr_maya
             name: Maya Chen
           turnedOnAt: '2026-12-16T09:00:00Z'
-          duration: 24h
-          expiresAt: '2026-12-17T09:00:00Z'
+          duration: until
+          expiresAt: '2026-12-17T17:00:00Z'
           entries:
             - id: 019ed7a1-1d3c-7a4f-8b5e-6c7d8e9f0a11
               staffName: Sam Lee
               staffEmail: sam@copilotkit.ai
               enteredAt: '2026-12-16T09:20:00Z'
+        earliestExpiresAt: '2026-12-16T09:25:00Z'
+        latestExpiresAt: '2027-03-16T09:20:00Z'
         recent: []
     SupportSessionExample:
       value:

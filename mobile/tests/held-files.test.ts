@@ -54,7 +54,11 @@ test("Send waits while a picked file is still uploading, and says so", () => {
 });
 
 test("a photo from the library comes as a JPEG, not the iPhone's HEIC the server refuses", () => {
+  // Every message box picks through the one picker (the chat's and Home's).
+  expect(source("src", "pick-files.ts")).toContain(
+    "preferredAssetRepresentationMode:\n        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible",
+  );
   expect(source("src", "chat-extras.ts")).toContain(
-    "preferredAssetRepresentationMode:\n          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible",
+    "await pickFiles(from, files.length)",
   );
 });

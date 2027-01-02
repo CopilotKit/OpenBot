@@ -112,13 +112,17 @@ test("a group conversation's answers and composer share a conversation's columns
   expect(composer).toContain("px-4");
 });
 
+/*
+ * In today's design only: a skin in the new design is a variant of the new frame and keeps the new
+ * design's column (skins.css gates these rules with `:not([data-redesign])`).
+ */
 test("every skin keeps its answers and its composer in its own column", () => {
   const css = readFileSync(
     new URL("../src/skins/skins.css", import.meta.url),
     "utf8",
   ).replace(/\/\*[\s\S]*?\*\//g, "");
   const rule =
-    /:root\[data-skin\]\s+\[data-transcript-column\],\s*:root\[data-skin\]\s+\[data-slot="composer-column"\]\s*\{([^}]*)\}/.exec(
+    /:root\[data-skin\]:not\(\[data-redesign\]\)\s+\[data-transcript-column\],\s*:root\[data-skin\]:not\(\[data-redesign\]\)\s+\[data-slot="composer-column"\]\s*\{([^}]*)\}/.exec(
       css,
     );
   // `max-w-2xl`, read from the theme token.
@@ -126,7 +130,7 @@ test("every skin keeps its answers and its composer in its own column", () => {
   // OpenBot's `px-4` on the composer's column is taken off again, at a specificity a skin's own
   // padding outranks, so a skin's composer is as wide as it was drawn.
   const padding =
-    /:where\(:root\[data-skin\]\)\s+\[data-slot="composer-column"\]\s*\{([^}]*)\}/.exec(
+    /:where\(:root\[data-skin\]:not\(\[data-redesign\]\)\)\s+\[data-slot="composer-column"\]\s*\{([^}]*)\}/.exec(
       css,
     );
   expect(padding?.[1]?.trim()).toBe("padding-inline: 0;");

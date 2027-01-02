@@ -16,6 +16,10 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs (the queue) is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /**
  * A MESSAGE SENT WHILE THE BOT IS STILL ANSWERING, WHEN THIS PAGE DOESN'T KNOW IT YET, WAITS FOR THE

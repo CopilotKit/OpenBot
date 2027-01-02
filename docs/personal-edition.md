@@ -121,7 +121,7 @@ Learning: a Bot those settings left out is taken back in at the next start, or i
 | Slack and Teams, Team Bots, Isolated Bots | Off |
 | Ask before | Risky changes for anybody who has not chosen Every change. Paying, and deleting, sending, sharing or posting in your connectors and on websites, ask anyway, as does every edit or command in a folder on this computer. A Bot's own computer is its scratch space. See [Approvals](approvals.md) |
 | Stop idle computers | Never: there is one |
-| Looks per person per day | 24 for each Bot that looks, and 24 more for Run now, as in the team edition. A Chief of Staff's round counts once. |
+| Looks per person per day | 24 for each Bot that looks, and 24 more for Run now, as in the team edition. A check across your Bots counts once. |
 | SSO, action recording, model and MCP allowlists, skill sharing | Off |
 
 The password manager uses a saved login only after the person picks it in the private sign-in
@@ -256,7 +256,7 @@ because the server reads no value saved for it here:
 
 | Admin page | In the personal edition |
 | --- | --- |
-| Proactivity | How proactivity went shows. The admin's proactivity switch and daily limit are for a team. Your own proactivity switch is in your Chief of Staff's settings and works here. |
+| Proactivity | How proactivity went shows. The admin's proactivity switch and daily limit are for a team. Your own proactivity switch is in Settings → Notifications and works here. |
 | Automatic learning | For a team. You review what OpenBot learns on **Skills**. |
 | Connectors | Works. The MCP server allowlist is for a team. |
 | Computers | Works. Idle computers and Network are for a team. |

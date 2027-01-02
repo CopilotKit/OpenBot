@@ -24,6 +24,7 @@ import {
   reportName,
   statusWords,
 } from "@/lib/bug-reports/words";
+import { type ListWords, useListWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { relativeTime } from "@/lib/relative-time";
@@ -193,10 +194,13 @@ type Section = {
   live: boolean;
 };
 
-function sectionsOf(work: NonNullable<ActivityResult["work"]>): Section[] {
+function sectionsOf(
+  work: NonNullable<ActivityResult["work"]>,
+  words: ListWords,
+): Section[] {
   return [
     {
-      title: "Needs you",
+      title: words.review,
       icon: IconClockPlay,
       rows: work.inProgress.filter((row) => row.needsYou),
       live: true,
@@ -229,6 +233,7 @@ function workRow(
   icon: ComponentType<{ className?: string }>,
   live: boolean,
   readOnly: boolean,
+  words: ListWords,
 ): KeyedRow {
   const Icon = icon;
   const when = row.when ? relativeTime(row.when) : "";
@@ -260,7 +265,7 @@ function workRow(
                 : Date.parse(row.when) > Date.now()
                   ? `due ${when}`
                   : `was due ${when}`
-              : [row.needsYou ? "needs you" : row.status, when]
+              : [row.needsYou ? words.input.toLowerCase() : row.status, when]
                   .filter(Boolean)
                   .join(" · ")}
           </ItemDescription>
@@ -272,7 +277,10 @@ function workRow(
 
 function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
   const readOnly = useReadOnly();
-  const shown = sectionsOf(work).filter((section) => section.rows.length > 0);
+  const words = useListWords();
+  const shown = sectionsOf(work, words).filter(
+    (section) => section.rows.length > 0,
+  );
   if (shown.length === 0)
     return (
       <p className="text-muted-foreground text-sm">
@@ -287,7 +295,7 @@ function BotWork({ work }: { work: NonNullable<ActivityResult["work"]> }) {
           key={section.title}
           label={section.title}
           rows={section.rows.map((row, index) =>
-            workRow(row, index, section.icon, section.live, readOnly),
+            workRow(row, index, section.icon, section.live, readOnly, words),
           )}
         />
       ))}

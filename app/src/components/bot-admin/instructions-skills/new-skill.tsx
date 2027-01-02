@@ -9,9 +9,9 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { BotSkillNewFile } from "@/lib/api/generated/model";
+import type { BotSkillInput, BotSkillNewFile } from "@/lib/api/generated/model";
 import { createBotSkillMutationOptions } from "@/lib/bot-determined/mutations";
-import { failureOf, failureSaid, type Failure } from "@/lib/load-failure";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { DETERMINED_SCOPE } from "./determined-files";
 import { FileHeader } from "./file-viewer";
@@ -52,6 +52,35 @@ export function skillMarkdown(
 }
 
 /**
+ * What createBotSkill takes for a new skill: its SKILL.md from the name, when to use it and its
+ * instructions, and each reference file's bytes. Bot Admin's form and Bot settings' New skill page
+ * both send this, so a skill made on either is the same skill. Throws where a file can't be read.
+ */
+export async function newSkillInput(
+  name: string,
+  description: string,
+  instructions: string,
+  files: readonly File[],
+): Promise<BotSkillInput> {
+  const references: BotSkillNewFile[] = await Promise.all(
+    files.map(async (file) => ({
+      path: file.name,
+      contentBase64: await base64Of(file),
+    })),
+  );
+  return {
+    name: name.trim(),
+    files: [
+      {
+        path: "SKILL.md",
+        text: skillMarkdown(name, description, instructions),
+      },
+      ...references,
+    ],
+  };
+}
+
+/**
  * New skill in determined/: a name, when the Bot should use it, its instructions, and any reference
  * files beside them (a PDF, a template). Only this Bot gets it. On save, its SKILL.md opens.
  */
@@ -77,32 +106,15 @@ export function NewSkillForm({
     event.preventDefault();
     if (!ready || create.isPending) return;
     setReadFailure(undefined);
-    let references: BotSkillNewFile[];
+    let input: BotSkillInput;
     try {
-      references = await Promise.all(
-        files.map(async (file) => ({
-          path: file.name,
-          contentBase64: await base64Of(file),
-        })),
-      );
+      input = await newSkillInput(name, description, instructions, files);
     } catch (failure) {
       setReadFailure(failureOf(failure, "Couldn't read one of the files."));
       return;
     }
     create.mutate(
-      {
-        botId,
-        input: {
-          name: name.trim(),
-          files: [
-            {
-              path: "SKILL.md",
-              text: skillMarkdown(name, description, instructions),
-            },
-            ...references,
-          ],
-        },
-      },
+      { botId, input },
       { onSuccess: (skill) => onCreated(skill.slug) },
     );
   };

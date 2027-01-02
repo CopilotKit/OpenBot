@@ -1,5 +1,6 @@
 /**
- * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
+ * The types of ./tool-name.js, the phone's copy of `readToolName`, `knowShortenedToolNames` and `knowToolTitles` in
+ * shared/tool-name.ts, of
  * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
  * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts, of `readLiveCheckIn` in shared/live-check-in.ts, and of
  * the Chief of Staff's default timing in shared/chief-of-staff-schedule.ts, and of `appName` and `eventName` in
@@ -23,6 +24,20 @@ export type ToolName = {
  * ("Searching the web"), and what was done once it is over ("Searched the web").
  */
 export function readToolName(given: string, running?: boolean): ToolName;
+
+/**
+ * Learn what shortened tool names stand for (the server's getShortenedToolNames `names`), so a step is read by the
+ * action's whole name. Adds to what is known.
+ */
+export function knowShortenedToolNames(
+  names: Readonly<Record<string, string>>,
+): void;
+
+/**
+ * Learn app actions' own titles, by whole tool name (getShortenedToolNames `titles`), so a step says "Open new issue"
+ * as its approval card does. Adds to what is known, and replaces a changed one.
+ */
+export function knowToolTitles(titles: Readonly<Record<string, string>>): void;
 
 /** What one of OpenBot's own steps asked for, for a step that did not happen ("Open program"), or null. */
 export function ownToolAttempt(name: string): string | null;
@@ -271,6 +286,29 @@ export function sayScheduleIn(schedule: string, clock?: ScheduleClock): string;
  * a read answered again, and the run guard's "[OpenBot: you are repeating yourself]…" after a step's last result.
  */
 export function withoutOpenBotNotes(text: string): string;
+
+/**
+ * A job's acknowledgement and its outcome are one message: the ids of the acknowledgements (a Stop's "I got your
+ * Stop…") whose own job has its outcome after them, in a conversation's message ids in order. Drawn, the
+ * acknowledgement gives way to its outcome, as on the web (`supersededAcknowledgements` in shared/orchestration.ts).
+ */
+export function supersededAcknowledgements(
+  messageIds: readonly string[],
+): Set<string>;
+
+/** The job report a message is, by its id, or null for every other message (shared/orchestration.ts). */
+export function readTaskReport(
+  messageId: string,
+): { kind: "result" | "needs" | "failed" | "steer"; taskId: string } | null;
+
+/**
+ * Where "You told it" is drawn: each job's latest steer, in a conversation's message ids in order, so the line sits
+ * where the person said it, once per job (`latestSteers` in shared/orchestration.ts).
+ */
+export function latestSteers(messageIds: readonly string[]): Set<string>;
+
+/** The words before what the person told a job, on its steer's line. */
+export const TOLD_IT: string;
 
 /**
  * A date, a time, or both, never broken across lines inside the date or inside the time: "10:23 AM", never "10:23"

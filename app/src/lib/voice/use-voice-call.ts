@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLiveCall } from "@/components/organizations/switch-guard";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
@@ -46,6 +47,8 @@ export function useVoiceCall(options: {
     };
   }, [options.disabled, data?.voice, session]);
   const active = state.phase === "connecting" || state.phase === "connected";
+  // A live call holds an organization switch until it ends (organizations/switch-guard.ts).
+  useLiveCall(active);
   return {
     session,
     state,

@@ -26,6 +26,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "redesign-new-bot-browser.test.tsx": {
+    most: 1,
+    why: "holds a new Bot's first chat five seconds, past the browser's four-second limit on a view transition, where it used to turn grey",
+  },
   "licence-browser.test.tsx": {
     most: 1,
     why: "proves nothing of the app is drawn while the answer about a payment is still on its way",
@@ -110,6 +114,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "photographs a picture card's paint-in at set times as it goes from outline to drawn",
   },
+  "home-send-reload-browser.test.tsx": {
+    most: 1,
+    why: "reloads at a set moment after Send, as the staging run does: the moment is what is tested",
+  },
   "moved-apps-reconnect.test.tsx": {
     most: 12,
     why: "proves nothing is said or asked after a move, and nothing added or started by a link to reconnect one or to an app's own page; its one settle wait, after styling, is still to move to still()",
@@ -123,8 +131,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets every read a page makes be answered before it is judged",
   },
   "organization-unavailable-chat.test.tsx": {
-    most: 7,
-    why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land",
+    most: 8,
+    why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land; and proves a too-many-requests notice is NOT taken away past the five seconds after which the organization check used to clear it",
   },
   "conversation-kept-device-browser.test.tsx": {
     most: 3,

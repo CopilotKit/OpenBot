@@ -1,15 +1,25 @@
+import {
+  conversationSkipChoice,
+  CONVERSATION_APPROVALS_TITLE as MENU_TITLE,
+  MODE_SAYS_SHORT,
+  SKIP_APPROVALS_SAYS_SHORT as SKIP_SAYS_SHORT,
+} from "@openbot/shared/approval-settings-words";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+import { CONTROL_CHEVRON } from "@/components/channels/composer/frame";
+import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import {
+  IconCheck,
   IconChevronDown,
   IconSettings,
   IconShieldCheck,
   IconShieldExclamation,
+  IconX,
 } from "@/components/icons";
-import { CONTROL_CHEVRON } from "@/components/channels/composer/frame";
-import type { KeptPick } from "@/components/channels/composer/use-draft-picks";
 import { PageRows } from "@/components/layout/page-shell";
+import { usePhone } from "@/components/message-box/message-box";
+import { PhoneSheet } from "@/components/redesign-phone/phone-sheet";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -40,11 +50,13 @@ import {
   conversationSkipQueryOptions,
 } from "@/lib/approvals";
 import { failureSaid } from "@/lib/load-failure";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
   MODE_LABELS,
   SKIP_APPROVALS_MEANS,
+  SKIP_APPROVALS_NOT_HERE,
   SKIP_APPROVALS_OFF,
   SKIP_APPROVALS_STILL_ASKS,
   SKIP_APPROVALS_TITLE,
@@ -76,56 +88,187 @@ function SkipApprovalsMenu({
   mode,
   disabled,
   onChange,
+  openRequest = 0,
+  unavailable,
 }: {
   on: boolean;
   mode: ApprovalMode;
   disabled?: boolean;
   onChange: (on: boolean) => void;
+  /** Changed to open the menu from elsewhere: a narrow Home's message options (`ModelPicker`'s too). */
+  openRequest?: number;
+  /**
+   * Why Skip approvals can't be on here. The new design's box keeps its shield in every conversation
+   * (prototype `approvals()`, "Skip approvals is unavailable here."), and Skip approvals keeps its row,
+   * unavailable, with the reason as its line: the menu lists what this conversation can be, so its
+   * heading holds in every state, and it never offers what the server won't do.
+   */
+  unavailable?: string;
 }) {
   const now = on ? SKIP_APPROVALS_TITLE : MODE_LABELS[mode];
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openRequest) setOpen(true);
+  }, [openRequest]);
+  const redesign = useRedesignDrawn();
+  const phone = usePhone();
+  const headingId = useId();
+  const trigger = {
+    "aria-label": `Approvals: ${now}`,
+    className: cn(
+      "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
+      on && [statusInk.warning, "hover:text-warning"],
+    ),
+    "data-skips": on ? "" : undefined,
+    "data-slot": "composer-approvals",
+    disabled,
+    title: `Approvals: ${now}`,
+  };
+  const face = (
+    <>
+      {on ? (
+        <>
+          <IconShieldExclamation aria-hidden className="size-4 shrink-0" />
+          {/* In a narrow box, on a phone or beside a panel, there is no room for the words beside
+              the model and the microphone. The line over the box says them. */}
+          <span className="hidden @md/composer-row:inline">
+            {SKIP_APPROVALS_TITLE}
+          </span>
+        </>
+      ) : (
+        <IconShieldCheck aria-hidden className="size-4 shrink-0" />
+      )}
+      <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
+    </>
+  );
+  const modeSays = redesign ? MODE_SAYS_SHORT[mode] : MODE_SAYS[mode];
+  const skipSays = redesign
+    ? SKIP_SAYS_SHORT
+    : `${SKIP_APPROVALS_MEANS} ${SKIP_APPROVALS_STILL_ASKS}`;
+
+  // A phone in the new design: the design's sheet from the bottom (`#phoneSheet`), as Message options.
+  if (redesign && phone)
+    return (
+      <>
+        <Button
+          {...trigger}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {face}
+        </Button>
+        <PhoneSheet
+          actions={
+            <Button
+              aria-label="Close"
+              onClick={() => setOpen(false)}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <IconX />
+            </Button>
+          }
+          onOpenChange={setOpen}
+          open={open}
+          title={MENU_TITLE}
+        >
+          <div className="approvals-sheet" data-slot="approvals-menu">
+            <SheetChoice
+              checked={!on}
+              onPress={() => {
+                setOpen(false);
+                onChange(false);
+              }}
+              says={modeSays}
+              title={MODE_LABELS[mode]}
+            />
+            <SheetChoice
+              checked={on}
+              onPress={
+                unavailable === undefined
+                  ? () => {
+                      setOpen(false);
+                      onChange(true);
+                    }
+                  : undefined
+              }
+              says={unavailable ?? skipSays}
+              title={SKIP_APPROVALS_TITLE}
+            />
+            <hr />
+            <Link
+              className="approvals-sheet-row"
+              onClick={() => setOpen(false)}
+              to="/settings/approvals"
+            >
+              <IconSettings aria-hidden />
+              Change your approval mode
+            </Link>
+          </div>
+        </PhoneSheet>
+      </>
+    );
+
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger
-        aria-label={`Approvals: ${now}`}
-        className={cn(
-          "h-8 shrink-0 gap-1 px-2 font-normal text-muted-foreground",
-          on && [statusInk.warning, "hover:text-warning"],
-        )}
-        data-slot="composer-approvals"
-        disabled={disabled}
+        {...trigger}
         render={<Button size="sm" type="button" variant="ghost" />}
-        title={`Approvals: ${now}`}
       >
-        {on ? (
-          <>
-            <IconShieldExclamation aria-hidden className="size-4 shrink-0" />
-            {/* In a narrow box, on a phone or beside a panel, there is no room for the words beside
-                the model and the microphone. The line over the box says them. */}
-            <span className="hidden @md/composer-row:inline">
-              {SKIP_APPROVALS_TITLE}
-            </span>
-          </>
-        ) : (
-          <IconShieldCheck aria-hidden className="size-4 shrink-0" />
-        )}
-        <IconChevronDown aria-hidden className={CONTROL_CHEVRON} />
+        {face}
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        className="w-80 max-w-[calc(100vw-2rem)]"
+        aria-labelledby={redesign ? headingId : undefined}
+        className={cn(
+          "w-80 max-w-[calc(100vw-2rem)]",
+          redesign && "approvals-menu",
+        )}
+        data-menu="approvals"
         side="top"
         sideOffset={8}
       >
+        {redesign ? (
+          // The design's head (`header()`): the heading, and Close at its end.
+          <div className="approvals-menu-head">
+            <span id={headingId}>{MENU_TITLE}</span>
+            <button
+              aria-label="Close"
+              className="approvals-menu-close"
+              onClick={() => setOpen(false)}
+              type="button"
+            >
+              <IconX aria-hidden />
+            </button>
+          </div>
+        ) : null}
         <DropdownMenuRadioGroup
+          aria-labelledby={redesign ? headingId : undefined}
           onValueChange={(next: string) => onChange(next === "skip")}
           value={on ? "skip" : "mode"}
         >
-          <DropdownMenuLabel>Approvals in this conversation</DropdownMenuLabel>
+          {redesign ? null : (
+            <DropdownMenuLabel>{MENU_TITLE}</DropdownMenuLabel>
+          )}
           <DropdownMenuRadioItem closeOnClick value="mode">
-            <Choice says={MODE_SAYS[mode]} title={MODE_LABELS[mode]} />
+            <Choice says={modeSays} title={MODE_LABELS[mode]} />
           </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem closeOnClick value="skip">
+          <DropdownMenuRadioItem
+            closeOnClick
+            disabled={unavailable !== undefined}
+            value="skip"
+          >
             <Choice
-              says={`${SKIP_APPROVALS_MEANS} ${SKIP_APPROVALS_STILL_ASKS}`}
+              says={unavailable ?? skipSays}
+              saysSlot={
+                unavailable === undefined
+                  ? undefined
+                  : "skip-approvals-unavailable"
+              }
               title={SKIP_APPROVALS_TITLE}
             />
           </DropdownMenuRadioItem>
@@ -142,12 +285,56 @@ function SkipApprovalsMenu({
   );
 }
 
-function Choice({ title, says }: { title: string; says: string }) {
+function Choice({
+  title,
+  says,
+  saysSlot,
+}: {
+  title: string;
+  says: string;
+  saysSlot?: string;
+}) {
   return (
-    <span className="flex min-w-0 flex-col gap-0.5 py-0.5">
+    <span className="flex min-w-0 flex-col gap-0.5 py-0.5" data-choice="">
       <span className="font-medium">{title}</span>
-      <span className="text-muted-foreground text-xs">{says}</span>
+      <span className="text-muted-foreground text-xs" data-slot={saysSlot}>
+        {says}
+      </span>
     </span>
+  );
+}
+
+/**
+ * A choice in the phone's sheet: its title, its line, and the design's tick at its end while it holds.
+ * Without `onPress` it can't be chosen here, and its line says why.
+ */
+function SheetChoice({
+  title,
+  says,
+  checked,
+  onPress,
+}: {
+  title: string;
+  says: string;
+  checked: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <button
+      aria-disabled={onPress ? undefined : true}
+      aria-pressed={checked}
+      className="approvals-sheet-row"
+      onClick={onPress}
+      type="button"
+    >
+      <span data-choice="">
+        <b>{title}</b>
+        <small data-slot={onPress ? undefined : "skip-approvals-unavailable"}>
+          {says}
+        </small>
+      </span>
+      {checked ? <IconCheck aria-hidden /> : null}
+    </button>
   );
 }
 
@@ -167,20 +354,41 @@ export function ConversationApprovals({
   threadId: string;
   disabled?: boolean;
 }) {
-  const skip = useQuery(conversationSkipQueryOptions(threadId)).data;
+  const read = useQuery(conversationSkipQueryOptions(threadId));
+  const skip = read.data;
   const mode = useApprovalMode();
   const change = useMutation(
     conversationSkipMutationOptions(queryClient, threadId),
   );
-  if (!skip?.available) return null;
+  /*
+   * THE NEW DESIGN KEEPS THE SHIELD IN EVERY CONVERSATION'S BOX (prototype `#approvalMenu`, drawn
+   * wherever the person can write, and its `approvals()`): the mode the Bots work in and the way to
+   * change it, with Skip approvals where it can be on and why not where it can't. Today's box offers
+   * it only where Skip approvals can be on, and stays so.
+   */
+  const everywhere = useRedesignDrawn();
+  // What the conversation can be, by the rule every app keeps (shared `conversationSkipChoice`).
+  const choice = conversationSkipChoice(skip);
+  if (choice.kind === "unavailable") {
+    if (!everywhere || !read.isSuccess) return null;
+    return (
+      <SkipApprovalsMenu
+        disabled={disabled}
+        mode={mode}
+        on={false}
+        onChange={() => undefined}
+        unavailable={choice.why}
+      />
+    );
+  }
   return (
     <SkipApprovalsMenu
       disabled={disabled || change.isPending}
       mode={mode}
       // The choice just made shows at once, held still until the server has it.
-      on={change.isPending ? change.variables === true : skip.on}
+      on={change.isPending ? change.variables === true : choice.on}
       onChange={(on) => {
-        if (on !== skip.on) change.mutate(on);
+        if (on !== choice.on) change.mutate(on);
       }}
     />
   );
@@ -242,11 +450,16 @@ export function SkipApprovalsLine({ threadId }: { threadId: string }) {
 export function useDraftSkipApprovals(
   botIds: readonly string[],
   [kept, keep]: KeptPick<boolean>,
+  /** Changed to open the choice from elsewhere (`SkipApprovalsMenu`). */
+  openRequest = 0,
 ) {
   const choice = kept ?? null;
   const settings = useQuery(approvalSettingsOptions()).data;
   const available = settings?.team?.skipApprovalsAvailable === true;
   const mode = useApprovalMode();
+  // The new design's box keeps its shield here too, saying why Skip approvals can't be on (see
+  // `ConversationApprovals`); today's offers it only where it can.
+  const everywhere = useRedesignDrawn();
   const botSkips = useQueries({
     queries: botIds.map((id) => ({
       ...botSkipQueryOptions(id),
@@ -262,7 +475,24 @@ export function useDraftSkipApprovals(
      */
     choice: available || !settings ? choice : null,
     picker: available ? (
-      <SkipApprovalsMenu mode={mode} on={choice ?? botSkips} onChange={keep} />
+      <SkipApprovalsMenu
+        mode={mode}
+        on={choice ?? botSkips}
+        onChange={keep}
+        openRequest={openRequest}
+      />
+    ) : everywhere && settings ? (
+      <SkipApprovalsMenu
+        mode={mode}
+        on={false}
+        onChange={() => undefined}
+        openRequest={openRequest}
+        unavailable={
+          settings.team?.skipApprovalsAvailable === false
+            ? SKIP_APPROVALS_OFF
+            : SKIP_APPROVALS_NOT_HERE
+        }
+      />
     ) : null,
   };
 }

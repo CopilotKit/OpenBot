@@ -1,4 +1,6 @@
 import type { AgentProfile } from "@/lib/agents/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
+import { checkInPause } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
@@ -15,12 +17,15 @@ export type RowTone = "running" | "warning" | "muted" | "normal";
 /** The one fact a row says about itself, and how loudly. */
 export type RowFact = { text: string; tone: RowTone };
 
-type BotName = Pick<AgentProfile, "id" | "name" | "avatarSeed">;
+type BotName = Pick<AgentProfile, "id" | "name" | "avatarSeed" | "finish">;
 
 export type BotGroup = {
   botId: string;
   name: string;
-  seed: string;
+  /** Its own seed; null for a Bot no list knows, drawn as the neutral orb. */
+  seed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   hidden: boolean;
   /** Whether a Bot list knows this Bot; false for "A Bot", one only a row names. */
   known: boolean;
@@ -59,6 +64,12 @@ export function rowName(row: MergedRoutine): string {
   }
 }
 
+/**
+ * A proactive check whose Bot's Proactivity paused (nothing it raised got an answer for 14 days), as
+ * its row says it: in amber, since it waits on the person, and never with a next run.
+ */
+export const CHECK_IN_PAUSED = "Paused until you turn it back on";
+
 /** What went wrong with a row last time, if anything did. */
 function warning(row: MergedRoutine): string | null {
   switch (row.kind) {
@@ -72,6 +83,9 @@ function warning(row: MergedRoutine): string | null {
     case "goal":
       return null;
     case "check-in":
+      // Its Bot's Proactivity paused: it waits on the person to turn it back on.
+      if (row.checkIn.enabled && checkInPause(row.checkIn))
+        return CHECK_IN_PAUSED;
       if (lookWaitsOnYou(row.checkIn.lastRun)) return "Waiting for you";
       if (row.checkIn.lastStatus === "error") return "Couldn't check last time";
       // OpenBot stopped its last look before the Bot finished: said as a stop, never an error.
@@ -91,7 +105,9 @@ function off(row: MergedRoutine): string | null {
       if (row.goal.status === "completed") return "Completed";
       return row.goal.status === "paused" ? "Paused" : null;
     case "check-in":
-      return row.checkIn.enabled ? null : "Paused";
+      return row.checkIn.enabled && !checkInPause(row.checkIn)
+        ? null
+        : "Paused";
   }
 }
 
@@ -107,6 +123,7 @@ export function isOff(row: MergedRoutine): boolean {
 export function rowFact(
   row: MergedRoutine,
   goalStarts: string | null,
+  words: ScheduleWords,
 ): RowFact {
   if (isRunning(row)) return { text: "Running now", tone: "running" };
   const problem = warning(row);
@@ -119,7 +136,7 @@ export function rowFact(
     case "goal":
       return { text: goalStarts ?? "", tone: "normal" };
     case "check-in":
-      return { text: checkInWhen(row.checkIn), tone: "normal" };
+      return { text: checkInWhen(row.checkIn, words), tone: "normal" };
   }
 }
 
@@ -132,7 +149,10 @@ function nextStart(row: MergedRoutine): number | null {
         ? Date.parse(row.routine.nextRunAt)
         : null;
     case "check-in":
-      return row.checkIn.enabled ? Date.parse(row.checkIn.nextRunAt) : null;
+      // Paused for its Bot, its kept time is none it will run at.
+      return row.checkIn.enabled && !checkInPause(row.checkIn)
+        ? Date.parse(row.checkIn.nextRunAt)
+        : null;
     case "goal": {
       const starts = row.routines
         .filter((routine) => routine.enabled && !startsOnEvent(routine))
@@ -216,7 +236,13 @@ export function routinesByBot(
   const listed = new Set([...shown, ...hidden].map((bot) => bot.id));
   const strays = [...new Set(rows.map((row) => row.agentId))]
     .filter((botId) => !listed.has(botId))
-    .map((botId) => ({ id: botId, name: "A Bot", avatarSeed: botId }));
+    // No list has the Bot, so there is no record of it: the neutral orb, never a colour from its id.
+    .map((botId) => ({
+      id: botId,
+      name: "A Bot",
+      avatarSeed: null,
+      finish: null,
+    }));
   // Right after a hide or an unhide a Bot can be in both lists for a moment: it is one group, in
   // the shown position.
   const shownIds = new Set(shown.map((bot) => bot.id));
@@ -235,6 +261,7 @@ export function routinesByBot(
             botId: bot.id,
             name: bot.name,
             seed: bot.avatarSeed,
+            finish: bot.finish,
             hidden,
             known,
             rows: sortedRows(mine),

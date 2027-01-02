@@ -18,6 +18,7 @@ import {
   updateBotModelGateway,
 } from "@/lib/api/generated/bots/bots";
 import type {
+  BotFinishName,
   CreateBotRequest,
   UpdateBotRequest,
 } from "@/lib/api/generated/model";
@@ -29,7 +30,7 @@ import {
   deploymentCapabilitiesQueryOptions,
 } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
-import { optimistically } from "@/lib/optimistic";
+import { drawAnswer, optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
 import {
   type AgentProfile,
@@ -58,6 +59,29 @@ const FALLBACK = "Couldn't save that change to the Bot.";
 /** Every Bot read again, for what the server derived that its answer to a write did not say. */
 function invalidateAgents(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: agentKeys.all });
+}
+
+/**
+ * A new Bot or a private copy joins Yours. Asking for Pinned, Shared and Included too
+ * can occupy all four request slots, leaving the new Bot's own setup and route waiting
+ * behind unrelated lists. Refresh searches and ungrouped lists as usual.
+ */
+function refreshAfterCreation(queryClient: QueryClient, bot: AgentProfile) {
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: agentKeys.all,
+      predicate: ({ queryKey }) => {
+        if (queryKey[1] !== "list") return true;
+        const filter = queryKey[2] === "pages" ? queryKey[3] : queryKey[2];
+        if (!filter || typeof filter !== "object") return true;
+        if ("hidden" in filter && filter.hidden !== bot.hidden) return false;
+        if (!("group" in filter) || !filter.group) return true;
+        return (
+          filter.group === "mine" || (filter.group === "pinned" && bot.pinned)
+        );
+      },
+    }),
+  );
 }
 
 /**
@@ -179,7 +203,7 @@ export function createAgentMutationOptions(queryClient: QueryClient) {
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }
@@ -266,17 +290,61 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Draw one Bot in a finish from now on, for everybody who sees it (updateBot's `finish`). Shown at
+ * once on the Bot (`optimistically`), and taken back with the server's reason when it refuses. Only
+ * this Bot changes: its lists take the answer when it comes, and nothing is written to another Bot.
+ */
+export function setAgentFinishMutationOptions(
+  queryClient: QueryClient,
+  agentId: string,
+) {
+  const queryKey = agentKeys.detail(agentId);
+  return mutationOptions({
+    ...optimistically<BotFinishName, AgentProfile>(queryClient, {
+      mutationKey: [...queryKey, "finish"],
+      queryKey,
+      apply: (bot, finish) => ({ ...bot, finish }),
+      refresh: [queryKey, agentKeys.lists()],
+    }),
+    mutationFn: async (finish: BotFinishName): Promise<AgentProfile> =>
+      (
+        await updateBot(
+          organizationId(),
+          agentId,
+          await changeBody(queryClient, agentId, { finish }),
+          once(),
+          { fallback: FALLBACK },
+        )
+      ).bot,
+    onSuccess: (bot, _finish, kept) => {
+      drawAnswer(queryClient, queryKey, bot, kept);
+      changeEveryList(queryClient, (list) =>
+        list.map((each) => (each.id === bot.id ? bot : each)),
+      );
+    },
+  });
+}
+
+/**
+ * A private copy of a Bot. It starts with none of the person's connected apps (`connectedApps:
+ * "none"`, kept as their decision on the server); New Bot then gives it the ones they ticked.
+ */
 export function duplicateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (agentId: string): Promise<AgentProfile> =>
       (
-        await duplicateBot(organizationId(), agentId, once(), {
-          fallback: FALLBACK,
-        })
+        await duplicateBot(
+          organizationId(),
+          agentId,
+          once(),
+          { connectedApps: "none" },
+          { fallback: FALLBACK },
+        )
       ).bot,
     onSuccess: (bot) => {
       putNewBot(queryClient, bot);
-      inBackground(invalidateAgents(queryClient));
+      refreshAfterCreation(queryClient, bot);
     },
   });
 }

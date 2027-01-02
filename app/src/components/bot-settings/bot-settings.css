@@ -1,0 +1,926 @@
+/*
+ * Bot settings in the side panel (the new design's measured values). The panel's own box, head and
+ * body padding are the side panel's (redesign-shell/side-panel/panel.css); this is its content:
+ * the intro (padding 10/10/16, gap 12), rows 48px tall (padding 11px 10px, gap 12, corners 3px,
+ * 13.5px; 15px on a phone), and a rule between the groups.
+ */
+
+/* The title is 16px here (18px on a phone), and the head keeps 8px at its end for Close. */
+:root[data-redesign] .side-panel:has(.bot-settings) .side-panel-title {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  user-select: none;
+}
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings)
+  .side-panel-head {
+  padding-inline: 20px 8px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]:has(.bot-settings)
+  .side-panel-title {
+  font-size: 18px;
+}
+
+:root[data-redesign] .bot-settings {
+  font-size: 14px;
+  line-height: 1.42;
+  color: var(--foreground);
+}
+
+/* ---------- The intro ---------- */
+
+:root[data-redesign] .bot-settings-intro {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 16px;
+}
+:root[data-redesign] .bot-settings-intro > div {
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-intro strong {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 570;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-intro p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-intro[data-full] p {
+  display: block;
+  overflow: visible;
+}
+:root[data-redesign] .bot-settings-palette {
+  margin: 0 0 12px;
+}
+
+/* ---------- Rows ---------- */
+
+:root[data-redesign] .bot-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 10px;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 13.5px;
+  line-height: 1.42;
+  text-align: left;
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-redesign] .bot-settings-row:has(b + em) {
+  min-height: 60px;
+}
+:root[data-redesign] .bot-settings-row:hover,
+:root[data-redesign] .bot-settings-row:active {
+  background: var(--accent);
+}
+/* A row that only says something (InfoRow): nothing to press, so no fill. */
+:root[data-redesign] .bot-settings-row[data-static]:hover {
+  background: none;
+}
+:root[data-redesign] .bot-settings-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .bot-settings-row:disabled {
+  cursor: default;
+}
+:root[data-redesign] .bot-settings-row > .bot-settings-glyph {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-row > .bot-settings-chevron {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+/*
+ * The title keeps the design's 1.5 on a phone too (`.wRow b`: line-height 1.5, never the row's
+ * 1.42): 15px on 1.5, 2px, then the 13px line on 1.4, padded 11, is the phone's 64.7 two-line row.
+ */
+:root[data-redesign] .bot-settings-text b {
+  display: block;
+  font-weight: 510;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/*
+ * Computer settings' confirm names what it acts on in bold. It sits here, with the other plain `b`
+ * rule, so every `b` rule comes before the more specific one in a conversations list below
+ * (Biome's noDescendingSpecificity); the two never meet on one element.
+ */
+:root[data-redesign] .computer-settings-confirm > b {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-text em {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+/* People see the whole effect of a switch before changing it. */
+:root[data-redesign] .bot-settings-row[role="switch"] .bot-settings-text em {
+  display: block;
+  overflow: visible;
+}
+/* The offer to turn notifications on says what it is for, or what to do first on an iPhone: whole. */
+:root[data-redesign]
+  [data-notifications-offer]
+  .bot-settings-row
+  .bot-settings-text
+  em {
+  display: block;
+  overflow: visible;
+}
+:root[data-redesign] .bot-settings-value {
+  flex: none;
+  max-width: 44%;
+  margin-left: auto;
+  overflow: hidden;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A switch's track: 34 × 20, the enabled colour and a tick when on, a ring when off. */
+:root[data-redesign] .bot-settings-track {
+  position: relative;
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 20px;
+  background: color-mix(
+    in srgb,
+    var(--muted-foreground) 64%,
+    var(--background)
+  );
+}
+:root[data-redesign] .bot-settings-track::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: var(--elevation-thumb);
+}
+:root[data-redesign] .bot-settings-track[data-on="true"] {
+  background: var(--enabled);
+}
+:root[data-redesign] .bot-settings-track[data-on="true"]::before {
+  transform: translateX(14px);
+}
+:root[data-redesign] .bot-settings-track[data-on="true"]::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  width: 6px;
+  height: 3px;
+  border: solid white;
+  border-width: 0 0 1.6px 1.6px;
+  transform: rotate(-45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-redesign] .bot-settings-track {
+    transition: background-color 0.15s ease-out;
+  }
+  :root[data-redesign] .bot-settings-track::before {
+    transition: transform 0.17s ease-out;
+  }
+}
+@media (forced-colors: active) {
+  :root[data-redesign] .bot-settings-track {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* ---------- Groups, headings and copy ---------- */
+
+:root[data-redesign] .bot-settings-group {
+  margin: 9px 10px 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+:root[data-redesign] .bot-settings-group > .bot-settings-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+}
+:root[data-redesign] .bot-settings-subhead {
+  margin: 15px 10px 7px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--muted-foreground);
+}
+/*
+ * In a group under a rule, its subhead and its words start at the group's edge, where its rows'
+ * icons and words start, not 10px further in (`.afterList :is(.subhead,.emptyWork,.wCopy)`).
+ */
+:root[data-redesign]
+  .bot-settings-group
+  > :is(.bot-settings-subhead, .bot-settings-copy) {
+  margin-inline: 0;
+}
+:root[data-redesign] .bot-settings-copy {
+  margin: 8px 10px 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-copy[data-standing] {
+  color: var(--foreground);
+}
+:root[data-redesign] .bot-settings-refused {
+  margin: 4px 10px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--destructive);
+}
+
+/*
+ * ---------- A page's section (bot-pages.tsx) ----------
+ * Today's section of the Bot's page, drawn in the panel as the design's page draws its rows: no card,
+ * no dividers, each row 48px (60px with a line under it), padded 11px 10px, 13.5px, corners 3px and
+ * a fill on hover; each section's label 13px at 530 in the muted ink, 15px above and 7px below.
+ */
+:root[data-redesign] .bot-settings-section [data-slot="page-section"] {
+  margin-top: 15px;
+}
+:root[data-redesign]
+  .bot-settings-section
+  > [data-slot="page-section"]:first-child {
+  margin-top: 0;
+}
+/* A section after the rows under a rule keeps the gap the design keeps between its groups. */
+:root[data-redesign] .bot-settings-group + .bot-settings-section {
+  margin-top: 15px;
+}
+/* What a section says in words (a refusal, a line, an empty list) starts where its rows' words do. */
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-section"]
+  > :is(p, [role="alert"], [data-slot="empty"]) {
+  margin-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+/*
+ * An empty state anywhere in the panel sits inside the column, 10px in as the rows' words are, on
+ * every page (Skills, Memory, Plugins, Notifications and the rest). shadcn's Empty is `w-full`: with
+ * 10px beside it, it ran 20px past the panel's edge (found on the staging walk, 31 Dec 2026).
+ */
+:root[data-redesign] .bot-settings [data-slot="empty"] {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  margin-inline: 10px;
+}
+/*
+ * A section that is empty offers its one way to add the first thing in its empty state (Memory's
+ * Connector sources: Add source). Today's section also draws it beside its label, so in the panel,
+ * where every control is drawn once, the label's copy gives way to the empty state's.
+ */
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-section"]:has(
+    > [data-slot="empty"] [data-slot="empty-content"]
+  )
+  > div:has(> [data-slot="page-section-title"])
+  > :not([data-slot="page-section-title"]) {
+  display: none;
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-section-title"] {
+  margin: 0 10px 7px;
+  font-size: 13px;
+  font-weight: 530;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-intro"] {
+  margin: 0 10px 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-rows"] {
+  margin-top: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+:root[data-redesign] .bot-settings-section [data-slot="page-rows"]::before,
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="page-rows"]
+  [data-slot="separator"] {
+  display: none;
+}
+:root[data-redesign] .bot-settings-section [data-slot="item"] {
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  line-height: 1.42;
+}
+:root[data-redesign]
+  .bot-settings-section
+  [data-slot="item"]:has([data-slot="item-description"]) {
+  min-height: 60px;
+}
+:root[data-redesign]
+  .bot-settings-section
+  :is(a, button)[data-slot="item"]:hover {
+  background: var(--accent);
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-title"] {
+  font-size: 13.5px;
+  font-weight: 510;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-description"] {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-section [data-slot="item-content"] {
+  min-width: 0;
+}
+/* A form of today's page (Edit setup): the design's form, 10px in, 8px between its fields. */
+:root[data-redesign] .bot-settings-section form,
+:root[data-redesign] .bot-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 510px;
+  margin-inline: 10px;
+  padding-block: 6px;
+  min-width: 0;
+}
+
+/* A choice with its label at the start and the menu at the end (Notifications from a Bot). */
+:root[data-redesign] .bot-settings-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  margin-inline: 10px;
+  font-size: 14px;
+  font-weight: 515;
+  line-height: 1.4;
+}
+/* The menu is the app's Select at its `row` size (rows.tsx, SelectRow), which draws it: here only its
+   width, and the design's weight for its value rather than the label's it would inherit. */
+:root[data-redesign] .bot-settings-select .bot-settings-menu {
+  max-width: 58%;
+  font-weight: 435;
+}
+
+/*
+ * ---------- The design's own pages (bot-page-lists.tsx) ----------
+ * Notifications' level: its label over the menu, the menu the page's width (#wsNotify: a grid, gap 8,
+ * 5px above and below). A choice of several: its tick where the chevron is, the ink while chosen and
+ * hidden otherwise. Activity's conversations: 12px above and below, a 22px clock, the title at 560.
+ * A page's form: its label, its note, its alert, and Cancel and Save at its end (margin 14, gap 8).
+ */
+:root[data-redesign]
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
+  .bot-settings-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 5px;
+}
+/* In a form or a group, whose own edge is already the rows' text edge, a menu starts at that edge. */
+:root[data-redesign] .bot-settings[data-page="grants"] .bot-settings-select,
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  .bot-settings-group
+  :is(.bot-settings-select, .bot-settings-form) {
+  margin-inline: 0;
+}
+:root[data-redesign]
+  .bot-settings:is(
+    [data-page="reach"],
+    [data-page="sharing"],
+    [data-page="grants"]
+  )
+  .bot-settings-select
+  .bot-settings-menu {
+  width: 100%;
+  max-width: 100%;
+}
+:root[data-redesign] .bot-settings-row[aria-pressed] > .bot-settings-chevron {
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings-row[aria-pressed="false"]
+  > .bot-settings-chevron {
+  visibility: hidden;
+}
+:root[data-redesign] [data-conversations] .bot-settings-row {
+  padding-block: 12px;
+}
+:root[data-redesign]
+  [data-conversations]
+  .bot-settings-row
+  > .bot-settings-glyph {
+  width: 22px;
+  height: 22px;
+}
+:root[data-redesign] .bot-settings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-redesign] .bot-settings-copy[data-empty] {
+  padding-block: 12px;
+}
+:root[data-redesign] .bot-settings-form .bot-settings-copy {
+  margin-inline: 0;
+}
+:root[data-redesign] .bot-settings-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:root[data-redesign] .bot-settings-label {
+  font-size: 14px;
+  font-weight: 515;
+  line-height: 1.4;
+}
+:root[data-redesign] .bot-settings-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+:root[data-redesign] .bot-settings-people ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-redesign] .bot-settings-people li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 6px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-size: 12px;
+  font-weight: 510;
+}
+:root[data-redesign] .bot-settings-people li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-redesign] .bot-settings-form [role="alert"] {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--alert);
+}
+:root[data-redesign] .bot-settings-form [aria-invalid="true"] {
+  border-color: var(--alert);
+}
+
+/*
+ * ---------- What today's Bot page has and the design doesn't draw (setup-pages.tsx) ----------
+ * In the design's own patterns: whose the Bot is, a second line under what it does; a change that
+ * can't be undone, a row with its title in the alert colour (`.wRow[data-do^="ws:deleteSkill"]`)
+ * opening a question page (`editor(..., 'Delete', true)`: its words as the page's first copy, 3px
+ * above and below, then Cancel and the change, 8px apart at the end, 14px under it; each 13px at 510,
+ * padded 7px 11px, 44px to touch; the change filled with a settings page's Delete colour,
+ * `--page-danger`, as the admin pages' Delete is, and its words in the page's own colour, padded 15px across).
+ */
+:root[data-redesign] .bot-settings-intro p.bot-settings-whose {
+  margin-top: 2px;
+}
+:root[data-redesign] .bot-settings-section > [data-bot-allowed-models] {
+  margin-inline: 10px;
+  padding-block: 6px;
+}
+:root[data-redesign] .bot-settings-row[data-tone="danger"] {
+  color: var(--destructive);
+}
+:root[data-redesign] .bot-settings-notice {
+  padding-block: 4px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-notice:empty {
+  display: none;
+}
+:root[data-redesign] .bot-settings-note {
+  margin: -4px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+:root[data-redesign] .bot-settings-note > button {
+  font-size: 12px;
+}
+:root[data-redesign] .bot-settings-confirm {
+  outline: 0;
+}
+:root[data-redesign] .bot-settings-confirm > .bot-settings-copy:first-child {
+  padding-block: 3px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-list {
+  margin: 0 10px 14px;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--foreground);
+}
+:root[data-redesign] .bot-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+:root[data-redesign] .bot-settings-confirm .bot-settings-actions {
+  max-width: 510px;
+  margin: 14px 10px 0;
+}
+:root[data-redesign] .bot-settings-act {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .bot-settings-act[data-danger] {
+  padding-inline: 15px;
+  border: 0;
+  background: var(--page-danger);
+  color: var(--background);
+}
+:root[data-redesign] .bot-settings-act[data-danger]:hover {
+  opacity: 0.86;
+}
+:root[data-redesign] .side-panel[data-phone] .bot-settings-act {
+  font-size: 14px;
+}
+
+/* ---------- Phone (the panel's own phone layout, `data-phone`) ---------- */
+
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(.bot-settings-row, .bot-settings-section [data-slot="item-title"]) {
+  font-size: 15px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(
+    .bot-settings-text em,
+    .bot-settings-section [data-slot="item-description"]
+  ) {
+  font-size: 13px;
+}
+/* The design's phone rows set the line under a title at 13px on 1.4 (`#chatApp .wRow em`). */
+:root[data-redesign] .side-panel[data-phone] .bot-settings-text em {
+  line-height: 1.4;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  :is(.bot-settings-copy, .bot-settings-intro p) {
+  font-size: 15px;
+}
+
+/*
+ * ---------- Computer settings (computer-settings.tsx) ----------
+ * The design's `.pcSettings`: the title 15px beside Back on a computer's screen, the words under Open
+ * computer 13px and muted, a section's label 12px at 530, 16px above and 4px below, and a question
+ * asked in the page (`.pcConfirmInline`): padded 14px on the inset fill, its words 13px and muted,
+ * 14px above its buttons, 6px between them.
+ */
+:root[data-redesign]
+  .side-panel:not([data-phone]):has(.bot-settings[data-page="computer"])
+  .side-panel-title {
+  font-size: 15px;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-copy {
+  margin-block: 5px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead {
+  margin: 16px 10px 4px;
+  font-size: 12px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .bot-settings-subhead
+  + .bot-settings-copy {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+:root[data-redesign] .bot-settings[data-page="computer"] > .bot-settings-group {
+  margin-top: 14px;
+  padding-top: 10px;
+}
+:root[data-redesign] .computer-settings-confirm {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 14px;
+  line-height: 1.42;
+}
+:root[data-redesign].dark .computer-settings-confirm {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+:root[data-redesign] .computer-settings-confirm:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .computer-settings-said,
+:root[data-redesign] .computer-settings-refused {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .computer-settings-refused {
+  color: var(--destructive);
+}
+:root[data-redesign] .computer-settings-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+/*
+ * The design's hint line (`.pcSettings>p`): 13px, muted, on 1.5, 5px under what it is about. A
+ * warning (the desktop app offline, a request still waiting) in the warning ink.
+ */
+:root[data-redesign] .bot-settings-hint {
+  margin: 5px 0 0;
+  padding-inline: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .bot-settings-hint[data-tone="warning"] {
+  color: color-mix(in srgb, var(--warning) 72%, var(--foreground));
+}
+:root[data-redesign] .bot-settings-hint + .bot-settings-row {
+  margin-top: 4px;
+}
+/* The notice that an unused computer will lose its files: the design's inset card, not a bordered alert. */
+:root[data-redesign] .bot-settings .computer-settings-notice {
+  margin: 10px 0 4px;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-settings .computer-settings-notice {
+  background: color-mix(in srgb, white 4.4%, var(--background));
+}
+/* As the design's question card: what it says in the ink at 530, then the rest muted. */
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-title"] {
+  font-weight: 530;
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .bot-settings
+  .computer-settings-notice
+  [data-slot="alert-description"] {
+  margin-top: 5px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign]
+  .bot-settings[data-page="computer"]
+  > .computer-settings-notice
+  + .bot-settings-copy {
+  margin-top: 12px;
+}
+:root[data-redesign] .computer-settings-restore {
+  margin: 0 10px 6px;
+  font-size: 13px;
+}
+
+/*
+ * The design's sizes on the Activity, Usage and Setup pages, kept here rather than as hand-sized
+ * utilities in the components (ui-look-guard.test.ts).
+ */
+/* A run's totals under its head: 12.5px. */
+:root[data-redesign] .bot-run-totals {
+  font-size: 12.5px;
+}
+/* A Usage tile's figure: 15px. */
+:root[data-redesign] .bot-usage-figure {
+  font-size: 15px;
+}
+/* Most active: a person's initials at 10px in their 22px mark. */
+:root[data-redesign] .org-use-mark [data-slot="avatar-fallback"] {
+  font-size: 10px;
+}
+/* A file's text (`.sampleFile`): 13px on the inset fill with the design's 3px corner. */
+:root[data-redesign] .bot-file-text {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--foreground) 3.2%, var(--background));
+  font-size: 13px;
+}
+:root[data-redesign].dark .bot-file-text {
+  background: color-mix(in srgb, black 25%, var(--background));
+}
+
+/*
+ * Activity's Conversations titles, and its Changes, a group under Conversations whose rows start
+ * where Conversations' do (its subhead keeps every group's edge, above). Last, being the most
+ * specific rules that place a row.
+ */
+:root[data-redesign] [data-conversations] .bot-settings-text b {
+  font-weight: 560;
+}
+/*
+ * A conversation's line under its title is its state or decision, then when (ConversationStateLine),
+ * led by "Archived · " for an archived one: set as every row's line (`.bot-settings-text em`, 12px on
+ * 1.5, the phone's 13px on 1.4), one line cut short, with a state or without one (a server from
+ * before it).
+ */
+:root[data-redesign]
+  [data-conversations]
+  .bot-settings-row
+  .bot-settings-text
+  em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-redesign] [data-conversations] .bot-settings-text em > span {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+}
+/* Something unseen in it: the design's unread dot (`.unread-dot`), 7px, at the row's end. */
+:root[data-redesign] [data-conversations] .bot-settings-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  border-radius: 50%;
+}
+:root[data-redesign]
+  .bot-settings-group[data-changes]
+  .bot-settings-list
+  > .bot-settings-row {
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+}
+
+/*
+ * Sharing's own groups (bot-sharing-access.tsx): Check someone's access's answer reaches back over
+ * the group's 10px, so its rows line up with the group's own rows. A row that ends in
+ * a button (an assignment's Remove) keeps it at its end, the words taking the rest of the width.
+ */
+:root[data-redesign] .bot-settings-group[data-check-access] > section {
+  margin-inline: -10px;
+}
+:root[data-redesign]
+  .bot-settings[data-page="sharing"]
+  .bot-settings-row
+  > .bot-settings-act {
+  flex: none;
+}
+
+/*
+ * A way this OpenBot doesn't offer (Notifications' Slack, Teams, SMS): still its row, said on it, at
+ * the design's .7 for a row that can't be pressed, and no fill on hover. Last: it is the most
+ * particular of the rows' rules.
+ */
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled {
+  opacity: 0.7;
+}
+:root[data-redesign]
+  .bot-settings-group[data-destinations]
+  > .bot-settings-row:disabled:hover {
+  background: none;
+}
+
+/*
+ * The settings tabs' pressed pill, lifted off its track (`.setTabs .setBtn[aria-pressed=true]`,
+ * prototype line 1767). Settings' own frame draws it flat (line 5176), so only the panel's tabs take it.
+ */
+:root[data-redesign] .bot-settings [data-slot="segmented"]::before {
+  box-shadow: var(--elevation-set-tabs);
+}
+
+/*
+ * ---------- One edge for every control: a section under a rule ----------
+ * The design's rows keep their words 10px in from the panel's body, and so does everything beside
+ * them: a group's own rows reach back over the group's 10px to keep that edge. A section of today's
+ * page under a rule does the same, so its label, its fields and its rows' words keep the edge rather
+ * than adding the group's 10px to their own (Sharing's Shared with and Check someone's access sat
+ * 10px in from the choices above them). Whatever it has besides its label, its line and its rows (a
+ * field, a picker, a notice) starts at the edge; rows inside one of those reach back out to the
+ * section's edge, so their words keep it too.
+ */
+:root[data-redesign] .bot-settings-group > .bot-settings-section {
+  margin-inline: -10px;
+}
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  > :not([data-slot="page-section"]),
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  [data-slot="page-section"]
+  > :not(
+    :has(> [data-slot="page-section-title"]),
+    [data-slot="page-intro"],
+    [data-slot="page-rows"]
+  ) {
+  margin-inline: 10px;
+}
+:root[data-redesign]
+  .bot-settings-group
+  > .bot-settings-section
+  [data-slot="page-section"]
+  > *
+  [data-slot="page-rows"] {
+  margin-inline: -10px;
+}

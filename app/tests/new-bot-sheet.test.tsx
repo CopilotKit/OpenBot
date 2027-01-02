@@ -85,7 +85,8 @@ const { NewBotSheet } = await import("@/components/agents/new-bot-sheet");
  * description.
  */
 
-beforeAll(() => GlobalRegistrator.register());
+// An origin, as the app has: at about:blank a shipped mark's path can't resolve, and fails to load.
+beforeAll(() => GlobalRegistrator.register({ url: "http://openbot.test/" }));
 // These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
 beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(cleanup);
@@ -118,14 +119,15 @@ let giveable: {
   logo: null;
   account: string;
 }[] = [];
-let given: string[] = [];
 /**
- * Every take-back sent, which is how an app the person unticked is kept off the new Bot, with the
+ * Every give sent, which is how an app the person left ticked reaches the new Bot, with the
  * Idempotency-Key of each try, and how many to answer 503 before one goes through.
  */
+let given: string[] = [];
+let giveKeys: string[] = [];
+let giveFailures = 0;
+/** Every take-back sent: none, since the Bot is made with none of the person's apps. */
 let takenBack: string[] = [];
-let takeBackKeys: string[] = [];
-let takeBackFailures = 0;
 /** Every app that is turned on, as listApps lists them, and every path the sheet asked for. */
 let servers: TodayServer[] = [];
 let requested: string[] = [];
@@ -239,9 +241,9 @@ beforeEach(() => {
   dialled = [];
   giveable = [];
   given = [];
+  giveKeys = [];
+  giveFailures = 0;
   takenBack = [];
-  takeBackKeys = [];
-  takeBackFailures = 0;
   servers = [];
   requested = [];
   skillsThere = [];
@@ -314,16 +316,15 @@ beforeEach(() => {
       if (apps) return apps;
       if (String(path).endsWith("/give") && init?.method === "POST") {
         given.push(String(path));
+        giveKeys.push(new Headers(init.headers).get("Idempotency-Key") ?? "");
+        if (giveFailures > 0) {
+          giveFailures -= 1;
+          return new Response(null, { status: 503 });
+        }
         return Response.json({ given: [] });
       }
       if (String(path).endsWith("/take-back") && init?.method === "POST") {
-        const key = new Headers(init.headers).get("Idempotency-Key") ?? "";
         takenBack.push(String(path));
-        takeBackKeys.push(key);
-        if (takeBackFailures > 0) {
-          takeBackFailures -= 1;
-          return new Response(null, { status: 503 });
-        }
         return Response.json({ takenBack: [] });
       }
       const skills = answerSkillsApi(String(path), init, body);
@@ -685,21 +686,42 @@ test("the person's own apps arrive ticked, and the ones left ticked are given on
       `${botAppPath("agent_new", "composio-gmail")}/give`,
     ]),
   );
-  // The one unticked is a no the server keeps, not nothing (Alex, 13 Dec 2026).
-  await waitFor(() =>
-    expect(takenBack).toEqual([
-      `${botAppPath("agent_new", "routines")}/take-back`,
-    ]),
-  );
+  // The one unticked is a no the server keeps: the Bot is made with none of the person's apps.
+  expect(creates[0]?.connectedApps).toBe("none");
+  expect(takenBack).toEqual([]);
 });
 
 /*
- * FOUND IN DOGFOODING (Alex, 13 Dec 2026). A private Bot made with every app unticked opened with
- * every one of them on. Where an organization's apps are open, the server gives a person's own Bot
- * each app they connected unless the person decided that app on that Bot, and an untick sent nothing,
- * so there was nothing to keep. Every unticked app must reach the server as a no.
+ * A PLUG BESIDE GMAIL. The server keeps no logo for the app, and the row handed PluginLogo the logo
+ * alone, so the mark the app ships for Gmail was never found. Each row finds it by the app's key,
+ * in the one box New Bot's marks sit in (`ConnectorTile`).
  */
-test("every app unticked: each is sent as a no, and nothing is given", async () => {
+test("an app the server has no logo for shows the mark the app ships for it", async () => {
+  giveable = [
+    {
+      key: "composio-gmail",
+      displayName: "Gmail",
+      logo: null,
+      account: "personal",
+    },
+  ];
+  const { view, user } = await opened();
+  await user.type(await view.findByLabelText("Name"), "Research");
+  const gmail = await view.findByRole("checkbox", { name: "Gmail" });
+  const row = gmail.closest("label");
+  expect(
+    row?.querySelector("[data-connector-tile] img")?.getAttribute("src"),
+  ).toEndWith("/brands/gmail.svg");
+});
+
+/*
+ * FOUND IN DOGFOODING (13 Dec 2026). A private Bot made with every app unticked opened with every
+ * one of them on. Where an organization's apps are open, the server gives a person's own Bot each
+ * app they connected unless the person decided that app on that Bot, and an untick sent nothing, so
+ * there was nothing to keep. The Bot is now made with none of them (`connectedApps: "none"`), which
+ * the server keeps as the person's no on each, in the same write.
+ */
+test("every app unticked: the Bot is made with none of them, and nothing is given", async () => {
   giveable = [
     {
       key: "composio-slack",
@@ -730,21 +752,15 @@ test("every app unticked: each is sent as a no, and nothing is given", async () 
   }
   await user.click(view.getByRole("button", { name: "Create Bot" }));
   expect(await view.findByText("No apps is ready")).toBeTruthy();
-  await waitFor(() =>
-    expect([...takenBack].sort()).toEqual(
-      ["composio-github", "composio-slack", "notion"].map(
-        (app) => `${botAppPath("agent_new", app)}/take-back`,
-      ),
-    ),
-  );
-  expect(given).toEqual([]);
-  // The hand-over waits for them, so the Bot's page opens with its apps as the person left them.
+  expect(creates[0]?.connectedApps).toBe("none");
   await waitFor(() => expect(created).toEqual(["agent_new"]), {
     timeout: 4000,
   });
+  expect(given).toEqual([]);
+  expect(takenBack).toEqual([]);
 });
 
-test("a no that fails for a moment is sent again with the same key, until it goes through", async () => {
+test("an app given that fails for a moment is sent again with the same key, until it goes through", async () => {
   giveable = [
     {
       key: "composio-slack",
@@ -753,15 +769,18 @@ test("a no that fails for a moment is sent again with the same key, until it goe
       account: "personal",
     },
   ];
-  takeBackFailures = 1;
-  const { view, user } = await opened();
-  await user.type(await view.findByLabelText("Name"), "No Slack");
-  await user.click(await view.findByRole("checkbox", { name: "Slack" }));
+  giveFailures = 1;
+  const created: string[] = [];
+  const { view, user } = await opened((id) => created.push(id));
+  await user.type(await view.findByLabelText("Name"), "With Slack");
   await user.click(view.getByRole("button", { name: "Create Bot" }));
-  expect(await view.findByText("No Slack is ready")).toBeTruthy();
-  await waitFor(() => expect(takenBack).toHaveLength(2), { timeout: 4000 });
-  expect(new Set(takeBackKeys).size).toBe(1);
-  expect(given).toEqual([]);
+  expect(await view.findByText("With Slack is ready")).toBeTruthy();
+  await waitFor(() => expect(given).toHaveLength(2), { timeout: 4000 });
+  expect(new Set(giveKeys).size).toBe(1);
+  // The hand-over waits for it, so the Bot's page opens with its apps as the person left them.
+  await waitFor(() => expect(created).toEqual(["agent_new"]), {
+    timeout: 4000,
+  });
 });
 
 test("a person with no apps to give is asked nothing about apps", async () => {
@@ -911,19 +930,23 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     "personal",
   );
   const list = await view.findByRole("list", { name: "Connectors it can use" });
-  expect(
-    Array.from(list.querySelectorAll("li")).map((item) => item.textContent),
-  ).toEqual([
+  // What a reader hears: an app with no mark shows its initial, hidden from screen readers.
+  const read = (item: Element) => {
+    const copy = item.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden=true]"))
+      hidden.remove();
+    return copy.textContent;
+  };
+  expect(Array.from(list.querySelectorAll("li")).map(read)).toEqual([
     "Gmail",
     "Parallel Search",
     // Routines says what asking for one sounds like, and where they all are.
     "Routinese.g. “every weekday at 9, send me…”Open Routines",
   ]);
+  // Where to manage them: the Connectors page itself, linked, never where it sits.
   expect(
-    view.getByText(
-      "Enabled connectors are available to every Bot. Manage them in Connectors in the sidebar.",
-    ),
-  ).toBeTruthy();
+    view.getByRole("link", { name: "Connectors page" }).getAttribute("href"),
+  ).toBe("/connections");
   expect(
     within(list)
       .getByRole("link", { name: "Open Routines" })
@@ -1276,6 +1299,7 @@ test("a Bot started from the Business Intelligence template is made with its nam
   // Nothing about the template itself is sent: the server makes an ordinary Bot.
   expect(Object.keys(creates[0] ?? {}).sort()).toEqual(
     [
+      "connectedApps",
       "endpoint",
       "harness",
       "isolated",

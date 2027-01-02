@@ -1,15 +1,8 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, jest, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => GlobalRegistrator.unregister());
@@ -17,7 +10,7 @@ afterAll(() => GlobalRegistrator.unregister());
 type Invoke = (command: string, args?: unknown) => Promise<unknown>;
 let invokeHandler: Invoke = async () => null;
 const invokeCalls: { command: string; args: unknown }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return invokeHandler(command, args);
@@ -27,7 +20,7 @@ mock.module("@tauri-apps/api/core", () => ({
 /** What the native side says to this window, by name, as `listen` hears it. */
 type Heard = (event: { payload: unknown }) => void;
 const listeners = new Map<string, Set<Heard>>();
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (name: string, listener: Heard) => {
     const heard = listeners.get(name) ?? new Set();
     heard.add(listener);

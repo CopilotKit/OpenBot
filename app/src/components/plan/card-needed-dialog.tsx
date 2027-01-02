@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconCheck, IconPlayerPause } from "@/components/icons";
+import { useHeldBilling } from "@/components/licence/billing-context";
+import { ReadOnlyDialog } from "@/components/licence/read-only";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -32,8 +34,6 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useHeldBilling } from "@/components/licence/billing-context";
-import { ReadOnlyDialog } from "@/components/licence/read-only";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { readBillingAgain } from "@/lib/licence/billing";
@@ -41,7 +41,7 @@ import { usePaymentStanding } from "@/lib/licence/read-only";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
   type OrganizationMemberSummary,
-  useCurrentOrganizationName,
+  useCurrentOrganizationInWords,
   useOrganizationAdmins,
 } from "@/lib/organizations/queries";
 import { roleName } from "@/lib/organizations/words";
@@ -260,7 +260,12 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
             )}
             key={bot.id}
           >
-            <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={36} />
+            <AbstractAvatar
+              finish={bot.finish}
+              name={bot.name}
+              seed={bot.avatarSeed}
+              size={36}
+            />
           </span>
         ))}
         {more > 0 ? (
@@ -283,7 +288,7 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
  * here: the members list includes people who may not be billed, so it could disagree with the bill.
  */
 function PlanCard({ plan }: { plan: PlanStatus | undefined }) {
-  const name = useCurrentOrganizationName();
+  const name = useCurrentOrganizationInWords();
   const seats = useSeatPrice(plan);
   const price = planCardPrice(plan, seats);
   return (

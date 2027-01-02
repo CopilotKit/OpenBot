@@ -46,43 +46,25 @@ import {
 import { TeamPicker } from "../src/components/team-picker";
 import { IconLink, IconPlus, IconUsersGroup } from "../src/icons";
 import { queries } from "../src/queries";
+import { botLinkPath } from "../src/shared-copy/bot-link";
 import { useTeamsNamed } from "../src/teams";
 import { useAction } from "../src/use-action";
 import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
+import { webAppOrigin } from "../src/web-app-page";
 
 /**
  * Where somebody it is published to starts a private conversation with it, naming the organization
- * the Bot is in so it opens there for somebody working in another of theirs. The same link as the web
- * app's and the server's (shared/bot-link.ts `botLinkPath`); keep them alike.
- *
- * On the address people open the OpenBot at, as the server names it (`appUrl` on `deployment`):
- * the phone talks to OpenBot Cloud's address for programs (api.open.bot), which nobody opens in a
- * browser, and people open my.open.bot. A server older than `appUrl` leaves the phone's own.
+ * the Bot is in so it opens there for somebody working in another of theirs. The web app's and the
+ * server's own link (shared/bot-link.ts `botLinkPath`, the phone's word-for-word copy), on the
+ * address people open the OpenBot at (../src/web-app-page.ts).
  */
 const botLink = (
   botId: string,
   organizationId: string | undefined,
   appUrl: string | undefined,
-) => {
-  const query = new URLSearchParams({ agent: botId });
-  if (organizationId) query.set("organization", organizationId);
-  return `${appOriginOf(appUrl) ?? serverUrl}/channel/new?${query.toString()}`;
-};
-
-/** The origin of the server's `appUrl`, or undefined for none or one that isn't a web address. */
-function appOriginOf(appUrl: string | undefined): string | undefined {
-  if (!appUrl) return undefined;
-  try {
-    const url = new URL(appUrl);
-    return url.protocol === "https:" || url.protocol === "http:"
-      ? url.origin
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
+) => `${webAppOrigin(appUrl, serverUrl)}${botLinkPath(botId, organizationId)}`;
 
 /**
  * Who can use a Bot, as the web app's Sharing page: who it is published to (everyone in the

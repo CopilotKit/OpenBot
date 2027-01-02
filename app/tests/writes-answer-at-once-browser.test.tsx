@@ -16,6 +16,7 @@ import {
 } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
@@ -132,6 +133,12 @@ type Server = {
   pause: "paused" | { refuse: string };
 };
 
+/** The admin's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
+
 /** The server's answer to one request, or undefined for one nobody here reads. */
 function answer(
   server: Server,
@@ -139,6 +146,8 @@ function answer(
   url: URL,
 ): { status?: number; json?: unknown; contentType?: string; body?: string } {
   const path = url.pathname;
+  const listed = ORGANIZATIONS.answer(url, { method });
+  if (listed) return { json: listed };
   if (method === "POST" && path === `${ORGANIZATION}/bots`) {
     if (server.create !== "made") return problem(400, server.create.refuse);
     server.bots = [...server.bots, MADE];
@@ -156,23 +165,6 @@ function answer(
   }
   if (method !== "GET") return { status: 404, json: { detail: "Not found." } };
   switch (path) {
-    case "/api/v2/people/me/organizations":
-      return {
-        json: {
-          organizations: [
-            {
-              id: "default",
-              slug: "default",
-              name: "Acme Freight",
-              role: "admin",
-              personal: false,
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        },
-      };
     case `${ORGANIZATION}/deployment`:
       return { json: deploymentBody({ edition: "team", builtInBots: true }) };
     case `${ORGANIZATION}/people/me`:

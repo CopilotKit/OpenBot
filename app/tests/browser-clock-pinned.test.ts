@@ -21,8 +21,9 @@ setDefaultTimeout(15_000);
  * for a test that moves it on: https://playwright.dev/docs/clock), and draws the moments that matter
  * (schedule-clock-layout.test.tsx's midday, late evening and just after midnight).
  *
- * THE ALLOW-LIST is what was on main when this landed, checked both ways: a new test on the real
- * clock fails, and so does a listed one that has since been pinned, so the list only shrinks.
+ * THE ALLOW-LIST was what was on main when this landed, checked both ways: a new test on the real
+ * clock fails, and so does a listed one that has since been pinned, so the list only shrinks. Every
+ * one it held now pins its page's clock, so it is empty: every browser test on the real clock fails.
  */
 const TESTS = import.meta.dir;
 
@@ -39,26 +40,7 @@ const MAKES_A_TIME = /\.toISOString\(\)|\bDate\.now\(\)\s*[+-]/;
 const PINNED =
   /\.clock\.setFixedTime\(|\.clock\.install\(\s*\{[^}]*\btime\b|\.clock\.setSystemTime\(/;
 
-const ALLOWED = new Set([
-  "access-requests-layout.test.tsx",
-  "admin-history-sync-layout.test.tsx",
-  "admin-request-notify-layout.test.tsx",
-  "board-row-layout.test.tsx",
-  "bug-reports-layout.test.tsx",
-  "chief-of-staff-layout.test.tsx",
-  "generated-image-browser.test.tsx",
-  "member-rows-long-names.test.tsx",
-  "plan-notices-layout.test.tsx",
-  "plan-notices-people-layout.test.tsx",
-  "plan-notices-trial-layout.test.tsx",
-  "proactivity-page-layout.test.tsx",
-  "routine-run-now-layout.test.tsx",
-  "routines-welcome-layout.test.tsx",
-  "sidebar-current-row.test.tsx",
-  "tasks-list-layout.test.tsx",
-  "too-many-follow-ups.test.tsx",
-  "workspace-snapshots-layout.test.tsx",
-]);
+const ALLOWED = new Set<string>([]);
 
 /**
  * The source without its comments, so a comment that names the clock is not counted. A block

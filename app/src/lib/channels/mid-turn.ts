@@ -7,6 +7,7 @@ import {
   withdrawMidTurnMessage,
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { personalSignal } from "@/lib/auth/signed-in-person";
 import { ClientError } from "@/lib/client";
 import { serverSaysNoRun } from "@/lib/copilot/run-truth";
 
@@ -54,23 +55,26 @@ async function send(
   conversationId: string,
   message: { id: string; text: string },
 ): Promise<boolean> {
+  const visit = personalSignal();
   try {
     const answer = await sendMidTurnMessage(
       organizationId(),
       conversationId,
       { id: message.id, text: message.text },
       { "Idempotency-Key": idempotencyKey() },
+      { signal: visit },
     );
     return answer.message.state !== "returned";
   } catch (error) {
     /*
      * NO RUN GOING THERE ANY MORE IS THE SERVER'S ANSWER ABOUT THE TURN, not only about this message.
-     * FOUND ON CANDIDATE 4, 12 DEC 2026: a run's events stalled and the server failed the run, the
+     * SEEN IN REAL USE, 12 DEC 2026: a run's events stalled and the server failed the run, the
      * page went on showing it working, and this 409 was let go, so the message sat "Queued" behind a
      * turn that was over. The page's watch on the run asks the server at once (`run-truth.ts`), the
      * turn ends on its answer, and the message goes as the next one.
      */
     if (
+      !visit.aborted &&
       error instanceof ClientError &&
       error.code === "CONVERSATION_NOT_WORKING"
     )
@@ -90,14 +94,17 @@ export async function takeBack(
   id: string,
 ): Promise<"read" | "returned" | undefined> {
   if (conversationId === undefined) return undefined;
+  const visit = personalSignal();
   const sending = handing.get(id);
   if (sending && !(await sending)) return "returned";
+  if (visit.aborted) return undefined;
   try {
     const answer = await withdrawMidTurnMessage(
       organizationId(),
       conversationId,
       id,
       { "Idempotency-Key": idempotencyKey() },
+      { signal: visit },
     );
     return answer.message.state === "read" ? "read" : "returned";
   } catch {

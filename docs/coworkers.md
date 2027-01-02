@@ -37,6 +37,41 @@ name that is somebody else's stays as it is, and the template's goes under the n
 as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
 the new Bot the connectors it needs on its page afterwards.
 
+## New Bot in the new design
+
+Where OpenBot shows its new design, New Bot is one small window rather than a side sheet:
+
+- **Name** and **Instructions** come first. A name must be new among your Bots, whatever its case;
+  instructions left empty become "Keep answers concise. Ask me before making changes or sharing
+  anything."
+- **The orb beside the name** chooses the Bot's colour (its finish). A new Bot starts in the first
+  colour none of your Bots uses. A colour you choose stays even if you then pick a template.
+- **Templates** (top right) fills in the name, instructions and colour from a template. The
+  template's name beside **Instructions** has a × that takes the template off again: what it wrote
+  goes back to what you had, and anything you typed yourself stays.
+- **Model** picks the model the Bot starts conversations on, or **Connect an agent** to connect an
+  agent you run (its framework, address and key; **Use agent** checks the address from OpenBot's
+  server first).
+- **Connectors & computer** lists the accounts you've connected, each with a switch. **Every switch
+  starts off**: turn on only what this Bot should use. A connector left off is refused to the Bot, so
+  it stays off later too. A connector you connect after that goes to all your Bots, new ones
+  included. Where your organization offers it, **Isolated computer** gives the Bot a
+  computer of its own, at extra cost.
+- **Private** or **Organization** (bottom left) says who can use the Bot.
+- **Create Bot** makes it and opens it, ready for your first message. Escape goes back one screen, and
+  closes the window from the first one.
+
+**Duplicate** on a Bot's page opens the same window, filled in from that Bot: its name with " copy"
+added (then " copy 2", " copy 3"…), its instructions, model, colour and computer. Its connectors all
+start off. **Instructions** are what the original is told: its INSTRUCTIONS.md where Bot admin gives it
+one, else its own instructions (the everyday Bot's among them), else what it does. They can be edited
+in every case, and an edit goes where the copy keeps them: its INSTRUCTIONS.md, its own instructions
+(`ownInstructions` on `updateBot`), or what it does; untouched, nothing is sent. The copy is made only
+once the original's instructions are known. Change anything before **Create Bot**; the copy is made
+and then given what you changed, and the original is never changed. A
+copy never carries the original's key, its access grants or its sharing. Bots connected from an agent
+you run are duplicated as before, without the window.
+
 ## Standing role
 
 A remote Bot receives a system message derived from its name, title and role description:
@@ -108,6 +143,25 @@ are, never what they say. The API is `getOrganizationInstructions` and
 `updateOrganizationInstructions`; `organizationInstructions` in `getDeployment` says whether an
 OpenBot keeps them. The personal edition doesn't: its one person's own instructions do the job.
 
+## A Bot's finish
+
+A Bot's finish is the colour or metal its orb, and the conversation with it, are drawn in: Ruby,
+Coral, Tangerine, Sun, Citron, Jade, Lagoon, Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold,
+Bronze or Onyx. It is saved on the Bot, so everybody who sees the Bot sees the same finish, on every
+device. A Bot nobody chose a finish for is drawn in the colour its picture seed gives it, as before.
+
+Whoever may change the Bot's name may choose its finish: its owner, or an administrator for a Bot
+everyone can use. Any Bot can do it for them through `update_my_bot` ("draw yourself in Cobalt"),
+which shows the Bot's orb before and after on an approval card first. Choosing a finish changes only
+that Bot; a duplicate keeps the finish it was copied with, and later changes to either don't reach
+the other. The activity log records the change with the Bot's other edits.
+
+The API is `finish` on a Bot, beside `avatarSeed`: `updateBot` and `createBot` take one of the names
+above (`ruby`, `red`, `orange`, `yellow`, `citron`, `mint`, `teal`, `sky`, `cobalt`, `lilac`,
+`pink`, `white`, `silver`, `gold`, `bronze`, `black`; the stored name, never the label), and every
+read of a Bot returns it when one is chosen. A later release may add names: an app that doesn't know
+a name draws the Bot as if none was chosen and never writes it back.
+
 ## Visibility
 
 | Visibility | Who can see and run it      |
@@ -141,8 +195,8 @@ a connector an administrator gave the Bot that its owner had connected; the scre
 
 ### Roles on a Bot (Bot Admin)
 
-Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
-testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
+Where the server offers Bot Admin (`botAdmin` on getDeployment: every organization where the new design
+is on, and the organizations it names for testing; never the personal edition), every Bot has one **owner**, a person, and can be shared with people
 and teams in one of two roles:
 
 | Who           | Chats with it | Changes it (instructions, connectors, routines, model, sharing) | Deletes it | Gives it to a new owner |
@@ -163,7 +217,8 @@ team's role follows who is in the team today. Folders never give access. The Bot
 
 **Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, choose **User** or **Bot admin** in
 **Share as**, then pick a person in **Add people or teams**, or a team. Each row's menu changes the
-role, and **Remove access** takes it away. People outside your organization never appear.
+role, and **Remove access** takes it away. In Bot settings' **Sharing** page, **Remove access** is the
+last choice in each person's or team's role menu. People outside your organization never appear.
 
 The line under the heading says who can use the Bot, however it reaches them: "Everyone in the
 organization" when it is public, published to everyone, or published and assigned to everyone by an
@@ -171,7 +226,10 @@ admin; a count such as "1 team, 3 people" when it is shared with or published to
 owner" when nobody else can use it. The rows under it are the same people and teams. The ones
 publishing gives it to say so, and are changed under **Published**. The Bot's **Overview** says the same
 line on its **Sharing** row. Publishing counts only once the Bot has a real name and a role
-description, because until then nobody it is published to can see it.
+description, because until then nobody it is published to can see it. Bot settings' **Sharing** page
+says who can use it with its choices (**Only you**, **People and teams**, **Everyone in** the
+organization) instead, so it lists under **Shared with** only the owner and the people and teams with
+a role, and who an admin assigned it to under **Assigned to**.
 
 **Check someone's access.** Under **Check someone's access**, pick a person. Each way they reach the
 Bot is listed with where it comes from (**Owner**, **Team member** or **Shared directly**) and what it
@@ -265,6 +323,14 @@ Ask any Bot to read a Bot's limit, or as an administrator to set, change or remo
 and never runs in a routine. Anybody else is refused before any card. The limit moves and duplicates
 with the Bot.
 
+Where it's set. In today's design, **Spend this month** on the Bot's **Overview** in Bot Admin opens the
+limit beside the row. In the new design it moved to **Settings**, **Admin settings**, **Monthly spend**:
+every Bot is listed with what it spent this month against its limit, and pressing one opens its own
+page (`/admin/spend/{botId}`) with the bar, **Monthly limit in USD**, **Save**, and **Remove limit**
+(or **Cancel** where it has none). Saved or removed, it goes back to Monthly spend. There, **Spend this
+month** on a Bot's Overview opens the same page, and a Bot's answer links to it. Its owner and its Bot
+admins still read the limit on the Bot's Overview in Bot Admin, or by asking a Bot.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the
@@ -293,15 +359,15 @@ to ask, wherever you meet it:
 - **On Tasks.** What the Bot found for you is off the list, and a line says how many items and the
   same reason. Your other Bots' items stay. Once the Bot is shared with you again, its items come
   back by themselves.
-- **Your Chief of Staff** keeps working with the Bots you still have, and says which one you lost.
+- **Your checks across Bots** keep working with the Bots you still have, and say which one you lost.
 - **Look now and Run now** on its proactive check say the same reason.
 
 A Bot with no owner (one an admin made for everyone) says to ask an admin. To get a Bot back, ask
 the person named, or an admin, to share it with you again.
 
-The server says this on a conversation as `unavailableBot`, on the check-in items and Tasks lists as
-`unavailable`, on Run now as `unavailable`, and to a Chief of Staff as a `bot_unavailable` fact
-(api/openapi.yaml). A Bot reading your Tasks list with its Tasks list tool gets the same `unavailable`
+The server says this on a conversation as `unavailableBot`, on the check-in items and Inbox lists as
+`unavailable`, on Run now as `unavailable`, and to your checks across Bots as a `bot_unavailable` fact
+(api/openapi.yaml). A Bot reading your Inbox with its `manage_tasks_list` tool gets the same `unavailable`
 list, so any Bot you ask can explain what went missing and who to ask.
 
 ## Default engine

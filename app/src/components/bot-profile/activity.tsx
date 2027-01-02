@@ -63,10 +63,11 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { loadFailure } from "@/lib/load-failure";
-import { proactiveSettingsQueryOptions } from "@/lib/proactive";
+import { checkInPause, proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { scheduleWords } from "@/lib/routines/words";
+import { useListWords } from "@/lib/inbox/design-words";
 import { orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
@@ -140,6 +141,7 @@ export function ActivityRow({
   const upcoming = Date.parse(item.at) > Date.now();
   // Lined up, and nothing starts by itself: it says so in place of when, whatever time is held.
   const held = useReadOnly();
+  const words = useListWords();
   // A routine or goal in the Routines page's words (`routine-row.tsx`): Running now, or On and when.
   const recurring = item.kind === "routine" || item.kind === "responsibility";
   const line =
@@ -165,7 +167,7 @@ export function ActivityRow({
             ]
           : [
               KIND_LABEL[item.kind],
-              item.needsYou ? "needs you" : item.status,
+              item.needsYou ? words.input.toLowerCase() : item.status,
               when || null,
               item.detail,
             ];
@@ -596,6 +598,7 @@ export function BotActivitySections({
   } = useActivityGroups(agentId, boardAbove, more.items);
   // The kinds of waiting work the person opened past their newest few (`foldedByKind`).
   const [unfolded, setUnfolded] = useState<string[]>([]);
+  const words = useListWords();
   // Show more goes under the last group of finished work, where older finished work lands.
   const lastFinished = groups
     .filter((group) => FINISHED_GROUPS.has(group.id))
@@ -637,7 +640,10 @@ export function BotActivitySections({
         <EmptyActivity title={emptyTitle} />
       ) : null}
       {groups.map((group) => (
-        <PageSection key={group.id} title={group.title}>
+        <PageSection
+          key={group.id}
+          title={group.id === "needs_you" ? words.review : group.title}
+        >
           <PageRows>
             {/*
              * What waits on the person comes in kinds (approvals, questions, tasks, stalled
@@ -689,7 +695,13 @@ export function BotActivitySections({
                     <ItemDescription>
                       {routinesSummary(
                         activity.data,
-                        { goalRoutineIds, checkIns: ownCheckIns.length },
+                        {
+                          goalRoutineIds,
+                          // One whose Bot's Proactivity paused isn't lined up to run.
+                          checkIns: ownCheckIns.filter(
+                            (checkIn) => !checkInPause(checkIn),
+                          ).length,
+                        },
                         readOnly,
                       )}
                     </ItemDescription>

@@ -425,6 +425,12 @@ export const ListBotPlacesResponse = zod.object({
           avatarSeed: zod
             .string()
             .describe("The seed the Bot's avatar is drawn from."),
+          finish: zod
+            .string()
+            .optional()
+            .describe(
+              "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+            ),
           space: zod
             .string()
             .describe(
@@ -519,6 +525,12 @@ export const PlaceBotResponse = zod.object({
       avatarSeed: zod
         .string()
         .describe("The seed the Bot's avatar is drawn from."),
+      finish: zod
+        .string()
+        .optional()
+        .describe(
+          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+        ),
       space: zod
         .string()
         .describe(

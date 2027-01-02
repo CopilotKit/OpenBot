@@ -2,30 +2,36 @@ import { router } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useState } from "react";
 import { View } from "react-native";
+import { ORGANIZATION_ID } from "./api";
+import { deleteCheckInPause } from "./api/generated/check-ins/check-ins";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
-import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { BotOrb, Notice, Row, Rows, Section, Text, Toggle } from "./components";
 import { statusFill } from "./components/status-tint";
-import { IconHierarchy2, IconRoute } from "./icons";
+import { IconHierarchy2, IconRoute, type TablerIcon } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  briefPause,
   coversLine,
   offLine,
-  ROUTES,
   routeLabel,
+  routes,
   SCHEDULE_REACHES,
   SCHEDULES,
   scheduleLabel,
   usedLine,
-  WHAT_IT_IS,
 } from "./proactivity";
-import { queries } from "./queries";
+import { KINDS, queries } from "./queries";
+import { readAgain } from "./query-client";
+import { useAction } from "./use-action";
 import {
   deviceTimeZone,
   deviceZoneDiffers,
   scheduleChoiceLabel,
   zoneName,
 } from "./shared-copy/tool-name";
+import { useChecksWords } from "./use-checks-words";
 import { useLoad } from "./use-load";
+import { useRedesign } from "./use-redesign";
 
 /**
  * What the Chief of Staff's screens share: the row that opens it, the notice that says proactivity is off, and the
@@ -39,21 +45,28 @@ import { useLoad } from "./use-load";
  */
 export function ChiefOfStaffSection() {
   const { data: state, error } = useLoad(queries.chiefOfStaff());
+  // In the new design it is Checks across Bots, a row of Notifications' own (as the web app's): no heading of its own,
+  // and its name whatever its Bot is called.
+  const redesign = useRedesign().on;
+  const words = useChecksWords();
   if (!state && !error) return null;
   const set = state?.chiefOfStaff;
   const covered = set?.covered ?? 0;
   return (
-    <Section title="Chief of Staff">
+    <Section title={redesign ? undefined : words.title}>
       <Rows>
         <Row
           icon={IconHierarchy2}
-          title={set ? set.name || "Chief of Staff" : "Set up a Chief of Staff"}
+          // The new design's row is the setting's name, set up or not: setup is offered only on its page, never here.
+          title={
+            redesign ? words.title : set ? set.name || words.title : words.setUp
+          }
           description={
             error
               ? error
               : set
                 ? coversLine(covered, set.intervalMinutes)
-                : WHAT_IT_IS
+                : words.whatItIs
           }
           onPress={() => router.push("/chief-of-staff")}
         />
@@ -70,16 +83,23 @@ export function ScheduleRow({
   minutes,
   disabled,
   onPick,
+  title = "How often it looks",
+  icon,
 }: {
   minutes: number;
   disabled?: boolean;
   onPick: (minutes: number) => void;
+  /** The row's name: today's "How often it looks", or the new design's Check frequency. */
+  title?: string;
+  /** The new design's clock, as its other rows carry one. */
+  icon?: TablerIcon;
 }) {
   return (
     <MenuRow
-      title="How often it looks"
+      {...(icon ? { icon } : {})}
+      title={title}
       description={`${scheduleLabel(minutes)}. ${SCHEDULE_REACHES}`}
-      menuTitle="How often it looks"
+      menuTitle={title}
       disabled={disabled}
       groups={[
         {
@@ -104,8 +124,9 @@ export function ScheduleRow({
  * The person's own choice has the way back beside it.
  */
 export function ProactivityOffNotice({ off }: { off: string | null }) {
+  const words = useChecksWords();
   if (off === null) return null;
-  const said = offLine(off);
+  const said = offLine(off, words);
   return (
     <View
       accessibilityRole="alert"
@@ -128,6 +149,52 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
         </Button>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The Chief of Staff's own pause, when nothing it raised got an answer for 14 days (`briefPause`), or null: while it
+ * is paused no morning brief comes, whatever the brief's own switch says. Read from its check-in among the person's
+ * checks, as the web app's brief rows read it.
+ */
+export function useBriefPause() {
+  const state = useLoad(queries.chiefOfStaff());
+  const checks = useLoad(queries.proactiveChecks());
+  return briefPause(state.data, checks.data);
+}
+
+/**
+ * The morning brief, paused with its Chief of Staff: why, in the server's sentence, and Turn back on, the same write as
+ * a Bot's Proactivity screen. Nothing while it isn't paused, or while the brief is off.
+ */
+export function BriefPausedNotice({ enabled }: { enabled: boolean }) {
+  const paused = useBriefPause();
+  const action = useAction();
+  if (!enabled || !paused) return null;
+  const turnBackOn = () =>
+    void action.run("resume", async () => {
+      await deleteCheckInPause(ORGANIZATION_ID, paused.botId);
+      readAgain(KINDS.needsYou);
+    });
+  return (
+    <>
+      <Notice
+        tone="warning"
+        message={`Morning brief is paused. ${paused.pause.why}`}
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            className="self-start"
+            isDisabled={Boolean(action.busy)}
+            onPress={turnBackOn}
+          >
+            {action.busy === "resume" ? "Turning on…" : "Turn back on"}
+          </Button>
+        }
+      />
+      <Notice message={action.error} />
+    </>
   );
 }
 
@@ -194,19 +261,21 @@ function CoverageRow({
   bot,
   enabled,
   seed,
+  finish,
   disabled,
   onEnabled,
 }: {
   bot: ChiefOfStaffCoveredBot;
   enabled: boolean;
-  seed: string;
+  seed: string | null;
+  finish: string | null | undefined;
   disabled: boolean;
   onEnabled: (enabled: boolean) => void;
 }) {
   return (
     <View className="min-h-14 flex-row items-center gap-3 px-3 py-2.5">
       <View className="size-8 items-center justify-center">
-        <BotOrb seed={seed} name={bot.name} size={28} />
+        <BotOrb seed={seed} finish={finish} name={bot.name} size={28} />
       </View>
       <View className="flex-1 gap-1">
         <Text variant="label" numberOfLines={1} className="shrink">
@@ -242,18 +311,20 @@ export function CoverageRows({
   onRoute: (bot: ChiefOfStaffCoveredBot, route: "reports" | "direct") => void;
 }) {
   const seeds = useLoad(queries.bots()).data;
+  const words = useChecksWords();
   return (
     <Rows>
       {bots.flatMap((bot) => {
         const shown = pick(bot);
         const seed =
-          seeds?.find((one) => one.id === bot.botId)?.avatarSeed || bot.botId;
+          seeds?.find((one) => one.id === bot.botId)?.avatarSeed ?? null;
         return [
           <View key={bot.botId}>
             <CoverageRow
               bot={bot}
               enabled={shown.enabled}
               seed={seed}
+              finish={seeds?.find((one) => one.id === bot.botId)?.finish}
               disabled={disabled}
               onEnabled={(next) => onEnabled(bot, next)}
             />
@@ -263,13 +334,13 @@ export function CoverageRows({
                 <MenuRow
                   key={`${bot.botId}:route`}
                   icon={IconRoute}
-                  title={routeLabel(shown.route)}
+                  title={routeLabel(shown.route, words)}
                   description={`Where what ${bot.name} raises goes`}
                   menuTitle={`Where ${bot.name} reports`}
                   disabled={disabled}
                   groups={[
                     {
-                      choices: ROUTES.map((route) => ({
+                      choices: routes(words).map((route) => ({
                         id: route.value,
                         title: route.label,
                         on: route.value === shown.route,

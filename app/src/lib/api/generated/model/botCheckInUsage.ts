@@ -3,6 +3,7 @@
  */
 import type { BotCheckInUsageItems } from "./botCheckInUsageItems";
 import type { BotCheckInUsageRuns } from "./botCheckInUsageRuns";
+import type { BotFinish } from "./botFinish";
 
 export interface BotCheckInUsage {
   /** The Bot. */
@@ -11,6 +12,7 @@ export interface BotCheckInUsage {
   name: string;
   /** What the Bot's picture is drawn from. */
   avatarSeed: string;
+  finish?: BotFinish;
   /**
    * People with check-ins on for this Bot.
    * @minimum 0

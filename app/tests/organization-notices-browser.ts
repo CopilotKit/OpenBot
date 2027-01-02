@@ -14,15 +14,11 @@
  *   active while the session still names it.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
-import { compile } from "tailwindcss";
 import { ListCheckInsResponse } from "@/lib/api/generated/check-ins/check-ins.zod";
 import { ListGoalsResponse } from "@/lib/api/generated/goals/goals.zod";
-import {
-  ListOrganizationMembersResponse,
-  ListOrganizationsResponse,
-} from "@/lib/api/generated/organizations/organizations.zod";
+import { ListOrganizationMembersResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import {
   GetPreferencesResponse,
   GetServiceTermsResponse,
@@ -35,9 +31,13 @@ import {
   ListTeamsResponse,
 } from "@/lib/api/generated/teams/teams.zod";
 import { personBody } from "./accounts-api";
-import { conversationPage, problemBody } from "./conversations-api";
-import { still } from "./page-still";
 import { browserBuild } from "./browser-bundle";
+import { conversationPage, problemBody } from "./conversations-api";
+import {
+  OrganizationsServed,
+  type ServedOrganization,
+} from "./organizations-served";
+import { style as styleApp } from "./page-style";
 
 export const asked = process.env.OPENBOT_APP_BROWSER === "1";
 export const shots = process.env.OPENBOT_APP_SHOTS;
@@ -197,8 +197,8 @@ export class FakeServer {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (path === "/api/v2/people/me/organizations")
-      return { status: 200, json: this.organizations() };
+    const listed = this.listed.answer(url, { method });
+    if (listed) return { status: 200, json: listed };
     if (path === "/api/auth/organization/set-active" && method === "POST") {
       const { organizationId } = request.postDataJSON() as {
         organizationId: string;
@@ -379,22 +379,28 @@ export class FakeServer {
     }
   }
 
-  organizations() {
-    const listed = [
+  /**
+   * Dana's organizations, as the server lists them: Northwind until she is removed from it, and her
+   * own. A test's server changes the list here.
+   */
+  organizations(): ServedOrganization[] {
+    return [
       ...(this.removed
         ? []
         : [{ ...NORTHWIND, role: "member", personal: false }]),
       { ...OWN, role: "owner", personal: true },
     ];
-    return ListOrganizationsResponse.parse({
-      organizations: listed.map((one) => ({
-        ...one,
-        active: one.id === this.active,
-      })),
-      canCreate: true,
-      nextCursor: null,
-    });
   }
+
+  /**
+   * The list, answered as the server answers it, the one the session works in marked active
+   * (organizations-served.ts). Northwind stays the fake's once she is removed: its refusals are the
+   * test's.
+   */
+  private readonly listed = new OrganizationsServed(
+    () => this.organizations(),
+    { canCreate: true, active: () => this.active, others: [NORTHWIND.id] },
+  );
 
   notFound(): Answer {
     return {
@@ -529,40 +535,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 /** Set while `stop` closes the browsers, so only a browser lost before then is said. */
@@ -624,12 +596,17 @@ function sayIfLost(page: Page, what: string): void {
   });
 }
 
-/** The app opened at `path`, signed in, in a window of `look`'s size and theme. */
+/**
+ * The app opened at `path`, signed in, in a window of `look`'s size and theme. `beforeLoad` runs on
+ * the new page before the app loads: where a calling file pins the page's clock to a stated moment
+ * (browser-clock-pinned.test.ts says why, and reads it in the calling file).
+ */
 export async function open(
   engine: string,
   look: Look,
   server: FakeServer,
   path: string,
+  beforeLoad?: (page: Page) => Promise<void>,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -638,6 +615,7 @@ export async function open(
     colorScheme: look.theme,
     reducedMotion: "reduce",
   });
+  await beforeLoad?.(page);
   sayIfLost(page, `${engine}, ${look.width}, ${look.theme}, opened at ${path}`);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
@@ -689,15 +667,8 @@ export async function go(page: Page, to: string): Promise<void> {
 }
 
 /** Style the page for every class it draws now: what just opened brings classes of its own. */
-export async function style(page: Page): Promise<void> {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+export function style(page: Page): Promise<void> {
+  return styleApp(page, { settle: "still" });
 }
 
 /** Save the page as `<name>-<step>-<engine>-<width>-<theme>.png` when screenshots are asked for. */

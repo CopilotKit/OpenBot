@@ -20,8 +20,14 @@ function fakeGateway() {
     left: 0,
   };
   const handlers = new Map<string, (payload: unknown) => void>();
-  const socketHandlers: { close?: () => void; error?: () => void } = {};
-  const channelHandlers: { close?: () => void; error?: () => void } = {};
+  const socketHandlers: {
+    close?: (event?: { code?: number }) => void;
+    error?: () => void;
+  } = {};
+  const channelHandlers: {
+    close?: () => void;
+    error?: (reason?: unknown) => void;
+  } = {};
   const joinOutcome: {
     ok?: (r?: unknown) => void;
     error?: (r?: unknown) => void;
@@ -79,10 +85,10 @@ function fakeGateway() {
     joined: () => joinOutcome.ok?.({}),
     refused: () => joinOutcome.error?.({ reason: "unauthorized" }),
     event: (event: AgUiFrameEvent) => handlers.get("ag_ui_event")?.(event),
-    close: () => socketHandlers.close?.(),
+    close: (event?: { code?: number }) => socketHandlers.close?.(event),
     error: () => socketHandlers.error?.(),
     channelClose: () => channelHandlers.close?.(),
-    channelError: () => channelHandlers.error?.(),
+    channelError: (reason?: unknown) => channelHandlers.error?.(reason),
     push: (name: string) => handlers.get(name)?.({}),
   };
 }
@@ -168,6 +174,30 @@ describe("following one run on the gateway", () => {
       expect(ends).toEqual(["closed"]);
       expect(gateway.seen.disconnected).toBe(1);
     }
+  });
+
+  /*
+   * Taken out of the conversation while its reply streams, the server closes the socket with 4404
+   * (CONVERSATION_NOT_FOUND). phoenix.js errors the channel first, for the socket's own drop, then
+   * tells the close with its code: that is the end, said as gone, so nothing joins again.
+   */
+  test("the server's 4404 close is said as gone, not as a drop to rejoin", () => {
+    const gateway = fakeGateway();
+    const { ends } = follow(gateway);
+    gateway.joined();
+    gateway.channelError({ source: "transport", reason: "connection_closed" });
+    gateway.close({ code: 4404 });
+    expect(ends).toEqual(["gone"]);
+    expect(gateway.seen.disconnected).toBe(1);
+  });
+
+  test("any other close is still a drop, said as closed", () => {
+    const gateway = fakeGateway();
+    const { ends } = follow(gateway);
+    gateway.joined();
+    gateway.channelError({ source: "transport", reason: "connection_closed" });
+    gateway.close({ code: 1006 });
+    expect(ends).toEqual(["closed"]);
   });
 
   test("a refused join is said as refused", () => {

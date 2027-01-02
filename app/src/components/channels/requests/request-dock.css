@@ -1,0 +1,1116 @@
+/*
+ * The decision dock: one glass surface above the message box, holding what the conversation's Bots
+ * wait on the person for. Its measures are the design's own, exactly (the redesign's dock: card,
+ * list, folded line and reply band), not the nearest of the app's steps. Its colors, corners and
+ * shadow are the new design's tokens (app/src/redesign.css): the scheme's, and the finish (`--bot*`)
+ * of the Bot that owns each request, set by `finishAttributes` on it. Allow once and a question's
+ * quick replies are the Button primitive's `bot` and `choice` variants; this file only sizes them.
+ *
+ * A container of its own (`rd-slot`), so it lays itself out by the column it is drawn in: the
+ * phone's column and a narrow window's are the same to it.
+ */
+
+.rd-slot {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.request-dock {
+  --rd-pad: 21px;
+  --rd-hit: 32px;
+  --rd-room: var(--visible-height, 100dvh);
+  --rd-ink: var(--foreground);
+  --rd-muted: var(--muted-foreground);
+  --rd-paper: var(--background);
+  --rd-hero: var(--bot);
+  /* The Bot's colour where it is text or a line mark: clamped so it reads (`text-bot-signal`). */
+  --rd-hero-text: var(--bot-signal);
+  --rd-hover: var(--accent);
+  --rd-focus: var(--ring);
+  --rd-radius: var(--radius-md);
+  --rd-fill: color-mix(in srgb, var(--rd-paper) 97%, var(--rd-ink) 3%);
+  --rd-edge: color-mix(in srgb, var(--rd-ink) 11%, transparent);
+  position: relative;
+  isolation: isolate;
+  color: var(--rd-ink);
+  text-align: left;
+  padding: 12px var(--rd-pad) 7px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.44;
+  letter-spacing: -0.012em;
+}
+
+.dark .request-dock {
+  --rd-fill: color-mix(in srgb, var(--rd-paper) 94%, var(--rd-ink) 6%);
+}
+
+.request-dock::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -27px;
+  /* Its corners and shadow are the `rounded-dock` and `shadow-dock` tokens, as classes on the dock. */
+  border: 1px solid var(--rd-edge);
+  border-bottom: none;
+  background:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--rd-hero) 3.5%, transparent),
+      transparent 50%
+    ),
+    var(--rd-fill);
+  pointer-events: none;
+}
+
+/* Every plain button of the dock, at the weight of a plain one: the Button primitive's keep their own. */
+.request-dock button:where(:not([data-slot="button"], .rd-body *)) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--rd-radius);
+  cursor: pointer;
+  scroll-margin-block: 4px;
+}
+
+.request-dock button:disabled:where(:not(.rd-body *)) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.request-dock button:focus-visible:where(:not(.rd-body *)) {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}
+
+/* A tool's own approval body (.rd-body) is drawn as the conversation's card draws it: none of the dock's own. */
+.request-dock svg:where(:not(.rd-body *)) {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.request-dock
+  :is(.rd-top, .rd-source, .rd-fold, .rd-row, .rd-pages, .rd-pages button) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.request-dock .rd-top {
+  color: var(--rd-muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  height: var(--rd-hit);
+  margin-inline: -8px;
+  gap: 2px;
+}
+
+.request-dock .rd-source {
+  color: var(--rd-muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+
+.request-dock :is(.rd-source, .rd-fold) > svg:first-child:not(:only-child) {
+  color: var(--rd-hero-text);
+}
+
+.request-dock :is(.rd-source > span, .rd-peek) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.request-dock :is(.rd-fold, .rd-pages button, .rd-top > button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-size: 12.5px;
+  line-height: 1.3;
+  min-height: var(--rd-hit);
+  min-width: var(--rd-hit);
+  padding-inline: 7px;
+  color: var(--rd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.request-dock .rd-fold {
+  gap: 7px;
+  margin-left: 4px;
+}
+
+.request-dock .rd-fold > svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+
+.request-dock[data-folded] {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.request-dock[data-folded] .rd-fold {
+  width: 100%;
+  margin-left: 0;
+  flex-shrink: 1;
+  justify-content: flex-start;
+}
+
+.request-dock[data-folded] .rd-fold > svg:last-child {
+  margin-left: auto;
+  transform: rotate(180deg);
+}
+
+.request-dock[data-folded] .rd-count {
+  font-size: 13.5px;
+  color: var(--rd-ink);
+  font-weight: 560;
+  flex: none;
+}
+
+.request-dock .rd-peek {
+  margin-left: 4px;
+  font-weight: 425;
+  font-size: 13px;
+}
+
+.request-dock .rd-pages {
+  gap: 0;
+  flex: none;
+}
+
+.request-dock .rd-pages .rd-all {
+  padding-inline: 8px;
+  gap: 6px;
+  font-weight: 535;
+  white-space: nowrap;
+}
+
+.request-dock .rd-pages .rd-all svg {
+  width: 14px;
+  height: 14px;
+}
+
+.request-dock .rd-contents {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scroll-padding-block: 6px;
+  margin-inline: -10px;
+  padding-inline: 10px;
+  min-width: 0;
+  max-height: min(370px, calc(var(--rd-room) * 0.42 - var(--rd-hit)));
+}
+
+.request-dock .rd-card {
+  padding: 4px 0 6px;
+}
+
+.request-dock .rd-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  margin: 0;
+  width: 100%;
+  text-align: start;
+}
+
+.request-dock .rd-decision h3 {
+  font-size: 15.5px;
+  line-height: 1.4;
+  letter-spacing: -0.019em;
+  font-weight: 555;
+  text-align: left;
+  margin: 0;
+  color: var(--rd-ink);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.request-dock .rd-decision h3:focus {
+  outline: none;
+}
+
+.request-dock .rd-decision h3:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  border-radius: var(--rd-radius);
+}
+
+/* The Keep going? card, drawn in a request's place: the dock's card is its box, so it draws none of its own. */
+.request-dock .rd-card .rd-decision > .run-limit {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* The pause is already the request's mark above it, beside where it comes from. */
+.request-dock .rd-card .rd-decision > .run-limit .run-limit-meta svg {
+  display: none;
+}
+
+/* Its one button is sized as the dock's other main answer (an approval's Allow once). */
+.request-dock
+  .rd-card
+  .rd-decision
+  > .run-limit
+  .run-limit-choices
+  [data-slot="button"] {
+  height: auto;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 8px 15px;
+  border: 0;
+  font-size: 13.44px;
+  font-weight: 570;
+  line-height: 1.35;
+}
+
+.request-dock .rd-body:empty {
+  display: none;
+}
+
+.request-dock .rd-body {
+  margin-top: 4px;
+}
+
+.request-dock .rd-decision p:where(:not(.rd-body *, .card-words *)) {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.43;
+  max-width: 74ch;
+  color: var(--rd-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* What the Bot wrote (`card-words`): its paragraphs, lists and bold in the card's words' type. */
+.request-dock .rd-message {
+  font-size: 14px;
+  line-height: 1.43;
+  max-width: 74ch;
+  color: var(--rd-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* "Which task?": the person's own words, kept until they choose, quoted under the question. */
+.request-dock .rd-words {
+  margin: 2px 0 0;
+  min-width: 0;
+}
+
+.request-dock .rd-words blockquote {
+  margin: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--rd-hero-text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--rd-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.request-dock :is(.rd-choices, .rd-rows) {
+  border: 0;
+  min-width: 0;
+}
+
+.request-dock .rd-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  margin: 7px 0 0;
+  padding: 0;
+}
+
+/* The Button primitive's edge is its inset ring; the design's answers have no border besides. */
+.request-dock .rd-choices [data-slot="button"] {
+  border: 0;
+}
+
+/*
+ * A CARD TALLER THAN THE DOCK'S ROOM KEEPS ITS ANSWERS IN VIEW. The card sits in its bounded box above
+ * the pager, as the design's does. What the card says (its question, the Bot's words, a tool's body
+ * such as a list of jobs or a before and after, Keep going?'s summary and findings, a questionnaire's
+ * questions) is the part that gives way: it scrolls in the room left, while the answers (Allow and
+ * Deny, a question's choices and Write a reply, Add a source, Keep going?'s button, Send answers) keep
+ * their size below it, on a phone or a laptop, light or dark. Actions stay in place while the content
+ * above them scrolls, as dialogs do. Nothing is painted over the dock's glass, and a card that fits is
+ * drawn exactly as before.
+ */
+.request-dock .rd-contents:has(> .rd-card) {
+  display: flex;
+  flex-direction: column;
+}
+
+.request-dock .rd-contents > .rd-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.request-dock .rd-card > .rd-source {
+  flex: none;
+}
+
+.request-dock .rd-card > .rd-decision {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.request-dock .rd-card > .rd-decision > * {
+  flex: none;
+}
+
+.request-dock
+  .rd-card
+  > .rd-decision
+  > :is(.rd-said, .run-limit, [data-slot="questionnaire"]) {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* The words and body, laid out as the card's own column; the inset keeps the title's focus ring whole. */
+.request-dock .rd-said {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+  margin: -3px -4px;
+  padding: 3px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.request-dock
+  .rd-card
+  > .rd-decision
+  > .run-limit
+  > :is(.run-limit-said, .run-limit-found) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/*
+ * A BODY CUT SHORT SAYS SO: while more of it lies below (or above, scrolled), that edge fades out, the
+ * design's `--edge-mask` as the Bot rail draws it (lib/edge-fades.ts sets `data-more-above` and
+ * `data-more-below`). It is a mask, not a paint, so it is right on the glass in light and dark, and a
+ * body that fits, or is scrolled to its end, is drawn exactly as before. Every scrolling body of a
+ * card: what it says, Keep going?'s summary and findings, each part of a questionnaire.
+ */
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  )[data-more-above] {
+  --fade-top: 18px;
+}
+
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  )[data-more-below] {
+  --fade-bottom: 22px;
+}
+
+.request-dock
+  :is(
+    .rd-said,
+    .run-limit-said,
+    .run-limit-found,
+    [data-slot="questionnaire-item"]
+  ):is([data-more-above], [data-more-below]) {
+  /* A mask reads only how opaque each stop is, so it is written in keywords, never a colour. */
+  --edge-mask: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
+  mask-image: var(--edge-mask);
+  -webkit-mask-image: var(--edge-mask);
+}
+
+.request-dock [data-kind="approval"] .rd-choices button {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 15px;
+  font-size: 13.44px;
+  font-weight: 535;
+  line-height: 1.35;
+}
+
+/* Allow once: the Button's `bot` variant, in the finish of the Bot that asks. */
+.request-dock [data-kind="approval"] .rd-choices .rd-primary {
+  font-weight: 570;
+}
+
+.request-dock [data-kind="approval"] .rd-choices .rd-more {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+  margin-inline-start: auto;
+  color: var(--rd-muted);
+  display: inline-grid;
+  place-items: center;
+}
+
+.request-dock [data-kind="question"] .rd-choices {
+  margin-top: 12px;
+}
+
+/* A quick reply: the Button's `choice` variant (its type too), sized as the design's. */
+.request-dock [data-kind="question"] .rd-choices button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  line-height: 1.3;
+  padding: 7px 13px;
+  min-height: 34px;
+}
+
+/* These plain buttons share the quick replies’ type. Only Write a reply has a pencil. */
+.request-dock [data-kind] .rd-choices :is(.rd-ask-other, .rd-cancel) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--rd-muted);
+  padding-inline: 10px;
+}
+
+.request-dock .rd-choices .rd-ask-other svg {
+  width: 16px;
+  height: 16px;
+}
+
+.request-dock .rd-choices button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.request-dock .rd-alert {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--destructive);
+}
+
+/*
+ * The list couldn't be read (R49): said first, above what the dock still knows, with Retry drawn as the
+ * dock's other plain actions are (a closed reply's Copy and Discard).
+ */
+.request-dock .rd-load {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 6px;
+}
+
+.request-dock .rd-load p {
+  margin: 0;
+}
+
+.request-dock .rd-load .rd-choices {
+  margin: 0;
+}
+
+.request-dock .rd-load .rd-choices button {
+  min-height: var(--rd-hit);
+  padding-inline: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--rd-ink);
+  box-shadow: inset 0 0 0 1px var(--rd-edge);
+}
+
+.request-dock .rd-rows {
+  display: grid;
+  gap: 2px;
+  padding-block: 2px 4px;
+}
+
+.request-dock .rd-row {
+  padding: 4px 8px;
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  min-height: var(--rd-hit);
+  font-size: 13.5px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  font-weight: 455;
+  text-align: start;
+  justify-content: flex-start;
+  color: var(--rd-muted);
+  gap: 8px;
+}
+
+.request-dock .rd-row > svg:first-child {
+  color: var(--rd-muted);
+  width: 16px;
+  height: 16px;
+}
+
+.request-dock .rd-row > svg:last-child {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+}
+
+.request-dock .rd-row > span {
+  color: var(--rd-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.request-dock .rd-row small {
+  font-size: 12px;
+  color: var(--rd-muted);
+  margin-left: auto;
+}
+
+.request-dock .rd-row small + svg:last-child {
+  margin-left: 1px;
+}
+
+.request-dock .rd-later-heading {
+  font-size: 12px;
+  font-weight: 530;
+  color: var(--rd-muted);
+  padding: 8px 0 2px;
+}
+
+.request-dock .rd-manage {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: auto;
+}
+
+.request-dock :is(.rd-manage button, .rd-top .rd-back) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--rd-hit);
+  min-height: var(--rd-hit);
+  color: var(--rd-muted);
+  padding-inline: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.request-dock .rd-top .rd-back {
+  margin-right: auto;
+}
+
+.request-dock .rd-manage svg {
+  height: 15px;
+  width: 15px;
+}
+
+.request-dock .rd-top .rd-fold:not(:only-child) {
+  position: relative;
+}
+
+.request-dock .rd-pages + .rd-fold::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  height: 13px;
+  border-inline-start: 1px solid var(--rd-edge);
+}
+
+.request-dock[data-editing] {
+  padding-block: 10px 12px;
+}
+
+.request-dock .rd-reply {
+  padding: 1px 0;
+}
+
+.request-dock .rd-reply-address {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.request-dock .rd-others {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--rd-muted);
+  padding-inline: 6px;
+  min-height: var(--rd-hit);
+  margin-inline-end: -6px;
+}
+
+.request-dock .rd-others svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* What the chat asked while a reply was being written: in the Bot's colour, so it is seen. */
+.request-dock .rd-held {
+  color: var(--rd-hero-text);
+}
+
+.request-dock .rd-reply-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+  padding-left: 11px;
+  vertical-align: top;
+  color: var(--rd-muted);
+  font-size: 13px;
+  font-weight: 460;
+  background: color-mix(in srgb, var(--rd-hero) 10%, var(--rd-paper));
+  border-radius: 999px;
+}
+
+.request-dock .rd-reply-to > svg {
+  color: var(--rd-hero-text);
+  flex: none;
+}
+
+.request-dock .rd-reply-to bdi {
+  font-weight: 550;
+  color: var(--rd-ink);
+}
+
+.request-dock .rd-reply-to span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.request-dock .rd-reply-to button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.request-dock .rd-reply-to button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.request-dock .rd-context-prompt {
+  margin: 8px 0 1px;
+  font-size: 14px;
+  font-weight: 485;
+  line-height: 1.43;
+  overflow-wrap: anywhere;
+}
+
+.request-dock .rd-orphan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 7px;
+}
+
+.request-dock .rd-orphan button {
+  min-height: var(--rd-hit);
+  padding-inline: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--rd-ink);
+  box-shadow: inset 0 0 0 1px var(--rd-edge);
+}
+
+/*
+ * What closed somewhere else: the receipt the server wrote, in the muted ink of the design's decision
+ * receipt, above whatever still waits, with one X to put it away. Stacked, never side by side, so the
+ * phone's column reads it whole.
+ */
+.request-dock .rd-receipts {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 2px 0 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--rd-edge);
+}
+
+.request-dock .rd-receipts:only-child,
+.request-dock .rd-receipts:has(+ .rd-contents:empty) {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.request-dock .rd-receipts-list {
+  display: grid;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.request-dock .rd-earlier {
+  max-height: min(4.5em, 16dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.request-dock .rd-earlier + .rd-orphan {
+  margin-top: 0;
+}
+
+.request-dock .rd-receipt svg {
+  width: 16px;
+  height: 16px;
+}
+
+.request-dock .rd-reply .rd-receipt {
+  margin-top: 8px;
+}
+
+.request-dock .rd-receipts-dismiss {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--rd-hit);
+  height: var(--rd-hit);
+  margin: -6px -8px 0 0;
+  color: var(--rd-muted);
+}
+
+@media (hover: hover) {
+  .request-dock .rd-receipts-dismiss:hover {
+    color: var(--rd-ink);
+    background: var(--rd-hover);
+  }
+}
+
+@media (hover: hover) {
+  .request-dock
+    :is(
+      .rd-top button,
+      .rd-row,
+      .rd-ask-other,
+      .rd-cancel,
+      .rd-reply-to button,
+      .rd-others
+    ):hover {
+    color: var(--rd-ink);
+    background: var(--rd-hover);
+  }
+  .request-dock
+    [data-kind="approval"]
+    .rd-choices
+    button:where(:not([data-slot="button"])):hover {
+    background: var(--rd-hover);
+  }
+}
+
+/* A finger or a phone's window (the design's `tap` variant, app/src/redesign.css): every target 44px. */
+.request-dock {
+  @variant tap {
+    --rd-hit: 44px;
+    & [data-kind] .rd-choices button,
+    & .rd-alert .rd-choices button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    & [data-kind="approval"] .rd-choices .rd-more {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    & .rd-top .rd-pages button {
+      min-width: 44px;
+    }
+  }
+}
+
+/* The phone layout (the design's `phone` variant): tighter bands around those targets. */
+.request-dock {
+  @variant phone {
+    padding-block: 10px 4px;
+    &[data-folded] {
+      padding-block: 2px;
+    }
+    & .rd-manage button {
+      padding-inline: 6px;
+    }
+    &[data-editing] {
+      padding-block: 9px 11px;
+    }
+    & .rd-reply-to button {
+      height: 40px;
+      width: 40px;
+    }
+  }
+}
+
+@container (max-width: 570px) {
+  .request-dock {
+    --rd-pad: 16px;
+  }
+  .request-dock .rd-top {
+    gap: 3px;
+  }
+  .request-dock .rd-pages .rd-all {
+    padding: 0 5px;
+  }
+  .request-dock .rd-row {
+    font-size: 13px;
+  }
+  .request-dock .rd-source {
+    font-size: 12.5px;
+    gap: 6px;
+  }
+  .request-dock .rd-source > span {
+    white-space: normal;
+    line-height: 1.23;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    text-wrap: balance;
+  }
+  .request-dock [data-kind="question"] .rd-choices {
+    gap: 5px;
+  }
+  .request-dock [data-kind="question"] .rd-choices button {
+    padding: 6px 9px;
+    min-width: 0;
+    line-height: 1.25;
+    font-size: 13px;
+    text-wrap: balance;
+  }
+  /*
+   * Beside quick replies, Write a reply steps down to its pencil, as the design's does. On its own
+   * (a question that takes words only) it keeps its words: a lone pencil would say nothing.
+   * Cancel for a task choice shares the button style, but has no icon to stand in for its label.
+   */
+  .request-dock
+    [data-kind]
+    .rd-choices:has(> :not(.rd-ask-other))
+    .rd-ask-other {
+    padding: 0;
+    width: 44px;
+    flex-shrink: 0;
+  }
+  .request-dock
+    [data-kind]
+    .rd-choices:has(> :not(.rd-ask-other))
+    .rd-ask-other
+    span {
+    display: none;
+  }
+  .request-dock [data-kind="approval"] .rd-choices button {
+    padding-inline: 12px;
+  }
+  .request-dock [data-kind="approval"] .rd-choices .rd-more {
+    padding: 0;
+  }
+  .request-dock .rd-decision h3 {
+    font-size: 15px;
+  }
+  .request-dock .rd-decision p {
+    font-size: 13.5px;
+  }
+  .request-dock .rd-card {
+    padding-block: 4px;
+  }
+  .request-dock .rd-fold .rd-peek {
+    font-size: 12px;
+  }
+}
+
+@container (max-width: 465px) {
+  /*
+   * With the pager beside them, Take over steps down to its icon, as the design's does, and so does
+   * Stop, which the design keeps in the work's own menu and this dock keeps in its row: both keep
+   * their names, and the row keeps clear of the column's edge.
+   */
+  .request-dock[data-count]:not([data-count="1"])
+    .rd-manage
+    :is(.rd-take-over, .rd-stop)
+    span {
+    display: none;
+  }
+  .request-dock .rd-manage {
+    gap: 0;
+  }
+  .request-dock .rd-top {
+    margin-inline: -10px;
+  }
+  .request-dock .rd-manage button {
+    font-size: 12px;
+  }
+  .request-dock .rd-reply-to span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+    padding-block: 3px;
+  }
+}
+
+@container (min-width: 350px) and (max-width: 465px) {
+  .request-dock .rd-top {
+    margin-inline: -8px;
+  }
+}
+
+@container (max-width: 369px) {
+  .request-dock:not([data-count="1"]) .rd-manage .rd-later svg {
+    display: none;
+  }
+  .request-dock .rd-top .rd-pages .rd-all {
+    gap: 4px;
+    padding-inline: 3px;
+  }
+  .request-dock .rd-top .rd-fold {
+    margin-inline-start: 1px;
+  }
+  .request-dock .rd-manage button {
+    padding-inline: 4px;
+  }
+}
+
+@container (max-width: 360px) {
+  .request-dock [data-kind="question"] .rd-choices button {
+    font-size: 12.5px;
+    padding-inline: 6px;
+  }
+  .request-dock .rd-top svg {
+    width: 15px;
+    height: 15px;
+  }
+  .request-dock .rd-pages button {
+    padding: 0 4px;
+  }
+  .request-dock :is(.rd-source, .rd-fold) {
+    font-size: 12px;
+  }
+}
+
+@container (max-width: 355px) {
+  .request-dock .rd-reply-to > svg,
+  .request-dock .rd-others svg {
+    display: none;
+  }
+  .request-dock .rd-reply-to {
+    gap: 1px;
+    font-size: 12.5px;
+    padding-inline-start: 10px;
+  }
+  .request-dock .rd-others {
+    min-width: 44px;
+  }
+}
+
+/* A short window: the decision keeps its room, every target intact. */
+@media (max-height: 590px) {
+  .request-dock {
+    padding-block: 7px 1px;
+  }
+  .request-dock .rd-contents {
+    max-height: clamp(92px, calc(var(--rd-room) - 205px), 228px);
+  }
+  .request-dock .rd-source {
+    margin-bottom: 5px;
+  }
+  .request-dock .rd-decision {
+    gap: 3px;
+  }
+  .request-dock .rd-decision p {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .request-dock [data-kind="approval"] .rd-choices {
+    margin-top: 4px;
+  }
+  .request-dock .rd-card {
+    padding-block: 3px;
+  }
+}
+
+/* Keep going?, the tallest card the design draws, gets the design's larger room (`.limitReview`). */
+@media (min-height: 530px) {
+  .request-dock .rd-contents:has(.run-limit) {
+    max-height: min(362px, calc(var(--rd-room) - 252px));
+  }
+}
+
+@media (max-height: 529px) {
+  .request-dock .rd-contents:has(.run-limit) {
+    max-height: clamp(106px, calc(var(--rd-room) - 205px), 275px);
+  }
+}
+
+@media (min-width: 520px) and (max-height: 370px) {
+  .request-dock:not([data-editing]) .rd-contents,
+  .request-dock .rd-contents:has(.run-limit) {
+    max-height: clamp(92px, calc(var(--rd-room) - 160px), 212px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .request-dock :is(.rd-row, .rd-top button, .rd-choices button) {
+    transition:
+      background-color 0.14s ease-out,
+      color 0.14s ease-out;
+  }
+
+  /*
+   * Brought forward by the driver bar's Review (`review`): the request lights in the Bot's tone and
+   * fades back, as the design's `.spotlight` does. Reduced motion: the focus on its title says it.
+   */
+  .request-dock[data-spotlight] .rd-contents {
+    animation: rd-spotlight 1.25s ease-out;
+  }
+}
+
+@keyframes rd-spotlight {
+  from {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--rd-hero) 11%, transparent);
+    background: color-mix(in srgb, var(--rd-hero) 11%, transparent);
+  }
+}

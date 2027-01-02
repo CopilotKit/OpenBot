@@ -2,6 +2,7 @@ import type { Ref } from "react";
 import { IconApps, IconClock, IconInbox } from "@/components/icons";
 import { ItemMedia } from "@/components/ui/item";
 import { appConfig } from "@/lib/generated/application-config";
+import { FirstVisitWelcome, useInFirstVisit } from "./first-visit";
 import { StepContinue, StepHeading, StepReveal } from "./step-content";
 
 const examples = [
@@ -34,6 +35,16 @@ export function WelcomeContent({
   dataLocation?: string;
   startRef?: Ref<HTMLButtonElement>;
 }) {
+  const framed = useInFirstVisit();
+  // The new design's welcome, in its frame (`Stage`): the Bots already here, and the same Get started.
+  if (framed)
+    return (
+      <FirstVisitWelcome dataLocation={dataLocation}>
+        <StepContinue onClick={onStart} ref={startRef}>
+          Get started
+        </StepContinue>
+      </FirstVisitWelcome>
+    );
   return (
     <div className="flex flex-col gap-8">
       <StepHeading

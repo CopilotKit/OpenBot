@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   Browser,
   BrowserType,
@@ -8,7 +8,6 @@ import type {
   Page,
   Request,
 } from "playwright-core";
-import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
   AiConnection,
@@ -22,6 +21,7 @@ import {
   FinishPersonalAiSignInBody,
   FinishPersonalAiSignInResponse,
   GetAiConnectionResponse,
+  GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
   ListPersonalAiConnectionsResponse,
@@ -30,7 +30,7 @@ import {
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { connectionImagesWords } from "@/lib/models/images";
 import {
   CHATGPT_DEVICE_CODE_OFF,
   OUTSIDE_STEPS,
@@ -40,9 +40,12 @@ import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
-import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { MODEL_CATALOGUE_PATH, providerCatalogue } from "./models-api";
+import { OrganizationsServed } from "./organizations-served";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 /**
  * Connect your AI, on an OpenBot that provides no AI of its own (OpenBot Cloud).
@@ -371,8 +374,8 @@ const isOther = (id: string | undefined): id is Other =>
   id !== undefined && Object.hasOwn(OTHERS, id);
 
 /** One organization, as the person's list of their own answers it. */
-function organizationRow(id: string, name: string, active: boolean) {
-  return { personal: false, id, slug: id, name, role: "member", active };
+function organizationRow(id: string, name: string) {
+  return { id, slug: id, name, role: "member" };
 }
 
 /** One OpenBot Cloud's server, as far as these screens ask it. */
@@ -443,6 +446,20 @@ class FakeServer {
       : { step: 0, completedAt: null };
   }
 
+  /**
+   * The person's organizations, as the server lists them (organizations-served.ts): `default`, and
+   * each other one they are in. With none other, the list is not served.
+   */
+  private readonly organizations = new OrganizationsServed(
+    () => [
+      organizationRow("default", "Default"),
+      ...(Object.keys(OTHERS) as Other[])
+        .filter((id) => this[id] !== null)
+        .map((id) => organizationRow(id, OTHERS[id])),
+    ],
+    { active: () => this.active },
+  );
+
   answer(request: Request): { status: number; json: unknown } {
     const url = new URL(request.url());
     const method = request.method();
@@ -460,23 +477,8 @@ class FakeServer {
     const memberOf = (Object.keys(OTHERS) as Other[]).filter(
       (id) => this[id] !== null,
     );
-    if (
-      url.pathname === "/api/v2/people/me/organizations" &&
-      memberOf.length > 0
-    )
-      return {
-        status: 200,
-        json: ListOrganizationsResponse.parse({
-          organizations: [
-            organizationRow("default", "Default", this.active === "default"),
-            ...memberOf.map((id) =>
-              organizationRow(id, OTHERS[id], this.active === id),
-            ),
-          ],
-          canCreate: false,
-          nextCursor: null,
-        }),
-      };
+    const listed = this.organizations.answer(url, { method });
+    if (listed && memberOf.length > 0) return { status: 200, json: listed };
     if (url.pathname === "/api/auth/organization/set-active") {
       this.active = (
         request.postDataJSON() as { organizationId: string }
@@ -487,6 +489,17 @@ class FakeServer {
       this.signOuts += 1;
       return { status: 200, json: { success: true } };
     }
+    if (path === MODEL_CATALOGUE_PATH && method === "GET")
+      return {
+        status: 200,
+        json: GetModelCatalogueResponse.parse(
+          providerCatalogue("anthropic", {
+            id: "claude-opus-5-5",
+            label: "Claude Opus 5.5",
+            vendor: "anthropic",
+          }),
+        ),
+      };
     if (path === CONNECTIONS && this.list && method === "GET")
       return {
         status: 200,
@@ -912,40 +925,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -1094,18 +1073,6 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   return page;
-}
-
-/** Style the page for every class it draws now: what just opened brings classes of its own. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
 }
 
 async function shoot(
@@ -1680,14 +1647,14 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
             const offer = page.locator("[data-business-offer]");
             await offer.waitFor();
             await style(page);
-            const box = await offer.boundingBox();
+            const box = await drawnBox(offer);
             if (!box) throw new Error("no offer");
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(window.width);
             for (const name of ["Not now", "Book a demo"]) {
-              const button = await offer
-                .getByRole("button", { name })
-                .boundingBox();
+              const button = await drawnBox(
+                offer.getByRole("button", { name }),
+              );
               if (!button) throw new Error(`no ${name}`);
               expect(button.x + button.width).toBeLessThanOrEqual(
                 box.x + box.width,
@@ -1705,7 +1672,7 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
             ).toBe(true);
             const canvas = page.locator("[data-business-art] canvas");
             if (window.width >= 1024) {
-              const light = await canvas.boundingBox();
+              const light = await drawnBox(canvas);
               if (!light) throw new Error("no preview light");
               expect(light.x).toBeGreaterThanOrEqual(box.x + box.width);
               expect(await colorsOf(canvas)).toBeGreaterThan(12);
@@ -1740,7 +1707,7 @@ describe.skipIf(!asked)("OpenBot for Business's offer", () => {
          * page's own screenshot of where it is, since the preview still settles as it comes in and an
          * element's screenshot waits for it to stand still.
          */
-        const box = await canvas.boundingBox();
+        const box = await drawnBox(canvas);
         if (!box) throw new Error("no light");
         const frame = () => page.screenshot({ clip: box });
         const first = await frame();
@@ -2068,14 +2035,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         const title = page.getByRole("heading", { name: "Welcome to OpenBot" });
         await title.waitFor();
         // The stage's own classes, drawn from the start, are what place it.
-        const classes = await page.evaluate(() =>
-          [...document.querySelectorAll("[class]")].flatMap((element) => [
-            ...element.classList,
-          ]),
-        );
-        await page.addStyleTag({
-          content: await stylesheet([...new Set(classes)]),
-        });
+        await style(page);
         // Measured from the step's own top, in layout: the step as a whole rises in as it
         // arrives, which is its entrance, not a part making room.
         const tops: number[] = [];
@@ -2131,12 +2091,12 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           await preview.getByText("Taylor Morgan", { exact: true }).waitFor();
           await style(page);
 
-          const nameBox = await name.boundingBox();
-          const previewBox = await preview.boundingBox();
+          const nameBox = await drawnBox(name);
+          const previewBox = await drawnBox(preview);
           if (!nameBox || !previewBox) throw new Error("About is not drawn");
           expect(nameBox.x + nameBox.width).toBeLessThan(previewBox.x);
           if (edition === "team") {
-            const organizationBox = await organization.boundingBox();
+            const organizationBox = await drawnBox(organization);
             if (!organizationBox) throw new Error("No organization field");
             expect(nameBox.x + nameBox.width).toBeLessThan(organizationBox.x);
             expect(Math.abs(nameBox.y - organizationBox.y)).toBeLessThan(1);
@@ -2162,7 +2122,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       try {
         await page.getByRole("button", { name: "Get started" }).press("Enter");
         const about = page.getByRole("heading", {
-          name: "Tell us about yourself.",
+          name: "What should we call you?",
         });
         await expectSettled(() =>
           about.evaluate((node) => node === document.activeElement),
@@ -3145,7 +3105,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await heading(page, YOUR_AI);
         await expectSettled(() =>
           page
-            .getByRole("heading", { name: "Tell us about yourself." })
+            .getByRole("heading", { name: "What should we call you?" })
             .count(),
         ).toBe(0);
         expect(server.active).toBe("globex");
@@ -3402,7 +3362,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.goto(`${ORIGIN}/settings/providers`);
         await page
           .getByRole("button", {
-            name: /OpenAI.*Signed in with your ChatGPT plan\./,
+            name: /ChatGPT plan.*Signed in with your ChatGPT plan\./,
           })
           .click();
         const dialog = page.getByRole("dialog");
@@ -3871,7 +3831,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await dialog.getByRole("button", { name: "Done" }).click();
         await page
           .getByRole("button", {
-            name: /Anthropic.*Signed in with your Claude plan\./,
+            name: /Claude plan.*Signed in with your Claude plan\./,
           })
           .waitFor();
       } finally {
@@ -4066,6 +4026,11 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         await page.waitForURL(
           (url) => url.pathname === "/settings/providers/xai",
         );
+        await page
+          .getByText(connectionImagesWords({ kind: "none" }), { exact: true })
+          .waitFor();
+        await expectSettled(() => page.getByRole("alert").count()).toBe(0);
+        await shoot(page, "settings-xai-reconnected", engine, "light", WIDE);
         // The model it named before, not xAI's usual one: an upgrade changes nothing it runs on.
         expect(server.connects).toEqual([
           { provider: "xai", login: "oauth", model: "grok-4.3" },
@@ -4714,14 +4679,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
             try {
               await settings
                 .getByRole("button", {
-                  name: /Anthropic.*Signed in with your Claude plan\./,
+                  name: /Claude plan.*Signed in with your Claude plan\./,
                 })
                 .waitFor();
               expect(await measured(settings)).toEqual(FINE);
               await shoot(settings, "settings-plan", engine, theme, window);
               await settings
                 .getByRole("button", {
-                  name: /Anthropic.*Signed in with your Claude plan\./,
+                  name: /Claude plan.*Signed in with your Claude plan\./,
                 })
                 .click();
               await settings.getByRole("dialog").waitFor();

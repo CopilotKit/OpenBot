@@ -64,8 +64,8 @@ A Bot's own Routines page keeps its rows, every one the same sentence in four pa
 
 - **What** it is: the routine's instruction, the goal's title, or what the Bot's proactive check watches.
 - **Starts**: a routine's schedule; for a goal, the routines that run it and the events that wake
-  it, or when you ask; for a proactive check, its **How often**, or its Chief of Staff's schedule
-  when it reports to one.
+  it, or when you ask; for a proactive check, its **How often**, or the schedule of your checks
+  across Bots when it reports to them.
 - **Does**: whether it acts, or only tells you.
 - **Until**: until you stop it, or, for a goal, the outcome that completes it.
 
@@ -79,6 +79,29 @@ at `/admin/proactive`).
 Old addresses redirect here: `/responsibilities` to Routines, and
 `/bots/<id>/responsibilities` to the Bot's Routines page.
 
+**In the new design there is no Routines page.** Routines is **Routines for all Bots**, a side panel
+beside whatever you are looking at: open it from **Workspace** on Home, from **Routines** under
+Every Bot in Settings, or from **Routines for all Bots** under a Bot's own routines (its chat's
+**Routines**). It has the same box, with the three example sentences under it while you have no
+routine, then each Bot's routines and goals under a row with its orb, its name and how many it has
+(the row opens that Bot's Routines), then a row for each proactive Bot. A routine's or goal's row
+opens its own view in the panel, where its **Routine on** or **Goal on** switch, **Run now**, **Edit**
+and its runs are. The box's **Finish** opens New routine over the panel, filled in from your
+sentence.
+
+Every address of today's Routines pages opens in the panel too, over the screen you are on when the
+link is inside OpenBot (a card in a conversation, a row in Settings, a Bot's answer, search), and
+over Home when it comes from outside (a bookmark, an email, a reload), where the address is then
+replaced so Back and a reload don't open it again (`app/src/components/bot-settings/bots-address.tsx`):
+
+- `/routines` and the old `/responsibilities`: Routines for all Bots.
+- `/routines/new`: Routines for all Bots with New routine over it, for the Bot and conversation the
+  address names (`?agentId=`, `?channelId=`).
+- `/routines/schedules/<id>`: the routine's view; `/routines/schedules/<id>/edit`: the same, with its
+  Edit form open over it. `/routines/goals/<id>`: the goal's view.
+- `/routines/check-ins/<id>`: the Bot's Proactivity, where a proactive check lives; Routines for all
+  Bots when the check is no longer there.
+
 ## See how a routine went
 
 Open **Routines** in the main menu and choose the routine. Its row already says how the last run
@@ -86,6 +109,22 @@ went. On its page, **Runs** lists every run, newest first: how it ended, what st
 with **Open conversation** beside it for the conversation it ran in. A goal's page has its own
 **Runs**. Or ask any of your Bots "how did
 my morning routine go?"; it reads the same runs with `list_routines`.
+
+## See how far a goal has got
+
+Open **Routines** in the main menu and choose the goal. Where the goal has a number to reach (a
+count, an amount, a percentage), it shows where it stands against its target, such as "4,400 of 5,000
+signups" or "14.2% · Target 16%", with a bar that fills as it gets closer. Otherwise it shows the
+Bot's latest result in words.
+
+The number comes from the Bot working on the goal. Each run records its result with
+`report_goal_progress`, and when the goal has a number it also gives `measure`: where it stands now
+(`current`), the number that meets the goal (`target`, above zero) and the unit (`unit`, such as `%`
+or `signups`, or none). A run that reports only words keeps the last number. The API carries it as the
+goal's `measure` (`current`, `target`, `unit`), or null for a goal with no number, beside `progress`,
+the result in words, which older apps go on reading. Every Bot can report it, built in or connected
+over AG-UI, because the goal's tools are the same for all of them. Ask any of your Bots "how close is
+my signups goal?"; it reads the same number with `list_goals`.
 
 ## What each run starts from
 
@@ -100,8 +139,20 @@ This is how a scheduled task that belongs to a conversation runs in Claude Code 
 session, or a project's thread), ChatGPT (a task scheduled in a chat) and Codex (a thread
 automation): each run returns to the same conversation with its context.
 
-Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
-you, and **Done** on **All tasks** is what on that list was finished today. Both link here.
+Routine runs are not in your Inbox: **Done today** in your Inbox is what on that list was finished
+today, and it links here.
+
+## When a run has nothing to report
+
+A run that finds nothing you need to know stays quiet. Its Bot answers "Nothing to report.", and
+OpenBot keeps that on the run, under **Runs**, and in the conversation's history, but doesn't post it
+as news: the conversation doesn't turn unread, no notice comes, and the Bot's orb gets no mark. A run
+that finds something posts it as always. What the run asks you (an approval or a question) still waits
+for you in Inbox, whatever it reports. It works the same for every Bot, built in or connected over
+AG-UI, because the rule is in the run's own instruction. Codex's automations and ChatGPT's tasks do
+the same: they tell you when a run found something worth reporting.
+
+A run you start with **Test** always shows what it said, even when there's nothing to report.
 
 ## Creating one
 
@@ -237,6 +288,36 @@ address and key, and never changes kind. Its key or signing secret never goes th
 the person replaces it on the goal's page. The person sees the trigger before and after, and a change
 nobody asked for in a conversation asks them every time.
 
+**Trying a trigger.** A Bot can run a sample of one of the person's goal triggers with
+`run_trigger_sample`, as **Run sample** does: the goal starts now, as if the trigger had received an
+event it listens for. OpenBot makes that event itself (the first event the trigger names, or its
+kind's usual one, with the field it must match) and marks it as a sample; nothing is sent to or from
+the outside. The run is real work, so the person sees what it does and says yes first, and a routine,
+a goal or a check-in can't start one, so one piece of work never starts another. A paused goal, a
+completed one or a paused trigger runs no sample.
+
+**A goal's starts, in the new design.** Open a goal from the plan panel (its chat's **Goals**). Under
+**Starts** are the app events it is subscribed to, each with its exact name, and its triggers. An
+event that nothing on this OpenBot sends says it never starts the goal, and what to do instead. Each
+trigger has its switch, and **Trigger options** beside it opens what it takes to wire it up: the URL
+to copy (**Copy URL**), an email trigger's address (**Copy address**), its key (**Show key**, **Copy
+key**, **Copy header** for a webhook, **Replace key**), and a vendor's signing secret to paste or
+replace (**Save secret**). Under them:
+
+- **Run sample** starts the goal now with a sample of an event the trigger listens for, and its reply
+  appears in the goal's conversation. It says why when it can't: the goal or the trigger is paused,
+  the goal is already running, or the goal is complete. An older server doesn't offer it.
+- **Edit trigger** changes what it listens for, in the same form as adding one, and **Save** keeps its
+  address and key. A completed goal's trigger can't be edited.
+- **Remove trigger** asks first; its past runs stay.
+
+**Trigger** beside Starts opens **Add trigger**: **Source**, then for Slack **When** (the Bot is
+mentioned, a phrase, a reaction, any message), its phrases or reactions and its channels, and for the
+others a GitHub repository (owner/name) or an email trigger's allowed senders, the events it listens
+for, and **Match a field** (one field an event must equal). Slack also asks its team ID, and Linear,
+Sentry and PagerDuty a signing secret, which can wait. The new trigger's options open at once with its
+new key.
+
 A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
 GitHub's page in Connectors) with `list_github_event_sources`, and stop one with
 `disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
@@ -302,7 +383,7 @@ What still stops a run early:
   whose steps keep turning up nothing new, is told once, then stopped, and writes its answer from
   what it has.
 - **Its spending limit.** A run that has used a lot of the model pauses at its spending limit. A
-  routine's, a goal's or a check-in's run waits for you under **Needs you**, with what it has done so
+  routine's, a goal's or a check-in's run waits for you in your Inbox, under **For review**, with what it has done so
   far, what it found, or what it kept doing; **Keep going** carries it on from where it stopped, and
   **Stop here** has the Bot write its answer from what it has. A run nobody can answer, such as a task
   or a Bot asked by another Bot, ends there with what it found instead of waiting. See
@@ -319,8 +400,9 @@ A routine whose work reaches its spending limit every time is better split into 
 each of which fits in one run.
 
 A proactive check runs in a conversation of its own that you don't see, so a check that stops says
-so on its line in **Routines** and on its own page, and on the Chief of Staff's page for its run.
-What it raised before it stopped is in **Needs you**; **Run now** looks again.
+so on its line in **Routines** and on its own page, and in your checks across Bots' **Recent checks**
+for its run. What it raised before it stopped is in your Inbox, under **For review**; **Run now**
+looks again.
 
 A stopped run is reported the way the leading agents report one: as its own outcome, never as a
 success. Claude Code's result is `error_max_turns`, and the OpenAI Agents SDK raises
@@ -372,6 +454,25 @@ A routine reports into one conversation. If you delete that conversation, the ro
 doesn't make a new one behind your back: the routine pauses, and that start is in its **Runs**,
 skipped, with why: "Paused: its conversation was deleted". Turn it back on, or press **Run now**, and it starts a fresh conversation
 named after the routine and reports there from then on.
+
+### While a run waits for you
+
+When a run stops to ask you something (an approval, a question, a sign-in, or whether to carry on
+past its limit), the routine doesn't ask again at its next time. Each time it would have run while
+you haven't answered is skipped, and its **Runs** say why: "its last run is still waiting on you".
+The conversation where it's waiting counts them on one line, such as "Skipped 2 runs: still waiting
+on you." Answer there once, and the routine runs at its next time as usual. **Run now** still runs
+it, and a routine that starts when something happens in a connector still runs for each event.
+
+**Routines** says so too, so a routine that waits is never silent. Its row reads **Waiting for your
+decision**, with how many runs were skipped, such as "Waiting for your decision · 2 runs skipped",
+and **Review run** beside it opens the conversation where the question is. On the routine's own
+view, **Review run** takes the place of **Run now**. On the phone, the routine's row says the same,
+and **Review run** is on its screen. In **Inbox**, the approval or question the run waits on counts
+them too, under its title: "Sales · 9:56 AM · 2 runs skipped".
+
+The question stays open until you answer it. It doesn't expire, and pausing or editing the routine
+leaves it open: the row keeps saying it waits, and you can still answer it.
 
 ### When a run is refused before it starts
 
@@ -493,6 +594,16 @@ goal's runs that an event started. No conversation's words are shown here.
 A Bot can do the same when asked, with its `manage_bot_routines` tool: list them, show one's runs,
 and pause or resume one. Pausing and resuming ask on the approval card every time, and never run in
 a routine.
+
+**In the new design** the tab lives in the Bot's plan panel. Open the Bot's chat, press **Routines**
+in its heading, and under the list press **Routines & triggers** (only the Bot's owner, its Bot admins
+and organization admins see the row, and never in the personal edition). It lists the same items,
+each with where it stands and **Set up by**, and its switch beside it. The box and **More triggers**
+are at the top; a routine drafted from either is made paused and opens at once. Press an item to
+open it: its draft note, **Test** (which asks every time whether its writes are simulated or real),
+its switch, when it runs, **Only if**, what it does, **Posts in** with **Change**, and its run
+history. A link to the old tab (`/bot-admin/<bot>/routines`) opens it there, at
+`/bots/<bot>?settings=adminRoutines`.
 
 ### Draft, test and switch on a routine (Bot Admin)
 

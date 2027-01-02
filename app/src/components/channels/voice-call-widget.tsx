@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LiveWaveform } from "@/components/ui/live-waveform";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, HeldNotice, isHeld } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
@@ -32,11 +32,15 @@ export function VoiceCallWidget({
   call,
   name,
   avatarSeed,
+  finish,
   taskRunning,
 }: {
   call: ReturnType<typeof useVoiceCall>;
   name: string;
-  avatarSeed: string;
+  /** The Bot's own seed; null with no record of it, drawn as the neutral orb. */
+  avatarSeed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   taskRunning: boolean;
 }) {
   const { state, session, minimized, setMinimized } = call;
@@ -61,19 +65,28 @@ export function VoiceCallWidget({
   if (!visible) return null;
   const connecting = state.phase === "connecting";
   const failed = state.phase === "error";
-  const status = failed
-    ? "Call unavailable"
-    : connecting
-      ? "Connecting…"
-      : state.speaking
-        ? `${name} is speaking`
-        : taskRunning
-          ? "Working on your request"
-          : state.muted
-            ? "Your microphone is muted"
-            : state.listening
-              ? "Listening to you"
-              : "Ready when you are";
+  // OpenBot holding off (busy): said calmly, with its own Try again, never as a failed call.
+  const held = failed && isHeld(state.error);
+  const callAgain = () => {
+    // Bots can't run until a card is added: the dialog says why, in place of a call.
+    if (stopIfNeedsCard()) return;
+    void session.start();
+  };
+  const status = held
+    ? "Try again in a moment"
+    : failed
+      ? "Call unavailable"
+      : connecting
+        ? "Connecting…"
+        : state.speaking
+          ? `${name} is speaking`
+          : taskRunning
+            ? "Working on your request"
+            : state.muted
+              ? "Your microphone is muted"
+              : state.listening
+                ? "Listening to you"
+                : "Ready when you are";
   const duration = `${Math.floor(state.seconds / 60)}:${String(state.seconds % 60).padStart(2, "0")}`;
   const transition = {
     duration: reduceMotion ? 0 : ENTRANCE_SECONDS,
@@ -101,7 +114,12 @@ export function VoiceCallWidget({
       </div>
       {minimized ? (
         <div className="flex items-center gap-3">
-          <AbstractAvatar name={name} seed={avatarSeed} size={32} />
+          <AbstractAvatar
+            finish={finish}
+            name={name}
+            seed={avatarSeed}
+            size={32}
+          />
           <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
           <Button
             aria-label="Expand voice call"
@@ -133,7 +151,12 @@ export function VoiceCallWidget({
                 state.speaking && "ring-primary/40",
               )}
             >
-              <AbstractAvatar name={name} seed={avatarSeed} size={40} />
+              <AbstractAvatar
+                finish={finish}
+                name={name}
+                seed={avatarSeed}
+                size={40}
+              />
             </div>
             <div className="min-w-0 flex-1">
               {connecting ? (
@@ -272,7 +295,13 @@ export function VoiceCallWidget({
               </motion.div>
             )}
           </AnimatePresence>
-          {failed && (
+          {held ? (
+            <HeldNotice
+              className="mt-3 items-start text-left text-xs"
+              error={state.error}
+              onTryAgain={callAgain}
+            />
+          ) : failed ? (
             <div className="mt-3 text-xs">
               <p className="text-destructive" role="alert">
                 {failureSaid(state.error)}
@@ -281,16 +310,12 @@ export function VoiceCallWidget({
                 variant="ghost"
                 size="sm"
                 className="mt-2"
-                onClick={() => {
-                  // Bots can't run until a card is added: the dialog says why, in place of a call.
-                  if (stopIfNeedsCard()) return;
-                  void session.start();
-                }}
+                onClick={callAgain}
               >
                 Try again
               </WorkButton>
             </div>
-          )}
+          ) : null}
         </>
       )}
     </motion.section>

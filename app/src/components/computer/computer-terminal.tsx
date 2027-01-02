@@ -9,12 +9,18 @@ import {
   computerStatusQueryOptions,
 } from "@/lib/computers/queries";
 import { startComputer } from "@/lib/computers/screen";
+import { computerLive } from "@/lib/computers/state-words";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { hinted, hintedInterval } from "@/lib/live/hinted";
 import { loadFailure } from "@/lib/load-failure";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
-import { ComputerOff, ComputerTrouble } from "./computer-starting";
+import {
+  ComputerOff,
+  ComputerPaused,
+  ComputerTrouble,
+} from "./computer-starting";
 import type { LiveTerminalHandle } from "./live-terminal";
 import { TERMINAL_BACKGROUND } from "./terminal-theme";
 
@@ -42,16 +48,23 @@ const LiveTerminal = lazy(() =>
 export function ComputerTerminal({
   computerId,
   name,
+  bare = false,
 }: {
   computerId: string;
   /** The Bot's name, which says whose computer is off, as the screen says it. */
   name?: string;
+  /**
+   * In the new design's panel: no wheel under the terminal. The panel's one block under its tabs says how the
+   * computer stands and offers Take control (panel-control.tsx), as the screen's `bare` leaves its strip out.
+   */
+  bare?: boolean;
 }) {
   const owner = name ? `${name}'s` : "the Bot's";
   const {
     control,
     someoneElse,
     refused: controlRefused,
+    changing,
   } = useComputerControl(computerId);
   /** The signed-in person holds the wheel. Someone else holding it on a shared Bot is not them typing. */
   const driving =
@@ -118,10 +131,8 @@ export function ComputerTerminal({
    * Anything but off or unable to start, a state a newer server sends included: the terminal is opened. Off, failed,
    * not known yet, or not read: it is not, because opening it would start the computer.
    */
-  const live =
-    computerState !== undefined &&
-    computerState !== "absent" &&
-    computerState !== "failed";
+  const live = computerLive(status.data);
+  const paused = status.data?.paused === true;
 
   return (
     <figure className="overflow-hidden rounded-2xl border dark:border-white/15">
@@ -135,7 +146,13 @@ export function ComputerTerminal({
       ) : !live ? (
         <>
           <div className="@container relative h-[clamp(16rem,55vh,30rem)] bg-muted">
-            {startBlocked ? (
+            {paused ? (
+              <ComputerPaused
+                botId={computerId}
+                className="absolute inset-0"
+                owner={owner}
+              />
+            ) : startBlocked ? (
               <ComputerBlocked
                 className="absolute inset-0"
                 refusal={startBlocked}
@@ -174,16 +191,11 @@ export function ComputerTerminal({
               </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
-            <span className="text-muted-foreground text-xs">
-              {!control
-                ? "Checking who has control…"
-                : someoneElse
-                  ? "Someone else has control."
-                  : "The Bot has control."}
-            </span>
-            <ComputerControlButton computerId={computerId} />
-          </div>
+          {/*
+           * No wheel under a terminal that isn't open: a computer that is off, paused or can't start has no shell to
+           * drive, so nothing here says who has control or offers Take control. It used to say "The Bot has control."
+           * with Take control under "is off", beside the panel's own Take control.
+           */}
         </>
       ) : (
         <>
@@ -226,31 +238,37 @@ export function ComputerTerminal({
               </div>
             ) : null}
           </div>
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? statusFill.warning : ""}`}
-          >
-            {driving ? (
-              <span className="text-sm">
-                <strong className="font-medium">You have control</strong> of the
-                terminal and the screen. Click the terminal and type. The Bot
-                waits until you hand it back.
-              </span>
-            ) : (
-              <span className="text-muted-foreground text-xs">
-                {!control
-                  ? "Checking who has control…"
-                  : control.transitioning
-                    ? "Finishing the current action…"
-                    : someoneElse
-                      ? "Someone else has control."
-                      : "The Bot has control."}
-              </span>
-            )}
-            <ComputerControlButton
-              computerId={computerId}
-              onTakeControl={() => terminal.current?.focus()}
-            />
-          </div>
+          {/* In the new design's panel the block under the tabs is the one place the wheel is said and changed. */}
+          {bare ? null : (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? statusFill.warning : ""}`}
+            >
+              {/* While a press of the wheel is going, what is under way, as its button says (Handing back…). */}
+              {driving && !changing ? (
+                <span className="text-sm">
+                  <strong className="font-medium">You have control</strong> of
+                  the terminal and the screen. Click the terminal and type. The
+                  Bot waits until you hand it back.
+                </span>
+              ) : (
+                <span className="text-muted-foreground text-xs">
+                  {!control
+                    ? "Checking who has control…"
+                    : changing
+                      ? WHEEL_CHANGING_WORDS[changing]
+                      : control.transitioning
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : "The Bot has control."}
+                </span>
+              )}
+              <ComputerControlButton
+                computerId={computerId}
+                onTakeControl={() => terminal.current?.focus()}
+              />
+            </div>
+          )}
         </>
       )}
     </figure>

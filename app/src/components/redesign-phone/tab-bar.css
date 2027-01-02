@@ -1,0 +1,281 @@
+/*
+ * THE PHONE'S BOTTOM TAB BAR (tab-bar.tsx). Prototype 3915-3922, 4000-4012, 4066-4069; geometry
+ * `.phoneRoutes` / `#phoneHome`: x 0, y 768, 390 x 76, padding 6px 16px 12px, gap 6px.
+ */
+
+/* The Home button first in the Subthreads and Bots lists' head row: 44px, as the head's buttons. */
+:root[data-redesign] .phone-home {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  background: none;
+  touch-action: manipulation;
+
+  &:active {
+    background: var(--accent);
+  }
+
+  & .icon {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+:root[data-redesign] [data-phone-tabs] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 490px;
+  min-height: calc(var(--phone-safe-bottom, 12px) + 64px);
+  gap: 6px;
+  padding: 6px 16px var(--phone-safe-bottom, 12px);
+  color: var(--foreground);
+
+  & button {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 120px;
+    min-height: 56px;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 16px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  & button:active,
+  & button[aria-current] {
+    color: var(--foreground);
+    font-weight: 620;
+  }
+
+  & button:active {
+    background-color: var(--accent);
+  }
+
+  & [data-phone-tab-icon] {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  & .icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  & button[aria-current] .icon {
+    stroke-width: 1.95;
+  }
+
+  & [data-phone-tab-badge] {
+    position: absolute;
+    inset: -5px auto auto 15px;
+    box-sizing: border-box;
+    min-width: 17px;
+    padding-inline: 4px;
+    color: var(--background);
+    background: var(--foreground);
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 620;
+    line-height: 17px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Ungroup, over the tabs while a grouped Bot is carried in the Bots list (prototype `.phoneRoutes
+ * .ungroupDrop`): the tabs fade, and the drop place fills the bar inside its padding.
+ */
+:root[data-redesign] [data-phone-tabs] {
+  position: relative;
+
+  &:has([data-phone-ungroup][data-offered]) > button {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  & [data-phone-ungroup] {
+    position: absolute;
+    inset: 6px 12px var(--phone-safe-bottom, 12px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    border-radius: var(--radius);
+    color: var(--muted-foreground);
+    background-color: var(--accent);
+    font-size: 14px;
+    font-weight: 520;
+    pointer-events: none;
+  }
+
+  & [data-phone-ungroup][data-offered] {
+    display: flex;
+  }
+
+  & [data-phone-ungroup][data-over] {
+    color: var(--foreground);
+    background: color-mix(
+      in srgb,
+      var(--carryColor, var(--foreground)) 18%,
+      transparent
+    );
+  }
+
+  & [data-phone-ungroup] > svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-redesign] [data-phone-tabs] :is(button, [data-phone-ungroup]) {
+    transition:
+      opacity 100ms ease-out,
+      background-color 100ms ease-out;
+  }
+}
+
+/*
+ * At the foot of Home and the Inbox: on the page's colour, and the page keeps room for it. Above
+ * CopilotKit's badge where it shows (`--badge-room`, styles.css), as the frame is.
+ */
+:root[data-redesign] .phone-tabs-dock {
+  position: fixed;
+  z-index: 30;
+  inset-inline: 0;
+  bottom: var(--badge-room, 0px);
+  display: flex;
+  justify-content: center;
+  background: var(--background);
+}
+
+:root[data-redesign][data-phone-tabs-shown] .shell-main {
+  padding-bottom: calc(var(--phone-safe-bottom, 12px) + 64px);
+}
+
+/*
+ * The scroller just above the tab bar, on every tab's first screen (the Subthreads and Bots lists,
+ * the Inbox, Settings): an 18px foot, and its last 14px fade into the bar (prototype 5243-5247).
+ */
+:root[data-redesign]
+  .side-panel[data-phone][data-full-screen]:has(.side-panel-phone-footer)
+  .side-panel-body,
+:root[data-redesign][data-phone-tabs-shown]
+  :is(.inbox-body, .redesign-page [data-slot="page-scroll"]) {
+  padding-bottom: 18px;
+  scroll-padding-bottom: 18px;
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  -webkit-mask-image: linear-gradient(black calc(100% - 14px), transparent);
+  mask-image: linear-gradient(black calc(100% - 14px), transparent);
+}
+
+/* Typing, or too short a window: the keyboard and the message box have the foot of the screen. */
+:root[data-redesign]:is([data-typing], [data-short]) {
+  @variant phone {
+    & :is([data-phone-tabs], .phone-tabs-dock) {
+      display: none;
+    }
+
+    &[data-phone-tabs-shown] .shell-main {
+      padding-bottom: 0;
+    }
+  }
+}
+
+/* A short notice ("Turn your phone upright to keep typing."): ink on paper, above the tab bar. */
+:root[data-redesign] .phone-notice {
+  position: fixed;
+  z-index: 55;
+  left: 50%;
+  bottom: calc(var(--badge-room, 0px) + var(--phone-safe-bottom, 12px) + 65px);
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  color: var(--background);
+  background: var(--foreground);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 25px #0001;
+  font-size: 13px;
+  pointer-events: none;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  :root[data-redesign] [data-phone-tabs] {
+    gap: 0;
+    padding-inline: 8px;
+  }
+}
+
+/* A phone on its side: one 44px row, each icon beside its label. */
+@media (max-height: 520px) and (max-width: 950px) {
+  :root[data-redesign] [data-phone-tabs] {
+    min-height: 44px;
+    padding-block: 0 max(3px, env(safe-area-inset-bottom));
+
+    & button {
+      flex-direction: row;
+      gap: 9px;
+      min-height: 44px;
+    }
+
+    & .icon {
+      width: 19px;
+      height: 19px;
+    }
+  }
+}
+
+@media (max-height: 500px) and (max-width: 950px) {
+  :root[data-redesign] [data-phone-tabs] {
+    & button[data-phone-tab="inbox"] > span:has([data-phone-tab-badge]) {
+      margin-right: 7px;
+    }
+
+    & [data-phone-tab-badge] {
+      top: -6px;
+      left: 13px;
+    }
+
+    & [data-phone-ungroup] {
+      inset: 1px 12px auto;
+      height: 42px;
+    }
+  }
+}

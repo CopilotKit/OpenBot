@@ -84,10 +84,17 @@ follows them, without being asked, so a skill's one-liner should say when to use
 yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
 way to read a skill.
 
-To choose which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
+Your own skills reach the Bots you own, new skills and new Bots included, and your own conversations
+with any of your Bots offer them. To keep a skill off one Bot, switch it off under
+**Your skills** on that Bot's **Skills** page: it stays off, in your own conversations with that Bot
+too, until you switch it on again. Your skills reach by themselves only the Bots nobody else uses.
+On a Bot you share, publish or give your team, the people who use it get a skill of yours only once
+you switch it on there, and a Bot that starts being shared stops giving them the skills it got by
+itself. What each skill was on each Bot before this came in is kept.
+
+To see which Bots use a skill of yours, open it on **Skills** (under **Plugins** in the sidebar):
 each of your Bots has a switch there. The list says how many Bots use each skill ("All Bots",
-"2 of 5 Bots"), and a Bot's own **Skills** page has a switch per skill too. The skills your admin
-wrote for everyone are the admin's to assign.
+"2 of 5 Bots"). The skills your admin wrote for everyone are the admin's to assign.
 
 ### 5. It reads the sheet through a connector
 
@@ -159,7 +166,9 @@ deleting a file asks every time.
 
 A conversation with one Bot can go on with another. Right-click the conversation in the
 list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
-pick the Bot. It moves at once.
+pick the Bot. It moves at once. In the new design, a subthread's **Subthread options**, and its row's
+options in the list, have **Move to…**. A Bot's main chat, your one chat with it, is never moved or
+deleted; its subthreads are.
 
 You can also ask any Bot, built in or connected over AG-UI, for this conversation or for one you
 name: "move this conversation to the Sales Bot", or "move my CEO talks conversation to the Sales
@@ -199,13 +208,14 @@ work: the chat keeps its history and takes on the project's instructions and fil
 ## Working with other people
 
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
-the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
-saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own, unless your organization has Bot admin (your own connectors, below). Shared conversations are offered in some organizations only, as the
-person who runs your OpenBot chooses (the same organizations that get Bot admin), to everyone in
-them, and an admin can turn them off for the whole organization (below). If you don't see them,
-your organization doesn't have them yet, or it turned them off. Only people in your organization
-can be in one.
+the conversation, not for any one person in it, so they don't use anyone's memory or saved sign-ins.
+When you ask a Bot for something that is only yours ("check my inbox"), it uses your own connectors
+and shows the answer to you first (your own connectors, below). Everyone in your organization can
+start and join shared conversations. Your admin can turn them off for the whole organization
+(below), and the person who runs your OpenBot can turn them off for everyone on it. If you don't see
+them, one of the two turned them off. Only people in your organization can be in one: somebody from
+another organization can't be added, even if they use the same OpenBot. The personal edition has
+none.
 
 - **Starting one.** Press **New conversation** at the top of the conversation list and add people to
   **To:** as well as Bots, then send your first message. From a group, press the number of people at
@@ -213,17 +223,46 @@ can be in one.
   conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
   **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
   as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Alone in your organization.** While nobody else is in your organization, there's nobody to add:
+  **Add people**, **Start a group** and **Add someone** don't show, and **To:** offers only Bots.
+  They show once a second person joins your organization. Shared conversations you're already in
+  stay, if your organization shrinks to one again.
+- **Finding it.** A shared conversation is listed under each of its Bots, among that Bot's
+  subthreads, newest first, and under **You're driving** when you show only those. Press it to open
+  it.
 - **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
   it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
   can name several Bots in one message. A message that names no Bot is for the people, unless you're
   alone in it with one Bot: then that Bot answers.
 - **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
-  them about the message.
+  them about the message. In OpenBot's new look, the box says **Message the group** once someone
+  else is in it, and **@** beside **+** at its foot (**Mention someone**, in the **+** menu too)
+  opens the list, people first, then Bots.
+- **Attaching files.** Attach files to your message as in a conversation of your own, up to 8 at a
+  time, with the same size limits and checks. They go with your message for everyone in the
+  conversation to open, and are listed in its **Files and links**. Each Bot your message names reads
+  them as your files; a message that names no Bot shares them with the people only. As in Slack and
+  Microsoft Teams, someone who leaves or is taken out can't open them any more, nor any link to them
+  they kept. In the new look each file shows under its message as a row: press it to view the file,
+  or the arrow beside it to download it. Where your OpenBot doesn't take files in shared
+  conversations yet, **+** says so in place of **Attach a file**, and a file dropped on the box is
+  turned away with the same reason.
+- **Unread.** When someone else writes in a shared conversation, a person or a Bot, its name turns
+  bold in everyone else's conversation list until they open it, as a channel does in Slack. Your own
+  message never makes it bold, whichever device you write from. A message from a person only turns
+  it bold: it adds to no count and sends no notification. Only a mention notifies you, and only a
+  mention gets a count: the number beside the conversation's name is how many messages mentioned
+  you since you last opened it, as Slack shows a count only for a mention. Opening the conversation
+  on any of your devices clears the count and the bold name everywhere. Your own messages never
+  count.
 - **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
   Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
   conversation of your own, while it is drawn and after you come back to the conversation. The same
   goes for a group. The header shows who has the conversation open, and a line above the box says
-  who is typing.
+  who is typing. In the new look, each person's messages are headed with their initials and name,
+  once for each run of their messages, and yours sit on the right. While a Bot works for someone
+  else, a line above the box says so (**Courier is answering Ana**, say). An empty shared
+  conversation shows its Bots and says **Use @ to ask a Bot in this group.**
 - **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
@@ -232,8 +271,19 @@ can be in one.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
-- **Your own connectors, where your organization has Bot admin.** There, a Bot in a shared conversation
-  can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+- **Who drives it.** One person drives a shared conversation at a time: its owner, until somebody
+  takes it over. Before anyone has written in it, nobody drives it yet, so there's no line saying who
+  is driving and no **Take over**; the first message brings them. Anyone in it who can post can take
+  it over, from whoever drives it,
+  as anyone in a Google Meet call can present instead of the person presenting. Taking it over
+  changes who drives it and nothing else: everyone still writes in it, a Bot's reply carries on, and
+  only the person who asked a Bot can still stop it, answer it or decide what it waits on. It isn't
+  handed back: whoever wants it next takes it over in turn. If two people take it over at once, the
+  first one wins and the other is told somebody else just did. Everyone in it sees a line in the
+  conversation saying who took it over. Somebody who can only read the conversation can't take it
+  over. In the new design, while somebody else drives it, the line above the message box says
+  **Ines is driving** (with their name); press **Take over** beside it to drive it yourself.
+- **Your own connectors.** A Bot in a shared conversation can use your own connectors for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
   your own account, never the account of whoever started the conversation or owns the Bot, and
   whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
   this**; everyone else sees only that the Bot is checking your own connectors. Press **Share with the
@@ -246,14 +296,43 @@ can be in one.
   them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
   everything said so far. Choosing a Bot first says that everyone here will be able to ask it. You can
   bring in your own Bots and your organization's public ones; somebody else's private Bot only its
-  owner can bring in. The person who started it presses **Remove** beside someone to take them out,
-  and anyone presses **Leave** beside their own name to leave. The person who started it can't leave
-  while others are in it. The person who started it, or a Bot's owner, presses **Remove** beside a
-  Bot to take it out, while another remains: a conversation always keeps at least one Bot. A person
-  taken out loses the conversation at once. The conversation says who added or took out whom, and
-  who left, in a short line between the messages.
+  owner can bring in. The conversation's owner presses **Remove** beside someone to take them out,
+  and anyone presses **Leave** beside their own name to leave. The owner can't leave while others are
+  in it: they make someone else the owner first. The owner, or a Bot's owner, presses **Remove**
+  beside a Bot to take it out, while another remains: a conversation always keeps at least one Bot. A
+  person taken out loses the conversation at once. The conversation says who added or took out whom,
+  who left, and who made whom the owner, in a short line between the messages.
+  - **In the new design.** Press **N people · M Bots** at the top of the conversation to open
+    **People in this conversation** beside it: **People**, with you first, then **Bots**. Press
+    **Add someone**, tick people (type a name or an email address to find them), and press **Add**.
+    Press **Add a Bot**, tick your Bots, and press **Add**. The owner sees **Make owner** beside
+    everyone who has signed in and can post there, not beside someone who can only read it: press
+    it, then **Make owner**, and they own it, so you can leave.
+    **Remove**, **Leave** and **Make owner** each ask you first, and **Cancel** changes nothing.
+- **The owner.** The person who started a conversation owns it until they make someone else the
+  owner: with **Make owner** in the new design, or by asking a Bot in it to make that person the
+  owner (they must be in it, and able to post there). The card shows the owner before and after and
+  asks you every time; then everyone sees a line such as **Ana made Raj the owner.** The new owner
+  renames it and takes people out; you can't any more, and you can leave.
+  Every menu and the **People** list go by the same owner.
+- **Leaving a shared conversation, or its owner deleting it.** In the new design, only the owner
+  has **Delete** in a shared conversation's menu. Everyone else has **Leave conversation** instead,
+  and no Delete: they go, and everyone else keeps it. The owner's **Delete** takes it off their own
+  list only: everyone else keeps it, with everything said in it, and someone else in it owns it from
+  then on. You can't undo it. Nobody can delete a shared conversation for everyone in it, not even
+  its owner. A Bot asked to delete one for you takes only you out too, and asks you every time.
+- **Someone who hasn't signed in yet.** You can add somebody your organization has invited but who
+  hasn't signed in yet, by their email address, in **Add someone** or by asking a Bot. They're listed
+  with **Hasn't signed in yet**, see nothing of the conversation yet, and count toward its 50 people.
+  When they first sign in, they join it, see everything said so far, and everyone sees the line
+  saying who added them. The owner can take them out like anyone else. Somebody with no invitation to
+  your organization can't be added: the answer is the same as for an address nobody has.
+- **At most 50 people.** A conversation holds at most 50 people, counting anyone who hasn't signed in
+  yet. At 50, adding is off and says why; if it fills up while you're choosing, nobody is added and
+  you're told.
 - **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
-  longer have access. To get back in, ask someone in it to add you again.
+  longer have access, at once, even in the middle of a Bot's reply: the reply stops arriving. To get
+  back in, ask someone in it to add you again.
 - **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
   **Chats** with your other chats, and on a Bot's page under **Chats**. Open one to read it as it's
   written: each message shows who wrote it, the faces at the top right show who else has it open,
@@ -269,17 +348,19 @@ can be in one.
     conversation**: type in **Add a person or a Bot** and tap someone, or one of your Bots, to add
     them at once. **Remove** and **Leave** ask you first, and leaving takes you back to Chats.
   - **Mentions.** When someone mentions you, your phone gets a notification (if you allow
-    notifications); tap it to open the conversation.
+    notifications); tap it to open the conversation. The conversation shows how many messages
+    mentioned you since you last opened it. Any other message from someone else turns the
+    conversation bold in **Chats**, with no notification and no count.
 - **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
-  conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
-  question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
-  and nothing changes until you approve it there. Starting one, adding someone, and allowing or
-  denying ask you every time, and a routine or a goal can't do them. A Bot can never allow something
-  it is waiting on itself.
+  conversation for you, add or take out a person or a Bot, make someone else the owner, stop a reply
+  you asked for, answer its question with what you say, allow or deny what a Bot is waiting on for
+  you, and take the conversation over so you drive it. Each shows a card, and nothing changes until you approve it there. Starting one, adding
+  someone, handing it over, and allowing or denying ask you every time, and a routine or a goal can't
+  do them. A Bot can never allow something it is waiting on itself.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
   **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
-  start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
+  start or open one. On, everyone in your organization can. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
 
 ### What a Bot shows only to you
@@ -290,8 +371,8 @@ one with just you and that Bot. Ask there for:
 - **Your memories**: "What do you remember about me?"
 - **Usage**: "How many tokens have I used this month?"
 - **Activity**: "What did my Bots do yesterday?", or what a rule blocked.
-- **What your Bots looked at**: "What did my Bots look at today?", and what your Chief of Staff held
-  back. Asking it to raise one of those anyway works only there too.
+- **What your Bots looked at**: "What did my Bots look at today?", and what your checks across Bots
+  held back. Asking it to raise one of those anyway works only there too.
 - **Your organization's invoices**, for owners and admins on OpenBot Cloud: "Show me our invoices."
 - **Your license**, for admins: "When does our license run out?", and asking for more time.
 - **A Bot in Bot Admin**, where your organization has it: how it's used, its monthly spend limit
@@ -311,7 +392,8 @@ You can also see all of these yourself, on their own pages in OpenBot.
 
 ### Sharing a Bot's conversations and what it learns
 
-Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+Where your OpenBot offers Bot admin (with the new design, every organization; not the personal
+edition), a Bot you manage (yours, one you're a Bot admin of, or any Bot
 if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
 
 - **Share conversations.** Turn it on and the shared conversations people start with this Bot from
@@ -490,8 +572,10 @@ to return to your last conversation in this organization in the current tab,
 or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
 first.
 
-Where Bot admin is available, an organization admin can open **Admin settings**,
+Where Bot admin is available (with the new design, every organization; not the
+personal edition), an organization admin can open **Admin settings**,
 then **Bots**, at the top of the menu, to manage the organization's Bots. The Admin
 settings sidebar stays in place. The Bot admin page has a **Folders** section
 for organizing Bots. If you manage an individual Bot, you can still open its
-settings from that Bot's page.
+settings from that Bot's page. Anybody else who looks after Bots has Bot admin's folders in the
+column beside its pages (on a phone, in its **Folders** section).

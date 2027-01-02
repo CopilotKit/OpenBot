@@ -1,5 +1,5 @@
 import { lookSentences } from "@openbot/shared/proactivity-look-words";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconInbox } from "@/components/icons";
@@ -29,7 +29,6 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import type { ProactivityHeldBackItem } from "@/lib/api/generated/model";
-import { raiseHeldBackMutationOptions } from "@/lib/chief-of-staff/mutations";
 import {
   chiefOfStaffActivityQueryOptions,
   chiefOfStaffCoverageQueryOptions,
@@ -39,9 +38,10 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
-import { queryClient } from "@/query-client";
+import { NotReadYet } from "@/lib/value-unknown";
 import { HeldWhy } from "./held-why";
 import { BACK_TO_SETTINGS } from "./page-frame";
+import { RaiseAnywayAction, useRaiseAnyway } from "./raise-anyway";
 
 const EVERY_BOT = "every";
 
@@ -132,7 +132,14 @@ export function ChiefOfStaffActivityScreen() {
       description="See every look from the last 30 days: what woke it, what it read, how it ended and what it cost."
       title="Activity"
     >
-      {activity.isPending ? null : activity.error ? (
+      {activity.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading the activity"
+          read={activity}
+          said="Couldn't load the activity. Try again in a moment."
+        />
+      ) : activity.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             activity.error,
@@ -193,7 +200,7 @@ export function ChiefOfStaffActivityScreen() {
  * each a whole sentence (`lookSentences`, shared/proactivity-look-words.ts). A look that was skipped,
  * couldn't finish or wasn't woken says why, in the server's sentence.
  */
-function LookRow({ look }: { look: Look }) {
+export function LookRow({ look }: { look: Look }) {
   const outcome = outcomeOf(look);
   return (
     <Item
@@ -206,8 +213,9 @@ function LookRow({ look }: { look: Look }) {
     >
       <ItemMedia>
         <AbstractAvatar
+          finish={look.bot.finish}
           name={look.bot.name}
-          seed={look.bot.avatarSeed || look.bot.id}
+          seed={look.bot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>
@@ -232,21 +240,22 @@ function LookRow({ look }: { look: Look }) {
 }
 
 /** Something held back: what the Bot raised, which Bot and when, and Raise anyway. */
-function HeldBackRow({
+export function HeldBackRow({
   item,
   at,
 }: {
   item: ProactivityHeldBackItem;
   at: string;
 }) {
-  const raise = useMutation(raiseHeldBackMutationOptions(queryClient));
+  const raise = useRaiseAnyway();
   const raised = item.raisedAnyway || raise.isSuccess;
   return (
     <Item data-raised={raised} data-row="held-back-row" size="sm">
       <ItemMedia>
         <AbstractAvatar
+          finish={item.fromBot.finish}
           name={item.fromBot.name}
-          seed={item.fromBot.avatarSeed || item.fromBot.id}
+          seed={item.fromBot.avatarSeed || null}
           size={28}
         />
       </ItemMedia>
@@ -265,18 +274,7 @@ function HeldBackRow({
         <HeldWhy why={item.why} />
       </ItemContent>
       <ItemActions>
-        {raised ? (
-          <Badge variant="success">Raised</Badge>
-        ) : (
-          <Button
-            disabled={raise.isPending}
-            onClick={() => raise.mutate(item.itemId)}
-            size="sm"
-            variant="outline"
-          >
-            {raise.isPending ? "Raising…" : "Raise anyway"}
-          </Button>
-        )}
+        <RaiseAnywayAction itemId={item.itemId} raise={raise} raised={raised} />
       </ItemActions>
     </Item>
   );

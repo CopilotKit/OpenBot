@@ -1,13 +1,13 @@
-import { isPhoenixFrame } from "./phoenix-frame";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
-import { still } from "./page-still";
 import { browserBuild } from "./browser-bundle";
+import { still } from "./page-still";
+import { style } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 
 /**
  * A real conversation and Home's box, in a real browser, against a server on this machine that
@@ -26,7 +26,7 @@ export const CONVERSATION = "launch-conversation";
 const THREAD = "launch-thread";
 const BOT_PATH = `${ORGANIZATION}/bots/${BOT_ID}`;
 
-const BOT = {
+export const BOT = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
   name: "General Assistant",
@@ -91,8 +91,35 @@ export type ConversationServer = {
   ownLicence: (on: boolean) => void;
   /** Whether a run stays under way once it has begun, so Stop stays on screen, from here on. */
   holdsRuns: (on: boolean) => void;
+  /** Ends the run under way that `holdsRuns` kept open, its answer finished, as the Bot ending its turn. */
+  finishRun: () => void;
+  /**
+   * A turn sent from another device, as the person's `text`: under way on the server, its first
+   * words streamed, until `finish` ends it. So a test can send while a turn it did not start goes on.
+   */
+  elsewhere: (text: string) => { finish: () => void };
+  /**
+   * From here on, the thread's gateway holds what a join replays (the replay and its end), as a slow
+   * replay on a long thread does, until the function handed back is called.
+   */
+  holdReplay: () => () => void;
   stop: () => Promise<void>;
 };
+
+/** A latch: `wait` resolves once `open` is called; open from the start. */
+function latch() {
+  let open = () => {};
+  let wait: Promise<void> = Promise.resolve();
+  return {
+    close: () => {
+      wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return () => open();
+    },
+    wait: () => wait,
+  };
+}
 
 /**
  * The server, started. Every run answers at once with `answer`. Uploads are kept whole, by the type
@@ -130,6 +157,7 @@ export async function startConversationServer({
   let origin = "";
   let minted = 0;
   let seq = 0;
+  const replay = latch();
 
   /** A fresh join token, as the runtime hands one out on every run and connect. */
   const credentials = () => {
@@ -248,7 +276,8 @@ export async function startConversationServer({
     });
   }
 
-  function joined(send: Send, params: Record<string, unknown>) {
+  async function joined(send: Send, params: Record<string, unknown>) {
+    await replay.wait();
     const run = scene.current;
     const mode = params.stream_mode === "run" ? "run" : "connect";
     if (!run) {
@@ -401,6 +430,9 @@ export async function startConversationServer({
       return json({ sessions: [], nextCursor: null });
     if (/\/conversations\/[^/]+\/refused-turns$/.test(path))
       return json({ refusedTurns: [], nextCursor: null });
+    // Which model wrote each reply (listConversationReplyModels): no run here names one.
+    if (/\/conversations\/[^/]+\/reply-models$/.test(path))
+      return json({ replyModels: [], nextCursor: null });
     if (
       request.method === "GET" &&
       path === `${ORGANIZATION}/conversations/${CONVERSATION}/run-status`
@@ -482,7 +514,7 @@ export async function startConversationServer({
           if (socket.data.open && socket.readyState === 1)
             socket.send(JSON.stringify([joinRef, null, topic, event, body]));
         };
-        joined(send, (payload ?? {}) as Record<string, unknown>);
+        void joined(send, (payload ?? {}) as Record<string, unknown>);
       },
     },
   });
@@ -505,6 +537,40 @@ export async function startConversationServer({
     holdsRuns: (on) => {
       holdsRuns = on;
     },
+    finishRun: () => {
+      const run = scene.current;
+      if (!run || run.over) return;
+      emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${run.id}` });
+      emit(run, { type: "RUN_FINISHED" });
+      run.over = true;
+      for (const send of scene.listeners)
+        send("stream_idle", { latestEventId: `event-${seq}` });
+      scene.listeners.clear();
+    },
+    elsewhere: (text) => {
+      // Started as a turn sent from another device: under way, and kept so until `finish`.
+      const was = holdsRuns;
+      holdsRuns = true;
+      const runId = `elsewhere-${Date.now().toString(36)}`;
+      start({
+        runId,
+        messages: [{ id: `said-${runId}`, role: "user", content: text }],
+      });
+      holdsRuns = was;
+      return {
+        finish: () => {
+          const run = scene.current;
+          if (!run || run.id !== runId || run.over) return;
+          emit(run, { type: "TEXT_MESSAGE_END", messageId: `reply-${runId}` });
+          emit(run, { type: "RUN_FINISHED" });
+          run.over = true;
+          for (const send of scene.listeners)
+            send("stream_idle", { latestEventId: `event-${seq}` });
+          scene.listeners.clear();
+        },
+      };
+    },
+    holdReplay: () => replay.close(),
     stop: () => server.stop(true),
   };
 }
@@ -549,48 +615,9 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 /** Apply the app's styles for the elements currently drawn in the page. */
 export async function styleConversation(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await still(page);
 }
 
@@ -602,9 +629,9 @@ export async function shoot(page: Page, dir: string | undefined, name: string) {
   await page.screenshot({ path: join(dir, `${name}.png`) });
 }
 
-/** The message box. */
+/** The message box: "Message", or in the new design "Message" and who it goes to. */
 export const box = (page: Page) =>
-  page.locator('[contenteditable="true"][aria-label="Message"]');
+  page.locator('[contenteditable="true"][aria-label^="Message"]');
 
 /** What the box shows. */
 export const typed = async (page: Page) => (await box(page).innerText()) ?? "";

@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
-import { compile } from "tailwindcss";
+import type { ConversationSummary } from "@/lib/api/generated/model";
 import {
   atTestEnd,
   endWaitsAfterAll,
   waitUntil,
 } from "../../tests/support/wait-until";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * Home holds still while it loads.
@@ -120,40 +121,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -184,7 +151,7 @@ type Trail = {
   /** Whether the conversation list fails instead of answering with none. */
   conversationsFail?: boolean;
   /** The conversations the list answers with; none by default. */
-  conversationList?: Record<string, unknown>[];
+  conversationList?: ConversationSummary[];
   /** Whether the Bot holds skills, for the `/` menu; it holds none by default. */
   skills?: boolean;
 };
@@ -618,11 +585,20 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
       const chiefOfStaff = {
         id: "chief-of-staff",
         name: "Chief of Staff",
+        botIds: ["chief"],
+        threadId: "chief-thread",
+        active: true,
+        createdAt: "2026-12-10T09:00:00.000Z",
+        pinned: false,
+        lastReadAt: null,
+        lastMessage: null,
+        lastMessageBotId: null,
         summary: null,
         opening: null,
         lastMessageAt: null,
         lastTurnInitiator: null,
-        members: [],
+        task: false,
+        work: [],
         canRename: true,
       };
       const { page, frames } = await loaded(
@@ -649,7 +625,11 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
           {
             ...chiefOfStaff,
             id: "theirs",
+            botIds: [bot.id],
+            threadId: "launch-thread",
             name: "Plan the launch",
+            lastMessage: "Plan the launch",
+            lastTurnInitiator: "person",
             opening: "Plan the launch",
             lastMessageAt: "2026-12-10T10:00:00.000Z",
           },

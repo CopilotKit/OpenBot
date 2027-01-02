@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { launchBrowserEngines, selectedEngines } from "./browser-engines";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "finish" });
 
 /**
  * Admin, Enterprise history, in a real browser, light and dark, at a desktop app's width and a
@@ -28,6 +30,8 @@ const engines = [...selectedEngines(process.env.OPENBOT_APP_ENGINES)];
 const APP = join(import.meta.dir, "..");
 const MARKS = join(APP, "..", "shared", "marks");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const WIDTHS = [1000, 390];
 
 /** The fixture bundled for the browser, with the vendored marks as data URIs, as Vite inlines them. */
@@ -77,39 +81,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers: [string, Browser][] = [];
 let script: string;
 
@@ -128,26 +99,6 @@ afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  // The stylesheet arrives after the page is drawn, so a row's `transition-colors` would otherwise
-  // be caught on its way from the browser's own link blue to the row's colours. An animation the
-  // page replaces is cancelled, and WebKit rejects its `finished` (AbortError): that one is done too.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .map((running) => running.finished.catch(() => undefined)),
-    ),
-  );
-}
-
 async function openIn(
   engine: string,
   width: number,
@@ -160,7 +111,11 @@ async function openIn(
     viewport: { width, height: 900 },
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {

@@ -120,7 +120,8 @@ function surface(mode: "light" | "dark", ground: string | string[]) {
 /** What the row you are on sets for the text under its title. */
 const current = declarations(
   css,
-  ':root[data-skin="opendots"] [aria-current="page"]',
+  // Today's design: the new design's OpenDots is a variant of its frame (opendots/variant.css).
+  ':root[data-skin="opendots"]:not([data-redesign]) [aria-current="page"]',
 );
 
 describe("OpenDots colours meet WCAG AA", () => {
@@ -166,7 +167,10 @@ describe("OpenDots respects reduced motion", () => {
       '[data-slot="dialog-content"]',
       '[data-slot="dialog-overlay"]',
     ]) {
-      expect(block).toContain(`:root[data-skin="opendots"] ${target}`);
+      // Today's design; the formatter may break a selector over lines, so read it as one.
+      expect(block?.replace(/\s+/g, " ")).toContain(
+        `:root[data-skin="opendots"]:not([data-redesign]) ${target}`,
+      );
     }
     expect(block).toMatch(/animation:\s*none;/);
     expect(block).toMatch(/transition:\s*none;/);

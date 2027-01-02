@@ -1,0 +1,421 @@
+/*
+ * ARTIFACTS IN THE NEW DESIGN (artifacts-panel.tsx, the viewer's panel layout in artifact-viewer.tsx,
+ * panel-parts.tsx, the comments' panel layout and the Share dialog). Drawn only under
+ * `:root[data-redesign]`: today's design is untouched.
+ *
+ * The design's values (geometry scenes artifacts, artDetail, artComments, artShare):
+ * - a row (`.wRow`): 11px 10px, a 12px gap, 13.5px, at least 42px; its title 510 on 1.5, the line
+ *   under it 12px at 420, muted, 2px below. In a list (`.fileEntry`) at least 50px, a rule between
+ *   rows, its title 14px at 550, two lines at most. A list's first row sits at the body's top (y 60).
+ * - a section's label (`.subhead`): 12px at 530, muted, 24px above (9px first) and 5px below, 10px in.
+ * - the empty line (`.emptyWork`): 8px 10px 14px, 12px above and below inside, 13.5px on 1.65, muted.
+ * - under a list or an artifact (`.afterList`): 20px above in the panel, 10px inside, a rule on top.
+ * - the artifact's bar (`.artifactBar`): the version left, Edit, Share and More right, 0 6px 10px;
+ *   a control in it (`.act`) 8px round, 13px at 530, its glyph 16px muted; a glyph button 32px.
+ * - its tabs: 24px apart, 13px, 6px above, 36px tall, 8px below, 0 10px 8px with a rule under them;
+ *   the one shown ink at 610 with a 2px line on the rule.
+ * - the preview 17px under the tabs; a document's words 15px on 1.6, 10px in, 14px below.
+ * - an older version (`.oldVersion`): 14px 10px on the rail's fill, 12px inside, its words 13px.
+ * - comments: Add a comment and Resolved on one line (10px 3px 0); a thread 14px 10px, 12px above
+ *   and below inside, a rule between threads; its quote 10px 12px on the hover fill, 13px, muted.
+ * - the desk (`#desk`, a dialog): 430px wide, the glass at 79%, blurred 27px and saturated, 3px round,
+ *   0 21px 20px inside; its title 15px at 610.
+ * - a phone (up to 820px, or a finger): every control at least 44px; a list's title 15px, its line
+ *   13px; a document's words 16px; the tabs 14px, 20px apart.
+ */
+
+/* ---------- Rows ---------- */
+
+:root[data-redesign] .artifact-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  padding: 11px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.42;
+  text-align: left;
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-redesign] .artifact-row:hover,
+:root[data-redesign] .artifact-row:active,
+:root[data-redesign] .artifact-row[aria-expanded="true"] {
+  background: var(--accent);
+}
+:root[data-redesign] .artifact-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .artifact-row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:root[data-redesign] .artifact-row > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-row-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+:root[data-redesign] .artifact-row-text b {
+  display: block;
+  font-weight: 510;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:root[data-redesign] .artifact-row-text em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* A list's entries: a rule between them, the title bolder and two lines at most. */
+:root[data-redesign] .artifact-entry {
+  min-height: 50px;
+}
+:root[data-redesign] .artifact-entry + .artifact-entry {
+  border-top: 1px solid var(--border);
+}
+:root[data-redesign] .artifact-entry .artifact-row-text b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+/* ---------- The list ---------- */
+
+:root[data-redesign] .artifact-subhead {
+  margin: 24px 10px 5px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 530;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+/* The first label in the panel sits 9px under its top. */
+:root[data-redesign] .artifact-list > .artifact-subhead:first-child {
+  margin-top: 9px;
+}
+:root[data-redesign]
+  .artifact-list
+  > section:first-child
+  > .artifact-subhead:first-child {
+  margin-top: 9px;
+}
+:root[data-redesign] .artifact-said {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-said[role="alert"] {
+  color: var(--alert);
+}
+:root[data-redesign] .artifact-after {
+  margin-top: 20px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- An artifact ---------- */
+
+:root[data-redesign] .artifact-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+:root[data-redesign] .artifact-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  margin: 0 6px 10px;
+}
+:root[data-redesign] .artifact-bar-gap {
+  flex: 1;
+}
+:root[data-redesign] .artifact-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font-size: 13px;
+  font-weight: 530;
+  line-height: 1.42;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+:root[data-redesign] .artifact-act:hover {
+  background: var(--accent);
+}
+:root[data-redesign] .artifact-act:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+:root[data-redesign] .artifact-act:disabled {
+  opacity: 0.6;
+}
+:root[data-redesign] .artifact-act > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-glyph {
+  height: 32px;
+  min-width: 32px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+}
+
+/* The tabs: Preview, Comments and Changes. */
+:root[data-redesign] .artifact-tabbed {
+  gap: 0;
+}
+:root[data-redesign] .artifact-tabs {
+  display: flex;
+  justify-content: flex-start;
+  gap: 24px;
+  width: auto;
+  height: auto;
+  /* The design's 8px under the tabs meets the preview's 17px and the comments' 10px, and the larger
+     stands (its margins fold together; here the tabs sit in a flex column, where they wouldn't). */
+  margin: 0 10px;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+:root[data-redesign] .artifact-tabs > [role="tab"] {
+  position: relative;
+  flex: none;
+  height: 36px;
+  padding: 6px 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-tabs > [role="tab"]::after {
+  content: none;
+}
+:root[data-redesign] .artifact-tabs > [role="tab"][aria-selected="true"] {
+  font-weight: 610;
+  color: var(--foreground);
+}
+:root[data-redesign]
+  .artifact-tabs
+  > [role="tab"][aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--foreground);
+}
+:root[data-redesign] .artifact-tabs > [role="tab"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+:root[data-redesign] .artifact-tabs [data-slot="tab-indicator"] {
+  display: none;
+}
+
+/* What the tab shows. */
+:root[data-redesign] .artifact-tab {
+  min-width: 0;
+}
+:root[data-redesign] .artifact-preview {
+  margin-top: 17px;
+  min-width: 0;
+}
+:root[data-redesign] .artifact-preview [data-slot="artifact-theme"] {
+  margin: 0 10px 14px;
+  padding: 0;
+  max-width: none;
+}
+:root[data-redesign] .artifact-preview[data-kind="document"] p {
+  font-size: 15px;
+  line-height: 1.6;
+}
+:root[data-redesign] .artifact-preview[data-kind="page"] {
+  margin-inline: 10px;
+}
+
+/* Looking at an older version. */
+:root[data-redesign] .artifact-old {
+  margin: 14px 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--rail);
+}
+:root[data-redesign] .artifact-old-said {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root[data-redesign] .artifact-old .artifact-act {
+  margin: 10px 7px 0 0;
+  padding: 6px 8px;
+  background: var(--background);
+}
+
+/* ---------- Comments ---------- */
+
+:root[data-redesign] .artifact-comment-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  margin: 10px 3px 0;
+}
+:root[data-redesign] .artifact-comments-said {
+  margin: 8px 10px 14px;
+  padding-block: 12px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-comments-said[role="alert"] {
+  color: var(--alert);
+}
+:root[data-redesign] .artifact-threads > * {
+  margin: 14px 10px;
+  padding-block: 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-redesign] .artifact-threads > * + * {
+  border-top: 1px solid var(--border);
+}
+:root[data-redesign] .artifact-threads blockquote {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+/* ---------- A dialog: the desk ---------- */
+
+:root[data-redesign] .artifact-desk {
+  gap: 12px;
+  width: min(430px, calc(100% - 32px));
+  max-width: none;
+  padding: 0 21px 20px;
+  border: 0;
+  border-radius: var(--radius);
+  /*
+   * The design's glass face: see-through only where the blur is drawn, solid where it isn't or a
+   * person asks for less transparency (components/ui/glass.css). A 79% mix written here had no such
+   * fallback, and the page's words read through Share.
+   */
+  background: var(--glass-face);
+  -webkit-backdrop-filter: blur(27px) saturate(var(--saturation));
+  backdrop-filter: blur(27px) saturate(var(--saturation));
+  box-shadow: var(--shadow-desk);
+}
+:root[data-redesign] .artifact-desk[data-desk="menu"] {
+  background: color-mix(in srgb, var(--glass-base) 96%, transparent);
+}
+:root[data-redesign] .artifact-desk [data-slot="dialog-header"] {
+  min-height: 58px;
+  justify-content: center;
+  padding-top: 18px;
+}
+:root[data-redesign] .artifact-desk [data-slot="dialog-title"] {
+  font-size: 15px;
+  font-weight: 610;
+  line-height: 1.42;
+}
+:root[data-redesign] .artifact-desk [data-slot="dialog-description"] {
+  margin-top: 14px;
+  font-size: 13px;
+}
+:root[data-redesign] .artifact-desk > [data-slot="dialog-close"] {
+  top: 14px;
+  right: 14px;
+  color: var(--muted-foreground);
+}
+:root[data-redesign] .artifact-desk-rows {
+  margin-inline: -13px;
+}
+:root[data-redesign] .artifact-desk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+:root[data-redesign] .artifact-row-end,
+:root[data-redesign] .artifact-row-pin {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+}
+
+/* ---------- Phone: the panel's own phone layout, and any finger ---------- */
+
+@media (max-width: 820px), (pointer: coarse) {
+  :root[data-redesign] :is(.artifact-act, .artifact-glyph) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  :root[data-redesign] .artifact-row {
+    min-height: 44px;
+  }
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  .artifact-entry
+  .artifact-row-text
+  b {
+  font-size: 15px;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  .artifact-entry
+  .artifact-row-text
+  em {
+  font-size: 13px;
+  line-height: 1.4;
+}
+:root[data-redesign]
+  .side-panel[data-phone]
+  .artifact-preview[data-kind="document"]
+  p {
+  font-size: 16px;
+}
+:root[data-redesign] .side-panel[data-phone] .artifact-tabs {
+  gap: 20px;
+}
+:root[data-redesign] .side-panel[data-phone] .artifact-tabs > [role="tab"] {
+  font-size: 14px;
+}

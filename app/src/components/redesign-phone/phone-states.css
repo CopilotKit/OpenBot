@@ -1,0 +1,96 @@
+/*
+ * THE PHONE'S STATES, on <html> and on the conversation (lib/phone/phone-viewport.ts,
+ * lib/phone/reading-header.ts). Values are the design's (prototype phone CSS, 3880-4193).
+ */
+
+/* The phone's measures: the header bar, the safe areas and the bottom margin they leave. */
+:root[data-redesign] {
+  @variant phone {
+    --phone-bar: 54px;
+    --phone-top-area: env(safe-area-inset-top, 0px);
+    --phone-bottom-area: env(safe-area-inset-bottom, 0px);
+    --phone-left-area: env(safe-area-inset-left, 0px);
+    --phone-right-area: env(safe-area-inset-right, 0px);
+    --phone-safe-bottom: max(12px, var(--phone-bottom-area));
+  }
+}
+
+/* A phone on its side, short: a 44px bar. */
+@media (max-height: 500px) and (max-width: 950px) {
+  :root[data-redesign] {
+    --phone-bar: 44px;
+  }
+}
+
+/*
+ * THE HEADER THAT STEPS ASIDE WHILE READING. The transcript runs on under the header, which slides up
+ * out of the way while the person reads down. It sits on 82% of the page's colour, blurred, and is
+ * the page's colour itself from 14px in from each side, as the design draws it on a phone's WebKit:
+ * what scrolls under it never shows through its heading and buttons. The design gave the solid middle
+ * to WebKit only (for when it drops the blur); a browser that kept only the 82% showed the transcript
+ * through the buttons wherever the blur was lost, so every browser draws the design's phone header.
+ */
+:root[data-redesign] [data-phone-reading-layer] {
+  @variant phone {
+    --phone-read-bar: calc(var(--phone-bar) + var(--phone-top-area));
+
+    & [data-phone-header] {
+      position: relative;
+      z-index: 4;
+      transition:
+        transform 0.22s cubic-bezier(0.22, 0.65, 0.25, 1),
+        background-color 0.18s ease;
+      background:
+        linear-gradient(
+          90deg,
+          transparent,
+          var(--background) 14px calc(100% - 14px),
+          transparent
+        ),
+        color-mix(in srgb, var(--background) 82%, transparent);
+      -webkit-backdrop-filter: blur(19px);
+      backdrop-filter: blur(19px);
+    }
+
+    & [data-phone-transcript] {
+      margin-top: calc(-1 * var(--phone-read-bar));
+      scroll-padding-top: calc(var(--phone-read-bar) + 8px);
+    }
+
+    & [data-phone-transcript-content] {
+      padding-top: calc(var(--phone-read-bar) + 14px);
+    }
+
+    &[data-reading] [data-phone-header]:not(:focus-within) {
+      transform: translateY(-102%);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  :root[data-redesign] [data-phone-reading-layer] [data-phone-header] {
+    @variant phone {
+      background: var(--background);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+/* Typing in a short window: the header is gone, so the transcript doesn't make room for it. */
+:root[data-redesign][data-short][data-typing] [data-phone-reading-layer] {
+  @variant phone {
+    --phone-read-bar: 0px;
+
+    & [data-phone-header] {
+      display: none;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign] [data-phone-reading-layer] [data-phone-header] {
+    transition: none;
+  }
+}

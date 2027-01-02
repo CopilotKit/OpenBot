@@ -151,6 +151,9 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   expect(waiting.getByText("Waiting")).toBeTruthy();
   expect(waiting.getByText("Approved")).toBeTruthy();
   expect(waiting.getByText("Gains access")).toBeTruthy();
+  // The level approving starts the Bot's changes at, before anything is set.
+  expect(waiting.getByText("Changes Scout makes with Gmail")).toBeTruthy();
+  expect(waiting.getByText("Ask first")).toBeTruthy();
 
   await view.findByText("Requests");
   const [list, approved, refused] = cardsOf(view.container).map((card) =>
@@ -174,6 +177,7 @@ test("the requests list reads as Apps' Requests, and an approval says who gets w
   // The approval made: the request it answered, then who it reaches.
   expect(approved?.getByText("Approve: Give Gmail to Scout")).toBeTruthy();
   expect(approved?.getByText("Changed")).toBeTruthy();
+  expect(approved?.getByText("Ask first")).toBeTruthy();
   expect(approved?.getByText("The request")).toBeTruthy();
   expect(approved?.getByText("Northwind Freight · Connectors")).toBeTruthy();
   // A refusal says why, in the server's words.
@@ -302,6 +306,8 @@ test("the organization's lists read as AI providers, Keys, Computers and Setup d
     computers?.getByText("Browser running · Update available"),
   ).toBeTruthy();
   expect(computers?.getByText("No browser running")).toBeTruthy();
+  // A computer whose `activity` says it's working reads as in use, as Computers says it.
+  expect(computers?.getByText("In use")).toBeTruthy();
   expect(setup?.getByText("Needs setup")).toBeTruthy();
   expect(setup?.getByText("Not checked")).toBeTruthy();
   expect(setup?.getByText("Required")).toBeTruthy();
@@ -351,6 +357,24 @@ test("a change to the organization says once what can't be undone, and a rename 
   // Still running: the ask, and that it's under way.
   expect(running?.getByText("Update a computer")).toBeTruthy();
   expect(running?.getByText("Changing")).toBeTruthy();
+});
+
+test("clearing a Bot's browser waits on the person with the Bot, the person and what it does, then says it's done", async () => {
+  const view = draw("org-clear-browser");
+  const waiting = await waitingCard(view);
+  expect(waiting.getByText("Scout's browser, for Sam Ortiz")).toBeTruthy();
+  expect(
+    waiting.getByText(
+      "Signs this Bot out of every site in its browser. Files, saved logins and conversations stay.",
+    ),
+  ).toBeTruthy();
+  await view.findByText("Open Computers");
+  const done = cardsOf(view.container).map((card) => within(card));
+  expect(
+    done.some((card) =>
+      card.queryByText("Clear Scout's browser on Sam Ortiz's computer"),
+    ),
+  ).toBe(true);
 });
 
 test("the plan's invoices read as Invoices does, and canceling it says when it ends before anybody approves", async () => {

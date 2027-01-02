@@ -1,0 +1,257 @@
+/*
+ * OpenFuse in the new design (variant.tsx): the new design's frame with one Bot at the centre.
+ *
+ * Its colours are the new design's: every role below reads the new design's token that means the
+ * same (app/src/redesign.css), and the accent is the centre Bot's finish (`--bot-action`, from
+ * `data-finish` on the header and the tab pill). What OpenFuse keeps is its own: the 760px column,
+ * the system font, 25px page titles, pill buttons, the bubbles' tucked corners, the pill-shaped
+ * message box with its round 44px controls, and its 17px and 42px column padding.
+ *
+ * Everything is under `:root[data-redesign][data-skin="openfuse"]` or the frame's own mark of the
+ * skin; today's OpenFuse (skin.css) is gated off under `data-redesign`. What either mode sets is set
+ * in both.
+ */
+
+:root[data-redesign][data-skin="openfuse"],
+:root[data-redesign][data-skin="openfuse"].dark {
+  --openfuse-accent: var(--bot-action);
+  --openfuse-on-accent: var(--bot-action-ink);
+  --openfuse-sky: var(--page-active);
+  --openfuse-green: var(--page-active);
+  --openfuse-lavender: var(--page-active);
+  --openfuse-orange: var(--page-active);
+  --openfuse-danger-tint: color-mix(
+    in oklab,
+    var(--destructive) 10%,
+    transparent
+  );
+  /* A tab, a row or a button in its states, as steps of one fill, the new design's selected fill. */
+  --openfuse-selected: var(--page-active);
+  --openfuse-hover: color-mix(in oklab, var(--page-active) 50%, transparent);
+  --openfuse-pressed: color-mix(in oklab, var(--foreground) 11%, transparent);
+  --openfuse-primary-hover: color-mix(
+    in oklab,
+    var(--primary) 90%,
+    transparent
+  );
+  --openfuse-pill: var(--glass-base);
+  --openfuse-pill-border: var(--border);
+  --openfuse-pill-shadow: var(--elevation-glaze);
+  --openfuse-handle: var(--muted-foreground);
+  --openfuse-quiet: var(--muted-foreground);
+  --openfuse-green-dot: var(--success);
+  --openfuse-green-ring: color-mix(in oklab, var(--success) 25%, transparent);
+  --openfuse-blue-dot: var(--bot-action);
+  --openfuse-blue-ring: color-mix(in oklab, var(--bot-action) 15%, transparent);
+  --openfuse-focus: var(--ring);
+  /* The Bot's words on a card with a hairline. The person's keep the new design's sent fill. */
+  --openfuse-bot-bubble: var(--card);
+  --openfuse-bot-bubble-line: var(--border);
+}
+
+/* The sheets' backdrop: a dim of the page's own ink, in light and in dark. */
+:root[data-redesign][data-skin="openfuse"] {
+  --openfuse-scrim: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+:root[data-redesign][data-skin="openfuse"].dark {
+  --openfuse-scrim: color-mix(in oklab, var(--background) 62%, transparent);
+}
+
+/* OpenFuse is set in the device's own system font. */
+:root[data-redesign][data-skin="openfuse"] body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+}
+
+/* OpenFuse's buttons are pills. */
+:root[data-redesign][data-skin="openfuse"] [data-slot="button"] {
+  border-radius: 9999px;
+}
+
+/* Page titles at OpenFuse's 25px, semibold and tight. */
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="page-title"] {
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.7px;
+}
+
+/*
+ * The column. A tab's own screen sits in OpenFuse's 760px column, centred; every other page, and a
+ * conversation with its computer or settings open, keeps its own width, with the header and the tab
+ * pill centred over it (variant.tsx).
+ */
+.redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
+  .shell-main
+  > :not([data-openfuse-chrome]) {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+/*
+ * On a page that keeps its own width, and wherever a conversation's row of tools is in it, the
+ * header spans the page as the page's own head would, so the page's tools in it (`SkinHeadSlot`,
+ * head-slot.tsx) have room beside the Bot at the centre. The column above is the lane's, not the
+ * whole main area's, so the header can be wider than the conversation under it.
+ */
+.redesign-shell[data-skin-variant="openfuse"][data-skin-column="page"]
+  [data-openfuse-chrome="top"],
+.redesign-shell[data-skin-variant="openfuse"]
+  [data-openfuse-chrome="top"]:has(
+    [data-skin-head-slot] .conversation-head-tools
+  ) {
+  max-width: none;
+}
+
+/* Chat sits in OpenFuse's padded column: 17px on a phone, 42px on a desktop. */
+.redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
+  .shell-main:has(> [data-openfuse-tab="chat"])
+  > :not([data-openfuse-chrome]) {
+  padding-inline: 17px;
+}
+@media (min-width: 900px) {
+  .redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
+    .shell-main:has(> [data-openfuse-tab="chat"])
+    > :not([data-openfuse-chrome]) {
+    padding-inline: 42px;
+  }
+}
+.redesign-shell[data-skin-variant="openfuse"][data-skin-column="column"]
+  .shell-main:has(> [data-openfuse-tab="chat"])
+  [data-slot="message-scroller-content"] {
+  padding-inline: 0;
+  gap: 13px;
+}
+
+/* The person's words, with OpenFuse's tucked corner. Their fill stays the new design's. */
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="bubble"][data-align="end"]
+  > [data-slot="bubble-content"] {
+  border-radius: 22px 22px 7px 22px;
+  padding: 13px 16px;
+  font-size: 16px;
+  line-height: 24px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="sent-message"]
+  > div {
+  border-radius: 22px 22px 7px 22px;
+}
+
+/* The Bot's words, on a card with a hairline, tucked on the other side. */
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="bubble"][data-variant="ghost"][data-align="start"]
+  > [data-slot="bubble-content"] {
+  background: var(--openfuse-bot-bubble);
+  border-color: var(--openfuse-bot-bubble-line);
+  border-radius: 22px 22px 22px 7px;
+  padding: 13px 16px;
+  font-size: 15px;
+  line-height: 23px;
+}
+
+/*
+ * The message box: OpenFuse's pill, 32px round, at least 62px tall, with a round 44px + and Send.
+ * Its glass, edge, shadow and the Bot's Send colours stay the new design's.
+ */
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="message-box-stack"] {
+  border-radius: 32px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="message-box-stack"]
+  > [data-slot="message-box-glass"] {
+  border-radius: 32px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="message-box-stack"]
+  > [data-slot="composer"] {
+  border-radius: 32px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="composer"][data-glass] {
+  min-height: 62px;
+  padding: 8px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-slot="composer"][data-glass]
+  [contenteditable] {
+  font-size: 17px;
+  line-height: 24px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-glass]
+  [data-slot="composer-attach"] {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 9999px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-glass]
+  [data-slot="composer-send"] {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 9999px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-glass]
+  [data-slot="composer-stop"] {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 9999px;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-glass]
+  [data-slot="composer-attach"]
+  svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.5;
+}
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  [data-glass]
+  [data-slot="composer-send"]
+  svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* A row that opens something reads from its start, as every other row does. */
+:root[data-redesign][data-skin="openfuse"]
+  .redesign-shell
+  button[data-slot="item"] {
+  text-align: start;
+}
+
+/*
+ * In OpenBot Desktop on macOS the window's buttons sit over the top-left corner, ending 81px in, and
+ * this frame has no rail to make room for them. As in today's OpenFuse: where the header's column
+ * reaches the window's left edge, the menu button moves along its row to start 88px in, onto the
+ * buttons' row. The header sits 20px inside a centred 760px column, so `(100vw - 100% - 40px) / 2`
+ * is the room left of that column. Outside the desktop nothing changes.
+ */
+:root[data-redesign][data-skin="openfuse"][data-desktop-titlebar="overlay"]
+  .redesign-shell
+  [data-openfuse-menu] {
+  left: max(0px, calc(68px - (100vw - 100% - 40px) / 2));
+  top: calc(16px - clamp(0px, 68px - (100vw - 800px) / 2, 6px));
+}

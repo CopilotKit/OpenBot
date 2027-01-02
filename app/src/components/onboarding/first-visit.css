@@ -1,0 +1,641 @@
+/*
+ * THE FIRST VISIT, IN THE NEW DESIGN (first-visit.tsx): the design's "First visit" scene, its values
+ * exactly. Drawn only where the server offers the new design (`Stage` draws the frame then), so
+ * nothing here touches today's onboarding.
+ *
+ * A card 884 by 632 over the page tinted #1010184a, its corner the design's 3px: the OpenBot side
+ * at 38%, the step beside it. On a phone the card is the screen.
+ */
+
+.fv-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #1010184a;
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+}
+
+/*
+ * What the tint blurs (first-visit.tsx `Behind`): a still picture of the app's frame in its own
+ * colours and widths (shell.css): the Bot rail with the person's Bots as its 28px orbs, 53 apart
+ * from 116 down, the subthread list, and the page. Nothing of the app itself, nothing to press.
+ */
+.fv-behind {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: var(--background);
+  pointer-events: none;
+}
+.fv-behind-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 25px;
+  width: var(--shell-rail);
+  padding-top: 116px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+.fv-behind-list {
+  flex: none;
+  width: var(--shell-list);
+  background: var(--rail);
+  border-right: 1px solid var(--border);
+}
+.fv-behind-page {
+  flex: 1 1 auto;
+}
+
+.fv-card {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  margin: auto;
+  width: min(884px, 100% - 48px);
+  height: min(632px, 100dvh - 52px);
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  isolation: isolate;
+  padding: 0;
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  overflow: hidden;
+  box-shadow: 0 12px 80px #0003;
+}
+
+/* The OpenBot side: its orb and name, in the light of the first Bot's finish (`--bot`). */
+.fv-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  padding: 28px;
+  isolation: isolate;
+  gap: 14px;
+  background:
+    radial-gradient(
+      ellipse at 91% 80%,
+      color-mix(in srgb, var(--bot) 22%, transparent),
+      transparent 65%
+    ),
+    radial-gradient(ellipse at 18% 15%, #8980fa31, transparent 72%),
+    var(--accent);
+}
+.fv-preview::before,
+.fv-preview::after {
+  content: "";
+  position: absolute;
+  inset: 17% -62%;
+  border: 1px solid color-mix(in srgb, var(--bot) 19%, transparent);
+  border-radius: 50%;
+  transform: rotate(42deg);
+  z-index: -1;
+}
+.fv-preview::after {
+  transform: rotate(-28deg);
+  border-color: #899bea33;
+  inset: 8% -53%;
+}
+.fv-preview strong {
+  font-size: 26px;
+  letter-spacing: -0.044em;
+  font-weight: 630;
+}
+.fv-card .fv-logo {
+  display: block;
+  width: 62px;
+  height: 62px;
+  flex: none;
+}
+.fv-summary {
+  display: grid;
+  width: 100%;
+  margin-top: 18px;
+  gap: 14px;
+  font-size: 14px;
+  padding: 19px;
+  background: color-mix(in srgb, var(--background) 54%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border-radius: var(--radius);
+}
+.fv-summary > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.fv-summary .fv-icon {
+  color: var(--muted-foreground);
+}
+.fv-card .fv-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* The step's side: its header, the step, and its footer. */
+.fv-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 8px 0 0;
+}
+.fv-header,
+.fv-footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 14px;
+}
+.fv-back,
+.fv-fine-place {
+  display: contents;
+}
+.fv-header-button,
+.fv-close-place {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+}
+.fv-steps {
+  display: flex;
+  width: 114px;
+  gap: 5px;
+  margin-right: auto;
+  margin-left: 18px;
+}
+.fv-back:empty + .fv-steps {
+  margin-left: 19px;
+}
+.fv-back:not(:empty) + .fv-steps {
+  margin-left: 0;
+}
+.fv-steps i {
+  flex: 1;
+  border-radius: 3px;
+  height: 3px;
+  background: var(--border);
+}
+.fv-steps i[data-reached] {
+  background: var(--foreground);
+}
+
+.fv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-block: auto;
+  align-content: safe center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 45px;
+}
+.fv-body h1 {
+  outline: none;
+  font-size: 28px;
+  line-height: 1.18;
+  letter-spacing: -0.042em;
+  font-weight: 600;
+  margin: 0;
+  text-wrap: balance;
+}
+/* The lead under a heading: Welcome's, and each step's (`StepHeading`). */
+.fv-body > p,
+.fv-heading p {
+  margin: 13px 0 21px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+/* A step's heading and lead stand in its own column, which spaces what follows. */
+.fv-heading p {
+  margin-bottom: 0;
+}
+.fv-mini {
+  display: none;
+}
+.fv-body [data-slot="field-label"] {
+  display: block;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  margin: 15px 0 7px;
+  font-size: 13px;
+}
+.fv-body
+  :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea) {
+  border: 1px solid var(--border);
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  width: 100%;
+  min-height: 46px;
+  resize: none;
+  display: block;
+  line-height: 1.42;
+  font-size: 16px;
+  box-shadow: none;
+}
+.fv-body
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+    textarea
+  ):focus {
+  outline: 1px solid var(--foreground);
+  outline-offset: 0;
+}
+
+/* The Bots already here: their orbs side by side, 2 apart as the design draws them, and how many. */
+.fv-bots {
+  display: flex;
+  align-items: center;
+  margin-top: 26px;
+  gap: 2px;
+}
+.fv-bots small {
+  display: block;
+  margin-left: 11px;
+  color: var(--muted-foreground);
+  margin-top: 1px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/*
+ * The first task's rows (first-visit-task.tsx), the design's choice rows: the Bot's orb, its name
+ * over the task, and a circle that is ticked on the picked row. 21 under the lead, as the lead's
+ * own margin puts what follows it.
+ */
+.fv-choices {
+  margin-top: 21px;
+}
+.fv-choice {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 14px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 53px;
+  margin-top: 3px;
+  padding: 12px 13px;
+  border-radius: var(--radius);
+  text-align: left;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.fv-choice > .fv-choice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-choice > :not(.fv-choice-text) {
+  flex: none;
+}
+/* The message, two lines tall as the design's, not grown to its words. */
+.fv-body textarea.fv-message {
+  field-sizing: fixed;
+}
+.fv-choice b {
+  font-size: 14.5px;
+  font-weight: 540;
+}
+.fv-choice small {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.fv-choice .fv-choice-mark {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--muted-foreground);
+}
+.fv-choice[aria-pressed="true"] {
+  background: var(--accent);
+}
+.fv-choice[aria-pressed="true"] .fv-choice-mark {
+  color: var(--foreground);
+}
+.fv-choice:disabled {
+  opacity: 0.76;
+  cursor: default;
+}
+.fv-error {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--destructive);
+}
+
+/* A booking calendar opened from OpenBot for Business, under the step. */
+.fv-booking {
+  margin-top: 21px;
+}
+
+/* The terms' agreement: its one outlined row, not a box around a box, its buttons in the footer. */
+.fv-body [data-terms-card] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.fv-footer {
+  justify-content: space-between;
+  padding: 14px 45px 34px;
+  gap: 18px;
+}
+.fv-fine {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.fv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.fv-actions [data-slot="button"] {
+  min-height: 44px;
+  height: auto;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 560;
+  flex: none;
+}
+.fv-actions [data-slot="button"] svg {
+  width: 18px;
+  height: 18px;
+}
+/* The step's way on is the footer's last button, in ink, as the design's one button. */
+.fv-actions [data-first-next] {
+  order: 1;
+  color: var(--background);
+  background: var(--foreground);
+}
+
+/*
+ * A GATE IN THE CARD (`GateCard`): sign-in and the pages before or outside the app. Its ways on (a
+ * provider's button, a company's sign-in, a choice of organization) stand in the body under its
+ * heading, at the size the design gives the card's button; its one main way on is the foot's.
+ */
+.fv-ways {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+.fv-ways [data-slot="button"],
+.fv-ways a[data-slot="button"] {
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  font-size: 14px;
+  font-weight: 560;
+}
+.fv-ways details summary {
+  font-size: 13px;
+}
+/* The app's mark over the connecting page's heading, where Welcome's orb is on a phone. */
+.fv-consent-mark {
+  margin-bottom: 18px;
+}
+.fv-error {
+  color: var(--alert);
+}
+/* Sign out, where the card's close is, on a gate that has one: in the header, as quiet as its arrow. */
+.fv-header .fv-gate-close {
+  margin-left: auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+/*
+ * A gate's choice of organization: one row each, the one the person is in marked. Its own class:
+ * sharing the first task's `.fv-choices` gave those rows this list's rules and padding, which win
+ * on specificity (found on the fused 1.5, 1 Jan 2027: the task row's orb 4 in, not 13).
+ */
+.fv-org-choices {
+  display: grid;
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.fv-org-choices > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  text-align: left;
+}
+.fv-org-choices > button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fv-org-choices small {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.fv-org-choices > button:disabled {
+  opacity: 0.5;
+}
+.fv-org-choices > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/*
+ * Sign out, at the card's foot (first-visit.tsx): under the OpenBot side, on the line of the step's
+ * buttons (34 from the card's foot), its words 28 in as the side's own padding. Quiet as the
+ * header's arrow. The card's top right is its close.
+ */
+.fv-sign-out {
+  position: absolute;
+  z-index: 1;
+  left: 16px;
+  bottom: 34px;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+}
+
+@media (hover: hover) {
+  .fv-header-button:hover,
+  .fv-choice:hover:not(:disabled),
+  .fv-sign-out:hover,
+  .fv-header .fv-gate-close:hover,
+  .fv-org-choices > button:not(:disabled):hover {
+    background: var(--accent);
+  }
+  .fv-actions [data-first-next]:hover {
+    background: var(--foreground);
+    opacity: 0.86;
+  }
+}
+
+/* A phone: the card is the screen, and the OpenBot side gives way to the orb over Welcome. */
+.fv-card {
+  @variant phone {
+    grid-template-columns: 100%;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: max(env(safe-area-inset-top, 0px), 4px)
+      max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px), 0px)
+      0;
+    background:
+      radial-gradient(ellipse at 40% -20%, #8fa5ee22, transparent 60%),
+      var(--background);
+    & .fv-preview {
+      display: none;
+    }
+    & .fv-shell {
+      padding: 0;
+      width: 100%;
+      max-width: 582px;
+      margin-inline: auto;
+    }
+    & .fv-header {
+      padding: 0 10px;
+    }
+    & .fv-mini {
+      display: block;
+      margin: 0 0 22px;
+    }
+    & .fv-body {
+      padding: 20px 22px;
+    }
+    & .fv-body h1 {
+      font-size: 26px;
+    }
+    & .fv-footer {
+      padding: 10px 22px max(18px, env(safe-area-inset-bottom, 0px));
+    }
+    & .fv-fine {
+      font-size: 12px;
+    }
+    & .fv-actions [data-slot="button"] {
+      padding-inline: 13px;
+      gap: 8px;
+    }
+    & .fv-choice {
+      gap: 10px;
+      padding: 10px 11px;
+    }
+  }
+}
+.fv-backdrop,
+.fv-behind {
+  @variant phone {
+    display: none;
+  }
+}
+/*
+ * On a phone there is no OpenBot side: Sign out is at the footer's left, on the line of the step's
+ * buttons, under the fine print when a step has some.
+ */
+.fv-card .fv-footer {
+  @variant phone {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "fine actions" "out actions";
+    row-gap: 0;
+    align-items: center;
+    & .fv-fine {
+      grid-area: fine;
+    }
+    & .fv-actions {
+      grid-area: actions;
+      align-self: end;
+    }
+    & .fv-sign-out {
+      grid-area: out;
+      position: static;
+      justify-self: start;
+      padding-inline: 0;
+    }
+  }
+}
+
+/* A small phone, or a short window. */
+@media (max-width: 369px), (max-height: 530px) {
+  .fv-card .fv-body {
+    padding: 12px 16px;
+  }
+  .fv-card .fv-body h1 {
+    font-size: 23px;
+  }
+  .fv-card .fv-body > p,
+  .fv-card .fv-heading p {
+    font-size: 14px;
+    margin: 8px 0 14px;
+  }
+  .fv-card .fv-footer {
+    padding: 8px 16px max(10px, env(safe-area-inset-bottom, 0px));
+    gap: 9px;
+  }
+  .fv-card .fv-footer .fv-fine {
+    max-width: 170px;
+    font-size: 11.5px;
+  }
+  .fv-card .fv-actions [data-slot="button"] {
+    padding-inline: 12px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .fv-card .fv-mini {
+    margin-bottom: 14px;
+  }
+  .fv-card .fv-choice {
+    padding: 7px 10px;
+    min-height: 46px;
+  }
+}
+@media (max-height: 400px) {
+  .fv-card .fv-mini {
+    display: none;
+  }
+  .fv-card .fv-header {
+    max-height: 44px;
+  }
+}
+
+/* A gate's buttons at the foot keep their own width, as the card's one button does. */
+.fv-card[data-gate] .fv-actions [data-slot="button"] {
+  width: auto;
+}
+/* The connecting page's app mark stands where the orb would, on a phone too. */
+.fv-card .fv-body:has(.fv-consent-mark) .fv-mini {
+  display: none;
+}

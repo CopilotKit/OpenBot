@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { useLayoutEffect, useRef } from "react";
+import { keepsPlace } from "@/lib/list-place";
 import { cn } from "@/lib/utils";
 import {
   Collapsible,
@@ -89,6 +90,7 @@ export function PageColumn({
           stableGutter && "[scrollbar-gutter:stable_both-edges]",
         )}
         ref={scroller}
+        {...keepsPlace("page")}
       >
         <div
           className={cn(
@@ -135,9 +137,14 @@ export function PageIntro({
   learnMore?: React.ReactNode;
 }) {
   const text = "text-pretty text-muted-foreground text-sm leading-relaxed";
-  if (!learnMore) return <p className={cn(text, className)}>{children}</p>;
+  if (!learnMore)
+    return (
+      <p className={cn(text, className)} data-slot="page-intro">
+        {children}
+      </p>
+    );
   return (
-    <Collapsible className={className}>
+    <Collapsible className={className} data-slot="page-intro">
       <p className={text}>
         {children}{" "}
         <CollapsibleTrigger className="cursor-pointer whitespace-nowrap rounded-md text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -239,7 +246,11 @@ export function PageSection({
   title?: string;
 }) {
   return (
-    <section className={cn("mt-12", className)} id={id}>
+    <section
+      className={cn("mt-12", className)}
+      data-slot="page-section"
+      id={id}
+    >
       {title ? (
         <div
           className={cn(
@@ -364,10 +375,15 @@ export function PageCard({
   footer?: React.ReactNode;
 }) {
   return (
-    <div className={cn(PAGE_CARD, "p-4", className)}>
+    <div className={cn(PAGE_CARD, "p-4", className)} data-slot="page-card">
       {children}
       {footer ? (
-        <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>
+        <div
+          className="mt-6 flex flex-wrap justify-end gap-2"
+          data-slot="page-card-footer"
+        >
+          {footer}
+        </div>
       ) : null}
     </div>
   );

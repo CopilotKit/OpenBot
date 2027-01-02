@@ -89,15 +89,23 @@ export type FirstTaskRun = {
 export type FirstTaskState = {
   firstTask?: unknown;
   firstTaskRun?: FirstTaskRun;
+  /** The id of the Bot the step showed for the picked task: the one it goes to. */
+  firstTaskBot?: unknown;
 };
 
 /**
- * On home: the words the first task step handed over in router state, sent once with `start` when
- * `ready`, and dropped from the state first, so a reload or Back sends nothing. Read only from router
- * state: a link can carry an address but not state, so no link can start a task.
+ * On home: the words the first task step handed over in router state, and the Bot it showed for them,
+ * sent once with `start` when `ready`, and dropped from the state first, so a reload or Back sends
+ * nothing. Read only from router state: a link can carry an address but not state, so no link can
+ * start a task.
+ *
+ * FOUND ON STAGING (first run, 31 Dec 2026): only the words were handed over, and home sent them to
+ * its own default, worked out again from a list read at another moment. In the new design that was
+ * the Chief of Staff, a Bot the step never showed. The Bot is handed over with the words now; home
+ * sends to it while it is one of the Bots home offers.
  */
 export function useFirstTaskHandOff(
-  start: (text: string, run?: FirstTaskRun) => void,
+  start: (text: string, run?: FirstTaskRun, botId?: string) => void,
   ready: boolean,
 ): void {
   const handed = useRouterState({
@@ -105,7 +113,14 @@ export function useFirstTaskHandOff(
   });
   const [task] = useState(() =>
     typeof handed.firstTask === "string" && handed.firstTask.trim() !== ""
-      ? { text: handed.firstTask, run: handed.firstTaskRun }
+      ? {
+          text: handed.firstTask,
+          run: handed.firstTaskRun,
+          botId:
+            typeof handed.firstTaskBot === "string"
+              ? handed.firstTaskBot
+              : undefined,
+        }
       : null,
   );
   const navigate = useNavigate();
@@ -116,7 +131,7 @@ export function useFirstTaskHandOff(
     if (task === null || !ready || sent.current) return;
     sent.current = true;
     void navigate({ to: "/", replace: true, state: {} as never }).then(() =>
-      latest.current(task.text, task.run),
+      latest.current(task.text, task.run, task.botId),
     );
   }, [task, ready, navigate]);
 }

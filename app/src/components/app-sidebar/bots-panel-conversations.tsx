@@ -6,6 +6,7 @@ import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { BotsConversationSearch } from "@/lib/bots/conversation-search";
 import { conversationBotNames, untitledLine } from "@/lib/channels/label";
+import { ownsConversation } from "@/lib/channels/owner";
 import { routineSpokeLast } from "@/lib/channels/queries";
 import { conversationSnippet } from "@/lib/channels/snippet";
 import { loadFailure } from "@/lib/load-failure";
@@ -101,8 +102,9 @@ export function BotsPanelConversations({
               <Channel
                 avatar
                 busy={isWorking(channel, delegating)}
-                canRename={channel.canRename ?? false}
+                canRename={ownsConversation(channel) ?? false}
                 channelId={channel.id}
+                main={channel.main === true}
                 data-slot="bots-search-conversation-row"
                 detail={[conversationBotNames(channel, bots), snippet]
                   .filter(Boolean)

@@ -157,7 +157,16 @@ export function OnboardingFlow({
     welcome: {
       title: "Welcome to OpenBot",
       body: "Give work to Bots in plain words.",
-      hero: <BotOrb seed="openbot" name="OpenBot" size={96} state="working" />,
+      // OpenBot's own orb, not a Bot the person has: no record, so no saved finish.
+      hero: (
+        <BotOrb
+          seed="openbot"
+          finish={null}
+          name="OpenBot"
+          size={96}
+          state="working"
+        />
+      ),
       footnote: terms && !agreed ? <TermsLine terms={terms} /> : undefined,
       ready: true,
       submit:

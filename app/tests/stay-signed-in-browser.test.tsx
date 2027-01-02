@@ -1,16 +1,16 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * STAYING SIGNED IN THROUGH A BAD NETWORK, in a real browser. Reported as a P0: "OpenBot logged me
@@ -44,6 +44,11 @@ const ME = `${ORGANIZATION}/people/me`;
 
 const EVENTS = `${ORGANIZATION}/conversation-events`;
 const WHEEL = `${ORGANIZATION}/computers/bot_1/control`;
+
+/** Bea's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([
+  { id: "org_acme", slug: "acme", name: "Acme", role: "member" },
+]);
 
 /** One OpenBot on 127.0.0.1, answering as a signed-in person's or a signed-out visitor's. */
 class FakeOpenBot {
@@ -91,6 +96,11 @@ class FakeOpenBot {
     return this.asked.get(path) ?? 0;
   }
 
+  /** An accepted upgrade, ready to be closed by a sign-out in another window. */
+  get connected() {
+    return this.sockets.size > 0;
+  }
+
   /** The person is signed out elsewhere: every request is refused, and the open sockets end. */
   signOutElsewhere() {
     this.signedIn = false;
@@ -103,6 +113,7 @@ class FakeOpenBot {
 
   private answer(request: Request): Response {
     const path = new URL(request.url).pathname;
+    const listed = ORGANIZATIONS.answer(request);
     if (path === "/screens.js")
       return new Response(this.script, {
         headers: { "content-type": "text/javascript" },
@@ -142,23 +153,7 @@ class FakeOpenBot {
       );
     if (!this.signedIn)
       return problem(401, "AUTH_UNAUTHENTICATED", "Authentication required.");
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "org_acme",
-              slug: "acme",
-              name: "Acme",
-              role: "member",
-              active: true,
-              personal: false,
-            },
-          ],
-          canCreate: false,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return Response.json(listed);
     if (path === ME)
       return Response.json({
         person: personBody({
@@ -244,50 +239,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -349,14 +300,7 @@ async function withBrowser(
 /** The page as it stands, styled as the app draws it, saved when shots are asked for. */
 async function shoot(page: Page, name: string) {
   if (!shots) return;
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   mkdirSync(shots, { recursive: true });
@@ -475,6 +419,8 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
           await page.waitForFunction(
             () => document.querySelector("[data-wheel='bot']") !== null,
           );
+          // The wheel read and socket upgrade run independently. Close a live socket.
+          await expectSettled(() => openbot.connected).toBe(true);
           expect(openbot.count(EVENTS)).toBeGreaterThanOrEqual(1);
 
           openbot.signOutElsewhere();

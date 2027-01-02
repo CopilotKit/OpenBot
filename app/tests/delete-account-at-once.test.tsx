@@ -24,6 +24,7 @@ import { forgetBeingDeleted } from "@/lib/account-deletion/being-deleted";
 import { signedInUser } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -42,6 +43,19 @@ const EMAIL = "dana@example.com";
 const DELETION = "/api/v2/people/me/account-deletion";
 let sent: unknown[];
 let requests: string[];
+/** Dana's own organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [
+    {
+      id: "org_dana",
+      slug: "dana",
+      name: "Dana's organization",
+      personal: true,
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
 
 async function answer(
   input: Parameters<typeof fetch>[0],
@@ -50,6 +64,8 @@ async function answer(
   const path = new URL(String(input), "http://openbot.invalid").pathname;
   const method = (init?.method ?? "GET").toUpperCase();
   requests.push(`${method} ${path}`);
+  const listed = ORGANIZATIONS.answer(path, { method });
+  if (listed) return Response.json(listed);
   if (path === DELETION && method === "GET")
     return Response.json({ status: "none", blockers: [] });
   if (path === DELETION && method === "POST") {
@@ -81,21 +97,6 @@ async function answer(
       hostedSignIn: false,
       ssoConfigured: false,
       ssoRequired: false,
-    });
-  if (path === "/api/v2/people/me/organizations")
-    return Response.json({
-      organizations: [
-        {
-          id: "org_dana",
-          slug: "dana",
-          name: "Dana's organization",
-          personal: true,
-          role: "owner",
-          active: true,
-        },
-      ],
-      canCreate: true,
-      nextCursor: null,
     });
   if (/^\/api\/v2\/organizations\/[^/]+\/people\/me$/.test(path))
     return Response.json({

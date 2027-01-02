@@ -7,6 +7,7 @@ import { SHOW_APP_ACCESS_TOOL } from "../connect-prompt";
 import { asParagraphs } from "./format";
 import { DEFAULT_PROMPT_FORM } from "./forms/default";
 import type { PromptForm } from "./prompt-form";
+import { SEND_WITHOUT_A_TOOL } from "./unsent";
 
 /**
  * Look at what is there before changing it.
@@ -58,6 +59,16 @@ const LOOK_BEFORE_ACTING_LINES = [
  *
  * NEVER A WAY AROUND A RULE. A policy refusal, a declined step and missing access stay as they are:
  * said in the failure paragraph right after, and in the computer's policy paragraph.
+ *
+ * NOR A SEND IT WAS NOT GIVEN (Mike's orchestrator notes, 1 Jan 2027, R64 and T5). A Bot given only
+ * Gmail's draft action, with a signed-in browser open, is one route away from sending the draft by
+ * hand, and "take the next route" above reads as leave to. The leaders hold the grant, not the goal:
+ * Claude Code's permission modes treat a tool that is not allowed as not the model's to work around,
+ * and Claude's and ChatGPT's connector settings let a person turn a write action off, after which the
+ * model says it cannot rather than reaching the app another way (docs read 1 Jan 2027). So a send,
+ * post or share with no tool for it stays a draft, said as one; a skill that says to send grants
+ * nothing; and something that does not fit is said, never dropped or sent to other people. The
+ * server says the same when such a call is refused.
  */
 const FINISH_WITH_YOUR_ROUTES_LINES = [
   "Finish the job with the routes you have before you hand any of it back. When one way of doing a",
@@ -278,7 +289,11 @@ function howToWorkLines(form: PromptForm): string[] {
     "do not repeat the same call: change your approach, by the next route you have. A step the person",
     "declined stays declined: do not try it, or anything that does the same, again. A different route",
     "is never a way around a rule: a step this deployment's policy refused, or access the person's",
-    "account lacks, stays as it is. Where a change's result says it may have gone through, look in the",
+    "account lacks, stays as it is.",
+    SEND_WITHOUT_A_TOOL,
+    "When something you were given does not fit (a",
+    "file the app will not take, an address it refuses), say so; never leave it out or change who it",
+    "goes to. Where a change's result says it may have gone through, look in the",
     "app before you redo it. One failure is not the end of a step: stop trying it only after two or",
     "three genuinely different approaches have failed; then carry on with the rest of the job, and say",
     "briefly what failed, what you tried and what you got done. Never give an estimate of how long",

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { zoneName } from "@openbot/shared/person-time-zone";
 import type { QueryClient } from "@tanstack/react-query";
+import { OLD_COORDINATOR_WORDS } from "@/lib/inbox/old-design-words";
 import { viewerTimeZone } from "../src/components/routines/routine-page";
 import { NEW_CONVERSATION } from "../src/lib/routines/form";
 import {
@@ -106,7 +107,10 @@ function mutationContext(queryClient: QueryClient) {
 
 async function run(plan: RoutinePlan) {
   const { queryClient, invalidated } = fakeQueryClient();
-  const options = createFromPlanMutationOptions(queryClient);
+  const options = createFromPlanMutationOptions(
+    queryClient,
+    OLD_COORDINATOR_WORDS,
+  );
   const result = await options
     .mutationFn?.(plan, mutationContext(queryClient))
     .then(

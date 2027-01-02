@@ -99,8 +99,8 @@ channels:
       else changed that the person sees, as a hint to read it again
       (dataChanged): their approvals, what needs them, the Bots, a Bot's
       Activity, the routines, a Bot's computer, the artifacts shared with
-      them, the components, what a Bot holds, how Bots reach them, and their
-      memory. One socket per signed-in
+      them, the components, what a Bot holds, how Bots reach them, their
+      memory, and their folder access. One socket per signed-in
       person and tab. A client tells the server one thing on it: which
       conversations it shows and whether the person can see them
       (conversationView), so a Bot's run counts as watched only while its own
@@ -1454,6 +1454,39 @@ components:
             - string
             - "null"
           description: The Bot that wrote the newest message, or null when a person did.
+        lastMessagePersonId:
+          type:
+            - string
+            - "null"
+          description: >-
+            The person who wrote the newest message, when that is somebody
+            other than the person this message is sent to, as the
+            conversation's lastMessagePersonId in the list says it. Null when a
+            Bot wrote it, when the person this message is sent to did, for a
+            notice, and when the server can't say. Present only on a message
+            that carries a newest message (lastMessageAt set); absent from a
+            server older than this, and then the client knows nothing of who
+            wrote it.
+        unreadMentions:
+          type: integer
+          minimum: 0
+          description: >-
+            How many messages have @mentioned the person this message is sent
+            to since they last read the conversation, counting this one, as the
+            conversation's unreadMentions in the list says it. Present only on
+            a newest message that @mentions them; absent on every other
+            message, and then the client keeps the count it has.
+        unread:
+          type: boolean
+          description: >-
+            Whether the conversation is unread to the person this message is
+            sent to, as the conversation's unread in the list says it, decided
+            by the server after this message was written. A Bot saying it took
+            a piece of work on, or how far it has got, never makes it unread;
+            its result, a question for them, or a failure does. Present only on
+            a message that carries a newest message (lastMessageAt set); absent
+            from a server older than this, and then the client decides from
+            lastMessageAt and lastReadAt as before.
         lastMessageIsNotice:
           type: boolean
           description: >-
@@ -1514,6 +1547,30 @@ components:
             When work was read, in UTC to the microsecond and of fixed width,
             so two compare as text. Messages can arrive out of order: keep the
             list with the latest stamp.
+        driver:
+          type: string
+          x-extensible-enum:
+            - person
+            - bot
+          description: >-
+            Who drives the shared conversation now, sent to everybody in it
+            when somebody takes it over (takeOverConversation), with run and,
+            when a person drives it, driverPersonId, as the conversation reads
+            them. Also who drives a subthread now, sent to the person whose it
+            is when they take it over or hand it back (handBackConversation),
+            with run, so their list of subthreads and its counts follow it in
+            every tab. Absent on any other message.
+        driverPersonId:
+          type: string
+          description: >-
+            The member who drives the shared conversation now. Present only
+            beside driver person.
+        run:
+          type: integer
+          minimum: 0
+          description: >-
+            The conversation's run after the change, beside driver. Runs only go
+            up: keep the message with the higher run.
     ConversationWork:
       type: object
       description: Something a conversation is waiting on.
@@ -1619,8 +1676,16 @@ components:
             (listDestinations, listDevices, listDeliveries). `memory`: what
             the person's Bots remember about them changed, a fact formed,
             changed or forgotten, or a memory source added, read or changed
-            (listMemories, listMemorySources). Which of these a server sends
-            is in its deployment answer (dataChanged in getDeployment).
+            (listMemories, listMemorySources). `requests`: a request that
+            waits on the person was raised, changed to a new version, put off
+            or brought back, or closed (listRequests, getRequest); named with
+            the Bot when it is one Bot's. `hostAccess`: the person's folder
+            access through OpenBot Desktop changed, a Bot asked for
+            something there or an ask was answered, withdrawn or ran out
+            of time, a folder was given, handed back or ended, or Desktop
+            connected or went away (getHostAccess); to that person alone,
+            named with the Bot when it is one Bot's. Which of these a server
+            sends is in its deployment answer (dataChanged in getDeployment).
           items:
             type: string
             x-extensible-enum:
@@ -1635,6 +1700,8 @@ components:
               - grants
               - deliveries
               - memory
+              - requests
+              - hostAccess
         organizationId:
           type: string
           description: >-
@@ -2591,11 +2658,20 @@ components:
             that fails later in the same run is said in another one, such as
             an app whose server didn't answer when the Bot called it ("The
             Bot couldn't reach Notion, so it went on without it.").
+            And `openbot.message-work`, sent by the server after a message
+            that is part of a piece of work, in the main chat and its
+            subthreads: the Bot taking a job on, saying how far it has got,
+            what it came to, or a question for the person. The app tags that
+            message as listConversationMessages tags it (`work` on
+            ConversationMessage), so a live message and the same message read
+            later look the same. Never sent from the Bot's words, only from
+            what it did.
           examples:
             - openbot.reconnecting
             - openbot.reconnected
             - openbot.model-fallback
             - openbot.parts-not-loaded
+            - openbot.message-work
         value:
           description: >-
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
@@ -2629,7 +2705,13 @@ components:
             took too long); it is said then, before what the Bot says next,
             once per app per run. An app reads a name over 80 characters, or
             on more than one line, as no name. Never what the failure said,
-            which can carry what was being read.
+            which can carry what was being read. For `openbot.message-work`,
+            an object with `messageId` (the message it tags) and the fields
+            of MessageWork in the HTTP API: `kind` (`acknowledgement`,
+            `progress`, `result` or `request`; an app reads one it doesn't
+            know as a plain message), and where known `taskId` (or
+            `taskIds`, on one result for several jobs started by one
+            message), `conversationId`, `requestId` and `failed`.
           examples:
             - attempt: 1
               attempts: 4
@@ -2648,6 +2730,10 @@ components:
                 - part: apps
                   reason: failed
                   name: Notion
+            - messageId: task-report:result:task_4f2a:1
+              kind: result
+              taskId: task_4f2a
+              conversationId: channel_7d1c
         metadata:
           type: object
           properties:

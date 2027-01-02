@@ -6,33 +6,36 @@ import { atTestEnd } from "../../tests/support/wait-until";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
+  BOT_ID,
   box,
   CONVERSATION,
   type ConversationServer,
-  sendable,
   shoot,
   startConversationServer,
+  styleConversation,
   typed,
 } from "./conversation-browser-scene";
+import { problem } from "./conversations-api";
+import { drawnBox } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
-setDefaultTimeout(150_000);
+setDefaultTimeout(180_000);
 
 /**
- * A MESSAGE SENT WITH NO BOX OF ITS OWN THAT FAILS SAYS SO, KEEPS ITS WORDS, AND TRY AGAIN SENDS IT
- * ONCE, IN A REAL BROWSER.
+ * NO STEP OF A SEND FAILS WITHOUT A WORD, IN A REAL BROWSER.
  *
- * A starter task, a button a Bot drew and a new conversation's first message have no box of their
- * own. Their failed run was dropped: the notice offered Try again, and Try again had no words to send,
- * because they were never in the box. Now their words go in the conversation's box (ahead of anything
- * typed there, as Claude Code puts queued messages back ahead of the draft), and Try again sends them
- * from there, once, under the id the failed run carried them under. And a Bot's button pressed while
- * the Bot is still working waits as queued, as a typed message does, and goes once the turn is over.
+ * FOUND ON STAGING: in a subthread, a message that tags a Bot not there first adds the Bot, then goes
+ * to it. The add was refused (404) and the message just sat back in the box, with nothing said. Now
+ * every step of a send that fails says the message wasn't sent, with Try again, the words back in the
+ * box, as Claude and ChatGPT say a message that failed and keep it to send again; and Try again runs
+ * only the steps that did not happen, under the message's first id.
  *
- * The real conversation and Home's start, with the app's own CopilotKit provider, against the server
- * in `conversation-browser-scene.ts`: through the thread's gateway (Intelligence mode), as OpenBot
- * Cloud runs it, and, for a turn the test holds open, with the runtime streaming each run on its own
- * request.
+ * A step the server refuses for good (`retryable: false`) is said by its code, without Try again,
+ * which could only fail the same way, and with the way on that helps (lib/channels/send-refused.ts).
+ *
+ * Each step is made to fail in turn: adding the Bot (for now, then for good), then the message itself. (The run and the join
+ * failing are message-kept-until-sent-browser.test.tsx's.) The real conversation (`ChannelChat`) in a
+ * subthread, with its box and @ list, against the server in `conversation-browser-scene.ts`.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/send-fails-out-loud-browser.test.tsx
  *
@@ -46,186 +49,125 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .filter(Boolean);
 
 const ORGANIZATION = "/api/v2/organizations/default";
-const BOT_ID = "general-assistant";
-const THREAD = "launch-thread";
-const ANSWER = "On it.";
-
-type Said = { id?: string; role: string; content?: unknown };
-type RunInput = { threadId?: string; runId: string; messages: Said[] };
-
-/** The runs the runtime is asked for from here on fail as a server that is down (503). */
-let runsFail = false;
-/** The id of the person's message in each run that failed so. */
-let failedIds: (string | undefined)[] = [];
-/** Whether the runtime streams each run on its own request (`mode: "sse"`), answered here. */
-let streamed = false;
-/** Every run answered here while `streamed`, whole, as it arrived. */
-let streamedRuns: RunInput[] = [];
-/** The thread as the server holds it, while `streamed`. */
-let stored: Said[] = [];
-/** What the streamed run that draws the button waits on before it ends: the Bot working till then. */
-let buttonRunEnds: Promise<void> = Promise.resolve();
-/** Whether the person's preferences offer the starter tasks in this conversation. */
-let tourHere = false;
-/** The thread's stored messages can't be read from here on: the store answers 500. */
-let threadUnreadable = false;
-/** How many reads of the thread the store refused so. */
-let unreadableReads = 0;
-
-/** What the person asks that the Bot answers with a button (`offer_next_step`, the fixture's). */
-const ASKS_FOR_STEP = "What should I do next?";
-/** The button the Bot draws, and what it asks in the person's name. */
-const BUTTON = "Draft the renewal note";
-const BUTTON_ASKS = "Draft the renewal note for Northwind.";
-
-const BOT = {
+const LEAD = {
   ...getGetBotResponseMock().bot,
   id: BOT_ID,
   name: "General Assistant",
   mine: true,
   canManage: true,
   systemOwned: false,
+  hidden: false,
+  packageBotId: BOT_ID as string | null,
+  runsOnOpenBotModel: true,
+  defaultModel: null,
   visibility: "private" as const,
-  // One OpenBot starts with, so it offers the starter tasks (shared/starter-tour.ts).
-  packageBotId: "personal-assistant",
 };
-
-/** The person's last message in a run's body. */
-const lastSaid = (body: { messages?: Said[] } | null | undefined) =>
-  body?.messages?.filter((message) => message.role === "user").at(-1);
-
-/** The Bot's turn that draws its button: the tool call, its result, and what the thread then holds. */
-function offeredStep(runId: string) {
-  const args = JSON.stringify({ label: BUTTON, ask: BUTTON_ASKS });
-  const step = {
-    id: `step-${runId}`,
-    role: "assistant",
-    content: "",
-    toolCalls: [
-      {
-        id: "offer",
-        type: "function",
-        function: { name: "offer_next_step", arguments: args },
-      },
-    ],
-  };
-  const result = {
-    id: `result-${runId}`,
-    role: "tool",
-    toolCallId: "offer",
-    content: "Offered.",
-  };
-  return {
-    events: [
-      {
-        type: "TOOL_CALL_START",
-        toolCallId: "offer",
-        toolCallName: "offer_next_step",
-        parentMessageId: step.id,
-      },
-      { type: "TOOL_CALL_ARGS", toolCallId: "offer", delta: args },
-      { type: "TOOL_CALL_END", toolCallId: "offer" },
-      {
-        type: "TOOL_CALL_RESULT",
-        messageId: result.id,
-        role: "tool",
-        toolCallId: "offer",
-        content: result.content,
-      },
-    ],
-    stored: [step, result],
-  };
-}
-
-/** Events as the runtime streams them, the last held until `ends` settles. */
-const sse = (events: unknown[], ends: Promise<void> = Promise.resolve()) => {
-  const encoder = new TextEncoder();
-  const frame = (event: unknown) =>
-    encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      for (const event of events.slice(0, -1)) controller.enqueue(frame(event));
-      await ends;
-      controller.enqueue(frame(events.at(-1)));
-      controller.close();
-    },
-  });
-  return new Response(body, {
-    headers: { "content-type": "text/event-stream" },
-  });
+const KNOWLEDGE = {
+  ...LEAD,
+  id: "knowledge",
+  name: "Knowledge",
+  packageBotId: null,
+  avatarSeed: "knowledge",
 };
+const WORDS = "compare the three venues";
+const ADD = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/bots`;
+const MESSAGE = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/messages`;
 
-/** A run, streamed as the runtime streams it: a few words, or the Bot's button. */
-function streamedRun(input: RunInput): Response {
-  streamedRuns.push(input);
-  const ids = { threadId: input.threadId ?? THREAD, runId: input.runId };
-  const started = { type: "RUN_STARTED", ...ids };
-  const finished = { type: "RUN_FINISHED", ...ids };
-  if (lastSaid(input)?.content === ASKS_FOR_STEP) {
-    const own = offeredStep(input.runId);
-    stored = [...input.messages, ...(own.stored as Said[])];
-    return sse([started, ...own.events, finished], buttonRunEnds);
-  }
-  const messageId = `reply-${input.runId}`;
-  stored = [
-    ...input.messages,
-    { id: messageId, role: "assistant", content: ANSWER },
-  ];
-  return sse([
-    started,
-    { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
-    { type: "TEXT_MESSAGE_CONTENT", messageId, delta: ANSWER },
-    { type: "TEXT_MESSAGE_END", messageId },
-    finished,
-  ]);
-}
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
+    status,
+    headers: { "cache-control": "private, no-store" },
+  });
 
-/** What the server answers for this test; the rest is the scene's. */
-async function also(request: Request): Promise<Response | undefined> {
-  const path = new URL(request.url).pathname;
-  if (path.endsWith("/run") && runsFail) {
-    failedIds.push(lastSaid(await request.json())?.id);
-    return Response.json(
-      { detail: "The runtime is unavailable." },
-      { status: 503 },
+/** Every write the app made, by method and path, in order. */
+let writes: string[] = [];
+/** The ids the message went under, one per time it was posted. */
+let messageIds: string[] = [];
+/**
+ * The steps that fail from here on: for now (`add`: 503, marked retryable, as a server that is down
+ * answers), or for good (`add-for-good`: 404 CONVERSATION_NOT_FOUND, not retryable, as the server
+ * answers adding a Bot to a conversation that takes only its one).
+ */
+let failing = new Set<"add" | "add-for-good" | "message">();
+/** The conversations the app started, as it asked for them. */
+let started: Record<string, unknown>[] = [];
+const STARTED = "started-conversation";
+
+async function subthreadServer(
+  request: Request,
+): Promise<Response | undefined> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const write = `${request.method} ${path}`;
+  if (request.method !== "GET" && path.startsWith(ORGANIZATION))
+    writes.push(write);
+  if (write === ADD)
+    return failing.has("add-for-good")
+      ? // As staging answered: an old one-Bot conversation takes no second Bot.
+        problem(
+          404,
+          "Couldn't find that conversation.",
+          "CONVERSATION_NOT_FOUND",
+        )
+      : failing.has("add")
+        ? problem(503, "The service is unavailable.")
+        : new Response(null, { status: 204 });
+  if (write === `POST ${ORGANIZATION}/conversations`) {
+    started.push((await request.json()) as Record<string, unknown>);
+    return json(
+      {
+        conversation: {
+          id: STARTED,
+          name: KNOWLEDGE.name,
+          botIds: [KNOWLEDGE.id],
+          threadId: "started-thread",
+          active: true,
+          lastMessageAt: new Date().toISOString(),
+          work: [],
+        },
+      },
+      201,
     );
   }
-  if (threadUnreadable && /\/threads\/[^/]+\/messages$/.test(path)) {
-    unreadableReads += 1;
-    return Response.json({ detail: "The store failed." }, { status: 500 });
+  if (write === MESSAGE) {
+    messageIds.push(((await request.json()) as { id: string }).id);
+    return failing.has("message")
+      ? problem(500, "Something went wrong.")
+      : json({ id: messageIds.at(-1), queued: true }, 202);
   }
-  if (path === `${ORGANIZATION}/bots/${BOT_ID}`)
-    return Response.json({ bot: BOT });
+  if (path === `${ORGANIZATION}/deployment`)
+    return json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ssoConfigured: false,
+      ssoRequired: false,
+      redesign: true,
+      requests: true,
+      mainConversations: true,
+    });
   if (path === `${ORGANIZATION}/bots`)
-    return Response.json({ bots: [BOT], nextCursor: null });
-  if (path === `${ORGANIZATION}/people/me/preferences`)
-    return Response.json({
-      messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
-      dismissedNotices: [],
-      ...(tourHere ? { starterTourChannelId: CONVERSATION } : {}),
+    return json({ bots: [LEAD, KNOWLEDGE], nextCursor: null });
+  if (path === `${ORGANIZATION}/bots/${KNOWLEDGE.id}`)
+    return json({ bot: KNOWLEDGE });
+  if (path === `${ORGANIZATION}/people/me/requests`)
+    return json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
     });
-  if (!streamed) return undefined;
-  // The runtime streaming each run on its own request, as OpenBot run on one computer serves it.
-  if (path === "/api/copilotkit/info")
-    return Response.json({
-      version: "fixture",
-      agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
-      mode: "sse",
-      telemetryDisabled: true,
-    });
-  if (path.endsWith("/connect")) {
-    const ids = { threadId: THREAD, runId: "join" };
-    return sse([
-      { type: "RUN_STARTED", ...ids },
-      { type: "MESSAGES_SNAPSHOT", messages: stored },
-      { type: "RUN_FINISHED", ...ids },
-    ]);
-  }
-  if (path.endsWith("/run"))
-    return streamedRun((await request.json()) as RunInput);
-  if (/\/threads\/[^/]+\/messages$/.test(path))
-    return Response.json({ messages: stored });
+  if (path === `${ORGANIZATION}/people/me/approvals`)
+    return json({ approvals: [], nextCursor: null });
+  if (path === `${ORGANIZATION}/people/me/questions`)
+    return json({ questions: [], nextCursor: null });
+  if (
+    path === `${ORGANIZATION}/conversations` &&
+    url.searchParams.has("subthreadsOf")
+  )
+    return json({ conversations: [], nextCursor: null });
+  if (path.endsWith("/files")) return json({ items: [], nextCursor: null });
   return undefined;
 }
 
@@ -235,12 +177,9 @@ const browsers: [string, Browser][] = [];
 beforeAll(async () => {
   if (!asked) return;
   server = await startConversationServer({
-    answer: ANSWER,
+    answer: "On it.",
     fixture: "send-fails-out-loud.fixture.tsx",
-    also,
-    // Through the gateway, the Bot answers the person's question with its button.
-    turn: ({ runId, person }) =>
-      person === ASKS_FOR_STEP ? offeredStep(runId) : undefined,
+    also: subthreadServer,
   });
   await launchBrowserEngines(
     await import("playwright-core"),
@@ -256,288 +195,195 @@ afterAll(async () => {
 
 beforeEach(() => {
   server?.reset();
-  server?.firstRunInCreate(false);
-  server?.holdsRuns(false);
-  threadUnreadable = false;
-  unreadableReads = 0;
-  runsFail = false;
-  failedIds = [];
-  streamed = false;
-  streamedRuns = [];
-  stored = [];
-  buttonRunEnds = Promise.resolve();
-  tourHere = false;
+  writes = [];
+  messageIds = [];
+  failing = new Set();
+  started = [];
 });
 
-/** A page of its own, in a browser context of its own, so nothing one test kept reaches the next. */
-async function openPage(engine: string, path: string): Promise<Page> {
+async function openSubthread(
+  engine: string,
+  {
+    window = { width: 1280, height: 800 },
+    theme = "light",
+  }: {
+    window?: { width: number; height: number };
+    theme?: "light" | "dark";
+  } = {},
+): Promise<Page> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
+  const page = await browser.newPage({
+    viewport: window,
+    colorScheme: theme,
     reducedMotion: "reduce",
   });
-  atTestEnd(() => context.close());
-  const page = await context.newPage();
+  atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
-  await page.goto(`${server.origin}${path}`);
+  await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=${theme}`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
   await box(page).waitFor({ timeout: 30_000 });
   return page;
 }
 
-const openConversation = (engine: string) =>
-  openPage(engine, `/channel/${CONVERSATION}?theme=light`);
-
-/** The runs the runtime answered whose last words from the person carry `text`. */
-const answeredWith = (text: string) =>
-  [...server.scene().posted, ...streamedRuns].filter((run) => {
-    const content = lastSaid(run as { messages?: Said[] })?.content;
-    return typeof content === "string"
-      ? content.includes(text)
-      : JSON.stringify(content ?? null).includes(
-          JSON.stringify(text).slice(1, -1),
-        );
-  });
-/** The ids the person's message went under, in the answered runs that carried `text`. */
-const idsAnswered = (text: string) =>
-  answeredWith(text).map((run) => lastSaid(run as { messages?: Said[] })?.id);
-
-/** The notice under the turn, as the conversation draws how a turn ended. */
-const notice = (page: Page) =>
-  page.getByRole("group", { name: "How the turn ended" });
-const tryAgain = (page: Page) =>
-  notice(page).getByRole("button", { name: "Try again" });
-
-async function send(page: Page, text: string) {
+/** Tag Knowledge, who is not in the subthread, and send. */
+async function tagAndSend(page: Page) {
   await box(page).click();
-  await page.keyboard.type(text);
-  await sendable(page);
-  await page.getByRole("button", { name: "Send message" }).click();
+  await page.keyboard.type("@Know");
+  await page.getByRole("option", { name: KNOWLEDGE.name }).click();
+  await page.keyboard.type(` ${WORDS}`);
+  await page.locator('[data-slot="composer-send"]').click();
 }
 
-/**
- * The send failed: said, as an alert with Try again; `text` is back in the box; nothing answered
- * it. Then Try again, with the runtime back: sent once, from the box, under the id the failed run
- * carried it under, and the box and the notice are clear.
- */
-async function saidThenSentOnce(page: Page, text: string, name: string) {
-  await notice(page).getByRole("alert").waitFor({ timeout: 30_000 });
-  await tryAgain(page).waitFor({ timeout: 30_000 });
-  await expectSettled(async () => (await typed(page)).includes(text)).toBe(
-    true,
-  );
-  await shoot(page, shots, name);
-  expect(answeredWith(text)).toHaveLength(0);
-  runsFail = false;
-  await tryAgain(page).click();
-  await expectSettled(() => answeredWith(text).length).toBe(1);
-  // Under the id the failed run carried it under: the server can tell a second copy of it.
-  expect(new Set(failedIds).size).toBe(1);
-  expect(failedIds[0]).toBeString();
-  expect(idsAnswered(text)).toEqual([failedIds[0]]);
-  await expectSettled(() => tryAgain(page).count()).toBe(0);
-  await expectSettled(async () => (await typed(page)).trim()).toBe("");
-  expect(answeredWith(text)).toHaveLength(1);
-}
+const count = (write: string) => writes.filter((made) => made === write).length;
 
-/** The conversation with the Bot's button drawn, from a first turn that went. */
-async function buttonDrawn(engine: string) {
-  const page = await openConversation(engine);
-  await send(page, ASKS_FOR_STEP);
-  const button = page.getByRole("log").getByRole("button", { name: BUTTON });
-  await button.waitFor({ timeout: 30_000 });
-  return { page, button };
-}
+describe.skipIf(!asked)("a send whose step fails says so", () => {
+  for (const engine of engines) {
+    test(`adding the Bot fails for now (503, retryable): said, the words kept, and Try again adds it and sends once, in ${engine}`, async () => {
+      failing = new Set(["add"]);
+      const page = await openSubthread(engine);
+      await tagAndSend(page);
 
-describe.skipIf(!asked)("a message with no box of its own", () => {
-  for (const engine of engines)
-    test(`from a starter task, whose run fails, says so, keeps its words in the box, and Try again sends it once, in ${engine}`, async () => {
-      tourHere = true;
-      runsFail = true;
-      const page = await openConversation(engine);
-      const starter = page
-        .getByRole("region", { name: "Starter tasks" })
-        .getByRole("button", { name: "Chart Hacker News" });
-      await starter.waitFor({ timeout: 30_000 });
-      await starter.click();
-      await saidThenSentOnce(
-        page,
-        "Use web search to find the top 10 stories",
-        `sendfail-starter-${engine}`,
+      const again = page.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 20_000 });
+      await expectSettled(async () => (await typed(page)).includes(WORDS)).toBe(
+        true,
       );
+      expect(count(ADD)).toBe(1);
+      expect(count(MESSAGE)).toBe(0);
+      await styleConversation(page);
+      await shoot(page, shots, `send-fails-add-${engine}`);
+
+      failing = new Set();
+      await again.click();
+      await expectSettled(() => new URL(page.url()).pathname).toBe(
+        `/group/${CONVERSATION}`,
+      );
+      expect(count(ADD)).toBe(2);
+      expect(count(MESSAGE)).toBe(1);
     });
 
-  for (const engine of engines)
-    test(`from a button a Bot drew, whose run fails, says so, keeps its words in the box, and Try again sends it once, in ${engine}`, async () => {
-      const { page, button } = await buttonDrawn(engine);
-      runsFail = true;
-      await button.click();
-      await saidThenSentOnce(page, BUTTON_ASKS, `sendfail-button-${engine}`);
-    });
+    /*
+     * REFUSED FOR GOOD (`retryable: false`): Try again could only fail the same way, so it isn't
+     * offered. The notice says why, the words stay in the box, and the one way on that helps is
+     * offered in its place: a new conversation with the Bot the message was for, which opens with the
+     * words as its first message, as ChatGPT offers "Start new chat" where a conversation can't go on.
+     */
+    test(`adding the Bot is refused for good (404 CONVERSATION_NOT_FOUND, not retryable): said, no Try again, the words kept, and a new conversation with the Bot carries them, in ${engine}`, async () => {
+      failing = new Set(["add-for-good"]);
+      const page = await openSubthread(engine);
+      await tagAndSend(page);
 
-  for (const engine of engines)
-    test(`that is a new conversation's first message, whose run fails, says so, keeps its words in the box, and Try again sends it once, in ${engine}`, async () => {
-      runsFail = true;
-      const page = await openPage(engine, "/home?theme=light");
-      const first = "What meetings do I have today?";
-      await box(page).click();
-      await page.keyboard.type(first);
-      await page.keyboard.press("Enter");
-      await page.waitForURL(new RegExp(`/channel/${CONVERSATION}$`), {
-        timeout: 30_000,
+      const row = page.getByRole("group", { name: "How the turn ended" });
+      await row.getByRole("alert").waitFor({ timeout: 20_000 });
+      const elsewhere = row.getByRole("button", {
+        name: `Start a new conversation with ${KNOWLEDGE.name}`,
       });
-      await box(page).waitFor({ timeout: 30_000 });
-      await saidThenSentOnce(page, first, `sendfail-first-${engine}`);
-      expect(server.scene().created).toHaveLength(1);
-    });
-
-  /*
-   * WITH WORDS ALREADY TYPED IN THE BOX, BOTH ARE KEPT: the failed message first, then what was
-   * typed, a line apart, as Claude Code puts queued messages back in the box "one per line, ahead of
-   * any text you had typed". Try again sends the box as it stands, once, under the failed id.
-   */
-  for (const engine of engines)
-    test(`from a button a Bot drew, with words typed in the box, keeps both, the failed message first, in ${engine}`, async () => {
-      const { page, button } = await buttonDrawn(engine);
-      const draft = "Keep it under a hundred words.";
-      await box(page).click();
-      await page.keyboard.type(draft);
-      runsFail = true;
-      await button.click();
-      await notice(page).getByRole("alert").waitFor({ timeout: 30_000 });
-      await expectSettled(async () => {
-        const inBox = await typed(page);
-        const failed = inBox.indexOf(BUTTON_ASKS);
-        return failed === 0 && inBox.indexOf(draft) > failed;
-      }).toBe(true);
-      await saidThenSentOnce(page, draft, `sendfail-button-typed-${engine}`);
-      // The one run carried both, the failed message first.
-      const content = String(
-        lastSaid(answeredWith(draft)[0] as { messages?: Said[] })?.content,
-      );
-      expect(content.indexOf(BUTTON_ASKS)).toBe(0);
-      expect(content.indexOf(draft)).toBeGreaterThan(0);
-    });
-
-  /*
-   * A BOT'S BUTTON PRESSED WHILE THE BOT IS STILL WORKING WAITS AS QUEUED, as a message typed then
-   * does, and goes once the turn is over: as Claude Code queues a message sent while Claude works
-   * and sends it when the turn ends. It is not a failure, and never said as one. Said as not sent,
-   * with its words in the box, it read as a failure while nothing had failed.
-   */
-  for (const engine of engines)
-    test(`from a button a Bot drew, pressed while the Bot is still working, waits as queued and goes once the turn is over, in ${engine}`, async () => {
-      const ends = Promise.withResolvers<void>();
-      streamed = true;
-      buttonRunEnds = ends.promise;
-      try {
-        const { page, button } = await buttonDrawn(engine);
-        // The Bot is still working: its turn hasn't ended.
-        await page
-          .getByRole("button", { name: "Stop the Bot" })
-          .waitFor({ timeout: 30_000 });
-        await button.click();
-        const remove = page.getByRole("button", {
-          name: /^Remove queued message/,
-        });
-        // The press has landed somewhere: queued in the conversation, or back in the box.
-        await expectSettled(
-          async () =>
-            (await remove.count()) > 0 ||
-            (await typed(page)).includes(BUTTON_ASKS),
-        ).toBe(true);
-        for (const theme of ["light", "dark"])
-          for (const [width, height] of [
-            [1280, 800],
-            [390, 844],
-          ]) {
-            await page.setViewportSize({ width, height });
-            await page.evaluate((scheme) => {
-              document.documentElement.className = scheme;
-              document.documentElement.style.colorScheme = scheme;
-            }, theme);
-            await shoot(
-              page,
-              shots,
-              `sendfail-button-busy-${engine}-${theme}-${width}`,
-            );
-          }
-        // Waiting as queued, with Remove, and nothing said about it failing.
-        await expectSettled(() => remove.count()).toBe(1);
-        // at once: the queued line is drawn, so anything said of the press is on screen with it.
-        expect(await notice(page).getByRole("alert").count()).toBe(0);
-        // at once: as above.
-        expect((await typed(page)).includes(BUTTON_ASKS)).toBe(false);
-        expect(answeredWith(BUTTON_ASKS)).toHaveLength(0);
-        // The turn ends, and the queued message goes, once.
-        ends.resolve();
-        await expectSettled(() => answeredWith(BUTTON_ASKS).length).toBe(1);
-        await expectSettled(() => remove.count()).toBe(0);
-        await expectSettled(() =>
-          page.getByRole("log").getByText(ANSWER, { exact: true }).count(),
-        ).toBe(1);
-        expect(answeredWith(BUTTON_ASKS)).toHaveLength(1);
-        expect(failedIds).toEqual([]);
-      } finally {
-        ends.resolve();
-      }
-    });
-});
-
-/*
- * A MESSAGE TYPED IN THE BOX IS SAID AS NOT SENT ONLY WHEN THE SERVER NEVER HAD IT. Once its run was
- * asked for and the server took it, nothing after it makes it "not sent": a run that went quiet here,
- * and a thread that then can't be read, leave the box empty and the message sent once. One the
- * server never got is said once, keeps its words, and Try again sends it once, under its id.
- */
-describe.skipIf(!asked)("a message typed in the box", () => {
-  const WORDS = "Check the Northwind renewal date.";
-
-  for (const engine of engines)
-    test(`which the server took, its run gone quiet here and the thread unreadable after it, is never said as not sent, and went once, in ${engine}`, async () => {
-      server.holdsRuns(true);
-      const page = await openPage(
-        engine,
-        `/channel/${CONVERSATION}?theme=light&quietMs=400`,
-      );
-      await send(page, WORDS);
-      await expectSettled(() => answeredWith(WORDS).length).toBe(1);
-      await page
-        .getByRole("log")
-        .getByText(ANSWER, { exact: true })
-        .waitFor({ timeout: 30_000 });
-      // The run ends on the server, and nothing more of it reaches this page; nor can the thread be read.
-      threadUnreadable = true;
-      const run = server.scene().current;
-      if (run) run.over = true;
-      await expectSettled(() =>
-        page.getByRole("button", { name: "Stop the Bot" }).count(),
-      ).toBe(0);
-      // The turn went quiet here and was read back from the thread, which the store refused.
-      expect(unreadableReads).toBeGreaterThan(0);
-      await expectSettled(async () => (await typed(page)).trim()).toBe("");
-      // The sentence is what is under test: this one says the message never went.
-      await expectSettled(() =>
-        page.getByText("Your message wasn't sent", { exact: false }).count(),
-      ).toBe(0);
-      // at once: the turn is over (above), so anything it offers is drawn.
+      await elsewhere.waitFor({ timeout: 20_000 });
+      // at once: the notice is drawn whole, its way on with it; Try again is not one of its ways.
       expect(
         await page.getByRole("button", { name: "Try again" }).count(),
       ).toBe(0);
-      expect(idsAnswered(WORDS)).toHaveLength(1);
-      expect(idsAnswered(WORDS)[0]).toBeString();
+      await expectSettled(async () => (await typed(page)).includes(WORDS)).toBe(
+        true,
+      );
+      expect(count(ADD)).toBe(1);
+      expect(count(MESSAGE)).toBe(0);
+      await styleConversation(page);
+      await shoot(page, shots, `send-refused-add-${engine}`);
+
+      await elsewhere.click();
+      await expectSettled(() => new URL(page.url()).pathname).toBe(
+        `/channel/${STARTED}`,
+      );
+      expect(started.map((asked) => asked.botIds)).toEqual([[KNOWLEDGE.id]]);
+      const first = page.locator('[data-slot="first-message"]');
+      await first.waitFor({ timeout: 20_000 });
+      await expectSettled(async () =>
+        (await first.innerText()).includes(WORDS),
+      ).toBe(true);
+      // Nothing went to this conversation on the way.
+      expect(count(ADD)).toBe(1);
+      expect(count(MESSAGE)).toBe(0);
     });
 
-  for (const engine of engines)
-    test(`which never reached the server, says so once, keeps its words, and Try again sends it once, in ${engine}`, async () => {
-      runsFail = true;
-      const page = await openConversation(engine);
-      await send(page, WORDS);
-      await tryAgain(page).waitFor({ timeout: 30_000 });
-      // at once: the notice and its Try again are drawn (above); said once, not twice.
-      expect(await page.getByRole("alert").count()).toBe(1);
-      await saidThenSentOnce(page, WORDS, `sendfail-typed-${engine}`);
-      // at once: sent (above), and the notice for the failed send is gone with it.
-      expect(await notice(page).getByRole("alert").count()).toBe(0);
+    test(`the message itself fails: said, the words kept, and Try again sends it once under its first id without adding the Bot again, in ${engine}`, async () => {
+      failing = new Set(["message"]);
+      const page = await openSubthread(engine);
+      await tagAndSend(page);
+
+      const again = page.getByRole("button", { name: "Try again" });
+      await again.waitFor({ timeout: 20_000 });
+      await expectSettled(async () => (await typed(page)).includes(WORDS)).toBe(
+        true,
+      );
+      expect(count(ADD)).toBe(1);
+      expect(count(MESSAGE)).toBe(1);
+      await styleConversation(page);
+      await shoot(page, shots, `send-fails-message-${engine}`);
+
+      failing = new Set();
+      await again.click();
+      await expectSettled(() => new URL(page.url()).pathname).toBe(
+        `/group/${CONVERSATION}`,
+      );
+      // The Bot was added the first time: only the message goes again, as itself.
+      expect(count(ADD)).toBe(1);
+      expect(count(MESSAGE)).toBe(2);
+      expect(messageIds[1]).toBe(messageIds[0]);
     });
+
+    /*
+     * The refused notice as it is drawn, light and dark, on a laptop and a phone: its sentence, its
+     * way on and Dismiss inside it, Dismiss on the icon's line.
+     */
+    test(`a send refused for good is drawn whole, light and dark, laptop and phone, in ${engine}`, async () => {
+      for (const [size, window] of [
+        ["laptop", { width: 1280, height: 800 }],
+        ["phone", { width: 390, height: 844 }],
+      ] as const)
+        for (const theme of ["light", "dark"] as const) {
+          writes = [];
+          failing = new Set(["add-for-good"]);
+          const page = await openSubthread(engine, { window, theme });
+          await tagAndSend(page);
+          const row = page.getByRole("group", { name: "How the turn ended" });
+          const way = row.getByRole("button", {
+            name: `Start a new conversation with ${KNOWLEDGE.name}`,
+          });
+          await way.waitFor({ timeout: 20_000 });
+          await styleConversation(page);
+          await shoot(page, shots, `send-refused-${size}-${theme}-${engine}`);
+          await expectSettled(async () => {
+            const whole = await drawnBox(row);
+            const icon = await drawnBox(
+              row.locator('[data-slot="item-media"]'),
+            );
+            const button = await drawnBox(way);
+            const dismiss = await drawnBox(
+              row.getByRole("button", { name: "Dismiss" }),
+            );
+            if (!whole || !icon || !button || !dismiss) return ["not drawn"];
+            const inside = (part: typeof whole) =>
+              part.x >= whole.x &&
+              part.x + part.width <= whole.x + whole.width + 0.5 &&
+              part.y + part.height <= whole.y + whole.height + 0.5;
+            const broken: string[] = [];
+            if (![icon, button, dismiss].every(inside))
+              broken.push("a part outside the notice");
+            if (
+              !(
+                dismiss.y < icon.y + icon.height &&
+                icon.y < dismiss.y + dismiss.height
+              )
+            )
+              broken.push("Dismiss not on the icon's line");
+            return broken;
+          }).toEqual([]);
+          await page.close();
+        }
+    });
+  }
 });

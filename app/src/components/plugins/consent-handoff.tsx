@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import {
   CONSENT_COUNTDOWN_SECONDS,
   type ConsentHandoff,
@@ -59,7 +65,11 @@ export function useCountdown(running: boolean, onDone: () => void): number {
 function ConsentMark({ handoff }: { handoff: Omit<ConsentHandoff, "url"> }) {
   return (
     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground">
-      <PluginLogo logo={handoff.logo ?? null} name={handoff.app} />
+      <PluginLogo
+        appId={handoff.back?.app}
+        logo={handoff.logo ?? null}
+        name={handoff.app}
+      />
     </span>
   );
 }
@@ -176,9 +186,14 @@ export function ConsentHandoffDialog({
   );
 }
 
+const NOTHING_TO_CONNECT = "Nothing to connect here";
+const NOTHING_TO_CONNECT_LINE =
+  "This sign-in has expired or was already used. Close this tab and press Connect again in OpenBot.";
+
 /**
  * The step as a page, in the tab a sign-in opened in. `handoff` is what the tab that opened it
- * left (`readConsentHandoff`), or null where it left nothing this page can use.
+ * left (`readConsentHandoff`), or null where it left nothing this page can use. In the new design,
+ * the first visit's card (`GateCard`), with Continue now at its foot.
  */
 export function ConsentHandoffPage({
   handoff,
@@ -195,6 +210,35 @@ export function ConsentHandoffPage({
   useEffect(() => {
     if (words) document.title = words.heading;
   }, [words]);
+  const redesign = useGateRedesign();
+  if (redesign)
+    return (
+      <main>
+        <GateCard name="connecting">
+          {handoff && words ? (
+            <>
+              <div className="fv-consent-mark">
+                <ConsentMark handoff={handoff} />
+              </div>
+              <GateHeading title={words.heading} />
+              <div className="fv-ways">
+                <ConsentStepBody handoff={handoff} seconds={seconds} />
+              </div>
+              <FirstVisitActions>
+                <Button data-first-next="" onClick={go} type="button">
+                  Continue now
+                </Button>
+              </FirstVisitActions>
+            </>
+          ) : (
+            <GateHeading
+              lead={NOTHING_TO_CONNECT_LINE}
+              title={NOTHING_TO_CONNECT}
+            />
+          )}
+        </GateCard>
+      </main>
+    );
   return (
     <main className="grid min-h-svh place-items-center bg-background p-4 text-foreground sm:p-6">
       <div
@@ -220,11 +264,10 @@ export function ConsentHandoffPage({
         ) : (
           <>
             <h1 className="font-heading font-medium text-lg">
-              Nothing to connect here
+              {NOTHING_TO_CONNECT}
             </h1>
             <p className="text-muted-foreground text-sm">
-              This sign-in has expired or was already used. Close this tab and
-              press Connect again in OpenBot.
+              {NOTHING_TO_CONNECT_LINE}
             </p>
           </>
         )}

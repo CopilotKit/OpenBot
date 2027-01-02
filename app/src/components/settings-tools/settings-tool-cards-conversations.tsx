@@ -1,3 +1,7 @@
+import {
+  ArrangeMyBotsApproval,
+  ArrangeMyBotsCard,
+} from "./arrange-my-bots-card";
 import { ListConversationFilesCard } from "./list-conversation-files-card";
 import {
   ManageConversationApproval,
@@ -17,6 +21,8 @@ import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 
 export const conversationSettingsToolCards: SettingsToolCards = {
   manage_conversation: (props) => <ManageConversationCard {...props} />,
+  // The person's own order of their Bots in the Bot rail: show it, move a Bot, and its groups.
+  arrange_my_bots: (props) => <ArrangeMyBotsCard {...props} />,
   // A conversation's Files and links, as the panel draws them (read-only).
   list_conversation_files: (props) => <ListConversationFilesCard {...props} />,
   // A shared conversation's jobs: start, people and Bots, and the asker's stop, answer and approve.
@@ -32,5 +38,8 @@ export const conversationSettingsApprovalBodies: SettingsApprovalBodies = {
   ),
   manage_shared_conversation: ({ change, args }) => (
     <ManageSharedConversationApproval asked={args} change={change} />
+  ),
+  arrange_my_bots: ({ change, args }) => (
+    <ArrangeMyBotsApproval asked={args} change={change} />
   ),
 };

@@ -40,7 +40,7 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
  * Every Team Bot this person may use or manages, page by page to the end. A repeated cursor ends
  * the list, as `everyBot` in lib/agents/queries.ts does.
  */
-async function everyTeamBot(): Promise<TeamBot[]> {
+async function everyTeamBot(signal: AbortSignal): Promise<TeamBot[]> {
   const teamBots: TeamBot[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -48,7 +48,7 @@ async function everyTeamBot(): Promise<TeamBot[]> {
     const page = await listTeamBots(
       organizationId(),
       { limit: 100, ...(cursor ? { cursor } : {}) },
-      { fallback: "Team Bots could not be loaded." },
+      { signal, fallback: "Team Bots could not be loaded." },
     );
     teamBots.push(...page.teamBots);
     if (cursor) seen.add(cursor);
@@ -60,7 +60,7 @@ async function everyTeamBot(): Promise<TeamBot[]> {
 export function teamBotsQueryOptions() {
   return queryOptions({
     queryKey: teamBotKeys.all,
-    queryFn: (): Promise<TeamBot[]> => everyTeamBot(),
+    queryFn: ({ signal }): Promise<TeamBot[]> => everyTeamBot(signal),
   });
 }
 

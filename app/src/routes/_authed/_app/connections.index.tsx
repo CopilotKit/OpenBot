@@ -9,19 +9,21 @@ import {
 } from "@/components/connections/apps-toolbar";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
-  IconBrandGoogleDrive,
-  IconBrandNotion,
   IconCheck,
   IconChevronRight,
   IconLock,
   IconPlug,
+  IconPlus,
   IconSearch,
 } from "@/components/icons";
-import { PageEmpty, PageSection } from "@/components/layout/page-shell";
-import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import {
-  AppInitial,
-  appVendorLogo,
+  PageEmpty,
+  PageRows,
+  PageSection,
+} from "@/components/layout/page-shell";
+import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
+import {
   identityVendorLogo,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
@@ -35,6 +37,10 @@ import {
   linkedNotice,
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
+import {
+  counted,
+  SettingsLinkRow,
+} from "@/components/settings/settings-link-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -45,6 +51,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   appSetupQueryOptions,
@@ -85,8 +92,10 @@ import {
 import { directoryProvider } from "@/lib/plugins/provider-vocabulary";
 import {
   connectionsQueryOptions,
+  type PluginConnection,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreen } from "@/lib/route-data";
 import { searchTextEntry } from "@/lib/search-text";
 
@@ -99,7 +108,7 @@ import { searchTextEntry } from "@/lib/search-text";
  * these runs on your own grant, so it sees exactly what you can see and nothing else.
  */
 export const Route = createFileRoute("/_authed/_app/connections/")({
-  staticData: { arrival: "plugins" },
+  staticData: { arrival: "plugins", settings: "connectors" },
   loader: async ({ context }) => {
     // A router built without the app's context, as some tests build, has nothing to warm.
     if (!context.queryClient) return;
@@ -292,22 +301,6 @@ export function authorizationNoticeFor(
   return keyedLookup(PERSONAL_AUTHORIZATION_NOTICES, authorized) ?? team;
 }
 
-/** The same marks the admin connector list uses: these are the same vendors seen from your side. */
-const MARKS: ReadonlyMap<
-  string,
-  React.ComponentType<{ className?: string }>
-> = new Map([
-  ["google-drive", IconBrandGoogleDrive],
-  ["notion", IconBrandNotion],
-]);
-
-/* A Map for the same reason the notices above are one: a lookup answers with what was put in it and
- * nothing a plain object would have inherited, so a catalogue key called `toString` draws the
- * fallback mark rather than handing React `Object.prototype.toString` to render as a component.
- * The read goes through `keyedLookup` so the rule has one home rather than one comment per page;
- * see `app/src/lib/lookup.ts`. A missing key draws the app's initial, in `ConnectionMark`. */
-const markFor = (key: string) => keyedLookup(MARKS, key);
-
 function RouteComponent() {
   const {
     connected: outcome,
@@ -319,6 +312,7 @@ function RouteComponent() {
     linked,
     view,
   } = Route.useSearch();
+  const drawn = useRedesignDrawn();
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *
@@ -591,10 +585,34 @@ function RouteComponent() {
     <PluginsPage
       active="apps"
       add={mayAdd ? <AddCustomMcpItem /> : undefined}
+      /*
+       * The new design's one Add connector: a row right under the title, over the search and the
+       * accounts, as the design's connectors scene has it; not tabs or a toolbar button. It opens
+       * the directory (where a custom MCP connector is added too), or, with nothing to browse,
+       * adding one by its address for whoever may add. The tabs stay while browsing, the way back
+       * to the accounts.
+       */
+      before={
+        drawn && !browsing && (canBrowse || mayAdd) ? (
+          <PageSection>
+            <PageRows>
+              <SettingsLinkRow
+                icon={IconPlus}
+                link={
+                  canBrowse
+                    ? browseAppsLink(directoryAvailable ? provider : null)
+                    : { to: "/connections/new" }
+                }
+                title="Add connector"
+              />
+            </PageRows>
+          </PageSection>
+        ) : undefined
+      }
       onSearch={setSearch}
       search={search}
     >
-      {canBrowse && (
+      {canBrowse && (!drawn || browsing) && (
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
@@ -650,9 +668,15 @@ function RouteComponent() {
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
       <PageSection
-        className={canBrowse ? "mt-4" : undefined}
-        count={canBrowse ? undefined : count}
-        title={canBrowse ? undefined : "Your connectors"}
+        className={canBrowse && !drawn ? "mt-4" : undefined}
+        count={canBrowse || drawn ? undefined : count}
+        title={
+          drawn && !browsing
+            ? "Connected accounts"
+            : canBrowse
+              ? undefined
+              : "Your connectors"
+        }
       >
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
@@ -703,7 +727,15 @@ function RouteComponent() {
             </div>
           </div>
         ) : matching.length > 0 ? (
-          <ConnectionGrid rows={matching} connectApp={connectApp} />
+          drawn ? (
+            <ConnectionRows
+              connectApp={connectApp}
+              mine={personalConnections(connections.data?.connections ?? [])}
+              rows={matching}
+            />
+          ) : (
+            <ConnectionGrid rows={matching} connectApp={connectApp} />
+          )
         ) : query ? (
           <PageEmpty icon={IconSearch} title="No matches">
             Nothing matches “{search.trim()}”. Clear the search to see them all.
@@ -853,6 +885,109 @@ function ConnectionGrid({
 }
 
 /**
+ * THE NEW DESIGN'S CONNECTED ACCOUNTS (scene connectors): one row per connector, its mark in a
+ * 37px tile, its name, and where it stands, opening its page or making the same one press the tiles
+ * make. The design also names the account and how many Bots use it; the server sends neither yet,
+ * so neither is drawn.
+ */
+function ConnectionRows({
+  rows,
+  connectApp,
+  mine,
+}: {
+  rows: ConnectionRow[];
+  connectApp: ReturnType<typeof useConnectApp>;
+  /** The person's own connections: who each account is, and the Bots that can use it. */
+  mine: PluginConnection[];
+}) {
+  const appPage = useOpenAppPage();
+  const own = new Map(
+    mine.map((connection) => [connection.serverId, connection]),
+  );
+  return (
+    <PageRows>
+      {rows.map((row, index) => {
+        const reconnects =
+          (row.state === "needs_reconnect" && row.mark.kind !== "provider") ||
+          (row.added === true &&
+            row.notConnected === true &&
+            row.action === undefined);
+        const onPress = reconnects
+          ? () => void appPage.open(row.key, true)
+          : row.state === "available" &&
+              (row.action === "connect" || row.action === "add")
+            ? () =>
+                void connectApp.run(row.key, row.action as "connect" | "add")
+            : undefined;
+        const pending =
+          connectApp.pending === row.key || appPage.opening === row.key;
+        // Who the account is and how many Bots use it, only where the server says (design: email, "3 Bots").
+        const connection =
+          row.state === "connected" ? own.get(row.key) : undefined;
+        const account = connection?.accountName ?? null;
+        const bots = connection?.botIds?.length;
+        return (
+          <React.Fragment key={row.key}>
+            {index > 0 ? <Separator /> : null}
+            <Item
+              data-testid={
+                row.directoryEntryId
+                  ? `directory-${row.key}`
+                  : `account-${row.key}`
+              }
+              render={
+                onPress ? (
+                  <button disabled={pending} onClick={onPress} type="button" />
+                ) : row.requested ? undefined : (
+                  <Link params={{ key: row.key }} to="/connections/$key" />
+                )
+              }
+              size="sm"
+            >
+              <ItemMedia>
+                <ConnectorTile {...connectionMarkProps(row)} />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle className="block w-auto truncate">
+                  {row.title}
+                </ItemTitle>
+                <ItemDescription>
+                  {pending
+                    ? PENDING_LABEL[row.action ?? "connect"]
+                    : (account ?? connectionWords(row))}
+                </ItemDescription>
+              </ItemContent>
+              {!onPress && !row.requested ? (
+                <ItemActions>
+                  {bots === undefined ? null : (
+                    <span data-slot="item-value">
+                      {counted(bots, "Bot", "Bots")}
+                    </span>
+                  )}
+                  <IconChevronRight className="icon-chevron-right size-4 text-muted-foreground" />
+                </ItemActions>
+              ) : null}
+            </Item>
+          </React.Fragment>
+        );
+      })}
+    </PageRows>
+  );
+}
+
+/** Where a connector stands, in the words its row says under its name. */
+function connectionWords(row: ConnectionRow): string {
+  if (row.state === "connected") return row.noAccount ? "On" : "Connected";
+  if (row.state === "team") return "Shared account";
+  if (row.requested) return "Requested";
+  if (row.state === "needs_reconnect")
+    return row.failing ? "Needs attention · Try again" : "Needs attention";
+  if (row.action === "request") return "Request access";
+  if (row.action === "setup") return "Set up";
+  return row.notConnected ? "Not connected" : "Connect account";
+}
+
+/**
  * The page's shape before the apps and your accounts have both answered: a grid
  * of tiles as tall as real ones. No tile says Connect or Connected until both reads are in, so an
  * account you have is never shown as one you don't.
@@ -911,7 +1046,7 @@ function ConnectionItem({
         aria-hidden="true"
         className="flex size-9 items-center justify-center rounded-md bg-muted/40 [&>img]:size-8 [&>svg]:size-7"
       >
-        <ConnectionMark mark={row.mark} name={row.title} />
+        <PluginLogo {...connectionMarkProps(row)} />
       </span>
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
@@ -934,31 +1069,23 @@ function ConnectionItem({
   );
 }
 
-function ConnectionMark({
-  mark,
-  name,
-}: {
-  mark: ConnectionRow["mark"];
-  name: string;
-}) {
-  if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
-  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
-  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
-    const Icon = providerIcon(mark.provider);
-    return (
-      <PluginLogo
-        fallback={<Icon className="size-4" />}
-        logo={identityVendorLogo(mark.provider)}
-        name={name}
-      />
-    );
-  }
-  if (mark.kind === "catalogue" && appVendorLogo(mark.key))
-    return <PluginLogo logo={appVendorLogo(mark.key)} name={name} />;
-  const Mark =
-    mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
-  if (!Mark) return <AppInitial name={name} />;
-  return <Mark className="size-4" />;
+/**
+ * A row's mark, through `PluginLogo` as on every screen: the server's logo (the directory's, or the
+ * catalogue's official one), else the mark the app ships for the service, else the initial. An
+ * identity link draws GitHub's bundled mark, or Slack's shipped one, with the provider's icon
+ * should it fail to load.
+ */
+function connectionMarkProps(row: ConnectionRow) {
+  const { mark } = row;
+  if (mark.kind === "logo")
+    return { appId: row.key, logo: mark.logo, name: row.title };
+  const Icon = providerIcon(mark.provider);
+  return {
+    appId: mark.provider,
+    fallback: <Icon className="size-4" />,
+    logo: identityVendorLogo(mark.provider),
+    name: row.title,
+  };
 }
 
 /**

@@ -8,7 +8,9 @@
  *   only for a chat they don't have yet; a deleted one is taken out of every list shown.
  * - `dataChanged` reads again the kinds it names: approvals, needsYou, routines, bots (only that Bot's, and the
  *   lists, when it names one), activity, what a Bot is doing for the person (only that Bot's, when it names one), and
- *   computers (only that Bot's, when it names one). A kind this app doesn't know is ignored.
+ *   computers (only that Bot's, when it names one). `requests` reads every list of requests again, whichever Bot it
+ *   names: a request a Bot asks for work it was handed is in the list of the Bot that handed it on too. A kind this
+ *   app doesn't know is ignored.
  * - A shared conversation's frames go to the screen that has it open (./shared-conversation/live.ts); a Bot's turn
  *   changing state reads its lines and what it waits on again.
  * - The socket opening, and a resync, read again everything the screens show: nothing was said meanwhile.
@@ -65,6 +67,8 @@ export function startLiveUpdates(): () => void {
               [...KINDS.bots, botId],
               [...KINDS.bots, "all"],
               [...KINDS.bots, "hidden"],
+              // The person's own order of their Bots: a Bot made, shared, hidden or moved changes it.
+              [...KINDS.bots, "order"],
             );
           else if (kind === "activity" && botId)
             readAgain([...KINDS.activity, botId]);

@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { dateTimeFormat, formatDate } from "@openbot/shared/time-text";
 import {
   type Icon,
@@ -12,11 +13,7 @@ import {
   IconPlug,
   IconWorld,
 } from "@/components/icons";
-import {
-  AppInitial,
-  appVendorLogo,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -27,6 +24,7 @@ import {
 } from "@/components/ui/item";
 import { useOpenAppPage } from "@/lib/connections/open-app-page";
 import { relativeTime } from "@/lib/relative-time";
+import { CardBotOrb, cardBotOf, namedBotOf } from "./card-bot";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
 import { openScreen, type SettingsScreenLink } from "./screen-link";
@@ -93,7 +91,15 @@ type Browser = {
   connectedAt?: string | null;
   lastUsedAt?: string | null;
 };
-type Folder = { id: string; folder: string; botId?: string; botName: string };
+type Folder = {
+  id: string;
+  folder: string;
+  botId?: string;
+  botName: string;
+  /** Its Bot's seed and saved finish (null: none chosen); absent from an older server. */
+  botAvatarSeed?: string;
+  botFinish?: string | null;
+};
 /** A site a person signed a Bot's browser in to, as the Bot's Computer page lists it. */
 type SignIn = { site: string; host?: string; signedInAt?: string };
 type Done = { kind: string; label: string; detail?: string | null };
@@ -122,7 +128,16 @@ export type ConnectionsOutput = {
   savedLogins?: SavedLogin[];
   browsers?: Browser[];
   folders?: Folder[];
-  signIns?: { bot: { id: string; name: string }; sites: SignIn[] };
+  /** The Bot, with its seed and saved finish (null: none chosen) where the server sends them. */
+  signIns?: {
+    bot: {
+      id: string;
+      name: string;
+      avatarSeed?: string;
+      finish?: string | null;
+    };
+    sites: SignIn[];
+  };
   keyCheck?: KeyCheck;
   done?: Done;
   screen?: { label: string; path: string };
@@ -239,14 +254,12 @@ function onDay(iso: string | null | undefined): string | null {
   return Number.isNaN(at.getTime()) ? null : day.format(at);
 }
 
-/** An app's mark on its tile: its logo where the app has one bundled, its initial otherwise. */
+/**
+ * An app's mark on its tile: the mark the app ships for the service, found by its key or name, else
+ * its initial (`PluginLogo`).
+ */
 function AppMark({ id, name }: { id: string; name: string }) {
-  const logo = appVendorLogo(id);
-  return logo ? (
-    <PluginLogo logo={logo} name={name} />
-  ) : (
-    <AppInitial name={name} />
-  );
+  return <PluginLogo appId={id} name={name} />;
 }
 
 /**
@@ -361,7 +374,7 @@ function ConnectionsList({
                 description={
                   app.needsReconnect ? (
                     <span className="text-warning">
-                      Reconnect {app.name} in Connectors in the sidebar.
+                      Reconnect {app.name} on {CONNECTORS_PAGE}.
                     </span>
                   ) : onDay(app.connectedAt) ? (
                     `Connected ${onDay(app.connectedAt)}`
@@ -491,7 +504,7 @@ function ConnectionsList({
         >
           {output.folders.map((folder) => (
             <OwnRow
-              description={`${folder.botName} · Read-only`}
+              description={<FolderBot folder={folder} />}
               id={folder.id}
               key={folder.id}
               media={<IconFolder />}
@@ -501,6 +514,18 @@ function ConnectionsList({
         </OwnSection>
       ) : null}
     </SettingsReadCard>
+  );
+}
+
+/** The Bot that reads a folder, its orb beside its name, and that it only reads. */
+function FolderBot({ folder }: { folder: Folder }) {
+  const bot = namedBotOf(folder);
+  if (!bot) return `${folder.botName} · Read-only`;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <CardBotOrb bot={bot} size={14} />
+      {`${folder.botName} · Read-only`}
+    </span>
   );
 }
 
@@ -548,6 +573,7 @@ function SignInsList({
     : undefined;
   return (
     <SettingsReadCard
+      bot={cardBotOf(signIns?.bot) ?? null}
       caption={output.summary ?? "The sites a Bot stays signed in to."}
       icon={IconWorld}
       state={state}
@@ -628,7 +654,7 @@ function KeyVerdict({ check }: { check: KeyCheck }) {
     ? `Your key works. ${app.name} answered one read-only call just now.`
     : check.checkedWith === null
       ? `Nothing was called: ${app.name} offers no read-only call to check a key with.`
-      : `Your key didn't pass the check. Reconnect ${app.name} with a new key in Connectors in the sidebar.`;
+      : `Your key didn't pass the check. Reconnect ${app.name} with a new key on ${CONNECTORS_PAGE}.`;
   const last = onDay(check.verifiedAt);
   // The app's row as its own list draws it (`OwnRow`): its mark on a tile, then what the check found.
   return (

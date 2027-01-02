@@ -1,0 +1,854 @@
+/*
+ * A CONFIGURATION PAGE IN THE NEW DESIGN: what `PageShell` and its parts (page-parts.tsx) look like
+ * while <html data-redesign> is set. `PageShell` draws `RedesignPage` then (redesign-page.tsx),
+ * whose root is `.redesign-page`; everything here hangs off that root or off a primitive's
+ * `data-slot`, so today's app, and a chat card that draws the same primitives, are untouched.
+ *
+ * Every size, gap and weight is the design's own measure (its settings stylesheet, held to the
+ * captures). Colours are the new design's tokens (redesign.css) and shadcn's; where the design uses
+ * a colour no token holds yet, it is named once, in the block below, and used only by its name.
+ *
+ * Unlayered, so it wins over Tailwind's utilities (which live in a layer) without `!important`.
+ */
+
+/*
+ * THE PAGE'S COLOURS: the design's tokens (redesign.css) for a selected row, also the navigation's
+ * current page and the count beside Organization (`--page-active`), a pale fill (`--page-pale`), a
+ * divider (`--page-line`), a field's edge (`--page-field`), the switch's thumb (`--switch-thumb`),
+ * its track when off (`--switch-off`) and its shadow (`--elevation-thumb`), and the disc behind the
+ * person's initials on General (`--initials`).
+ */
+:root[data-redesign] {
+  --switch-thumb-shadow: var(--elevation-thumb);
+}
+
+.redesign-page {
+  /* The column: 688px of words, centred, never closer than 32px to the edges. */
+  --page-measure: 688px;
+  --page-edge: 32px;
+  /* Measure the same inset in the fixed bar and inside its scrolling sibling. */
+  container-type: inline-size;
+  --pad: max(var(--page-edge), calc((100cqi - var(--page-measure)) / 2));
+
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.018em;
+}
+
+.redesign-page[data-width="wide"] {
+  --page-measure: 896px;
+}
+
+.redesign-page[data-width="full"] {
+  --page-measure: 100%;
+}
+
+/*
+ * THE BAR: Back at the top left, the search at the top right, the title under them, in the page's
+ * column, with a page's action at the column's right. The column's sides are tracks of the bar, so
+ * `--pad` is measured against the whole bar as the page's body is: a margin in percent would be
+ * measured against the title's own track, which an action narrows, and the title would slide out of
+ * the column (and the search with the action's track).
+ */
+.redesign-page [data-slot="settings-bar"] {
+  display: grid;
+  grid-template-columns: var(--pad) minmax(0, 1fr) auto var(--pad);
+  grid-template-rows: var(--shell-bar, 56px) auto;
+  align-items: center;
+}
+
+.redesign-page .settings-back {
+  grid-area: 1 / 1 / 2 / -1;
+  justify-self: start;
+  height: auto;
+  min-height: 34px;
+  margin-left: 13px;
+  padding-inline: 8px 11px;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 495;
+  color: var(--muted-foreground);
+  border-radius: var(--radius);
+}
+
+.redesign-page .settings-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.redesign-page .settings-back:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.redesign-page [data-slot="settings-search"] {
+  grid-area: 1 / 1 / 2 / -1;
+  justify-self: end;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: 20px;
+  color: var(--muted-foreground);
+  border-radius: var(--radius);
+}
+
+.redesign-page [data-slot="settings-search"] svg {
+  width: 17px;
+  height: 17px;
+}
+
+.redesign-page [data-slot="page-heading"] {
+  grid-area: 2 / 2 / 3 / 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: clamp(5px, 2.6vh, 42px) 0 18px;
+}
+
+/* A page with an action: the title gives the action room at its right. */
+.redesign-page
+  [data-slot="settings-bar"]:has([data-slot="page-action"])
+  [data-slot="page-heading"] {
+  grid-column: 2 / 3;
+  margin-inline-end: 12px;
+}
+
+.redesign-page [data-slot="page-action"] {
+  grid-area: 2 / 3 / 3 / 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: clamp(5px, 2.6vh, 42px) 0 18px;
+}
+
+.redesign-page [data-slot="page-title"] {
+  min-width: 0;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 615;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+/* THE PAGE: scrolls under a title that stays put. */
+.redesign-page [data-slot="page-scroll"] {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Reserve only the scrollbar's own edge so the rows start under the title. */
+  scrollbar-gutter: stable;
+  padding: 8px var(--pad) max(44px, env(safe-area-inset-bottom));
+}
+
+.redesign-page [data-slot="page-body"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* A classic scrollbar takes space inside the padding. Let the column use
+     the spare trailing inset up to its full measure, keeping the minimum edge. */
+  max-inline-size: var(--page-measure);
+  margin-inline-end: min(0px, calc(var(--page-edge) - var(--pad)));
+}
+
+.redesign-page[data-width="full"] [data-slot="page-body"] {
+  min-height: 100%;
+}
+
+/* The page's description, the design's hint. */
+.redesign-page [data-slot="page-intro"],
+.redesign-page [data-slot="page-intro"] p {
+  font-size: 13px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
+  color: var(--muted-foreground);
+}
+
+/*
+ * SECTIONS: a small soft label over its rows, 30px between groups. Whatever a page or a section
+ * starts with (a section, a notice, rows, an empty state, a page's own wrapper) starts right under
+ * the title or the label: the margins today's parts carry (a section's 48px, a notice's own) are
+ * for today's look, so none of them counts here.
+ */
+.redesign-page [data-slot="page-section"],
+.redesign-page [data-slot="page-body"] > :first-child,
+.redesign-page [data-slot="page-body"] > :first-child > :first-child,
+.redesign-page [data-slot="page-section"] > :first-child {
+  margin-top: 0;
+}
+
+.redesign-page [data-slot="page-body"] > * + * {
+  margin-top: 24px;
+}
+
+.redesign-page [data-slot="page-section"] + [data-slot="page-section"],
+.redesign-page [data-slot="page-section"] + * + [data-slot="page-section"] {
+  margin-top: 30px;
+}
+
+/* The label's row (only a titled section has one: an untitled section starts with its rows). */
+.redesign-page
+  [data-slot="page-section"]
+  > div:first-child:has(> [data-slot="page-section-title"]) {
+  min-height: 0;
+  margin-bottom: 7px;
+}
+
+.redesign-page [data-slot="page-section-title"] {
+  font-size: 13px;
+  font-weight: 535;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+  color: var(--soft);
+}
+
+.redesign-page [data-slot="page-section-count"] {
+  margin-left: 6px;
+  color: var(--soft);
+  font-weight: 420;
+}
+
+.redesign-page [data-slot="page-section"] > [data-slot="page-intro"] {
+  margin-bottom: 7px;
+}
+
+/* ROWS: no card; full-width rows, a hairline between them, a 3px fill under the pointer. */
+.redesign-page [data-slot="page-rows"] {
+  margin-top: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.redesign-page [data-slot="page-rows"] + [data-slot="page-rows"]::before {
+  margin-inline: 0;
+  background: var(--page-line);
+}
+
+.redesign-page [data-slot="item"] {
+  gap: 14px;
+  width: calc(100% + 20px);
+  min-height: 44px;
+  margin-inline: -10px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius);
+  font-size: 15px;
+  transition:
+    color 125ms ease-out,
+    background-color 145ms ease-out;
+}
+
+/*
+ * A row with a fill of its own at rest (outline or muted: a card of one row, like Connectors' Vault)
+ * is a block in the column, not a list row: its fill stays inside the column and its words sit in
+ * from it. Only the pointer's fill runs past the words, as the design's rows do (.setItem).
+ */
+.redesign-page
+  [data-slot="item"]:is([data-variant="outline"], [data-variant="muted"]) {
+  width: 100%;
+  margin-inline: 0;
+}
+
+/*
+ * A PAGE'S STICKY HEAD (`data-sticky-head`: the search over Skills' and Connectors' lists, and any
+ * other): the one rule for what stays at the top as the page scrolls under it.
+ *
+ * - Its face is the page's own (`--background`), solid, as the chat list's sticky headings are
+ *   (subthread-list/list.css): a see-through glass face let a row's words read through wherever the
+ *   blur isn't drawn, and showed as a lighter panel on the dark page.
+ * - What scrolls under it fades in over 12px at its foot rather than being cut there: a line cut in
+ *   half at a hard edge read as showing through. The design fades a page's words in under an edge the
+ *   same way (its reading panel's `mask-image: linear-gradient(transparent, #000 12px)`).
+ * - It sticks at the very top of the page's scroll, over the scroll's own 8px top padding, where a
+ *   row would otherwise show above it, and reaches as far to each side as the rows do (their 10px
+ *   bleed), so no row shows beside it either.
+ */
+.redesign-page [data-sticky-head] {
+  top: -8px;
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+  padding-inline: 10px;
+  background: var(--background);
+}
+
+.redesign-page [data-sticky-head]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 12px;
+  background: linear-gradient(var(--background), transparent);
+  pointer-events: none;
+}
+
+.redesign-page [data-slot="item"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.redesign-page a[data-slot="item"]:hover,
+.redesign-page button[data-slot="item"]:hover,
+.redesign-page [data-slot="item"][role="button"]:hover,
+.redesign-page [data-slot="item"]:has(> a:only-child):hover {
+  background: var(--accent);
+}
+
+.redesign-page [data-slot="item-content"] {
+  gap: 3px;
+}
+
+.redesign-page [data-slot="item-title"] {
+  font-size: 15px;
+  font-weight: 535;
+  line-height: 1.46;
+  letter-spacing: -0.014em;
+  color: var(--foreground);
+}
+
+.redesign-page [data-slot="item-description"] {
+  font-size: 13px;
+  font-weight: 420;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--muted-foreground);
+}
+
+/*
+ * A row's leading mark: bare, muted, not a tile, in ONE SLOT THE SIZE OF THE DESIGN'S GLYPH (17px,
+ * 18px on a phone), whatever it holds: a line glyph, a brand's logo or an app's initial, centred in
+ * it. So every title in a list starts in one column. SEEN IN REAL USE: the slot took
+ * its content's width, and Admin > Connectors started its titles at three places, by whether a row
+ * drew an initial, a glyph or a logo. The design draws a connector's mark at the glyph's size.
+ */
+.redesign-page [data-slot="item-media"][data-variant="icon"] {
+  --row-mark: 17px;
+  width: var(--row-mark);
+  height: auto;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+.redesign-page [data-slot="item-media"][data-variant="icon"] :is(svg, img) {
+  width: var(--row-mark);
+  height: var(--row-mark);
+}
+
+/* A row's trailing count and chevron. */
+.redesign-page [data-slot="item-actions"] {
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.redesign-page [data-slot="item-actions"] > svg.icon-chevron-right,
+.redesign-page [data-slot="item"] > svg.icon-chevron-right {
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+}
+
+/* Dividers stop at the words on either side, which is where the content box is. */
+.redesign-page [data-slot="separator"][data-orientation="horizontal"] {
+  /* Drawn over the row under it, so rows keep the design's 44px pitch. */
+  position: relative;
+  height: 1px;
+  margin-bottom: -1px;
+  margin-inline: 0;
+  width: auto;
+  background: var(--page-line);
+}
+
+/* CARDS AND EMPTY STATES: the page's own surface, in the design's corner. */
+.redesign-page [data-slot="page-card"] {
+  border-radius: var(--radius);
+}
+
+.redesign-page [data-slot="page-card-footer"] {
+  justify-content: flex-start;
+  gap: 7px;
+  margin: 22px 0 4px;
+}
+
+.redesign-page [data-slot="empty"] {
+  border-radius: var(--radius);
+}
+
+/*
+ * DANGER: on a page of the new design, "destructive" is the design's own: `alert`, its orange-red
+ * for a delete in a row and a field's error. In Settings' frame (Settings and Admin settings) it is
+ * the settings page's danger colour instead (`page-danger`, the design's `--setDanger`), and a
+ * destructive button there is filled with it, the canvas colour on it. So every primitive that says
+ * something went wrong or can't be undone takes it (a field's error and its edge, a destructive
+ * alert, words in `text-destructive`, a destructive button), and a page added later takes it
+ * without being told.
+ */
+.redesign-page {
+  --destructive: var(--alert);
+}
+
+.redesign-shell:has(.settings-nav) .redesign-page {
+  --destructive: var(--page-danger);
+}
+
+.redesign-shell:has(.settings-nav)
+  .redesign-page
+  [data-slot="button"][data-button-variant="destructive"] {
+  border-color: var(--destructive);
+  background-color: var(--destructive);
+  color: var(--background);
+}
+
+.redesign-shell:has(.settings-nav)
+  .redesign-page
+  [data-slot="button"][data-button-variant="destructive"]:hover {
+  background-color: color-mix(
+    in oklab,
+    var(--destructive) 88%,
+    var(--foreground)
+  );
+}
+
+/* FIELDS: a 13px label 6px over its input. */
+.redesign-page [data-slot="field"] {
+  gap: 6px;
+}
+
+.redesign-page [data-slot="field-label"] {
+  font-size: 13px;
+  font-weight: 515;
+  letter-spacing: -0.014em;
+}
+
+.redesign-page [data-slot="field-description"] {
+  font-size: 13px;
+  letter-spacing: -0.011em;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+
+.redesign-page [data-slot="field-error"] {
+  font-size: 12px;
+  font-weight: 440;
+  color: var(--destructive);
+}
+
+.redesign-page input[data-slot="input"],
+.redesign-page textarea[data-slot="textarea"],
+.redesign-page [data-slot="input-group"] {
+  min-height: 40px;
+  height: auto;
+  border: 1px solid var(--page-field);
+  border-radius: var(--radius);
+  background: var(--background);
+  font-size: 14px;
+  font-weight: 435;
+  box-shadow: none;
+}
+
+/* 10px each side of an 18px line and a 1px edge: the design's 40px field, at 14px or 16px. */
+.redesign-page input[data-slot="input"],
+.redesign-page textarea[data-slot="textarea"] {
+  padding: 10px 11px;
+  line-height: 18px;
+}
+
+/*
+ * A text box: the design's `.wsForm textarea`, 88px at least (106 on a phone), drawn out by hand.
+ * The 40px above is a one-line field's, which a text box that sizes to its words would shrink to.
+ */
+.redesign-page textarea[data-slot="textarea"] {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.redesign-page [data-slot="input-group"] [data-slot="input-group-control"] {
+  min-height: 38px;
+  border: 0;
+  background: none;
+}
+
+.redesign-page input[data-slot="input"]::placeholder,
+.redesign-page textarea[data-slot="textarea"]::placeholder,
+.redesign-page [data-slot="input-group-control"]::placeholder {
+  color: var(--soft);
+}
+
+.redesign-page input[data-slot="input"][aria-invalid="true"],
+.redesign-page textarea[data-slot="textarea"][aria-invalid="true"],
+.redesign-page [data-slot="input-group"]:has([aria-invalid="true"]) {
+  border-color: var(--destructive);
+}
+
+/* A phone, or a coarse pointer, never zooms into a field: 16px. */
+@media (max-width: 820px), (pointer: coarse) {
+  .redesign-page input[data-slot="input"],
+  .redesign-page textarea[data-slot="textarea"],
+  .redesign-page [data-slot="input-group-control"] {
+    font-size: 16px;
+  }
+
+  /* At 16px WebKit reserves 20px for the text even with an 18px line.
+   * Let the field's 40px minimum center that line in both engines. */
+  .redesign-page input[data-slot="input"] {
+    padding-block: 9px;
+  }
+}
+
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  .redesign-page textarea[data-slot="textarea"] {
+    min-height: 106px;
+  }
+}
+
+/* THE SEARCH FIELD at the top of a list (Admin settings, a group's own); its rows follow it at once. */
+.redesign-page [data-slot="page-search"] {
+  position: relative;
+  margin: 4px 0 6px;
+}
+
+.redesign-page [data-slot="page-body"] > [data-slot="page-search"] + * {
+  margin-top: 0;
+}
+
+/* The box is a SearchInput (layout/page-search.tsx): the pale group holds the field and its ×. */
+.redesign-page [data-slot="page-search"] [data-slot="input-group"] {
+  height: 44px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--page-pale);
+  box-shadow: none;
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group"]:has(input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group-addon"][data-align="inline-start"] {
+  position: absolute;
+  top: 13px;
+  left: 12px;
+  padding: 0;
+  pointer-events: none;
+}
+
+.redesign-page
+  [data-slot="page-search"]
+  [data-slot="input-group-addon"][data-align="inline-start"]
+  svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted-foreground);
+}
+
+.redesign-page [data-slot="page-search"] input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px 0 39px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 16px;
+  outline: none;
+  box-shadow: none;
+}
+
+.redesign-page [data-slot="page-search"] input::placeholder {
+  color: var(--muted-foreground);
+}
+
+/* BUTTONS: the design's 36px button, 13px, in a page's body. */
+.redesign-page
+  [data-slot="page-body"]
+  [data-slot="button"][data-button-size="default"],
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size="default"],
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size="lg"] {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 540;
+  border-radius: var(--radius);
+}
+
+.redesign-page
+  [data-slot="page-body"]
+  [data-slot="button"][data-button-size="default"]
+  svg,
+.redesign-page
+  [data-slot="page-action"]
+  [data-slot="button"][data-button-size]
+  svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* A PHONE: one row of bar (Back, the title, the search), 44px targets, a 20px title. */
+@media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+  .redesign-page {
+    --pad: max(clamp(18px, 5.45vw, 28px), calc((100% - 620px) / 2));
+  }
+
+  .redesign-page [data-slot="settings-bar"] {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-rows: auto;
+    gap: 5px;
+    min-height: 54px;
+    padding-inline: 4px 8px;
+  }
+
+  .redesign-page .settings-back {
+    grid-area: 1 / 1;
+    width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .redesign-page .settings-back > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .redesign-page .settings-back svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .redesign-page [data-slot="settings-search"] {
+    grid-area: 1 / 3;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+
+  .redesign-page [data-slot="settings-search"] svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .redesign-page [data-slot="page-heading"],
+  .redesign-page
+    [data-slot="settings-bar"]:has([data-slot="page-action"])
+    [data-slot="page-heading"] {
+    grid-area: 1 / 2;
+    justify-content: flex-start;
+    margin: 0;
+    padding: 8px 0;
+  }
+
+  .redesign-page [data-slot="page-title"] {
+    font-size: 20px;
+    line-height: 1.2;
+    letter-spacing: -0.034em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The action moves under the bar, at the start of the page. */
+  .redesign-page [data-slot="page-action"] {
+    grid-area: 2 / 1 / 3 / -1;
+    margin: 0 var(--pad) 8px;
+  }
+
+  .redesign-page [data-slot="page-scroll"] {
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+
+  .redesign-page [data-slot="page-section"] + [data-slot="page-section"],
+  .redesign-page [data-slot="page-section"] + * + [data-slot="page-section"] {
+    margin-top: 24px;
+  }
+
+  .redesign-page [data-slot="page-intro"],
+  .redesign-page [data-slot="page-intro"] p {
+    font-size: 14px;
+  }
+
+  .redesign-page [data-slot="item"] {
+    gap: 11px;
+    min-height: 48px;
+  }
+
+  .redesign-page [data-slot="item-media"][data-variant="icon"] {
+    --row-mark: 18px;
+  }
+
+  /* Three choices beside a row's title fit a phone's width as words alone. */
+  .redesign-page [data-slot="segmented"][data-count="3"] svg {
+    display: none;
+  }
+
+  .redesign-page
+    [data-slot="item"]:has([data-slot="segmented"])
+    [data-slot="item-content"] {
+    min-width: 0;
+  }
+}
+
+/*
+ * THE SWITCH, everywhere in the new design: 34 by 20, a 14px white thumb that slides 14px, the
+ * enabled blue when on with a check on its track, the muted ink when off.
+ */
+:root[data-redesign] [data-slot="switch"] {
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-switch);
+  background: var(--switch-off);
+  position: relative;
+  transition: background-color 0.17s ease-out;
+}
+
+:root[data-redesign] [data-slot="switch"][data-checked] {
+  background: var(--enabled);
+}
+
+/* The primitive uses ::after for its hit area. Checking the switch must not replace that area. */
+:root[data-redesign] [data-slot="switch"]::after {
+  inset: -12px -5px;
+}
+
+:root[data-redesign] [data-slot="switch"][data-checked]::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 7px;
+  width: 6px;
+  height: 3px;
+  border-left: 1.6px solid var(--switch-thumb);
+  border-bottom: 1.6px solid var(--switch-thumb);
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+
+:root[data-redesign] [data-slot="switch-thumb"] {
+  width: 14px;
+  height: 14px;
+  /* White in both themes, with a 1px drop shadow, as the design draws it. */
+  background: var(--switch-thumb);
+  box-shadow: var(--switch-thumb-shadow);
+  /*
+   * The primitive slides its thumb with `translate` by its own size; here by the design's 14px, with
+   * `translate` alone. Never `transform` beside it in one rule: the production build's CSS optimiser
+   * folds `translate` into `transform` and drops it, and the two moves add up (css-transform-fold.test.ts).
+   */
+  translate: 0;
+  transition: translate 0.15s ease-out;
+}
+
+/* A switch in a settings row: the design draws its thumb flat. */
+:root[data-redesign]
+  .redesign-page
+  [data-slot="item"]
+  [data-slot="switch-thumb"] {
+  box-shadow: none;
+}
+
+:root[data-redesign] [data-slot="switch-thumb"][data-checked] {
+  translate: 14px 0;
+}
+
+/*
+ * THE SEGMENTED CONTROL (ui/segmented.tsx): a pale track, 3px in, and a paper pill that slides to
+ * the pressed choice.
+ */
+:root[data-redesign] [data-slot="segmented"] {
+  border-radius: var(--radius);
+  background: var(--page-pale);
+}
+
+/*
+ * A TAB STRIP (ui/tabs.tsx) too wide for its place, a phone's above all: it never widens the page.
+ * It is no wider than its place, and when its tabs don't fit (`data-overflows`, ui/tab-strip.ts)
+ * it scrolls sideways with no bar, from its first tab, the picked tab kept in view, and fades out at
+ * each edge with more tabs behind it, as the design fades an edge that has more (its `--edge-mask`,
+ * prototype line 82, turned sideways). A strip that fits is drawn as before.
+ */
+:root[data-redesign] [data-slot="tabs"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-redesign] [data-slot="tabs-list"] {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  max-width: 100%;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-overflows] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  justify-content: flex-start;
+}
+
+:root[data-redesign]
+  [data-slot="tabs-list"][data-overflows]::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-overflows] > * {
+  flex-shrink: 0;
+}
+
+/* A line strip that scrolls keeps its underline inside the strip, where the scroll doesn't clip it. */
+:root[data-redesign]
+  [data-slot="tabs-list"][data-overflows][data-variant="line"]
+  [data-slot="tabs-trigger"]::after {
+  bottom: -3px;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-more-start] {
+  --fade-start: 28px;
+}
+
+:root[data-redesign] [data-slot="tabs-list"][data-more-end] {
+  --fade-end: 28px;
+}
+
+:root[data-redesign]
+  [data-slot="tabs-list"]:is([data-more-start], [data-more-end]) {
+  /* A mask reads only alpha: black is "fully shown", not a colour drawn. */
+  --tab-fade: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
+  -webkit-mask-image: var(--tab-fade);
+  mask-image: var(--tab-fade);
+}

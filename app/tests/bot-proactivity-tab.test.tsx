@@ -24,6 +24,7 @@ import { ProactivityTab } from "@/components/bot-proactivity/proactivity-tab";
 import { BotTabs } from "@/components/bot-profile/bot-tabs";
 import { LearnedNote } from "@/components/suggestions/proactivity-page";
 import type { AgentProfile } from "@/lib/agents/queries";
+import type { ProactivityLook } from "@/lib/bot-proactivity/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { routeTree } from "@/routeTree.gen";
@@ -66,6 +67,7 @@ const NOTE_PATH = `${ORGANIZATION_PATH}/bots/${BOT}/check-in-note`;
 const PAUSE_PATH = `${ORGANIZATION_PATH}/bots/${BOT}/check-in-pause`;
 const CHIEF_OF_STAFF_PATH = `${ORGANIZATION_PATH}/people/me/chief-of-staff`;
 const SOURCES_PATH = `${ORGANIZATION_PATH}/event-wake-up-sources`;
+const ACTIVITY_PATH = `${ORGANIZATION_PATH}/people/me/proactivity/activity`;
 const now = new Date().toISOString();
 
 type Check = {
@@ -111,6 +113,8 @@ let closed: {
   closedAt: string;
 }[] = [];
 const sent: { method: string; path: string; body: unknown }[] = [];
+/** The person's looks, newest first, as the activity log answers them. */
+let looks: ProactivityLook[] = [];
 
 /** The person's latest Gmail messages, as the server reads them for a Test. */
 const recentEmails = [
@@ -173,6 +177,36 @@ function serving() {
       );
       return Response.json({
         items: closed.filter((one) => !botId || one.item.botId === botId),
+        nextCursor: null,
+      });
+    }
+    const raise = path.match(
+      /\/people\/me\/proactivity\/held-back\/([^/]+)\/raise$/,
+    );
+    if (raise && method === "POST") {
+      // The server's rule: a held item comes to the person as an item of its own, once.
+      const held = closed.find((one) => one.item.id === raise[1]);
+      if (held?.outcome !== "held") return Response.json({}, { status: 404 });
+      const alreadyRaised = held.raisedAsItemId !== null;
+      held.raisedAsItemId ??= `raised-${raise[1]}`;
+      return Response.json({
+        itemId: held.raisedAsItemId,
+        heldBackItemId: raise[1],
+        alreadyRaised,
+      });
+    }
+    if (path === ACTIVITY_PATH) {
+      // The server's rule: with botId, the Bot's own looks and each checks look that weighed its items.
+      const botId = new URL(String(input), "http://x").searchParams.get(
+        "botId",
+      );
+      return Response.json({
+        looks: looks.filter(
+          (one) =>
+            !botId ||
+            one.bot.id === botId ||
+            one.heldBack.some((item) => item.fromBot.id === botId),
+        ),
         nextCursor: null,
       });
     }
@@ -276,6 +310,7 @@ beforeEach(() => {
   eventWakeUps = true;
   chief = null;
   closed = [];
+  looks = [];
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     selfHostBanner: false,
@@ -557,6 +592,133 @@ test("What it raised lists everything the Bot raised with its fate: raised to yo
     ),
   ).toBeTruthy();
   expect(view.queryByText("Renew the domain")).toBeNull();
+});
+
+/*
+ * Found on staging, 1 Jan 2027: a Bot whose finding its checks across Bots held back showed the held
+ * row with no Raise anyway, and Recent looks said it hadn't looked yet, though a look had weighed it.
+ * The held row names the finding, says why under it, and offers Raise anyway; the look that held it
+ * is one of the Bot's Recent looks.
+ */
+test("a held finding is listed by its own title, with why and Raise anyway, and the look that held it is in Recent looks", async () => {
+  checks = [
+    {
+      id: "check-1",
+      botId: BOT,
+      conversationId: "own-inbox",
+      subject: "Launch campaign",
+      focus: "Links in the launch email",
+      enabled: true,
+      intervalMinutes: 60,
+    },
+  ];
+  chief = {
+    botId: "cos",
+    name: "Chief of Staff",
+    conversationId: "conv_cos",
+    checkInId: "chk_cos",
+    createdAt: now,
+    lastRun: null,
+    nextSweepAt: now,
+    intervalMinutes: 240,
+    covered: 1,
+  };
+  closed = [
+    {
+      item: {
+        id: "held-1",
+        botId: BOT,
+        checkInId: "check-1",
+        status: "superseded",
+        deliveredAt: now,
+        resolvedAt: now,
+        title: "Fix the launch email link",
+        detail: "The link in the launch email is broken.",
+        sourceApp: "Gmail",
+        sourceRef: null,
+        sourceLink: null,
+        pingId: null,
+        createdAt: now,
+        feedback: null,
+      },
+      outcome: "held",
+      raisedAsItemId: null,
+      why: "A test link, not the real email.",
+      closedAt: now,
+    },
+  ];
+  looks = [
+    {
+      id: "run-checks",
+      kind: "look",
+      bot: { id: "cos", name: "Chief of Staff", avatarSeed: "cos" },
+      chiefOfStaff: true,
+      checkInId: "chk_cos",
+      startedAt: now,
+      finishedAt: now,
+      wake: {
+        source: "bot_report",
+        event: null,
+        fromBots: [{ id: BOT, name: "Inbox Bot", avatarSeed: BOT }],
+        inFlight: null,
+      },
+      round: null,
+      reads: { total: 0, apps: [] },
+      outcome: {
+        state: "held_back",
+        raised: 0,
+        heldBack: 1,
+        skipReason: null,
+        why: "Held back: A test link, not the real email.",
+      },
+      looks: 1,
+      heldBack: [
+        {
+          itemId: "held-1",
+          title: "Fix the launch email link",
+          fromBot: { id: BOT, name: "Inbox Bot", avatarSeed: BOT },
+          raisedAnyway: false,
+          why: "A test link, not the real email.",
+        },
+      ],
+    } as ProactivityLook,
+  ];
+  serving();
+  const { view } = await draw(<ProactivityTab agent={AGENT} />);
+
+  const held = (await view.findByText("Fix the launch email link")).closest(
+    "[data-row]",
+  ) as HTMLElement;
+  expect(held.getAttribute("data-row")).toBe("held-back");
+  expect(held.querySelector("[data-held-why]")?.textContent).toBe(
+    "A test link, not the real email.",
+  );
+
+  // The look that held it is one of its looks: never "hasn't looked yet".
+  await waitFor(() =>
+    expect(
+      view.container.querySelectorAll('[data-row="recent-look"]'),
+    ).toHaveLength(1),
+  );
+
+  // Raise anyway brings it to the person, once, and the row says it was raised.
+  await userEvent.click(
+    within(held).getByRole("button", { name: "Raise anyway" }),
+  );
+  await waitFor(() =>
+    expect(
+      sent.filter((one) => one.path.endsWith("/held-back/held-1/raise")),
+    ).toHaveLength(1),
+  );
+  await waitFor(() =>
+    expect(
+      within(
+        (view
+          .getByText("Fix the launch email link")
+          .closest("[data-row]") as HTMLElement) ?? held,
+      ).queryByRole("button", { name: "Raise anyway" }),
+    ).toBeNull(),
+  );
 });
 
 test("What it has learned opens on its own screen, where the person rewrites it", async () => {

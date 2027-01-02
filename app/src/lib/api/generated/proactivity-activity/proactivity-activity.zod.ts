@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the person's proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff's look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot's looks, which is what a Bot's Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.
+ * Return one page of the person's proactive looks, newest first: each look one of their Bots or their Chief of Staff took, and each app event a Bot checked and did not wake for. Each says when, what woke it, what it read, how it ended and what it cost in looks. A Chief of Staff's look lists what it held back, each with whether the person raised it anyway. With botId, only that Bot's looks and each Chief of Staff look that weighed what it raised, which is what a Bot's Proactivity tab shows. With wake, only the looks one kind of wake-up started. The last 30 days. A missing cursor starts at the newest, and nextCursor null ends the list.
  * @summary List the looks Bots took for a person
  */
 export const listProactivityActivityPathOrganizationIdMin = 1;
@@ -53,7 +53,9 @@ export const ListProactivityActivityQueryParams = zod.object({
     .max(listProactivityActivityQueryBotIdMax)
     .regex(listProactivityActivityQueryBotIdRegExp)
     .optional()
-    .describe("Only this Bot's looks."),
+    .describe(
+      "Only this Bot's looks, and the Chief of Staff's looks that weighed what it raised.",
+    ),
   wake: zod
     .enum(["schedule", "brief", "event", "bot_report", "in_flight", "run_now"])
     .optional()
@@ -105,6 +107,12 @@ export const ListProactivityActivityResponse = zod.object({
                 .string()
                 .describe(
                   "What the Bot's picture is drawn from, as everywhere else the app draws a Bot.",
+                ),
+              finish: zod
+                .string()
+                .optional()
+                .describe(
+                  "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                 ),
             })
             .describe("A Bot, as the app draws it."),
@@ -183,6 +191,12 @@ export const ListProactivityActivityResponse = zod.object({
                         .string()
                         .describe(
                           "What the Bot's picture is drawn from, as everywhere else the app draws a Bot.",
+                        ),
+                      finish: zod
+                        .string()
+                        .optional()
+                        .describe(
+                          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                         ),
                     })
                     .describe("A Bot, as the app draws it."),
@@ -331,6 +345,12 @@ export const ListProactivityActivityResponse = zod.object({
                         .describe(
                           "What the Bot's picture is drawn from, as everywhere else the app draws a Bot.",
                         ),
+                      finish: zod
+                        .string()
+                        .optional()
+                        .describe(
+                          "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+                        ),
                     })
                     .describe("A Bot, as the app draws it."),
                   raisedAnyway: zod
@@ -472,6 +492,12 @@ export const GetProactivityUsageResponse = zod.object({
                 .describe(
                   "What the Bot's picture is drawn from, as everywhere else the app draws a Bot.",
                 ),
+              finish: zod
+                .string()
+                .optional()
+                .describe(
+                  "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
+                ),
             })
             .describe("A Bot, as the app draws it."),
           chiefOfStaff: zod
@@ -552,6 +578,12 @@ export const GetProactivityUsageResponse = zod.object({
                 .string()
                 .describe(
                   "What the Bot's picture is drawn from, as everywhere else the app draws a Bot.",
+                ),
+              finish: zod
+                .string()
+                .optional()
+                .describe(
+                  "The finish the Bot is drawn in, by its name, as somebody who may change the Bot chose it: one of BotFinishName's names, or a name a newer release added. Absent when nobody chose one, and from a server older than this field: the Bot is then drawn from its avatarSeed, as before. A client draws a name it doesn't know as if none were chosen, and never sends it back or writes another over it unless a person picks one. Never part of avatarSeed, which stays the same.",
                 ),
             })
             .describe("A Bot, as the app draws it."),

@@ -2,6 +2,7 @@ import { expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "yaml";
 import { acceptedChanges, check } from "./asyncapi-diff";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
@@ -49,6 +50,35 @@ function failuresBetween(at: string, base: string, head: string): string[] {
 }
 
 const slow = { timeout: 120_000 };
+
+/** The kinds dataChanged names, in the file's order. */
+function dataChangedKinds(): string[] {
+  const spec = parse(readFileSync(SPEC, "utf8")) as {
+    components: {
+      schemas: {
+        DataChanged: {
+          properties: { changed: { items: { "x-extensible-enum": string[] } } };
+        };
+      };
+    };
+  };
+  return spec.components.schemas.DataChanged.properties.changed.items[
+    "x-extensible-enum"
+  ];
+}
+
+/** What the diff says when `bots` is taken out of the kinds: the last place goes, every place from bots's on changes. */
+function afterBots(kinds: string[]): string[] {
+  const at =
+    "/components/schemas/DataChanged/properties/changed/items/x-extensible-enum";
+  const from = kinds.indexOf("bots");
+  expect(from).toBeGreaterThan(0);
+  const last = kinds.length - 1;
+  const edits: string[] = [];
+  for (let index = last - 1; index >= from; index--)
+    edits.push(`edit ${at}/${index}`);
+  return [`remove ${at}/${last}`, ...edits];
+}
 
 test.skipIf(!installed)(
   "the file against itself breaks nothing",
@@ -187,18 +217,11 @@ test.skipIf(!installed)(
         "              - needsYou\n              - bots\n",
         "              - needsYou\n",
       ),
-    ).toEqual([
-      // Every value after it moves up one, and the last place goes.
-      "remove /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/10",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/9",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/8",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/7",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/6",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/5",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/4",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/3",
-      "edit /components/schemas/DataChanged/properties/changed/items/x-extensible-enum/2",
-    ]);
+    ).toEqual(
+      // Every value after it moves up one, and the last place goes: read from the file, so a new
+      // kind added at the end of the list doesn't change what this test asks.
+      afterBots(dataChangedKinds()),
+    );
   },
   slow,
 );

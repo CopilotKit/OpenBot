@@ -1078,7 +1078,12 @@ function Group({ children }: { children: ReactNode[] }) {
   return (
     <Card className="overflow-hidden" data-slot="needs-you-group">
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
-        <AbstractAvatar name="Chief of Staff" seed="cos-seed" size={22} />
+        <AbstractAvatar
+          finish={null}
+          name="Chief of Staff"
+          seed="cos-seed"
+          size={22}
+        />
         <span className="font-semibold text-sm">Chief of Staff</span>
       </div>
       <div className="flex flex-col">

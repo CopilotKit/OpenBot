@@ -9,7 +9,7 @@ import { BrokerDirectoryPage } from "@/components/manage/broker-directory-page";
 export const Route = createFileRoute(
   "/_authed/_app/connections/browse/composio",
 )({
-  staticData: { arrival: "plugins" },
+  staticData: { arrival: "plugins", settings: "connectors" },
   component: () => (
     <BrokerDirectoryPage place="connections" provider="composio" />
   ),

@@ -18,4 +18,6 @@ export interface AppDirectoryPage {
    * @minimum 0
    */
   total?: number;
+  /** Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn't say. */
+  categories?: string[];
 }

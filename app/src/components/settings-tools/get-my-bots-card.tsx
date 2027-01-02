@@ -1,15 +1,15 @@
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { ChannelAvatar } from "@/components/channels/avatar";
+import { Badge } from "@/components/gallery/frame";
 import {
   IconChevronRight,
   IconLock,
   IconRobot,
   IconUsers,
 } from "@/components/icons";
-import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
-import { ChannelAvatar } from "@/components/channels/avatar";
-import { Badge } from "@/components/gallery/frame";
 import { SHARING_TAG, useBotSharing } from "@/lib/agents/sharing";
+import { CardBotOrb, cardBotOf } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -30,6 +30,8 @@ type Bot = {
   title?: string;
   description?: string;
   avatarSeed?: string;
+  /** The finish it saved, null when none was chosen; absent from a server from before it. */
+  finish?: string | null;
   visibility?: string;
   mine?: boolean;
   canChange?: boolean;
@@ -263,11 +265,7 @@ function BotList({ bots }: { bots: (Bot & { id: string; name: string })[] }) {
             params={{ agentId: bot.id }}
             to="/bots/$agentId/setup"
           >
-            <AbstractAvatar
-              name={bot.name}
-              seed={bot.avatarSeed || bot.id}
-              size={32}
-            />
+            <CardBotOrb bot={cardBotOf(bot) ?? bot} size={32} />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="truncate font-medium text-sm">{bot.name}</span>

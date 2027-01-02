@@ -11,3 +11,18 @@ export function opensAsGroup(channel: {
 }): boolean {
   return channel.shared === true || channel.agentIds.length > 1;
 }
+
+/**
+ * THE BOT A CONVERSATION SITS UNDER: the one every screen reads it from, for its heading, Back, the
+ * list it opens in and its colours. The server lists it first (botIds): for a subthread, a task's or a
+ * routine's conversation, the Bot it was started with, whoever was added later; for any other, its
+ * first Bot. Undefined for a conversation with no Bot.
+ *
+ * SEEN IN REAL USE: a subthread started from General Assistant's chat opened under
+ * Knowledge once Knowledge was added, because the server put the Bots in the order of their ids.
+ */
+export function botItSitsUnder(channel: {
+  agentIds: readonly string[];
+}): string | undefined {
+  return channel.agentIds[0];
+}

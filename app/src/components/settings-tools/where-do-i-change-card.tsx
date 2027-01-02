@@ -1,6 +1,7 @@
-import { IconChevronRight, IconCompass } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
+import { IconChevronRight, IconCompass } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
+import { useScreenTarget } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -41,23 +42,7 @@ export function WhereDoIChangeCard({
       {screens.length > 0 ? (
         <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
           {screens.map((screen) => (
-            <li data-screen={screen.path} key={screen.path}>
-              <Link
-                className="flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
-                to={screen.path as never}
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium text-sm">{screen.title}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {screen.about}
-                  </span>
-                </span>
-                <IconChevronRight
-                  aria-hidden
-                  className="size-4 shrink-0 self-center text-muted-foreground"
-                />
-              </Link>
-            </li>
+            <ScreenRow key={screen.path} screen={screen} />
           ))}
         </ul>
       ) : (
@@ -66,5 +51,28 @@ export function WhereDoIChangeCard({
         </p>
       )}
     </SettingsReadCard>
+  );
+}
+
+/** One screen, as a row that opens it; a query in its address is the screen's search. */
+function ScreenRow({ screen }: { screen: Required<Screen> }) {
+  const { path, search } = useScreenTarget(screen.path);
+  return (
+    <li data-screen={screen.path}>
+      <Link
+        className="flex items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none"
+        to={path as never}
+        {...(search ? { search: search as never } : {})}
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-medium text-sm">{screen.title}</span>
+          <span className="text-muted-foreground text-xs">{screen.about}</span>
+        </span>
+        <IconChevronRight
+          aria-hidden
+          className="size-4 shrink-0 self-center text-muted-foreground"
+        />
+      </Link>
+    </li>
   );
 }

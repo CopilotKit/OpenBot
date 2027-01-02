@@ -1,3 +1,4 @@
+import { percentOf } from "@openbot/shared/plan-meter-words";
 import { formatDate } from "@openbot/shared/time-text";
 import { LICENSE_CONTACT } from "@/lib/licence/words";
 import type { HeadsUp } from "./heads-up";
@@ -24,10 +25,8 @@ export function pricingRow(plan: PlanStatus): string {
     : "See what OpenBot costs.";
 }
 
-/** "212 of 500 Bot runs used": the person's own count, as the server bills by it. */
-export function runsUsed(used: number, limit: number): string {
-  return `${used.toLocaleString()} of ${limit.toLocaleString()} Bot runs used`;
-}
+// Said the same in OpenBot Mobile's plan chip, so they live in shared/.
+export { runsUsed, trialUsed } from "@openbot/shared/plan-meter-words";
 
 /**
  * What a heads-up before the limit says. No price: only that nothing stops now, and what happens at
@@ -96,13 +95,30 @@ const seatDollars = new Intl.NumberFormat("en-US", {
 } as Intl.NumberFormatOptions);
 
 /** Cents as money, without them where there are none: "$30". */
-function money(cents: number): string {
+export function money(cents: number): string {
   return seatDollars.format(cents / 100);
 }
 
 /** "Your 3 seats cost $30 a month, before tax." */
 function seatsCost({ seats, monthlyCents }: SeatPrice): string {
   return `${seats === 1 ? "Your 1 seat costs" : `Your ${seats.toLocaleString()} seats cost`} ${money(monthlyCents)} a month, before tax.`;
+}
+
+/**
+ * Under the plan's name on Billing before the plan starts (the design's "$5 per active user a month
+ * for the first 5"), from the server's price: its first band where it sends the price list, else what
+ * the seats cost now, else where the price is.
+ */
+export function planPriceLine(
+  plan: PlanStatus,
+  price: SeatPrice | null | undefined,
+): string {
+  const first = price?.rates?.bands[0];
+  if (first)
+    return first.toSeat === 1
+      ? `${money(first.centsPerSeat)} a seat a month for your first seat, before tax.`
+      : `${money(first.centsPerSeat)} a seat a month for your first ${first.toSeat.toLocaleString()} seats, before tax.`;
+  return price ? seatsCost(price) : pricingRow(plan);
 }
 
 /**
@@ -224,6 +240,10 @@ export function cardRowWords(
         action: "Add a card",
       };
 }
+
+/** The Billing details row, which opens the payment company's page where both are kept. */
+export const BILLING_DETAILS_ROW =
+  "Change your billing address and the email your invoices go to.";
 
 /** The Billing address row, while the address is missing. Nothing stops for it. */
 export const ADDRESS_NEEDED = {
@@ -386,16 +406,6 @@ export function askSubject(plan: PlanStatus): string {
   return plan.status === "past_due"
     ? "Please update our OpenBot card"
     : "Please add a card to OpenBot";
-}
-
-/** "42%", whole and between 0 and 100. */
-function percentOf(percent: number): string {
-  return `${Math.min(100, Math.max(0, Math.round(percent)))}%`;
-}
-
-/** "42% used": how much of the free trial is gone, never the count or the cap. */
-export function trialUsed(percent: number): string {
-  return `${percentOf(percent)} used`;
 }
 
 /** What the Plan row on the organization's settings says about where it stands. */

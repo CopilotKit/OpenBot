@@ -3,17 +3,17 @@
  * Every role below reads the scheme's color that means the same (tokens/src/scheme.ts), so every
  * text color meets the scheme's contrast in light and in dark (tokens/tests/contrast.test.ts).
  *
- * `:root[data-skin="opendots"]` is light and `:root[data-skin="opendots"].dark` is dark, and what
+ * `:root[data-skin="opendots"]:not([data-redesign])` is light and `:root[data-skin="opendots"]:not([data-redesign]).dark` is dark, and what
  * either sets is set in both.
  */
-:root[data-skin="opendots"] {
+:root[data-skin="opendots"]:not([data-redesign]) {
   color-scheme: light;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --opendots-pane-shadow: -8px 0 28px #20263418;
   --opendots-composer-shadow: 0 3px 14px #00000006;
 }
 
-:root[data-skin="opendots"].dark {
+:root[data-skin="opendots"]:not([data-redesign]).dark {
   color-scheme: dark;
   --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --opendots-pane-shadow: -8px 0 28px #00000026;
@@ -25,8 +25,8 @@
  * OpenBot's colors, so each role is the scheme's color that means the same, and follows light,
  * dark and a customer's theme as OpenBot's own screens do.
  */
-:root[data-skin="opendots"],
-:root[data-skin="opendots"].dark {
+:root[data-skin="opendots"]:not([data-redesign]),
+:root[data-skin="opendots"]:not([data-redesign]).dark {
   --opendots-rail: var(--sidebar);
   --opendots-sidebar: var(--sidebar);
   --opendots-topbar: var(--card);
@@ -92,13 +92,13 @@
  * The row you are on, in the sidebar: the Bot's name and a count under it take the row's ink, as
  * its title does. The quiet ink measures 4.49:1 on the open row's tint in light, under 4.5.
  */
-:root[data-skin="opendots"] [aria-current="page"] {
+:root[data-skin="opendots"]:not([data-redesign]) [aria-current="page"] {
   --opendots-tag-ink: var(--opendots-active-ink);
 }
 
 /* OpenDots sets its type in the system face, not Inter, at a 14px base. */
-:root[data-skin="opendots"],
-:root[data-skin="opendots"] body {
+:root[data-skin="opendots"]:not([data-redesign]),
+:root[data-skin="opendots"]:not([data-redesign]) body {
   font-family: var(--opendots-font);
   font-synthesis: none;
 }
@@ -110,7 +110,7 @@
  */
 
 /* Your own message, with OpenDots' one squared corner. */
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="bubble"][data-align="end"]
   > [data-slot="bubble-content"] {
@@ -123,7 +123,7 @@
 }
 
 /* A Bot's message is plain prose on the canvas, a shade softer than the ink. */
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="bubble"][data-align="start"][data-variant="ghost"]
   > [data-slot="bubble-content"] {
@@ -139,14 +139,16 @@
  */
 
 /* The composer is OpenDots' rounded card on the canvas: a 22px radius, a hairline and a breath of shadow. */
-:root[data-skin="opendots"] [data-opendots-main] [data-slot="composer"] {
+:root[data-skin="opendots"]:not([data-redesign])
+  [data-opendots-main]
+  [data-slot="composer"] {
   background: var(--background);
   border-radius: 22px;
   border-color: var(--opendots-composer-line);
   box-shadow: var(--opendots-composer-shadow);
 }
 
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="composer"]:focus-within {
   border-color: var(--opendots-composer-focus);
@@ -154,7 +156,7 @@
 }
 
 /* Until there is something to send, OpenDots' send disc is a pale grey with a grey arrow, not a dimmed ink. */
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="composer-send"]:disabled {
   background: var(--opendots-send-off);
@@ -166,14 +168,14 @@
  * A conversation's own header row sits directly under the top bar. OpenDots draws no rule under
  * its chat header, so the two read as one band instead of two stacked bars.
  */
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="conversation-header"] {
   border-bottom-color: transparent;
 }
 
 /* The coworker home steps aside as soon as the conversation has a message to show. */
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]:has([data-slot="message"])
   [data-opendots-persona] {
   display: none;
@@ -185,7 +187,7 @@
  * at which the 672px column fills the pane beside the rail and sidebar.
  */
 @media (max-width: 972px) {
-  :root[data-skin="opendots"]
+  :root[data-skin="opendots"]:not([data-redesign])
     [data-opendots-main]
     [data-slot="composer-column"] {
     padding-inline: 16px;
@@ -197,12 +199,14 @@
  * OpenDots' right pane: its grey ground, a ruled 56px header and the title as the selected tab.
  * Only the Computer gives the pane a title; Bot settings leave it empty and keep a plain header.
  */
-:root[data-skin="opendots"] [data-opendots-main] [data-slot="detail-pane"] {
+:root[data-skin="opendots"]:not([data-redesign])
+  [data-opendots-main]
+  [data-slot="detail-pane"] {
   background: var(--opendots-pane);
   border-left-color: var(--opendots-line);
 }
 
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="detail-pane-header"] {
   height: 56px;
@@ -211,7 +215,7 @@
   background: var(--opendots-pane);
 }
 
-:root[data-skin="opendots"]
+:root[data-skin="opendots"]:not([data-redesign])
   [data-opendots-main]
   [data-slot="detail-pane-title"]:not(:empty) {
   width: auto;
@@ -230,16 +234,20 @@
  * this rule sits in no cascade layer, so it outranks every Tailwind utility as it is.
  */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-skin="opendots"] [data-opendots-chrome],
-  :root[data-skin="opendots"] [data-opendots-chrome] *,
-  :root[data-skin="opendots"] [data-slot="tooltip-content"],
-  :root[data-skin="opendots"] [data-slot="dropdown-menu-content"],
-  :root[data-skin="opendots"] [data-slot="context-menu-content"],
-  :root[data-skin="opendots"] [data-slot="select-content"],
-  :root[data-skin="opendots"] [data-slot="sheet-content"],
-  :root[data-skin="opendots"] [data-slot="sheet-overlay"],
-  :root[data-skin="opendots"] [data-slot="dialog-content"],
-  :root[data-skin="opendots"] [data-slot="dialog-overlay"] {
+  :root[data-skin="opendots"]:not([data-redesign]) [data-opendots-chrome],
+  :root[data-skin="opendots"]:not([data-redesign]) [data-opendots-chrome] *,
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="tooltip-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="dropdown-menu-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="context-menu-content"],
+  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="select-content"],
+  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="sheet-content"],
+  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="sheet-overlay"],
+  :root[data-skin="opendots"]:not([data-redesign]) [data-slot="dialog-content"],
+  :root[data-skin="opendots"]:not([data-redesign])
+    [data-slot="dialog-overlay"] {
     animation: none;
     transition: none;
   }

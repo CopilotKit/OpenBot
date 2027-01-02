@@ -14,7 +14,14 @@ import type { ConversationJoinToken } from "../api/generated/model";
 import { socketAddress } from "../live-thread";
 import type { RunEvent } from "./run-reply";
 
-export type RunEnd = "finished" | "closed" | "refused";
+/**
+ * `gone`: the server closed the socket because the person is no longer in the conversation (close code 4404,
+ * CONVERSATION_NOT_FOUND): taken out mid-reply. Never joined again.
+ */
+export type RunEnd = "finished" | "closed" | "refused" | "gone";
+
+/** The close code the server ends a removed person's thread socket with. */
+export const CLOSED_AS_GONE = 4404;
 
 /** The part of a socket used here. React Native's WebSocket is one. */
 export type RunSocket = {
@@ -23,7 +30,7 @@ export type RunSocket = {
   onopen: (() => void) | null;
   onmessage: ((message: { data: unknown }) => void) | null;
   onerror: (() => void) | null;
-  onclose: (() => void) | null;
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null;
 };
 
 export type RunFollowDeps = {
@@ -143,7 +150,8 @@ export function followRun(
         end("closed");
     };
     opened.onerror = () => end("closed");
-    opened.onclose = () => end("closed");
+    opened.onclose = (event) =>
+      end(event?.code === CLOSED_AS_GONE ? "gone" : "closed");
   })();
   return () => {
     if (over) return;

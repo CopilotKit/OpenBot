@@ -27,7 +27,13 @@ export type ViewHandle = ComponentRef<typeof View>;
 /** Where something is on the screen, as `measureInWindow` says it. */
 export type Box = { x: number; y: number; width: number; height: number };
 
-type Flight = { seed: string; name: string; from: Box; to: Box };
+type Flight = {
+  seed: string | null;
+  finish: string | null | undefined;
+  name: string;
+  from: Box;
+  to: Box;
+};
 
 type Fly = (flight: Flight) => Promise<void>;
 
@@ -128,7 +134,12 @@ export function OrbFlightProvider({ children }: { children: ReactNode }) {
             style,
           ]}
         >
-          <BotOrb seed={flight.seed} name={flight.name} size={from.width} />
+          <BotOrb
+            seed={flight.seed}
+            finish={flight.finish}
+            name={flight.name}
+            size={from.width}
+          />
         </Animated.View>
       ) : null}
     </FlightContext.Provider>

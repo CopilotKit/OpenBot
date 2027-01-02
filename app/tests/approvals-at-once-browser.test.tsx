@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
@@ -17,7 +18,7 @@ import {
   problemResponse,
   type TestInbox,
 } from "./approvals-api";
-import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { bundle, packageDir } from "./artifacts-screens.harness";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -26,10 +27,11 @@ import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 import { answerScheduleLists } from "./schedules-api";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press on an approval answers in the frame it was made in, as Claude's and ChatGPT's do, and the
@@ -138,6 +140,19 @@ function deferred(): Deferred {
   return { promise, release };
 }
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const NORTHWIND = new OrganizationsServed(
+  [
+    {
+      id: "default",
+      slug: "northwind",
+      name: "Northwind Freight",
+      role: "owner",
+    },
+  ],
+  { canCreate: true },
+);
+
 /**
  * The server, as these screens reach it: what it holds, and, when a test says so, a write or a read
  * kept waiting until the test lets it go, or a write refused with the server's sentence.
@@ -162,6 +177,8 @@ class Server {
   ): Promise<Response | undefined> {
     const path = url.pathname;
     if (this.latency) await Bun.sleep(this.latency);
+    const listed = NORTHWIND.answer(url, { method });
+    if (listed) return Response.json(listed);
     if (method !== "GET") {
       this.written.push(`${method} ${path}`);
       if (this.writes) await this.writes.promise;
@@ -224,22 +241,6 @@ class Server {
       });
     if (path === SETUP_CHECKLIST_PATH)
       return setupChecklistResponse({ audience: "admin", rows: [] });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "northwind",
-            name: "Northwind Freight",
-            role: "owner",
-            active: true,
-            personal: false,
-            joinedAt: "2026-11-01T09:00:00.000Z",
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      });
     if (path === `${ORGANIZATION}/shared-use-requests`)
       return Response.json({ sharedUseRequests: [], nextCursor: null });
     if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
@@ -284,31 +285,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-/** Each stylesheet built so far, by the classes it was built for. */
-const css = new Map<string, string>();
-
-/** Styles the page for the classes on it now, as the app's build styles it. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  const key = [...new Set(classes)].sort().join(" ");
-  let sheet = css.get(key);
-  if (!sheet) {
-    sheet = await stylesheet(key.split(" "));
-    css.set(key, sheet);
-  }
-  await page.evaluate((content) => {
-    const tag =
-      document.getElementById("app-styles") ??
-      document.head.appendChild(document.createElement("style"));
-    tag.id = "app-styles";
-    tag.textContent = content;
-  }, sheet);
-}
 
 /** One of the screens, in `engine`, answered by `server`, once its first `ready` text is drawn. */
 async function open(

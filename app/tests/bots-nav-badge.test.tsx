@@ -6,7 +6,10 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { BotsNavBadge } from "@/components/bot-profile/attention";
+import {
+  AttentionNotices,
+  BotsNavBadge,
+} from "@/components/bot-profile/attention";
 import { decideApprovalMutationOptions } from "@/lib/approvals";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { answerBotAttention, attentionOf } from "./bots-api";
@@ -16,8 +19,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * The badge on the sidebar's Bots item: how many things wait on the person across every Bot, or a
- * dot when only something unread does. It replaced one sidebar row per Bot, so it also carries the
- * browser notifications those rows used to send, and the one each check-in ping sends.
+ * dot when only something unread does. Beside it, the browser notifications those rows used to send,
+ * and the one each check-in ping sends, from the app's one AttentionNotices.
  */
 
 beforeAll(() => {
@@ -113,6 +116,8 @@ function draw() {
   const view = render(
     <QueryClientProvider client={client}>
       <BotsNavBadge />
+      {/* The app's notices, as the app mounts them once above every frame (LiveUpdates). */}
+      <AttentionNotices />
     </QueryClientProvider>,
   );
   return { view, client };

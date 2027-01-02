@@ -4,8 +4,14 @@ import { useState } from "react";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { CopilotKitMark } from "@/components/auth/provider-logo";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { loadAgainWhenAnswered, useLoadingAgain } from "@/lib/load-again";
 import { failureOf } from "@/lib/load-failure";
@@ -17,6 +23,7 @@ import { organizationKeys } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
+const TITLE = "You're not in an organization";
 /** What the page says when Try again found them still in no organization. */
 const STILL_IN_NONE =
   "You're still not in an organization here. Ask an admin to add you, then try again.";
@@ -49,6 +56,7 @@ export function NoOrganizationPage({
   const [found, setFound] = useState<string>();
   const hosted =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
+  const redesign = useGateRedesign();
 
   const tryAgain = async () => {
     setPressed(true);
@@ -68,12 +76,63 @@ export function NoOrganizationPage({
     }
   };
 
+  /*
+   * In the new design, the first visit's card (`GateCard`): Sign out where its close is, OpenBot by
+   * CopilotKit's way back in under the heading, and Try again at its foot.
+   */
+  if (redesign)
+    return (
+      <GateCard
+        close={
+          <Button
+            className="fv-gate-close"
+            disabled={signOut.pending}
+            onClick={signOut.run}
+            size="sm"
+            variant="ghost"
+          >
+            {signOut.pending ? "Signing out…" : "Sign out"}
+          </Button>
+        }
+        name="no-organization"
+      >
+        <GateHeading lead={found ?? IN_NONE} title={TITLE} />
+        {hosted ? (
+          <div className="fv-ways">
+            <a
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "justify-start gap-3 px-3",
+              )}
+              data-slot="button"
+              href={hostedSignInAddress(window.location.origin)}
+            >
+              <CopilotKitMark />
+              <span className="flex-1 text-center">
+                Continue with OpenBot by CopilotKit
+              </span>
+              <span aria-hidden="true" className="size-[18px]" />
+            </a>
+          </div>
+        ) : null}
+        <FirstVisitActions>
+          <Button
+            data-first-next=""
+            disabled={retrying}
+            onClick={() => void tryAgain()}
+          >
+            {retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </FirstVisitActions>
+      </GateCard>
+    );
+
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
         <OpenBotOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
-          You're not in an organization
+          {TITLE}
         </h1>
         <p
           className="mt-3 text-pretty text-center text-muted-foreground text-sm"

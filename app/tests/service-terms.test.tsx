@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
-import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type { AiConnection, ServiceTerms } from "@/lib/api/generated/model";
 import {
@@ -26,8 +25,10 @@ import {
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { drawnBox, styler } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
+
+const style = styler({ settle: "still" });
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -342,40 +343,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -438,18 +405,6 @@ async function open(
   });
   await page.goto(`${ORIGIN}${path}`);
   return page;
-}
-
-/** Style the page for every class it draws now: what just opened brings classes of its own. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
 }
 
 async function shoot(
@@ -674,7 +629,7 @@ describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
         });
         await primary(page).click();
         await page
-          .getByRole("heading", { name: "Tell us about yourself." })
+          .getByRole("heading", { name: "What should we call you?" })
           .waitFor();
         const reports = () =>
           server.onboardingEvents.filter(
@@ -1137,14 +1092,14 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           window,
         );
         try {
-          await heading(page, "Connect your accounts");
+          await heading(page, "Connect your apps");
           await expectSettled(() =>
             page.locator("[data-app]").allTextContents(),
           ).toEqual(popularCloudApps.map(({ name }) => name));
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "apps", engine, "light", window);
           await page.getByRole("button", { name: "Continue" }).click();
-          await heading(page, "Your preferences");
+          await heading(page, "When should I ask?");
           await expectSettled(() =>
             page
               .getByRole("switch", { name: "Ask before every change" })
@@ -1187,7 +1142,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await openCalendar.waitFor();
           await style(page);
           const left = page.locator("[data-business-offer]");
-          const before = await left.boundingBox();
+          const before = await drawnBox(left);
           const back = left.getByRole("button", { name: "Back" });
           const frame = page.getByTitle("Booking calendar");
           await openCalendar.click();
@@ -1223,7 +1178,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           expect(sizes.documentOverflowX).toBe(false);
           const notNow = left.getByRole("button", { name: "Not now" });
           await notNow.waitFor();
-          const actions = await notNow.boundingBox();
+          const actions = await drawnBox(notNow);
           expect(actions).not.toBeNull();
           expect(actions!.y + actions!.height).toBeLessThanOrEqual(
             window.height,
@@ -1231,7 +1186,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           if (window.width >= 1024) {
             expect(sizes.documentHeight).toBe(window.height);
             expect(sizes.paneContent).toBe(sizes.paneHeight);
-            const after = await left.boundingBox();
+            const after = await drawnBox(left);
             expect(after?.width).toBe(before?.width);
             expect(after?.y).toBe(before?.y);
             const nextTime = content.getByRole("button", { name: "Next" });
@@ -1245,11 +1200,9 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           } else {
             expect(sizes.documentHeight).toBeGreaterThan(window.height);
             expect(sizes.paneContent).toBe(sizes.paneHeight);
-            expect((await frame.boundingBox())?.height).toBe(1100);
+            expect((await drawnBox(frame))?.height).toBe(1100);
           }
-          expect((await frame.boundingBox())?.width).toBeGreaterThanOrEqual(
-            320,
-          );
+          expect((await drawnBox(frame))?.width).toBeGreaterThanOrEqual(320);
           await shoot(page, "business-booking", engine, "dark", window);
           expect(resizeErrors).toEqual([]);
         } finally {
@@ -1403,7 +1356,7 @@ describe.skipIf(!asked)("The page's Sign out", () => {
             "About you",
             "toAgree",
             "/onboarding?step=about",
-            "Tell us about yourself.",
+            "What should we call you?",
           ],
         ] as const)
           test(`sits clear of ${where}'s heading, ${theme} at ${window.width}, in ${engine}`, async () => {
@@ -1422,10 +1375,10 @@ describe.skipIf(!asked)("The page's Sign out", () => {
               const button = page.locator("[data-onboarding-sign-out]");
               await button.waitFor();
               await style(page);
-              const box = await button.boundingBox();
-              const title = await page
-                .getByRole("heading", { level: 1, name })
-                .boundingBox();
+              const box = await drawnBox(button);
+              const title = await drawnBox(
+                page.getByRole("heading", { level: 1, name }),
+              );
               if (!box || !title) throw new Error("no Sign out or no heading");
               await expectSettled(() => button.textContent()).toBe("Sign out");
               expect(box.x).toBeGreaterThanOrEqual(0);

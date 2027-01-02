@@ -43,6 +43,12 @@ export type ConversationActivity = {
    * the message didn't say. Whether the conversation is unread turns on it (shared-copy/unread.ts).
    */
   lastMessageBotId?: string | null;
+  /**
+   * The person who wrote the newest message when it is somebody other than the signed-in person (the socket's
+   * `lastMessagePersonId`), which makes the conversation unread too; null for a Bot's, their own, or a notice. Absent
+   * when the message didn't say, which a server older than it never does.
+   */
+  lastMessagePersonId?: string | null;
 };
 
 /** A string, or null, as the message carries it; anything else is not said. */
@@ -180,6 +186,7 @@ export function readMessage(
     const lastMessage = stringOrNull(message.lastMessage);
     const lastMessageAt = stringOrNull(message.lastMessageAt);
     const lastMessageBotId = stringOrNull(message.lastMessageAgentId);
+    const lastMessagePersonId = stringOrNull(message.lastMessagePersonId);
     return {
       kind: "activity",
       activity: {
@@ -191,6 +198,7 @@ export function readMessage(
         ...(lastMessage !== undefined ? { lastMessage } : {}),
         ...(lastMessageAt !== undefined ? { lastMessageAt } : {}),
         ...(lastMessageBotId !== undefined ? { lastMessageBotId } : {}),
+        ...(lastMessagePersonId !== undefined ? { lastMessagePersonId } : {}),
       },
     };
   }

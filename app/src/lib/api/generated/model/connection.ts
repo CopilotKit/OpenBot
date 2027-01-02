@@ -22,4 +22,11 @@ export interface Connection {
   check: ConnectionCheckState | null;
   /** Whether the person can connect a second account at this app beside this one, with connectApp's anotherAccount. */
   canAddAccount: boolean;
+  /**
+   * Who the person's default account is at the app, such as an email address: the identity listConnectedAccounts gives that account. Null where the app didn't say. Absent from a server that doesn't say.
+   * @nullable
+   */
+  accountName?: string | null;
+  /** The Bots the person can use that can use this connection now: each given at least one of the app's actions (grantedTo of the app's tools), by id. Absent from a server that doesn't say. */
+  botIds?: string[];
 }

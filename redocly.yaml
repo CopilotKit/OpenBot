@@ -30,6 +30,7 @@ rules:
   openbot/problem-details-errors: error
   openbot/idempotency-key-on-writes: error
   openbot/cursor-paging: error
+  openbot/success-examples: error
 
   # Every operation names who may call it, has a stable camelCase id a generated client is named from,
   # and says what it does.

@@ -86,6 +86,7 @@ function draw(rows: MergedRoutine[], overrides: Partial<BotGroup> = {}) {
     botId: "b1",
     name: "Atlas",
     seed: "atlas",
+    finish: null,
     hidden: false,
     known: true,
     rows,

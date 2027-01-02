@@ -28,8 +28,9 @@ paths:
         event a Bot checked and did not wake for. Each says when, what woke
         it, what it read, how it ended and what it cost in looks. A Chief of
         Staff's look lists what it held back, each with whether the person
-        raised it anyway. With botId, only that Bot's looks, which is what a
-        Bot's Proactivity tab shows. With wake, only the looks one kind of
+        raised it anyway. With botId, only that Bot's looks and each Chief of
+        Staff look that weighed what it raised, which is what a Bot's
+        Proactivity tab shows. With wake, only the looks one kind of
         wake-up started. The last 30 days. A missing cursor starts at the
         newest, and nextCursor null ends the list.
       security:
@@ -39,7 +40,7 @@ paths:
       parameters:
         - name: botId
           in: query
-          description: Only this Bot's looks.
+          description: Only this Bot's looks, and the Chief of Staff's looks that weighed what it raised.
           schema:
             type: string
             minLength: 1
@@ -265,6 +266,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from, as everywhere else the app draws a Bot.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
     ProactivityWake:
       type: object
       description: What woke a look, and the detail that kind of wake-up has.

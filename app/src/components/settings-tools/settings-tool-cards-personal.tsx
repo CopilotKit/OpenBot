@@ -1,7 +1,7 @@
 import { AddCustomMcpApproval, AddCustomMcpCard } from "./add-custom-mcp-card";
 import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 import { UpdateBotAppsCard } from "./update-bot-apps-card";
-import { UpdateMyBotCard } from "./update-my-bot-card";
+import { UpdateMyBotApproval, UpdateMyBotCard } from "./update-my-bot-card";
 import { UpdateMySettingsCard } from "./update-my-settings-card";
 
 /**
@@ -21,8 +21,10 @@ export const personalSettingsToolCards: SettingsToolCards = {
  * the shared before-and-after rows, which their previews already word as the screens do. The
  * approval's title names the Bot and the app (`update_bot_apps`: "Change what Scout can use in
  * Gmail"), so the rows need nothing more. `add_custom_mcp` shows the server it adds and its address
- * over the rows, since a server is known by its address before it has a logo.
+ * over the rows, since a server is known by its address before it has a logo. `update_my_bot` shows
+ * a Bot's finish as its orb before and after, over the other fields' rows.
  */
 export const personalSettingsApprovalBodies: SettingsApprovalBodies = {
   add_custom_mcp: AddCustomMcpApproval,
+  update_my_bot: UpdateMyBotApproval,
 };

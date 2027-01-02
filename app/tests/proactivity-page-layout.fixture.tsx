@@ -33,6 +33,8 @@ import { queryClient } from "@/query-client";
  * - `learned`: What it has learned, on its own screen.
  * - `add-event`: Add event, for the test to pick Gmail, write a condition and press Test.
  * - `settings`: the Bot's Settings tab, its rows without Proactivity, which is a tab of its own.
+ * - `findings`: the tab in the new design, with the Bot's Findings list: For review, Opened and
+ *   Dismissed, and Show more for the next page.
  */
 const view = new URLSearchParams(location.search).get("view") ?? "tab";
 const now = Date.now();
@@ -366,6 +368,41 @@ const answers: Record<string, unknown> = {
     looks: LOOKS,
     nextCursor: null,
   },
+  // The Bot's Findings list (the new design's, `findings`): each with where it stands.
+  [`${ORG}/bots/${BOT}/check-in-items`]: {
+    checkInItems: [
+      {
+        ...item(
+          "i1",
+          "Acme's renewal quote expires Friday",
+          "Dana asked twice whether you'll sign before the price goes up on the 1st.",
+        ),
+        openedAt: null,
+        excerpt: null,
+      },
+      {
+        ...item(
+          "i2",
+          "The board pack moved to Thursday",
+          "Sam sent the new date and asked for your section by Wednesday noon.",
+        ),
+        sourceApp: "Google Drive",
+        openedAt: ago(15),
+        excerpt: null,
+      },
+      {
+        ...item(
+          "i3",
+          "A newsletter changed its sending day",
+          "For information: Weekly Digest now arrives on Mondays.",
+        ),
+        status: "dismissed",
+        openedAt: null,
+        excerpt: null,
+      },
+    ],
+    nextCursor: "next-page",
+  },
   [`${ORG}/people/me/preferences`]: { proactive: "on", skin: "openbot" },
   [`${ORG}/routines`]: { routines: [], nextCursor: null },
   [`${ORG}/goals`]: { goals: [], nextCursor: null },
@@ -424,6 +461,9 @@ queryClient.setQueryData(deploymentKeys.capabilities(), {
   edition: "team",
   eventWakeUps: true,
 });
+// `findings`: the new design, where the tab lists the Bot's Findings.
+if (view === "findings")
+  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
 /*
  * The apps it reads with, as its grants answer them: by the keys a real deployment gives them. Gmail
  * and Google Drive brokered by Composio, and OpenBot's own settings tools, which every Bot holds.

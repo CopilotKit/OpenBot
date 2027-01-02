@@ -1,9 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
+import { FrameState } from "@/components/layout/frame-state";
 import { PageShell } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { ClientError } from "@/lib/client";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useBot } from "./use-bot-reads";
 
@@ -112,6 +115,21 @@ export function BotPage({
 }) {
   // Not read again once the Bot is deleted from this page, on its way back to Bots.
   const agent = useBot(agentId);
+  const redesign = useRedesign();
+  // In the new design a Bot that isn't there (deleted, or never shared) is the frame's unavailable
+  // state, in place of the page: no tabs for a Bot that can't be opened.
+  if (
+    redesign &&
+    agent.error instanceof ClientError &&
+    agent.error.status === 404
+  )
+    return (
+      <FrameState
+        said="It may have been deleted, or it isn't shared with you."
+        state="unavailable"
+        title="This Bot isn't available"
+      />
+    );
   return (
     // No description: the Bot's own role, under its orb on Overview, says what this page is about.
     <PageShell title={agent.data?.name ?? "Bot"} {...(width ? { width } : {})}>

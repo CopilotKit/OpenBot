@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconMessageOff } from "@/components/icons";
+import { FrameState } from "@/components/layout/frame-state";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Empty,
@@ -11,8 +12,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { ClientError } from "@/lib/client";
+import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
-import { unavailableSaid } from "@/lib/load-failure";
+import { HeldNotice, isHeld } from "@/lib/load-failure";
 import {
   type ConversationElsewhere,
   findConversationOrganization,
@@ -29,9 +31,19 @@ import { cn } from "@/lib/utils";
  * - `unknown`: looking couldn't finish (their organizations couldn't be read, or the switch was
  *   refused). The page says what it always said for a conversation it can't find.
  *
+ * - held: looking was refused by OpenBot holding off (busy). The page says so calmly, with Try again
+ *   ({@link ConversationHeld}), never that it was deleted.
+ *
  * Undefined for any other answer, which the page says as it always did.
  */
-export type ConversationNotHere = "looking" | "gone" | "unknown";
+export type ConversationNotHere =
+  | "looking"
+  | "gone"
+  | "unknown"
+  | { held: unknown; tryAgain: () => void };
+
+const GONE_TITLE = "This conversation was deleted";
+const GONE_SAID = "It isn't in any of your organizations any more.";
 
 /**
  * Looks for a conversation the person's organization doesn't have in their other organizations, and
@@ -55,21 +67,60 @@ export function useConversationElsewhere(
   if (!notHere) return undefined;
   if (embedded) return "gone";
   /*
-   * OpenBot holding off (busy, or a hold that says when to ask again) is no answer: the lookup is
-   * asked again by itself after the wait (query-client.ts), and is still looking until then.
+   * OpenBot holding off (busy, or a hold that says when to ask again) is no answer: said calmly, with
+   * Try again. Its retries are off, so it is never asked again by itself, and was left drawing nothing.
    */
-  if (looked.isError && unavailableSaid(looked.error) !== undefined)
-    return "looking";
+  if (looked.isError && isHeld(looked.error))
+    return { held: looked.error, tryAgain: () => void looked.refetch() };
   if (looked.isError) return "unknown";
   return looked.data === "nowhere" ? "gone" : "looking";
+}
+
+/** Whether looking was held off (`useConversationElsewhere`): said by {@link ConversationHeld}. */
+export function heldLooking(
+  notHere: ConversationNotHere | undefined,
+): notHere is { held: unknown; tryAgain: () => void } {
+  return typeof notHere === "object";
+}
+
+/**
+ * A conversation not found where the person works, looked for in their other organizations while
+ * OpenBot held off: the shared calm hold, with Try again (lib/load-failure.tsx, `HeldNotice`), in
+ * place of the conversation.
+ */
+export function ConversationHeld({
+  notHere,
+}: {
+  notHere: { held: unknown; tryAgain: () => void };
+}) {
+  return (
+    <HeldNotice
+      className="p-8"
+      error={notHere.held}
+      onTryAgain={notHere.tryAgain}
+    />
+  );
 }
 
 /**
  * A conversation that isn't in any of the person's organizations: the app's empty state, calm, with
  * the way home, in place of the conversation and its composer. ChatGPT opens a deleted
  * conversation's link on a plain "Conversation not found" page the same way.
+ *
+ * In the new design it is the frame's unavailable state (`FrameState`), in place of the whole
+ * conversation page: the same words, Back to where the person came from, or Home.
  */
 export function ConversationGone() {
+  const redesign = useRedesign();
+  if (redesign)
+    return (
+      <FrameState
+        said={GONE_SAID}
+        slot="conversation-gone"
+        state="unavailable"
+        title={GONE_TITLE}
+      />
+    );
   return (
     <Empty className="gap-3 p-6" data-slot="conversation-gone" role="status">
       <EmptyHeader>
@@ -77,11 +128,9 @@ export function ConversationGone() {
           <IconMessageOff />
         </EmptyMedia>
         <EmptyTitle>
-          <h2>This conversation was deleted</h2>
+          <h2>{GONE_TITLE}</h2>
         </EmptyTitle>
-        <EmptyDescription>
-          It isn't in any of your organizations any more.
-        </EmptyDescription>
+        <EmptyDescription>{GONE_SAID}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         {/* A link that looks like a button: it goes somewhere, so it is a link to assistive technology too. */}

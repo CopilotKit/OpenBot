@@ -30,13 +30,13 @@ import {
 import { planKeys } from "@/lib/plan/queries";
 import { currentOrganizationId, setCurrentOrganization } from "./current";
 import {
+  leaveForSwitch,
   type OrganizationMemberSummary,
   type OrganizationSummary,
   type OwnOrganizations,
   organizationKeys,
   type ReceivedInvitation,
   type SentInvitation,
-  leaveForSwitch,
   workIn,
 } from "./queries";
 

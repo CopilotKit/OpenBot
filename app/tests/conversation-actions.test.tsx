@@ -174,6 +174,42 @@ test("Delete is confirmed, and leaves the conversation before deleting it", asyn
   expect(order).toEqual(["leave after 1 requests"]);
 });
 
+test("a main chat is never offered Delete, whichever read says it is one", async () => {
+  const offered = async (channel: ChannelSummary, main?: boolean) => {
+    serving([channel]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ConversationActions
+          botIds={["expenses"]}
+          channelId="c1"
+          leave={async () => {}}
+          main={main}
+        />
+      </QueryClientProvider>,
+    );
+    const pin = await view.findByRole("button", { name: "Pin conversation" });
+    await waitFor(() => expect(pin.hasAttribute("disabled")).toBe(false));
+    await settleReactWork();
+    const shown =
+      view.queryByRole("button", { name: "Delete conversation…" }) !== null;
+    cleanup();
+    return shown;
+  };
+
+  // Any other conversation is offered it.
+  expect(await offered(summary("c1", false))).toBe(true);
+  // The conversation's own read says it is the main chat.
+  expect(await offered(summary("c1", false), true)).toBe(false);
+  // Its row in the list says so.
+  expect(
+    await offered(summary("c1", false, null, { canRename: true, main: true })),
+  ).toBe(false);
+  expect(requests.some((request) => request.startsWith("DELETE"))).toBe(false);
+});
+
 test("Delete asks about the conversation by its name, not its Bot's", async () => {
   // The channel's `name` is its Bot's ("Expenses"); the conversation is called by its summary.
   serving([summary("c1", false, "Kingfisher Back Colour")]);
@@ -224,10 +260,7 @@ test("in the personal edition, Delete does not speak of everyone in the conversa
   expect(dialog.textContent).not.toContain("everyone");
 });
 
-test("in the team edition, Delete says the others in it keep the conversation", async () => {
-  // The server's delete takes only the person out of a conversation other people are in: it leaves
-  // their list, and everyone else keeps it with all its messages. The words under test are what the
-  // person is told it does, so they must say that and never that it goes for everyone.
+test("in the team edition, Delete says others in the conversation keep it", async () => {
   serving([summary("c1", false, "Kingfisher Back Colour")], "team");
   const view = draw();
 
@@ -240,7 +273,7 @@ test("in the team edition, Delete says the others in it keep the conversation", 
   });
   await waitFor(() =>
     expect(dialog.textContent).toContain(
-      "If other people are in it, it only leaves your list, and they keep it with all its messages.",
+      "This deletes the conversation and all its messages. If other people are in it, only you leave, and they keep it. The Bot stays. You can't undo this.",
     ),
   );
   expect(dialog.textContent).not.toContain("for everyone");

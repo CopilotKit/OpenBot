@@ -1,0 +1,155 @@
+/*
+ * THE NEW DESIGN'S BANNER STRIP: every top banner (`TopBanner`) in the new design's frame, in the
+ * strip above the content lane (`TopBanners`). Nothing here reaches today's frame: it hangs off the
+ * new design's shell (`.redesign-shell`), and each banner keeps its own classes for today's look.
+ *
+ * The measures are the design's notice (prototype `.pcNotice`, the banner above a page, and
+ * `.noticeLine` for what to press in it): 13px at 1.5 in the muted ink on the inset surface, 9px by
+ * 12px; a press is 28px tall, 2px by 6px, at weight 550 in the ink; an icon press is 26px with a 15px
+ * icon, and 44px on a phone. A warning (a support session, a payment) is in the design's alert
+ * colour (`.warningNote`). Colours are the new design's tokens (redesign.css).
+ *
+ * Unlayered, so it wins over Tailwind's utilities (which live in a layer) without `!important`.
+ */
+
+/* The strip takes no room while no banner shows. */
+.redesign-shell [data-slot="banner-strip"] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.redesign-shell [data-slot="banner-strip"]:empty {
+  display: none;
+}
+
+.redesign-shell [data-slot="top-banner"] {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+}
+
+/* One type size in a banner: the design's notice has no second size or weight of its own. */
+.redesign-shell [data-slot="top-banner"] :is(p, span, a, button, strong) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.redesign-shell [data-slot="top-banner"] .text-foreground {
+  color: inherit;
+}
+
+.redesign-shell
+  [data-slot="top-banner"]
+  :is(strong, .font-semibold, .font-medium) {
+  color: var(--foreground);
+  font-weight: 550;
+}
+
+/* Every icon in a banner, its own (the cloud, the lifebuoy) and a press's, is 15px. */
+.redesign-shell [data-slot="top-banner"] svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* A link in a sentence stays a link: underlined, in the ink. */
+.redesign-shell [data-slot="top-banner"] p a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* A press: a button, or a link drawn as one (Download, Reload, Review, Pay). */
+.redesign-shell [data-slot="top-banner"] [data-slot="button"],
+.redesign-shell [data-slot="top-banner"] a:not(p a) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.redesign-shell [data-slot="top-banner"] [data-slot="button"]:hover,
+.redesign-shell [data-slot="top-banner"] a:not(p a):hover {
+  background: var(--accent);
+  text-decoration: none;
+}
+
+/* An icon press (Dismiss): 26px. */
+.redesign-shell
+  [data-slot="top-banner"]
+  [data-slot="button"]:is(
+    [data-button-size="icon"],
+    [data-button-size="icon-xs"],
+    [data-button-size="icon-sm"]
+  ) {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--muted-foreground);
+}
+
+/* The strip clears button shadows, including the button's usual keyboard ring. */
+.redesign-shell
+  [data-slot="top-banner"]
+  :is([data-slot="button"], a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* A warning is in the design's alert colour, and so is anything the banner says went wrong. */
+.redesign-shell [data-slot="top-banner"][data-tone] :is(p, span, svg),
+.redesign-shell [data-slot="top-banner"] .text-destructive,
+.redesign-shell [data-slot="top-banner"] .text-warning {
+  color: var(--alert);
+}
+
+.redesign-shell [data-slot="top-banner"][data-tone] {
+  background: var(--card);
+}
+
+.redesign-shell [data-slot="top-banner"][data-tone] [data-slot="button"],
+.redesign-shell [data-slot="top-banner"][data-tone] a:not(p a) {
+  color: var(--foreground);
+}
+
+/* A phone: every press is a 44px target. */
+@media (max-width: 820px), (pointer: coarse) {
+  .redesign-shell [data-slot="top-banner"] [data-slot="button"],
+  .redesign-shell [data-slot="top-banner"] a:not(p a) {
+    min-height: 44px;
+  }
+
+  .redesign-shell
+    [data-slot="top-banner"]
+    [data-slot="button"]:is(
+      [data-button-size="icon"],
+      [data-button-size="icon-xs"],
+      [data-button-size="icon-sm"]
+    ) {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}

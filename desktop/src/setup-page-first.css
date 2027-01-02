@@ -112,9 +112,10 @@ main > .sheet.standalone-layout {
 main > .rail + .sheet.welcome.page-first {
   margin: 10px 10px 10px 0;
   padding: calc(var(--head-top) - 11px) 40px 26px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.4);
-  background: var(--card);
+  /* The canvas on the frame: they differ by colour, so no line (it keeps its place). */
+  border: 1px solid transparent;
+  border-radius: var(--r-sheet);
+  background: var(--background);
 }
 
 .welcome.page-first > .choice-head {
@@ -185,9 +186,9 @@ main.with-progress-rail
   max-height: none;
   margin: 10px 10px 10px 0;
   padding: 48px 40px 32px;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.4);
-  background: var(--card);
+  border: 1px solid transparent;
+  border-radius: var(--r-sheet);
+  background: var(--background);
   box-shadow: none;
   overflow: hidden;
 }

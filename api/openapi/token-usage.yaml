@@ -169,6 +169,76 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/run-usage:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Run usage]
+      operationId: getRunUsage
+      x-openbot-singleton: true
+      summary: Read how many runs were started
+      description: >-
+        Return how many Bot runs were started in the organization over the
+        last 7 or 30 days, today included: the total, the runs of every day,
+        oldest first with a day of none as 0, and the runs of each Bot,
+        most first, leaving out a Bot with none. A new request or a scheduled
+        task starts a run, and an approval inside a run doesn't start another,
+        so each run counts once, whatever model calls it made. Every Bot's
+        runs count alike, the organization's own and those people connected.
+        Days are UTC.
+
+
+        With person=me, only the caller's own runs, which anybody may read.
+        Without it, everybody's, which only an administrator may read.
+      security:
+        - webSession: []
+        - appOAuth: [token-usage:read]
+        - apiKey: []
+      parameters:
+        - name: days
+          in: query
+          description: How many days, ending today. 7 when left out.
+          schema:
+            type: integer
+            enum: [7, 30]
+            default: 7
+        - name: person
+          in: query
+          description: >-
+            me counts only the caller's own runs. Leaving it out counts
+            everybody's, which only an administrator may read.
+          schema:
+            type: string
+            enum: [me]
+      responses:
+        '200':
+          description: How many runs were started.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunUsage'
+              examples:
+                mine:
+                  $ref: '#/components/examples/RunUsageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     TokenUsageFrom:
@@ -400,7 +470,73 @@ components:
         nextCursor:
           type: [string, 'null']
           description: The next page of groups, or null after the last.
+    RunUsage:
+      type: object
+      description: How many Bot runs were started over the last days.
+      required: [days, from, to, total, perDay, byBot]
+      properties:
+        days:
+          type: integer
+          enum: [7, 30]
+          description: How many days are counted, ending today.
+        from:
+          type: string
+          format: date
+          description: The first day counted.
+        to:
+          type: string
+          format: date
+          description: Today, the last day counted.
+        total:
+          type: integer
+          minimum: 0
+          description: Every run started in those days.
+        perDay:
+          type: array
+          description: Every day counted, oldest first, a day with no runs as 0.
+          items:
+            type: object
+            required: [date, runs]
+            properties:
+              date:
+                type: string
+                format: date
+              runs:
+                type: integer
+                minimum: 0
+        byBot:
+          type: array
+          description: Each Bot with a run in those days, most runs first, then by name.
+          items:
+            type: object
+            required: [botId, name, runs]
+            properties:
+              botId:
+                type: string
+              name:
+                type: [string, 'null']
+                description: The Bot's name, or null for a Bot since deleted.
+              runs:
+                type: integer
+                minimum: 1
   examples:
+    RunUsageExample:
+      value:
+        days: 7
+        from: '2026-12-25'
+        to: '2026-12-31'
+        total: 9
+        perDay:
+          - { date: '2026-12-25', runs: 0 }
+          - { date: '2026-12-26', runs: 2 }
+          - { date: '2026-12-27', runs: 1 }
+          - { date: '2026-12-28', runs: 0 }
+          - { date: '2026-12-29', runs: 3 }
+          - { date: '2026-12-30', runs: 1 }
+          - { date: '2026-12-31', runs: 2 }
+        byBot:
+          - { botId: research-assistant, name: Research Assistant, runs: 6 }
+          - { botId: inbox-helper, name: Inbox Helper, runs: 3 }
     TokenUsageReportExample:
       value:
         from: '2026-12-01'

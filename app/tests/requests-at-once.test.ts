@@ -78,10 +78,11 @@ test("50 requests asked at once go out a few at a time, never more than the page
   // Only the page's places went out; the rest wait.
   expect(server.held).toHaveLength(REQUESTS_AT_ONCE);
   /*
-   * Small enough that one page alone is never refused and a second tab still fits: at 12 a tab, two
-   * tabs were refused on staging (build 332, 1 Jan 2027).
+   * Small enough that two tabs together stay well inside what a server takes from one person at
+   * once: at 12 a tab, two tabs were refused in real use (1 Jan 2027); at 4, none
+   * was.
    */
-  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(6);
+  expect(REQUESTS_AT_ONCE).toBeLessThanOrEqual(4);
 
   for (
     let round = 0;

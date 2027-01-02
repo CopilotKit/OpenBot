@@ -58,7 +58,10 @@ export function TasksScreen() {
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-openduet-screen=""
+    >
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-[100px] pb-[calc(var(--openduet-tab-space,86px)+32px)]">
         <TasksSwitch onView={show} view={view} />
         <div

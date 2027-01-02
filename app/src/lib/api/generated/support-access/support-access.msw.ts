@@ -12,6 +12,8 @@ import type {
 
 export const getGetSupportAccessResponseMock = (): SupportAccess => ({
   state: "off",
+  earliestExpiresAt: "2026-12-16T09:05:00Z",
+  latestExpiresAt: "2027-03-16T09:00:00Z",
   recent: [],
 });
 
@@ -21,8 +23,8 @@ export const getTurnOnSupportAccessResponseMock = (): SupportAccess => ({
     id: "019ed7a1-0c2b-7f3e-9a4d-5b6c7d8e9f00",
     turnedOnBy: { id: "usr_maya", name: "Maya Chen" },
     turnedOnAt: "2026-12-16T09:00:00Z",
-    duration: "24h",
-    expiresAt: "2026-12-17T09:00:00Z",
+    duration: "until",
+    expiresAt: "2026-12-17T17:00:00Z",
     entries: [
       {
         id: "019ed7a1-1d3c-7a4f-8b5e-6c7d8e9f0a11",
@@ -32,6 +34,8 @@ export const getTurnOnSupportAccessResponseMock = (): SupportAccess => ({
       },
     ],
   },
+  earliestExpiresAt: "2026-12-16T09:25:00Z",
+  latestExpiresAt: "2027-03-16T09:20:00Z",
   recent: [],
 });
 

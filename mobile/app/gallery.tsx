@@ -3,6 +3,8 @@ import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
+import { AppearanceHelpGallery } from "../src/account/appearance-help-gallery";
+import { AccountAccessGallery } from "../src/account-access/gallery";
 import type { CheckInItem } from "../src/api";
 import type {
   ConversationMessage,
@@ -18,6 +20,7 @@ import {
 } from "../src/approval-words";
 import { chatModelOptions } from "../src/chat-model";
 import { ItemCard } from "../src/check-ins";
+import { ChecksSample } from "../src/checks-gallery";
 import {
   AccessLost,
   BotOrb,
@@ -65,6 +68,13 @@ import {
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
 import { KeyFields, ProviderList } from "../src/connect-ai";
+import { GalleryDock } from "../src/dock/gallery-dock";
+import { DockLookGallery } from "../src/dock/look-gallery";
+import {
+  SAMPLE_APPROVAL,
+  SAMPLE_PAUSED,
+  SAMPLE_QUESTIONS,
+} from "../src/dock/samples";
 import {
   type Answer,
   DrawnCard,
@@ -72,6 +82,8 @@ import {
   type DrawnSetting,
   GALLERY_SAMPLES,
 } from "../src/gallery";
+import { PlanChipGallery } from "../src/home/plan-chip";
+import { ShellGallery } from "../src/home/shell-gallery";
 import {
   IconAlertCircle,
   IconBell,
@@ -81,14 +93,43 @@ import {
   IconEyeOff,
   IconMessages,
   IconPlayerPause,
-  IconPlayerPlay,
   IconPlug,
   IconRadar,
   IconSettings,
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { ImportGallery } from "../src/imports/gallery";
+import { InboxGallery } from "../src/inbox/inbox-gallery";
+import { REPLY_STOPPED } from "../src/live-run";
+import { MainChatGallery } from "../src/main-chat/gallery";
+import { JobEndedStrip, JobEndingLine } from "../src/main-chat/job-ended";
+import {
+  BotColorGallery,
+  NewBotGallery,
+  NewBotResourcesGallery,
+} from "../src/new-bot-gallery";
+import { NotificationBlockedView } from "../src/notification-blocked-view";
+import { NotificationsGallery } from "../src/notification-gallery";
+import { FINISH_SAMPLES } from "../src/orb-samples";
+import {
+  BotsTabGallery,
+  HiddenBotsGallery,
+} from "../src/personal-order/bots-gallery";
+import { REDESIGN_OFF, type RedesignOffer } from "../src/redesign";
 import { PHONE_PROVIDERS, startingForm } from "../src/setup";
+// The new design's shared conversation (M7).
+import { DriverBar } from "../src/shared-conversation/driver-bar";
+import {
+  BotFace,
+  FacePile,
+  PersonFace,
+} from "../src/shared-conversation/faces";
+import { MessageFiles } from "../src/shared-conversation/message-files";
+import {
+  AddPicker,
+  PeopleSheetView,
+} from "../src/shared-conversation/people-sheet";
 import {
   BotLine,
   Faces,
@@ -96,23 +137,46 @@ import {
   MentionList,
   PersonLine,
   SharedHeading,
+  NewDesign as SharedNewDesign,
   Waits,
 } from "../src/shared-conversation/shared-conversation";
+import { typingLine } from "../src/shared-conversation/words";
+import { JOB_STOPPED_WORD } from "../src/shared-copy/job-end-words";
+import type { MembershipEvent } from "../src/shared-copy/membership-words";
+import { SubthreadsGallery } from "../src/subthreads/gallery";
 import {
-  type MembershipEvent,
-  typingLine,
-} from "../src/shared-conversation/words";
+  OPTIONS_SHEET_SAMPLES,
+  SubthreadMenusGallery,
+} from "../src/subthreads/menu-gallery";
+import { OptionsList } from "../src/subthreads/options-list";
+import { SubthreadPeekGallery } from "../src/subthreads/peek-gallery";
+import { SubthreadScopeGallery } from "../src/subthreads/scope-gallery";
+import { RedesignPreview } from "../src/use-redesign";
+import { Overview } from "./chief-of-staff";
 
+/** The gallery's new-design orbs are drawn in the new design, signed in or not. */
+const NEW_DESIGN: RedesignOffer = { ...REDESIGN_OFF, on: true };
+
+// Sample Bots with no Bot record behind them, so no saved finish: every orb here passes finish null.
 const BOTS = [
-  { id: "research", name: "Research", seed: "research" },
-  { id: "analyst", name: "Analyst", seed: "analyst" },
-  { id: "engineer", name: "Engineer", seed: "engineer" },
+  { id: "research", name: "Research", seed: "research", finish: null },
+  { id: "analyst", name: "Analyst", seed: "analyst", finish: null },
+  { id: "engineer", name: "Engineer", seed: "engineer", finish: null },
   {
     id: "general-assistant",
     name: "General Assistant",
     seed: "general-assistant",
+    finish: null,
   },
 ];
+
+/** The shared conversation's sample Bot, as the server sends one: its seed and its saved finish. */
+const SHARED_RESEARCH = {
+  id: "research",
+  name: "Research",
+  avatarSeed: "research",
+  finish: "sky",
+};
 
 const GALLERY_SKIP = { forBot: false, available: true, saving: false };
 
@@ -283,14 +347,25 @@ function ProviderKeySample({ id }: { id: string }) {
 function Part({
   only,
   title,
+  redesign = false,
   children,
 }: {
   only?: string;
   title: string;
+  /** A part of the new design: drawn with the new design on (its finishes, its colours), signed in or not. */
+  redesign?: boolean;
   children: ReactNode;
 }) {
   if (only && !title.toLowerCase().startsWith(only.toLowerCase())) return null;
-  return <Section title={title}>{children}</Section>;
+  return (
+    <Section title={title}>
+      {redesign ? (
+        <RedesignPreview offer={NEW_DESIGN}>{children}</RedesignPreview>
+      ) : (
+        children
+      )}
+    </Section>
+  );
 }
 
 /**
@@ -350,24 +425,91 @@ export default function Gallery() {
           </View>
         </Part>
 
-        <Part only={params.only} title="Bot orbs">
-          <View className="flex-row flex-wrap items-center gap-3">
-            {[
-              "a",
-              "b",
-              "c",
-              "d",
-              "e",
-              "f",
-              "g",
-              "h",
-              ...BOTS.map((b) => b.seed),
-            ].map((seed) => (
-              <BotOrb key={seed} seed={seed} name={seed} size={36} />
-            ))}
-            <BotOrb seed="research" name="Working" size={36} state="working" />
-            <BotOrb seed="openbot" name="OpenBot" size={72} />
+        <Part only={params.only} title="Weights, in the new design" redesign>
+          {/* 560 between today's 500 and 600 faces, then as the design sets a Bot's name and Take over. */}
+          <View className="gap-1">
+            <Text className="font-medium text-[34px] leading-[44px]">
+              Research 500
+            </Text>
+            <Text weight={560} className="text-[34px] leading-[44px]">
+              Research 560
+            </Text>
+            <Text className="font-semibold text-[34px] leading-[44px]">
+              Research 600
+            </Text>
+            <Text weight={560} className="text-[16px] tracking-[-0.022em]">
+              Research
+            </Text>
+            <Text weight={560} className="text-[13px] tracking-[-0.012em]">
+              Take over
+            </Text>
           </View>
+        </Part>
+
+        <Part only={params.only} title="Bot orbs">
+          <View className="gap-4">
+            {/* The new design: every finish, one each, as a Bot saved in it is drawn. */}
+            <RedesignPreview offer={NEW_DESIGN}>
+              <View className="gap-4">
+                <View className="flex-row flex-wrap items-center gap-3">
+                  {FINISH_SAMPLES.map((sample) => (
+                    <BotOrb
+                      key={sample.finish}
+                      finish={sample.finish}
+                      seed={sample.seed}
+                      name={sample.name}
+                      size={64}
+                    />
+                  ))}
+                </View>
+                <View className="flex-row flex-wrap items-center gap-3">
+                  {FINISH_SAMPLES.map((sample) => (
+                    <BotOrb
+                      key={sample.finish}
+                      finish={sample.finish}
+                      seed={sample.seed}
+                      name={sample.name}
+                      size={28}
+                    />
+                  ))}
+                </View>
+                {/* A Bot at work breathes; its finish stays its own. */}
+                <View className="flex-row items-center gap-3">
+                  <BotOrb
+                    finish={FINISH_SAMPLES[0].finish}
+                    seed={FINISH_SAMPLES[0].seed}
+                    name={`${FINISH_SAMPLES[0].name}, working`}
+                    size={28}
+                    state="working"
+                  />
+                  <Text variant="caption" tone="muted">
+                    Working
+                  </Text>
+                </View>
+              </View>
+            </RedesignPreview>
+          </View>
+        </Part>
+
+        <Part only={params.only} title="New Bot (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part
+          only={params.only}
+          title="New Bot's Connectors & computer (new design)"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <NewBotResourcesGallery />
+          </RedesignPreview>
+        </Part>
+
+        <Part only={params.only} title="Orb color on a Bot's page (new design)">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <BotColorGallery />
+          </RedesignPreview>
         </Part>
 
         <Part only={params.only} title="Buttons">
@@ -532,13 +674,72 @@ export default function Gallery() {
         <Part only={params.only} title="Bot rows">
           <View className="-mx-4">
             <BotTile
+              finish={null}
               name="Research"
               seed="research"
               title="Finds things out, reads the sources, and writes up what it found with links."
               onPress={() => {}}
             />
-            <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
+            <BotTile
+              finish={null}
+              name="Analyst"
+              seed="analyst"
+              onPress={() => {}}
+            />
           </View>
+        </Part>
+        <Part only={params.only} title="Bots tab (new design)" redesign>
+          <BotsTabGallery />
+        </Part>
+        <Part
+          only={params.only}
+          title="Hidden Bots, at the foot of the Bots tab"
+        >
+          <RedesignPreview offer={NEW_DESIGN}>
+            <HiddenBotsGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Plan chip, in Home's header">
+          <RedesignPreview offer={NEW_DESIGN}>
+            <PlanChipGallery />
+          </RedesignPreview>
+        </Part>
+        <Part only={params.only} title="Subthreads, in the new design" redesign>
+          <SubthreadsGallery />
+        </Part>
+        <Part
+          only={params.only}
+          title="Subthreads by Bot, in the new design"
+          redesign
+        >
+          <SubthreadScopeGallery />
+        </Part>
+        <Part only={params.only} title="Subthread menus" redesign>
+          <SubthreadMenusGallery />
+        </Part>
+        <Part only={params.only} title="Chat menus" redesign>
+          <SubthreadMenusGallery bars />
+        </Part>
+        {OPTIONS_SHEET_SAMPLES.map((sample) => (
+          <Part
+            key={sample.kind}
+            only={params.only}
+            title={`All subthread options, ${sample.kind}`}
+            redesign
+          >
+            <OptionsList
+              label={sample.label}
+              rows={sample.rows}
+              onPress={() => {}}
+            />
+          </Part>
+        ))}
+        <Part
+          only={params.only}
+          title="Subthread preview, in the new design"
+          redesign
+        >
+          <SubthreadPeekGallery />
         </Part>
         <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
@@ -564,23 +765,21 @@ export default function Gallery() {
               />
             </SwipeRow>
             <SwipeCard
-              accept={{
-                label: "Work on it",
-                icon: IconPlayerPlay,
-                onSwipe: () => {},
-              }}
+              actions={[
+                { name: "work", label: "Work on it", onPress: () => {} },
+              ]}
               dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
             >
               <ListRow
                 leading={<RowGlyph icon={IconRadar} />}
                 title="Reply to Acme about the renewal"
-                description="Swipe it right to work on it, left to hide it"
+                description="Swipe it left to hide it"
               />
             </SwipeCard>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
-              description="Get told when a Bot finishes or needs you."
+              description="Get told when a Bot finishes or needs your input."
               onPress={() => {}}
               chevron
             />
@@ -612,7 +811,12 @@ export default function Gallery() {
               }
             />
             <Message from="person" text="Sending…" pending />
-            <MessageWorking seed="research" name="Research" label="Working…" />
+            <MessageWorking
+              finish={null}
+              seed="research"
+              name="Research"
+              label="Working…"
+            />
             <Notice
               tone="warning"
               message="Waiting for your approval to pay $24.00 on tonys.com."
@@ -625,8 +829,35 @@ export default function Gallery() {
             <MessageEvent
               icon={IconAlertCircle}
               tone="danger"
-              text="This reply stopped before it finished."
+              text={REPLY_STOPPED}
             />
+          </View>
+        </Part>
+
+        {/* A subthread whose job the person stopped (src/main-chat/job-ended.tsx): then after they wrote again. */}
+        <Part only={params.only} title="Ended job" redesign>
+          <View className="gap-5">
+            <Message from="person" text="List the home folder" />
+            <StepsLine
+              steps={[
+                {
+                  label: "Running a command, stopped",
+                  detail: "ls ~",
+                  kind: "command",
+                  outcome: "interrupted",
+                },
+              ]}
+            />
+            <JobEndingLine text="Stopped, as you asked. It hadn't finished a step yet." />
+            <JobEndedStrip
+              end="stopped"
+              label={JOB_STOPPED_WORD}
+              bot={{ name: "General Assistant", seed: "general", finish: null }}
+            />
+            <MessageDay label="After writing again" />
+            <JobEndingLine text="Stopped, as you asked. It hadn't finished a step yet." />
+            <Message from="person" text="Try the desktop folder instead" />
+            <Message from="bot" text="Your desktop has 3 items." />
           </View>
         </Part>
 
@@ -752,10 +983,10 @@ export default function Gallery() {
           <View className="gap-4">
             <MessageEvent
               icon={IconRadar}
-              text="Looking across your connectors and Bots for what needs you."
+              text="Looking across your connectors and Bots for what needs your input."
             />
             {GALLERY_ITEMS.map((item) => (
-              <ItemCard key={item.id} item={item} botName="Chief of Staff" />
+              <ItemCard key={item.id} item={item} botName="Operations" />
             ))}
           </View>
         </Part>
@@ -817,6 +1048,16 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Decision dock" redesign>
+          {/* The dock above the message box, on sample requests: tap through its pager, list, fold and reply. */}
+          <View className="-mx-4 gap-4">
+            <GalleryDock sample="approval" requests={[SAMPLE_APPROVAL]} />
+            <GalleryDock sample="questions" requests={SAMPLE_QUESTIONS} />
+            <GalleryDock sample="paused" requests={[SAMPLE_PAUSED]} />
+          </View>
+        </Part>
+        <DockLookGallery only={params.only} Part={Part} />
+
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
         </Part>
@@ -853,6 +1094,10 @@ export default function Gallery() {
             stop={{ onStop: () => {} }}
             placeholder="Message Research"
           />
+        </Part>
+
+        <Part only={params.only} title="Main chat (new design)" redesign>
+          <MainChatGallery />
         </Part>
 
         <Part only={params.only} title="Notices">
@@ -900,7 +1145,14 @@ export default function Gallery() {
                 description="Adding…"
               />
               <Row
-                leading={<BotOrb seed="research" name="Research" size={32} />}
+                leading={
+                  <BotOrb
+                    finish="sky"
+                    seed="research"
+                    name="Research"
+                    size={32}
+                  />
+                }
                 title="Research"
                 description="Bot"
                 trailing={
@@ -922,7 +1174,14 @@ export default function Gallery() {
               To:
             </Text>
             <RecipientChip
-              leading={<BotOrb seed="research" name="Research" size={20} />}
+              leading={
+                <BotOrb
+                  finish="sky"
+                  seed="research"
+                  name="Research"
+                  size={20}
+                />
+              }
               name="Research"
               onRemove={() => {}}
             />
@@ -952,8 +1211,190 @@ export default function Gallery() {
           <ConversationGone onBack={() => {}} />
         </Part>
 
+        <Part only={params.only} title="Notification not opened">
+          <NotificationBlockedView
+            why="not-member"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+          <NotificationBlockedView
+            why="unverified"
+            onTryAgain={() => {}}
+            onHome={() => {}}
+          />
+        </Part>
+
         <Part only={params.only} title="Shared access lost">
           <AccessLost onBack={() => {}} />
+        </Part>
+
+        {/* The new design's shared conversation (M7): faces, who drives, the People sheet and its add sheet. */}
+        <Part only={params.only} title="Shared, new design" redesign>
+          <View className="gap-5">
+            <View className="flex-row items-center gap-3">
+              <PersonFace name="Ada Lovelace" />
+              <BotFace bot={SHARED_RESEARCH} />
+              <FacePile
+                bots={[
+                  SHARED_RESEARCH,
+                  {
+                    id: "analyst",
+                    name: "Analyst",
+                    avatarSeed: "analyst",
+                    finish: "mint",
+                  },
+                ]}
+                people={[
+                  { id: "ada", name: "Ada Lovelace" },
+                  { id: "grace", name: "Grace Hopper" },
+                ]}
+              />
+            </View>
+            {(
+              ["bot", "person", "taking", "someoneElse", "checking"] as const
+            ).map((state) => (
+              <DriverBar
+                key={state}
+                state={state}
+                bot={SHARED_RESEARCH}
+                person="Grace Hopper"
+                onTakeOver={() => {}}
+                onRefresh={() => {}}
+              />
+            ))}
+            <MessageFiles
+              files={[
+                { id: "f1", name: "Q4 pipeline.csv", size: "48 KB" },
+                { id: "f2", name: "Board deck.pdf", size: "2.4 MB" },
+              ]}
+            />
+            <PeopleSheetView
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  line: "Owner",
+                  action: null,
+                  busy: false,
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                  onMakeOwner: () => {},
+                  onPress: () => {},
+                },
+                {
+                  id: "linus",
+                  title: "linus@example.com",
+                  face: "linus@example.com",
+                  line: "Hasn't signed in yet",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                },
+              ]}
+              bots={[
+                {
+                  bot: { id: "research", name: "Research" },
+                  busy: false,
+                  onPress: () => {},
+                  onRemove: () => {},
+                },
+                {
+                  bot: { id: "analyst", name: "Analyst" },
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              onAddSomeone={() => {}}
+              onAddBot={() => {}}
+            />
+            {/* Make owner: after Ada handed it to Grace (Ada now leaves, Grace owns it), and refused. */}
+            <PeopleSheetView
+              said="Grace Hopper is the owner now."
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  action: "Leave",
+                  busy: false,
+                  onAction: () => {},
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  line: "Owner",
+                  action: null,
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              bots={[
+                {
+                  bot: { id: "research", name: "Research" },
+                  busy: false,
+                  onPress: () => {},
+                },
+              ]}
+              onAddSomeone={() => {}}
+            />
+            <PeopleSheetView
+              failure="Only the owner of this conversation can make someone else the owner."
+              people={[
+                {
+                  id: "me",
+                  title: "You",
+                  face: "Ada Lovelace",
+                  line: "Owner",
+                  action: null,
+                  busy: false,
+                },
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  face: "Grace Hopper",
+                  action: "Remove",
+                  busy: false,
+                  onAction: () => {},
+                  onMakeOwner: () => {},
+                },
+              ]}
+              bots={[]}
+            />
+            <AddPicker
+              title="Add someone"
+              copy="New members can see the whole conversation."
+              typed=""
+              onType={() => {}}
+              choices={[
+                {
+                  id: "grace",
+                  title: "Grace Hopper",
+                  line: "grace@example.com",
+                  why: null,
+                  face: <PersonFace name="Grace Hopper" />,
+                },
+                {
+                  id: "linus",
+                  title: "Linus Torvalds",
+                  line: "linus@example.com",
+                  why: "In this conversation",
+                  face: <PersonFace name="Linus Torvalds" />,
+                },
+              ]}
+              picked={new Set(["grace"])}
+              onToggle={() => {}}
+              onCancel={() => {}}
+              onAdd={() => {}}
+            />
+          </View>
         </Part>
 
         <Part only={params.only} title="Shared lines">
@@ -996,6 +1437,34 @@ export default function Gallery() {
           </View>
         </Part>
 
+        {/* Who left and Bots others brought in, named and drawn as the server says (../src/conversation-names.ts). */}
+        <Part only={params.only} title="Names of who left" redesign>
+          <SharedNewDesign.Provider value>
+            <View className="gap-5">
+              <MembershipLine run={FORMER_LEFT} names={FORMER_NAMES} />
+              <PersonLine line={FORMER_LINES.lin} names={FORMER_NAMES} />
+              <BotLine
+                line={FORMER_LINES.forecaster}
+                bot={FORMER_BOTS.forecaster}
+                names={FORMER_NAMES}
+                reply={undefined}
+                stopping={false}
+                onStop={() => {}}
+              />
+              <BotLine
+                line={FORMER_LINES.archivist}
+                bot={FORMER_BOTS.archivist}
+                names={FORMER_NAMES}
+                reply={undefined}
+                stopping={false}
+                onStop={() => {}}
+              />
+              <PersonLine line={FORMER_LINES.deleted} names={FORMER_NAMES} />
+              <PersonLine line={FORMER_LINES.unknown} names={FORMER_NAMES} />
+            </View>
+          </SharedNewDesign.Provider>
+        </Part>
+
         <Part only={params.only} title="Shared box">
           <Waits
             waits={SHARED_WAITS}
@@ -1023,6 +1492,34 @@ export default function Gallery() {
             ]}
             size={56}
           />
+        </Part>
+        {/* The new design's shell: Home and Account (src/home/shell-gallery.tsx). */}
+        <ShellGallery only={params.only} Part={Part} />
+
+        <Part only={params.only} title="Inbox" redesign>
+          <InboxGallery />
+        </Part>
+
+        {/* Checks across Bots, new design: the screen's own page on a sample (src/checks-gallery.tsx). */}
+        <Part only={params.only} title="Checks across Bots">
+          <ChecksSample>{(props) => <Overview {...props} />}</ChecksSample>
+        </Part>
+
+        <AppearanceHelpGallery only={params.only} Part={Part} />
+
+        {/* Import, from Account in the new design (src/imports/gallery.tsx). */}
+        <Part only={params.only} title="Import">
+          <ImportGallery />
+        </Part>
+
+        {/* Account access, new design (src/account-access/gallery.tsx). */}
+        <Part only={params.only} title="Account access">
+          <AccountAccessGallery />
+        </Part>
+
+        {/* Notifications, new design (src/notification-gallery.tsx). */}
+        <Part only={params.only} title="Notifications, new design">
+          <NotificationsGallery />
         </Part>
       </ScrollScreen>
       <SearchBar
@@ -1065,7 +1562,7 @@ const GALLERY_PROMPT = {
   reason: "connect" as const,
 };
 const GALLERY_SETTING = {
-  bot: "Chief of Staff",
+  bot: "Operations",
   edition: "team" as const,
   admin: false,
   admins: [{ name: "Priya Raman", email: "priya@northwind.test" }],
@@ -1164,7 +1661,9 @@ const GALLERY_HAND_OFF = {
 };
 
 /** A shared conversation's lines, as the person "p_me" reads them, with Ada and Grace and the Bot Planner. */
-const SHARED_BOTS = [{ id: "b_plan", name: "Planner", seed: "planner" }];
+const SHARED_BOTS = [
+  { id: "b_plan", name: "Planner", seed: "planner", finish: null },
+];
 const SHARED_NAMES = {
   me: "p_me",
   people: new Map([
@@ -1234,6 +1733,72 @@ const SHARED_LINES = {
     status: "stopped",
     stoppedBy: "p_grace",
     text: "Here's a first pass at the",
+  }),
+} as const;
+/**
+ * A shared conversation as "p_me" reads it after Lin left and Grace took her Bot Archivist out: Lin's and the
+ * Archivist's lines keep their names and finish, Grace's Forecaster (not the reader's) is drawn in its own finish, and
+ * only a deleted account and someone the server names nowhere get the shared fallbacks.
+ */
+const FORMER_BOTS = {
+  forecaster: {
+    id: "b_forecast",
+    name: "Forecaster",
+    seed: "forecaster",
+    finish: "mint",
+  },
+  archivist: {
+    id: "b_archive",
+    name: "Archivist",
+    seed: "archivist",
+    finish: "bronze",
+  },
+};
+const FORMER_NAMES = {
+  me: "p_me",
+  people: new Map([
+    ["p_grace", "Grace Hopper"],
+    ["p_lin", "Lin Chen"],
+  ]),
+  bots: new Map([
+    ["b_forecast", "Forecaster"],
+    ["b_archive", "Archivist"],
+  ]),
+};
+const FORMER_LEFT: MembershipEvent[] = [
+  { action: "left", actorId: "p_lin", text: "Lin Chen left" },
+];
+const FORMER_LINES = {
+  lin: sharedLine({
+    id: "f1",
+    personId: "p_lin",
+    text: "I'm handing the forecast to Grace before I go.",
+  }),
+  forecaster: sharedLine({
+    id: "f2",
+    role: "bot",
+    botId: "b_forecast",
+    askedBy: "p_lin",
+    text: "Q1 bookings land near 1.2M if the renewals hold.",
+  }),
+  archivist: sharedLine({
+    id: "f3",
+    role: "bot",
+    botId: "b_archive",
+    askedBy: "p_grace",
+    status: "stopped",
+    stoppedBy: "p_lin",
+    text: "Filed last quarter's notes under",
+  }),
+  deleted: sharedLine({
+    id: "f4",
+    personId: null,
+    text: "Old numbers are in the shared drive.",
+  }),
+  unknown: sharedLine({
+    id: "f5",
+    personId: "p_gone",
+    text: "Ping me if you need the raw data.",
   }),
 } as const;
 const SHARED_WAITS: ConversationWait[] = [

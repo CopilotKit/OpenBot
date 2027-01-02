@@ -21,7 +21,10 @@ export type AgentOption = {
   id: string;
   name: string;
   description?: string;
-  avatarSeed: string;
+  /** Its own seed; null for a Bot with no record here, drawn as the neutral orb. */
+  avatarSeed: string | null;
+  /** A Bot's chosen finish, copied from its record (`toAgentOptions`); a person has none. */
+  finish?: string | null;
   /**
    * A person, in a shared conversation's one `@` list of Bots and people: drawn with their picture,
    * and chipped as `person:<id>` (`PERSON_MENTION`), so it never addresses a Bot.
@@ -42,6 +45,7 @@ export function toAgentOptions(
         name: string;
         title?: string;
         avatarSeed?: string;
+        finish?: string | null;
       }[]
     | undefined,
   permittedIds?: readonly string[],
@@ -56,8 +60,9 @@ export function toAgentOptions(
       id: profile.id,
       name: profile.name,
       description: shownSubtitle(profile.title),
-      // A group's roster carries no seed, and draws each Bot from its id; this matches it.
-      avatarSeed: profile.avatarSeed ?? profile.id,
+      // No seed: a Bot with no record here, the neutral orb, never a colour from its id.
+      avatarSeed: profile.avatarSeed ?? null,
+      finish: profile.finish,
     }));
 }
 
@@ -85,15 +90,26 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
  * `@` selects the agent that answers this message.
  *
  * `reopenOnChipClick` keeps an inserted mention editable without deleting and retyping.
+ *
+ * `heading`, read when somebody searches: the words the list is headed with, over everyone it offers
+ * (the design's `.pickHead`, the @'s own words by place: shared/mention-words.ts). prompt-area draws
+ * one heading over each run of suggestions in a `group`, as a group named by it; all of them are in
+ * the one, so there is one heading. None (today's design): no heading.
  */
-export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
+export function agentTrigger(
+  agents: OptionSource<AgentOption>,
+  heading: () => string | undefined = () => undefined,
+  /** What an empty list says: the new design offers every usable Bot, so none matched the search. */
+  emptyMessage = "No Bots in this conversation",
+): TriggerConfig {
   return mentionTrigger({
     char: AGENT_TRIGGER,
     accessibilityLabel: "Bot",
     reopenOnChipClick: true,
-    emptyMessage: "No Bots in this conversation",
-    onSearch: (query): TriggerSuggestion[] =>
-      current(agents)
+    emptyMessage,
+    onSearch: (query): TriggerSuggestion[] => {
+      const group = heading();
+      return current(agents)
         .filter((agent) =>
           matches(query, agent.name, agent.description, agent.person?.email),
         )
@@ -102,6 +118,7 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
             ? {
                 value: `${PERSON_MENTION}${agent.id}`,
                 label: agent.name,
+                ...(group ? { group } : {}),
                 description: agent.description,
                 icon: (
                   <span aria-hidden="true" className="contents">
@@ -119,11 +136,13 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
             : {
                 value: agent.id,
                 label: agent.name,
+                ...(group ? { group } : {}),
                 description: agent.description,
                 // Hidden: the option is already announced by the Bot's name.
                 icon: (
                   <span aria-hidden="true" className="contents">
                     <AbstractAvatar
+                      finish={agent.finish}
                       name={agent.name}
                       seed={agent.avatarSeed}
                       size={28}
@@ -131,7 +150,8 @@ export function agentTrigger(agents: OptionSource<AgentOption>): TriggerConfig {
                   </span>
                 ),
               },
-        ),
+        );
+    },
     onSelect: (suggestion) => suggestion.label,
   });
 }
@@ -170,9 +190,18 @@ export function slashCommandTrigger(
 export function buildTriggers({
   agents,
   commands,
+  mentionHeading,
+  mentionEmpty,
 }: {
   agents: OptionSource<AgentOption>;
   commands: OptionSource<CommandOption>;
+  /** What the `@` list is headed with, read as somebody searches (`agentTrigger`). */
+  mentionHeading?: () => string | undefined;
+  /** What the `@` list says when nothing matches (`agentTrigger`). */
+  mentionEmpty?: string;
 }): TriggerConfig[] {
-  return [agentTrigger(agents), slashCommandTrigger(commands)];
+  return [
+    agentTrigger(agents, mentionHeading, mentionEmpty),
+    slashCommandTrigger(commands),
+  ];
 }

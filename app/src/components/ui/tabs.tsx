@@ -1,5 +1,6 @@
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { cva, type VariantProps } from "class-variance-authority";
+import { useTabStrip } from "@/components/ui/tab-strip";
 import { cn } from "@/lib/utils";
 
 function Tabs({
@@ -35,16 +36,23 @@ const tabsListVariants = cva(
   },
 );
 
+/*
+ * A list too wide for its place scrolls sideways with the picked tab kept in view and a fade at each
+ * edge with more behind it (`useTabStrip`; the new design's rule is in redesign-page.css).
+ */
 function TabsList({
   className,
   variant = "default",
+  ref,
   ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+  const strip = useTabStrip(ref);
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
+      ref={strip}
       {...props}
     />
   );

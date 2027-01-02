@@ -12,6 +12,8 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { LookCard, type LookCardArgs } from "@/components/tasks-list/look-card";
 import type { TaskListEntry, TaskListPage } from "@/lib/api/generated/model";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { problemResponse } from "./bots-api";
 import { ORGANIZATION_PATH } from "./schedules-api";
@@ -164,6 +166,42 @@ test("a look's card says what woke it and lists what it raised, Now first, read 
   expect(
     parts.getByRole("button", { name: "Open Tasks" }).getAttribute("href"),
   ).toBe("/chief-of-staff/tasks");
+});
+
+/*
+ * In the new design the list is the Inbox: a look's card and the morning brief's say its parts in its
+ * words (For review, In progress, Done today) and open it, as everywhere else the new design names
+ * where something stands (listWords). The old design's card, above, keeps the Tasks list's.
+ */
+test("in the new design a look's card names its parts as the Inbox does and opens Inbox", async () => {
+  setCurrentOrganization("default");
+  queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+  serving({
+    entries: [
+      entry({ id: "item:1", title: "The board deck has no numbers" }),
+      entry({
+        id: "item:2",
+        title: "Lunch moved to Thursday",
+        state: "being_handled",
+      }),
+    ],
+    counts: { needsYou: 1, beingHandled: 1, done: 0, now: 0 },
+    nextCursor: null,
+  } as TaskListPage);
+  const view = await draw(<LookCard args={LOOK} />);
+  const card = (await view.findByText("The board deck has no numbers")).closest(
+    "[data-slot=look-card]",
+  ) as HTMLElement;
+  await waitFor(() => expect(card.getAttribute("data-state")).toBe("posted"));
+  const parts = within(card);
+  expect(parts.getByRole("region", { name: "For review" })).toBeTruthy();
+  expect(parts.getByRole("region", { name: "In progress" })).toBeTruthy();
+  expect(parts.getByRole("region", { name: "Done today" })).toBeTruthy();
+  expect(parts.queryByRole("region", { name: "Needs you" })).toBeNull();
+  expect(
+    parts.getByRole("button", { name: "Open Inbox" }).getAttribute("href"),
+  ).toBe("/inbox");
+  setCurrentOrganization(undefined);
 });
 
 /*

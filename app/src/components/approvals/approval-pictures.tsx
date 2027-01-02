@@ -1,15 +1,50 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AttachmentLightbox } from "@/components/channels/attachment-view";
 import { FileTypeIcon } from "@/components/channels/file-icon";
 import { type ApprovalRequest, approvalPictureAddress } from "@/lib/approvals";
 import { fileSize, kindLabel } from "@/lib/computers/sent-file";
 
 /** A request as much as its pictures need: which one it is, whether it still waits, what it sends. */
-type Pictured = Pick<ApprovalRequest, "id" | "status"> & {
+export type Pictured = Pick<ApprovalRequest, "id" | "status"> & {
   action: Pick<ApprovalRequest["action"], "pictures">;
 };
 
 type Picture = NonNullable<Pictured["action"]["pictures"]>[number];
+
+/**
+ * How the screenshots are laid out: one under another, each large enough to read, on a card in the
+ * conversation or a row in the Inbox; or, in the decision dock's narrow, short box above the message
+ * box, a row of thumbnails, each full size when pressed as the card's are.
+ */
+export type PicturesLayout = "stack" | "row";
+
+/**
+ * The screenshots an action would send, above what else it shows: every surface that answers an
+ * approval (the conversation's card, the decision dock, the Inbox) draws them through this, so none
+ * of them leaves the pictures out. Nothing is added when it sends none.
+ */
+export function WithApprovalPictures({
+  request,
+  layout = "stack",
+  children,
+}: {
+  request: Pictured;
+  layout?: PicturesLayout;
+  children: ReactNode;
+}) {
+  if (!request.action.pictures?.length) return children;
+  return (
+    <div className="space-y-2">
+      <ApprovalPictures layout={layout} request={request} />
+      {children}
+    </div>
+  );
+}
+
+const SAID = {
+  gone: "OpenBot didn't keep this screenshot.",
+  failed: "Couldn't load this screenshot. Try again in a moment.",
+};
 
 /**
  * The screenshots an action would send, on its approval card: each one large enough to read before
@@ -19,26 +54,38 @@ type Picture = NonNullable<Pictured["action"]["pictures"]>[number];
  * saying it wasn't kept, never a broken picture. That is read from the request itself, so the card
  * says the same after a reload.
  */
-export function ApprovalPictures({ request }: { request: Pictured }) {
+export function ApprovalPictures({
+  request,
+  layout = "stack",
+}: {
+  request: Pictured;
+  layout?: PicturesLayout;
+}) {
   const pictures = request.action.pictures ?? [];
   if (pictures.length === 0) return null;
   const waiting = request.status === "pending";
+  const row = layout === "row";
   return (
     <ul
       aria-label={waiting ? "Screenshots it would send" : "Screenshots"}
-      // No wider than the card (decision-card.tsx), under which it stands once the card is answered.
-      className="max-w-2xl space-y-2"
+      className={
+        row
+          ? // One row, however many: it scrolls sideways inside the dock rather than growing it.
+            "flex min-w-0 gap-2 overflow-x-auto"
+          : // No wider than the card (decision-card.tsx), under which it stands once the card is answered.
+            "max-w-2xl space-y-2"
+      }
+      data-layout={layout}
       data-slot="approval-pictures"
     >
       {pictures.map((picture) => (
-        <li key={picture.id}>
+        <li className={row ? "shrink-0" : undefined} key={picture.id}>
           {waiting ? (
-            <HeldPicture approvalId={request.id} picture={picture} />
+            <HeldPicture approvalId={request.id} picture={picture} row={row} />
+          ) : row ? (
+            <PictureTile picture={picture} said={SAID.gone} />
           ) : (
-            <PictureLine
-              picture={picture}
-              said="OpenBot didn't keep this screenshot."
-            />
+            <PictureLine picture={picture} said={SAID.gone} />
           )}
         </li>
       ))}
@@ -49,18 +96,44 @@ export function ApprovalPictures({ request }: { request: Pictured }) {
 function HeldPicture({
   approvalId,
   picture,
+  row,
 }: {
   approvalId: string;
   picture: Picture;
+  row: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const address = approvalPictureAddress(approvalId, picture.id);
   if (failed)
+    return row ? (
+      <PictureTile picture={picture} said={SAID.failed} />
+    ) : (
+      <PictureLine picture={picture} said={SAID.failed} />
+    );
+  if (row)
     return (
-      <PictureLine
-        picture={picture}
-        said="Couldn't load this screenshot. Try again in a moment."
-      />
+      // A thumbnail, named as the card's picture is: pressed, the same full-size view opens.
+      <figure
+        className="overflow-hidden rounded-lg border border-border bg-muted/40"
+        title={`${picture.name} · ${fileSize(picture.sizeBytes)}`}
+      >
+        <AttachmentLightbox
+          filename={picture.name}
+          rounded="rounded-none"
+          url={address}
+        >
+          <img
+            alt={picture.name}
+            // A fixed box from the first paint: the dock's height never moves as it loads.
+            className="block h-16 w-24 bg-muted object-cover object-top"
+            decoding="async"
+            height={picture.height}
+            onError={() => setFailed(true)}
+            src={address}
+            width={picture.width}
+          />
+        </AttachmentLightbox>
+      </figure>
     );
   return (
     <figure className="overflow-hidden rounded-lg border border-border bg-muted/40">
@@ -87,6 +160,21 @@ function HeldPicture({
         <span className="shrink-0">· {fileSize(picture.sizeBytes)}</span>
       </figcaption>
     </figure>
+  );
+}
+
+/** A picture that isn't drawn, in a row of thumbnails: its kind's icon in the thumbnail's place, named with why. */
+function PictureTile({ picture, said }: { picture: Picture; said: string }) {
+  return (
+    <div
+      className="grid h-16 w-24 place-items-center rounded-lg border border-border bg-muted/40 text-muted-foreground"
+      title={`${picture.name}. ${said}`}
+    >
+      <FileTypeIcon className="size-5" mimeType={picture.mimeType} />
+      <span className="sr-only">
+        {picture.name}. {said}
+      </span>
+    </div>
   );
 }
 

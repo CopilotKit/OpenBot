@@ -71,6 +71,10 @@ const channel: AgentChannel = {
   lastMessageAt: "2026-11-08T00:00:01.000Z",
 };
 const TOPIC = `thread:${channel.threadId}`;
+/** Where a turn sent here is joined, its run's id after it. */
+const RUN_TOPIC = `run:${channel.threadId}:`;
+/** How long a turn sent here runs before it ends. */
+const TURN_MS = 500;
 
 /**
  * What the gateway does once the browser has joined the thread: send, wait, and say it is idle.
@@ -157,6 +161,23 @@ beforeAll(() => {
           joins += 1;
           void script(send, joins);
         }
+        // A turn sent here: its run starts and, a moment later, ends with nothing said.
+        if (event === "phx_join" && topic.startsWith(RUN_TOPIC)) {
+          const runId = topic.slice(RUN_TOPIC.length);
+          const said = (type: string) =>
+            socket.readyState === 1 &&
+            socket.send(
+              JSON.stringify([
+                joinRef,
+                null,
+                topic,
+                "ag_ui_event",
+                { type, threadId: channel.threadId, runId },
+              ]),
+            );
+          said("RUN_STARTED");
+          setTimeout(() => said("RUN_FINISHED"), TURN_MS);
+        }
       },
     },
   });
@@ -214,6 +235,18 @@ beforeAll(() => {
         init?.method === "GET" &&
         /\/conversations\/[^/]+\/run-status$/.test(url.pathname);
       if (runStatusAsked) return NativeResponse.json({ runId: null });
+      if (url.pathname.endsWith("/agent/join-bot/run")) {
+        const { runId } = JSON.parse(String(init?.body)) as { runId: string };
+        return NativeResponse.json({
+          threadId: channel.threadId,
+          runId,
+          joinToken: "run-token",
+          realtime: {
+            clientUrl: `ws://127.0.0.1:${gateway.port}/client`,
+            topic: `${RUN_TOPIC}${runId}`,
+          },
+        });
+      }
       if (url.pathname.endsWith("/agent/join-bot/connect"))
         return NativeResponse.json({
           threadId: channel.threadId,
@@ -808,14 +841,16 @@ const LOADING = { name: "Loading this conversation" };
 const COULD_NOT_LOAD = /Couldn't load earlier messages\./;
 
 /*
- * A replay slower than the join's deadline is ended part way, and the history is read again to take
- * its place. Until that read is on the agent the stored copy stays up: never the half-replayed agent
- * in between, nothing typed out again, and the very same rows once the read has landed.
+ * A replay slower than the join's deadline is ended part way, and the read taken with the join takes
+ * its place, not a second read of the same page. Until it is on the agent the stored copy stays up:
+ * never the half-replayed agent in between, nothing typed out again, and the very same rows once the
+ * read has landed.
  */
 test("a replay slower than the deadline keeps the stored copy up until the history replaces it", async () => {
   script = replaying(plainReplay(), SLOW_REPLAY_MS);
   storing(plainStored);
-  roster();
+  // The roster's line is the stored reply's: nothing after the opening is read for it.
+  roster(false, PLAIN_REPLY);
 
   const view = opened();
   const reply = await view.findByText(PLAIN_REPLY, undefined, {
@@ -831,38 +866,47 @@ test("a replay slower than the deadline keeps the stored copy up until the histo
     await sleep(20);
   }
 
-  expect(historyReads).toBeGreaterThan(1);
+  expect(historyReads).toBe(1);
   expect(reply.isConnected).toBe(true);
   expect(view.getByText(PLAIN_REPLY)).toBe(reply);
 }, 15_000);
 
 /*
- * The read taken with the join brought the history; the one after a slow replay did not. What the
- * first brought is the conversation's history, and nothing is said to have failed.
+ * A turn that ended just before opening, which the store was a beat behind on when the join's read
+ * was taken, and a replay slower than the deadline. The roster's line for it is what says the
+ * history lacks it: it is read for after the opening, until the store has it, and shown once.
  */
-test("a read after a slow replay that fails keeps the stored copy, and says nothing failed", async () => {
+test("a turn the store was behind on at a slow opening comes in from the roster's line", async () => {
+  const LATE_USER = "And the launch?";
+  const LATE_REPLY = "The launch moved to Thursday.";
+  const late = [
+    ...plainStored(),
+    { id: "late-user", role: "user", content: LATE_USER },
+    { id: "late-reply", role: "assistant", content: LATE_REPLY },
+  ];
   script = replaying(plainReplay(), SLOW_REPLAY_MS);
   history = async (read) => {
     await new Promise((resolve) => setTimeout(resolve, HISTORY_MS));
-    return read === 1
-      ? NativeResponse.json({ messages: plainStored() })
-      : NativeResponse.json({ error: "unavailable" }, { status: 503 });
+    return NativeResponse.json({
+      messages: read === 1 ? plainStored() : late,
+    });
   };
-  roster(false, PLAIN_REPLY);
+  roster(false, LATE_REPLY);
 
   const view = opened();
-  const reply = await view.findByText(PLAIN_REPLY, undefined, {
-    timeout: 1000,
+  await view.findByText(PLAIN_REPLY, undefined, { timeout: 1000 });
+  const reply = await view.findByText(LATE_REPLY, undefined, {
+    timeout: SLOW_REPLAY_MS + 4000,
   });
-  // Past the deadline, the read after it, and every retry a failed read would be given.
-  await sleep(6000);
+  // Past every retry a read for the roster's line would be given.
+  await sleep(3000);
 
-  expect(historyReads).toBeGreaterThan(1);
   expect(view.queryByText(COULD_NOT_LOAD)).toBeNull();
-  expect(shown(view.container, PLAIN_USER)).toBe(1);
   expect(shown(view.container, PLAIN_REPLY)).toBe(1);
+  expect(shown(view.container, LATE_USER)).toBe(1);
+  expect(shown(view.container, LATE_REPLY)).toBe(1);
   expect(reply.isConnected).toBe(true);
-}, 15_000);
+}, 20_000);
 
 /*
  * A store with nothing in it yet has nothing to show early: the conversation goes on loading until

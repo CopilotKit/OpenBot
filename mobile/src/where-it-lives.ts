@@ -16,7 +16,7 @@
  * It imports nothing that needs a phone, so it is tested as it runs.
  */
 import type { NotificationDestination } from "./links";
-import type { OrganizationChoices } from "./organization";
+import { NOT_IN_ORGANIZATION, type OrganizationChoices } from "./organization";
 
 /** What finding where something lives needs: the person's organizations, and whether one holds a conversation. */
 export type WhereDeps = {
@@ -52,8 +52,9 @@ export async function whereConversationIs(
 
 /**
  * The organization a notification should be opened in, when it isn't the one the person works in, else null: the one
- * it names when that is another of the person's; for one that names none and opens a conversation, the one of theirs
- * that holds it. A named organization the person isn't in any more is not switched to: what it opens says it is gone.
+ * it names when that isn't the one they work in; for one that names none and opens a conversation, the one of theirs
+ * that holds it. A named organization is never taken on trust: switching to it reads the person's organizations again
+ * ({@link openNotification}), so one they left is refused there and blocked.
  */
 export async function organizationToOpenIn(
   notification: {
@@ -64,10 +65,8 @@ export async function organizationToOpenIn(
 ): Promise<string | null> {
   const named = notification.organizationId;
   if (named) {
-    const { organizations, currentId } = await deps.choices();
-    return named !== currentId && organizations.some((one) => one.id === named)
-      ? named
-      : null;
+    const { currentId } = await deps.choices();
+    return named !== currentId ? named : null;
   }
   const params = notification.destination.params as { channelId?: string };
   if (!params.channelId) return null;
@@ -75,4 +74,81 @@ export async function organizationToOpenIn(
   if (organizations.length < 2) return null;
   const where = await whereConversationIs(params.channelId, deps);
   return where.kind === "elsewhere" ? where.organizationId : null;
+}
+
+/**
+ * Why a notification was not opened: its organization is one the person isn't in (`not-member`), or the phone couldn't
+ * check that they are, or couldn't switch to it (`unverified`).
+ */
+export type Blocked = "not-member" | "unverified";
+
+/** What the blocked screen says, for each reason (../app/notification-blocked.tsx). */
+export const BLOCKED_WORDS: Record<
+  Blocked,
+  { title: string; description: string }
+> = {
+  "not-member": {
+    title: "You're not in that organization",
+    description:
+      "This notification is from an organization you're not a member of. Ask an admin there to invite you.",
+  },
+  unverified: {
+    title: "Couldn't open that notification",
+    description:
+      "Couldn't check that you're in the organization it's from. Try again in a moment.",
+  },
+};
+
+/** What opening a notification does, as the app does it. */
+export type OpenIo = {
+  where: WhereDeps;
+  /** Work in another of the person's organizations, read again from the server: refused for one they aren't in. */
+  choose(organizationId: string): Promise<unknown>;
+  /** Put away what the last organization had open. */
+  putAway(): void;
+  /** Open what the notification is about, in the organization the person now works in. */
+  open(destination: NotificationDestination): void;
+  /** Say it wasn't opened, and why. */
+  blocked(why: Blocked): void;
+};
+
+/**
+ * A tapped notification, opened in the organization it is from, whichever way the app was opened by it (a tap while it
+ * runs, or one that started it). One that names an organization opens only once the phone knows the person works there:
+ * in the one they work in, or after switching to it. Not in it (they left, or were removed), or unable to check or
+ * switch (offline), it is blocked and never opened in the current one, as Slack keeps a workspace's messages to that
+ * workspace. One from an OpenBot that names none is looked for; not knowing where (offline), it opens where the person
+ * is, and its screen says what it finds.
+ */
+export async function openNotification(
+  notification: {
+    destination: NotificationDestination;
+    organizationId: string | null;
+  },
+  io: OpenIo,
+): Promise<void> {
+  const named = notification.organizationId !== null;
+  let move: string | null;
+  try {
+    move = await organizationToOpenIn(notification, io.where);
+  } catch {
+    if (named) return io.blocked("unverified");
+    move = null;
+  }
+  if (move) {
+    try {
+      await io.choose(move);
+    } catch (error) {
+      if (named)
+        return io.blocked(
+          error instanceof Error && error.message === NOT_IN_ORGANIZATION
+            ? "not-member"
+            : "unverified",
+        );
+      // Found by looking, then not switched to: opened where the person is, which says it isn't there.
+      return io.open(notification.destination);
+    }
+    io.putAway();
+  }
+  io.open(notification.destination);
 }

@@ -11,7 +11,12 @@ import {
   reconcileSkin,
   SKIN_STORAGE_KEY,
 } from "../src/skins/store";
-import { SKIN_IDS, skinDrawsOwnFrame } from "../src/skins/types";
+import {
+  SKIN_IDS,
+  skinBotLook,
+  skinDrawsOwnFrame,
+  skinDrawsTopBar,
+} from "../src/skins/types";
 import { layered, skinColor } from "./skin-colors";
 
 const read = (path: string) =>
@@ -23,6 +28,13 @@ describe("skin frames", () => {
   test("skinDrawsOwnFrame agrees with which skins define a Frame", () => {
     for (const id of SKIN_IDS)
       expect(skinDrawsOwnFrame(id)).toBe(Boolean(SKINS[id].Frame));
+  });
+
+  test("skinDrawsTopBar and skinBotLook agree with the registry", () => {
+    for (const id of SKIN_IDS) {
+      expect(skinDrawsTopBar(id)).toBe(Boolean(SKINS[id].variant?.Top));
+      expect(skinBotLook(id)).toBe(SKINS[id].botLook ?? "face");
+    }
   });
 });
 
@@ -174,32 +186,63 @@ function declaredTokens(css: string, selector: string) {
 describe("skin stylesheets", () => {
   const index = read("../src/skins/skins.css");
 
-  test.each(skinned)("%s is loaded", (id) => {
-    expect(index).toContain(`./${id}/skin.css`);
+  /*
+   * Each skin has two stylesheets: skin.css, today's design, gated off under the new design
+   * (`:not([data-redesign])`), and variant.css, the skin as a variant of the new design's frame,
+   * under `[data-redesign][data-skin="<id>"]`. Neither may reach the other design.
+   */
+  const sheets = skinned.flatMap((id) => [
+    [id, "skin.css", `[data-skin="${id}"]:not([data-redesign])`] as const,
+    [id, "variant.css", `[data-redesign][data-skin="${id}"]`] as const,
+  ]);
+
+  test.each(sheets)("%s/%s is loaded", (id, file) => {
+    expect(index).toContain(`./${id}/${file}`);
   });
 
-  test.each(skinned)("%s styles nothing while another skin is active", (id) => {
-    const css = read(`../src/skins/${id}/skin.css`);
-    for (const selector of selectors(css)) {
-      for (const part of selector.split(",")) {
-        expect(part).toContain(`[data-skin="${id}"]`);
+  test.each(sheets)(
+    "%s/%s styles nothing in another skin or in the other design",
+    (id, file, scope) => {
+      const css = read(`../src/skins/${id}/${file}`);
+      for (const selector of selectors(css)) {
+        // The formatter may break `:not([data-redesign])` over lines: read it as one.
+        const flat = selector
+          .replace(/\(\s+/g, "(")
+          .replace(/\s+\)/g, ")")
+          .replace(/\s+/g, " ");
+        for (const part of flat.split(",")) {
+          // The variant's frame rules key on the frame's own mark of the skin.
+          if (
+            file === "variant.css" &&
+            part.includes(`.redesign-shell[data-skin-variant="${id}"]`)
+          )
+            continue;
+          expect(part).toContain(scope);
+        }
       }
-    }
-  });
+    },
+  );
 
-  test.each(skinned)("%s sets every light token for dark too", (id) => {
-    const css = read(`../src/skins/${id}/skin.css`);
-    const light = declaredTokens(css, `:root[data-skin="${id}"]`);
-    const dark = declaredTokens(css, `:root[data-skin="${id}"].dark`);
-    expect([...light].filter((token) => !dark.has(token))).toEqual([]);
-  });
+  test.each(sheets)(
+    "%s/%s sets every light token for dark too",
+    (id, file, scope) => {
+      const css = read(`../src/skins/${id}/${file}`);
+      const root =
+        file === "skin.css"
+          ? `:root[data-skin="${id}"]:not([data-redesign])`
+          : `:root${scope}`;
+      const light = declaredTokens(css, root);
+      const dark = declaredTokens(css, `${root}.dark`);
+      expect([...light].filter((token) => !dark.has(token))).toEqual([]);
+    },
+  );
 
   /*
    * A skin wears the scheme's colors and sets none of them (docs/design-system.md, "One system"):
    * one that set `--background` would draw its own page, and a customer's theme would stop at it.
    */
-  test.each(skinned)("%s sets none of the scheme's colors", (id) => {
-    const css = read(`../src/skins/${id}/skin.css`).replace(
+  test.each(sheets)("%s/%s sets none of the scheme's colors", (id, file) => {
+    const css = read(`../src/skins/${id}/${file}`).replace(
       /\/\*[\s\S]*?\*\//g,
       "",
     );
@@ -210,12 +253,23 @@ describe("skin stylesheets", () => {
   });
 
   // Corners all come from the app's one `--radius` (docs/design-system.md), so a skin takes it.
-  test.each(skinned)("%s sets no radius of its own", (id) => {
-    const css = read(`../src/skins/${id}/skin.css`).replace(
+  test.each(sheets)("%s/%s sets no radius of its own", (id, file) => {
+    const css = read(`../src/skins/${id}/${file}`).replace(
       /\/\*[\s\S]*?\*\//g,
       "",
     );
     expect(css.match(/--radius[\w-]*\s*:/g) ?? []).toEqual([]);
+  });
+});
+
+/*
+ * In the new design a skin is a variant of the new frame (skins/types.ts `SkinVariant`): every skin
+ * but the default has one, so nobody with a skin saved gets today's frame, or a half-old look, under
+ * the new design.
+ */
+describe("skins in the new design", () => {
+  test.each(skinned)("%s is a variant of the new design's frame", (id) => {
+    expect(SKINS[id].variant).toBeDefined();
   });
 });
 

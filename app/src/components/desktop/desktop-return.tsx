@@ -1,9 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import {
+  FirstVisitActions,
+  GateCard,
+  GateHeading,
+} from "@/components/onboarding/first-visit";
 import { useCountdown } from "@/components/plugins/consent-handoff";
 import { buttonVariants } from "@/components/ui/button";
-import { desktopShell } from "@/lib/desktop/shell";
 import { connectFailureNotice } from "@/lib/connections/connect-failure";
+import { useGateRedesign } from "@/lib/deployment/gate-redesign";
+import { desktopShell } from "@/lib/desktop/shell";
 import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 
 /**
@@ -61,6 +67,7 @@ export function DesktopReturn({
   const started = useRef(false);
   const inWindow = desktopShell() !== null;
   const [handedBack, setHandedBack] = useState(false);
+  const redesign = useGateRedesign();
 
   useEffect(() => {
     if (started.current || !inWindow) return;
@@ -110,6 +117,67 @@ export function DesktopReturn({
         : status === "failed"
           ? "Nothing was connected. You can try again in OpenBot."
           : null;
+
+  const backNow = (label: string) => (
+    <a
+      className={buttonVariants()}
+      data-first-next=""
+      data-slot="button"
+      href={DESKTOP_LINK}
+      onClick={(event) => {
+        event.preventDefault();
+        handBack();
+      }}
+    >
+      {label}
+    </a>
+  );
+
+  /*
+   * In the new design, the first visit's card (`GateCard`): the heading and what happened, the
+   * countdown or the note that OpenBot opens by itself, and the way back at its foot.
+   */
+  if (redesign)
+    return (
+      <main>
+        <GateCard name="desktop-return">
+          <GateHeading
+            alert={said !== null}
+            lead={said ? said.text : (line ?? undefined)}
+            title={heading}
+          />
+          {said?.reference ? (
+            <p className="fv-fine tabular-nums">{said.reference}</p>
+          ) : null}
+          {handedBack ? (
+            <p className="fv-fine" role="status">
+              OpenBot opens on its own. You can close this tab.
+            </p>
+          ) : said ? null : (
+            <p
+              aria-live="polite"
+              className="font-[550] text-14 tabular-nums"
+              data-testid="return-countdown"
+            >
+              Back to OpenBot in {Math.max(seconds, 0)}
+            </p>
+          )}
+          <FirstVisitActions>
+            {handedBack ? (
+              <a
+                className={buttonVariants({ variant: "outline" })}
+                data-slot="button"
+                href={DESKTOP_LINK}
+              >
+                Open OpenBot
+              </a>
+            ) : (
+              backNow(said ? "Back to OpenBot" : "Back to OpenBot now")
+            )}
+          </FirstVisitActions>
+        </GateCard>
+      </main>
+    );
 
   return (
     <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground">

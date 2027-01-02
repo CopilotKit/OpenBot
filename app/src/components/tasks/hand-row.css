@@ -1,0 +1,14 @@
+/*
+ * A hand-off row sits under the reply that handed the work out, 5px below it (the prototype's
+ * `.mainReply > .liveTask`, margin 5px 0 0), not a transcript step away. The transcript spaces its
+ * items 24px apart (`gap-6`), so an item that opens with a hand-off row takes that gap back and the
+ * row's own top margin (hand-row.tsx) is what's left. A row under the Bot's words in the same item
+ * (a report's citation) is not the item's opening row and keeps its place.
+ */
+:root[data-redesign]
+  [data-slot="message-scroller-item"]:not(:first-child):has(
+    [data-slot="hand-row"]:first-child,
+    [data-slot="hand-rows"]:first-child
+  ):not(:has([data-slot="task-report"])) {
+  margin-top: -24px;
+}

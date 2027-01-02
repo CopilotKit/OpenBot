@@ -24,64 +24,32 @@ import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
 import { forgetKeptConversation } from "@/lib/copilot/kept-transcripts";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
+import { organizationSignal } from "@/lib/organizations/current";
+import { askedIn } from "@/lib/request-lanes";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
   type AgentChannel,
   type ChannelPage,
-  type ChannelSummary,
   channelKeys,
   channelOf,
 } from "./queries";
 import { refreshConversations, refreshRoster } from "./roster-head";
+import { carriedOn, patchRows } from "./row-lists";
 import { noteUnreadChange, rowUnread } from "./unread";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
-/** Every place a conversation's row is listed: the roster, its searches and the Bots panel's lists. */
-const ROW_LISTS = [
-  channelKeys.list(),
-  channelKeys.searches(),
-  channelKeys.byBots(),
-] as const;
-
-/**
- * One conversation's row changed (or, with `null`, taken away) in every list that holds it, so the
- * screen a write leaves on shows it at once. The refetch that follows (`inBackground`) corrects
- * whatever else the server decided.
- */
-function patchRows(
-  queryClient: QueryClient,
-  channelId: string,
-  change: Partial<ChannelSummary> | null,
-) {
-  const patch = (data: InfiniteData<ChannelPage> | undefined) =>
-    data && {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        channels:
-          change === null
-            ? page.channels.filter((row) => row.id !== channelId)
-            : page.channels.map((row) =>
-                row.id === channelId ? { ...row, ...change } : row,
-              ),
-      })),
-    };
-  const before = rowUnread(queryClient, channelId);
-  for (const queryKey of ROW_LISTS)
-    queryClient.setQueriesData<InfiniteData<ChannelPage>>({ queryKey }, patch);
-  // A deleted unread conversation is one fewer for each of its Bots (`lib/channels/unread.ts`).
-  if (before !== null) noteUnreadChange(queryClient, channelId, before);
-}
 
 /**
  * Start a new channel with one or more coworkers.
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
  */
-export function createChannelMutationOptions(queryClient: QueryClient) {
+export function createChannelMutationOptions(
+  queryClient: QueryClient,
+  signal = organizationSignal(),
+) {
   return mutationOptions({
     mutationFn: async (
       variables:
@@ -100,17 +68,20 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
       const { agentIds, run, key } = Array.isArray(variables)
         ? { agentIds: variables, run: undefined, key: undefined }
         : variables;
+      signal.throwIfAborted();
       const made = await createConversation(
         organizationId(),
         { botIds: agentIds, ...(run ? { run } : {}) },
         key ? { "Idempotency-Key": key } : once(),
-        { fallback: "Couldn't start a conversation." },
+        { signal, fallback: "Couldn't start a conversation." },
       );
+      signal.throwIfAborted();
       const channel = channelOf(made.conversation);
       return made.run ? { ...channel, firstRun: made.run } : channel;
     },
     // The conversation as the server made it, so its screen opens on it without asking again.
     onSuccess: ({ firstRun: _heldForItsScreen, ...channel }) => {
+      if (signal.aborted) return;
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
         // The new conversation is at the top: the roster's first page is read, not every page.
@@ -139,13 +110,24 @@ export function recordChannelActivityMutationOptions() {
       text: string;
       agentId: string | null;
       at: string;
+      /**
+       * The message said, by the id the conversation's messages name it, so a search that finds these
+       * words opens the conversation there. Sent only where the server says
+       * conversationActivityMessageId: an older one refuses a body with it.
+       */
+      messageId?: string;
     }) => {
       /* Still fire-and-forget: `tryClient` does not throw, and the result is not read. */
       // Best effort: the list catches up on its next read if this one is lost.
       await recordConversationActivity(
         organizationId(),
         variables.channelId,
-        { botId: variables.agentId, at: variables.at, text: variables.text },
+        {
+          botId: variables.agentId,
+          at: variables.at,
+          text: variables.text,
+          ...(variables.messageId ? { messageId: variables.messageId } : {}),
+        },
         once(),
       ).catch(() => undefined);
     },
@@ -236,6 +218,41 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Archive a conversation, or bring it back (the new design's Archive, and its Undo). The person's
+ * own: it leaves their sidebar and nobody else's, stops no work and answers nothing. Sent only where
+ * getDeployment says `personalOrder`. The row shows its new state at once and goes back if refused.
+ */
+export function setChannelArchivedMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (variables: { channelId: string; archived: boolean }) =>
+      updateConversation(
+        organizationId(),
+        variables.channelId,
+        { archived: variables.archived },
+        once(),
+        {
+          fallback: variables.archived
+            ? "Couldn't archive this subthread."
+            : "Couldn't bring this subthread back.",
+        },
+      ),
+    onMutate: ({ channelId, archived }) => {
+      patchRows(queryClient, channelId, {
+        archivedAt: archived ? new Date().toISOString() : null,
+      });
+    },
+    onError: (_error, { channelId, archived }) => {
+      patchRows(queryClient, channelId, {
+        archivedAt: archived ? null : new Date().toISOString(),
+      });
+    },
+    onSuccess: () => {
+      inBackground(refreshConversations(queryClient));
+    },
+  });
+}
+
+/**
  * Name a conversation, or clear its name with an empty one so it goes back to its summary.
  *
  * Only the person who started it may; the server refuses anybody else, and the roster's `canRename`
@@ -260,8 +277,18 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
        * patched before the refetch starts: a write to a read after it is marked to be read again
        * takes that mark away.
        */
-      if (name !== "") patchRows(queryClient, channelId, { summary: name });
+      if (name !== "") {
+        patchRows(queryClient, channelId, { summary: name });
+        // The open conversation is headed by its title too (`subthreadTitle`).
+        queryClient.setQueryData<AgentChannel>(
+          channelKeys.detail(channelId),
+          (held) => held && { ...held, summary: name },
+        );
+      }
       const refresh = Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
         // The first page; a row further down takes its name from the socket's word of it.
         refreshRoster(queryClient),
         // A search found it by its old name, or would find it by its new one.
@@ -299,23 +326,12 @@ export function changeChannelBotMutationOptions(queryClient: QueryClient) {
       ),
     onSuccess: (changed, { channelId }) => {
       const { botIds, name, threadId } = changed;
-      if (botIds && threadId) {
-        queryClient.setQueryData<AgentChannel>(
-          channelKeys.detail(channelId),
-          (channel) =>
-            channel && {
-              ...channel,
-              agentIds: botIds,
-              threadId,
-              ...(name === undefined ? {} : { name }),
-            },
-        );
-        patchRows(queryClient, channelId, {
+      if (botIds && threadId)
+        carriedOn(queryClient, channelId, {
           agentIds: botIds,
           threadId,
           ...(name === undefined ? {} : { name }),
         });
-      }
       inBackground(
         queryClient.invalidateQueries({
           queryKey: channelKeys.detail(channelId),
@@ -372,13 +388,16 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
      */
     mutationFn: async (read: MarkRead) => {
       const { channelId, messageId } = markOf(read);
-      await markConversationRead(
-        organizationId(),
-        channelId,
-        once(),
-        // No body at all when no message is named, as every mark was before.
-        messageId === undefined ? undefined : { messageId },
-        { fallback: "Couldn't mark this conversation as read." },
+      // After what the screen shows: the conversation is on screen already (lib/request-lanes.ts).
+      await askedIn("later", () =>
+        markConversationRead(
+          organizationId(),
+          channelId,
+          once(),
+          // No body at all when no message is named, as every mark was before.
+          messageId === undefined ? undefined : { messageId },
+          { fallback: "Couldn't mark this conversation as read." },
+        ),
       );
     },
     onSuccess: () =>
@@ -411,6 +430,11 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
                     ),
                     // As the server writes it: the message this read names, or none.
                     lastReadMessageId: messageId ?? null,
+                    // Read, so no mention is left waiting: a later plain message brings no
+                    // old count back (`mentionsUnread`, shared/unread.ts).
+                    ...(row.unreadMentions === undefined
+                      ? {}
+                      : { unreadMentions: 0 }),
                   }
                 : row,
             ),
@@ -432,20 +456,23 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
 
 /**
  * Delete a conversation from the person's list. Where other people are in it, the server takes only
- * the person out and the others keep it; otherwise it is deleted. Either way the roster forgets it.
+ * the person out and the others keep it, whoever asks, its owner included; otherwise it is deleted.
+ * Either way the roster forgets it.
  */
 export function deleteChannelMutationOptions(
   queryClient: QueryClient,
   discardFailedStart = false,
+  signal = organizationSignal(),
 ) {
   return mutationOptions({
     mutationFn: async (channelId: string) => {
+      signal.throwIfAborted();
       await deleteConversation(
         organizationId(),
         channelId,
         once(),
         discardFailedStart ? { discardFailedStart: true } : undefined,
-        { fallback: "Couldn't delete this conversation." },
+        { signal, fallback: "Couldn't delete this conversation." },
       );
     },
     // The roster, its searches and the Bots panel's lists only. The open channel's detail query would refetch into the
@@ -453,6 +480,7 @@ export function deleteChannelMutationOptions(
     // and the navigation happens with nothing to complain about. The Bots list too: its
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
     onSuccess: (_done, channelId) => {
+      if (signal.aborted) return;
       patchRows(queryClient, channelId, null);
       // Nothing of it is drawn again from what was kept, here or on this device.
       forgetKeptConversation(channelId);

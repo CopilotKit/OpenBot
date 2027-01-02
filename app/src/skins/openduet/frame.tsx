@@ -10,7 +10,6 @@ import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
-import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { cn } from "@/lib/utils";
 import { useFollowTheKeyboard } from "@/lib/visible-screen";
 import { PageHeader, TabHeader } from "./header";
@@ -55,8 +54,6 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
     setShownPath(pathname);
     setMenuOpen(false);
   }
-  // One socket for the app: it keeps the conversation list and its working dots live.
-  useChannelEvents();
   // One screen tall: while the keyboard is up, it is the part of the screen above it.
   useFollowTheKeyboard();
   const [main, setMain] = useState<HTMLElement | null>(null);

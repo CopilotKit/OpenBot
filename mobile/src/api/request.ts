@@ -35,6 +35,7 @@ import {
 } from "../renewal";
 import { frameUri } from "../screenshot-ask";
 import { reportSessionRefused } from "../session-refused";
+import { openBotAnswered } from "../shared-copy/unsent-words";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
 import {
@@ -46,7 +47,8 @@ import { createRequestHold } from "./hold";
 /**
  * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
  * app as too old was for a security problem, and how long the server asked to be left alone (its Retry-After, in
- * milliseconds) when it said.
+ * milliseconds) when it said, and the sentence the server wrote for the person (`said`) when it wrote one: undefined
+ * when the message is the app's own fallback.
  */
 export class ApiError extends Error {
   constructor(
@@ -55,6 +57,12 @@ export class ApiError extends Error {
     readonly code?: string,
     readonly security = false,
     readonly retryAfterMs?: number,
+    readonly said?: string,
+    /**
+     * Whether OpenBot itself answered: false for a server error only something in front of it
+     * answered, with a page or a bare status (shared/unsent-words.ts `openBotAnswered`).
+     */
+    readonly fromOpenBot = true,
   ) {
     super(message);
     this.name = "ApiError";
@@ -373,6 +381,7 @@ export async function apiRequest<T>(
       undefined,
       false,
       waitLeft,
+      hold.said() ?? TOO_MANY,
     );
   // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
   const renewalsAtSend = renewals();
@@ -466,7 +475,14 @@ export async function apiRequest<T>(
         ? phoneUpdateDetail(minimumVersion, true)
         : (said ?? phoneUpdateDetail(minimumVersion));
       reportUpdateRequired(detail, security);
-      throw new ApiError(detail, response.status, code, security);
+      throw new ApiError(
+        detail,
+        response.status,
+        code,
+        security,
+        undefined,
+        detail,
+      );
     }
     throw new ApiError(
       said ?? `Request failed (${response.status}).`,
@@ -474,6 +490,8 @@ export async function apiRequest<T>(
       code,
       false,
       retryAfterMs,
+      said,
+      openBotAnswered(response.status, body),
     );
   }
   return body as T;

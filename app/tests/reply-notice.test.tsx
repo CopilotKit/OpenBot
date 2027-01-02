@@ -15,8 +15,9 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { BotsNavBadge } from "@/components/bot-profile/attention";
+import { AttentionNotices } from "@/components/bot-profile/attention";
 import { agentKeys } from "@/lib/agents/queries";
+import type { BotSpeaksFirst } from "@/lib/api/generated/model";
 import {
   type BotAttention,
   type BotNotify,
@@ -117,8 +118,13 @@ const originalFetch = globalThis.fetch;
  * What the person's Bot attention answers now, read fresh when a reply is about to be announced.
  * Null: what the page was opened with.
  */
-let served: { bots: BotAttention[]; lastPingId: null } | null = null;
-let openedWith: { bots: BotAttention[]; lastPingId: null } = {
+type Served = {
+  bots: BotAttention[];
+  lastPingId: null;
+  speaksFirst?: BotSpeaksFirst | null;
+};
+let served: Served | null = null;
+let openedWith: Served = {
   bots: [],
   lastPingId: null,
 };
@@ -135,6 +141,11 @@ const serveAttention = (async (
   const url = String(input);
   const waiting = answerBotAttention(input, init, served ?? openedWith);
   if (waiting) return waiting;
+  // Every Bot here is the person's own: readBots names each one asked for, as the server does.
+  if (pathOf(url) === `${BOTS_PATH}/read`) {
+    const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+    return Response.json({ bots: ids.map((id) => ({ id, name: id })) });
+  }
   const lifecycle = url.match(new RegExp(`^${BOTS_PATH}/([^/]+)/lifecycle$`));
   if (lifecycle?.[1]) {
     const botId = decodeURIComponent(lifecycle[1]);
@@ -209,6 +220,8 @@ async function openPage(options: {
   bots?: BotAttention[];
   agents?: { id: string; name: string }[];
   badge?: boolean;
+  /** A server that orders who speaks first says so from the first read. */
+  speaksFirst?: BotSpeaksFirst | null;
 }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -216,14 +229,17 @@ async function openPage(options: {
   openedWith = {
     bots: options.bots ?? [attention("all")],
     lastPingId: null,
+    ...(options.speaksFirst === undefined
+      ? {}
+      : { speaksFirst: options.speaksFirst }),
   };
   queryClient.setQueryData(botLifecycleKeys.attention, openedWith);
   if (options.agents)
     queryClient.setQueryData(agentKeys.list(false), options.agents);
   function Page() {
     useChannelEvents();
-    // The sidebar's badge, which raises "needs you" off the same attention list.
-    return options.badge ? <BotsNavBadge /> : null;
+    // The app's notices beside the socket (LiveUpdates), raising "needs you" off the attention list.
+    return options.badge ? <AttentionNotices /> : null;
   }
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),
@@ -236,7 +252,7 @@ async function openPage(options: {
   );
   await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
   const socket = ServerSocket.opened[0] as ServerSocket;
-  return { socket, router };
+  return { socket, router, queryClient };
 }
 
 let replies = 0;
@@ -536,4 +552,157 @@ test("no notice of either kind while the person is looking at OpenBot", async ()
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
   expect(shown).toEqual([]);
+});
+
+/*
+ * ONE SPEAKS FIRST (the server's `speaksFirst`). When several Bots want the person at once, the one the
+ * server puts first is announced and the rest wait as marks on their Bots, then the next speaks once
+ * it is dealt with. A reply speaks only where it earns its Bot a mark (a conversation the person
+ * directs, `unreadIn`), and never over a request. Red before: every Bot whose asks rose raised its own
+ * notice at once, and a reply in a subthread the Bot drives raised one too.
+ */
+
+/** A Bot with a mark, as a server that serves marks lists it. */
+function marked(
+  botId: string,
+  name: string,
+  mark: "needs_input" | "unread" | "none",
+  more: Partial<BotAttention> = {},
+): BotAttention {
+  return attentionOf(botId, name, {
+    notify: "all",
+    mark,
+    needsInput: mark === "needs_input" ? 1 : 0,
+    markSince: mark === "none" ? null : "2027-01-01T09:00:00.000Z",
+    unreadIn: [],
+    ...(mark === "needs_input" ? { questions: 1 } : {}),
+    ...more,
+  });
+}
+
+const speaker = (
+  botId: string,
+  mark: "needs_input" | "unread",
+  since: string,
+  conversationId: string | null,
+): BotSpeaksFirst => ({ botId, mark, since, conversationId });
+
+test("several Bots waiting at once: the one the server puts first is announced alone, then the next once it is dealt with", async () => {
+  const { queryClient } = await openPage({
+    badge: true,
+    bots: [
+      marked("expenses", "Expenses", "none"),
+      marked("travel", "Travel", "none"),
+    ],
+    speaksFirst: null,
+  });
+  await settle();
+
+  served = {
+    bots: [
+      marked("expenses", "Expenses", "needs_input", {
+        waitingIn: "march-receipts",
+      }),
+      marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
+    ],
+    lastPingId: null,
+    speaksFirst: speaker(
+      "expenses",
+      "needs_input",
+      "2027-01-01T09:00:00.000Z",
+      "march-receipts",
+    ),
+  };
+  await act(() =>
+    queryClient.refetchQueries({ queryKey: botLifecycleKeys.attention }),
+  );
+  await settle();
+  expect(shown.map(({ title, options }) => [title, options.tag])).toEqual([
+    ["Expenses needs you", "openbot-march-receipts"],
+  ]);
+
+  // Expenses is answered: Travel, which waited its turn, speaks now.
+  served = {
+    bots: [
+      marked("expenses", "Expenses", "none"),
+      marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
+    ],
+    lastPingId: null,
+    speaksFirst: speaker(
+      "travel",
+      "needs_input",
+      "2027-01-01T09:05:00.000Z",
+      "flights",
+    ),
+  };
+  await act(() =>
+    queryClient.refetchQueries({ queryKey: botLifecycleKeys.attention }),
+  );
+  await settle();
+  expect(shown.map(({ title, options }) => [title, options.tag])).toEqual([
+    ["Expenses needs you", "openbot-march-receipts"],
+    ["Travel needs you", "openbot-flights"],
+  ]);
+});
+
+test("a reply speaks only in a conversation the person directs, and never while a request speaks first", async () => {
+  const { socket } = await openPage({
+    bots: [marked("expenses", "Expenses", "none")],
+    speaksFirst: null,
+  });
+
+  // In a subthread the Bot drives: no mark, so no notice. The person reads it when they choose to.
+  served = {
+    bots: [marked("expenses", "Expenses", "none")],
+    lastPingId: null,
+    speaksFirst: null,
+  };
+  aTurn(socket, {
+    channelId: "bot-research",
+    firstLine: "Read four more sources.",
+  });
+  await settle();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(shown).toEqual([]);
+
+  // In their own conversation with it: a mark, and the reply speaks.
+  served = {
+    bots: [
+      marked("expenses", "Expenses", "unread", {
+        unreadIn: ["march-receipts"],
+      }),
+    ],
+    lastPingId: null,
+    speaksFirst: speaker(
+      "expenses",
+      "unread",
+      "2027-01-01T09:00:00.000Z",
+      "march-receipts",
+    ),
+  };
+  aTurn(socket, { firstLine: "Categorized three expenses." });
+  await waitFor(() =>
+    expect(shown.map((notice) => notice.title)).toEqual(["Expenses replied"]),
+  );
+
+  // Another Bot's request speaks first: the reply waits as its Bot's mark.
+  served = {
+    bots: [
+      marked("expenses", "Expenses", "unread", {
+        unreadIn: ["march-receipts"],
+      }),
+      marked("travel", "Travel", "needs_input", { waitingIn: "flights" }),
+    ],
+    lastPingId: null,
+    speaksFirst: speaker(
+      "travel",
+      "needs_input",
+      "2027-01-01T08:00:00.000Z",
+      "flights",
+    ),
+  };
+  aTurn(socket, { firstLine: "Two more receipts came in." });
+  await settle();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(shown.map((notice) => notice.title)).toEqual(["Expenses replied"]);
 });

@@ -1,25 +1,9 @@
-import { Redirect } from "expo-router";
-import { useCallback, useState } from "react";
-import { everyPage, ME, ORGANIZATION_ID } from "../src/api";
-import { listCheckIns } from "../src/api/generated/check-ins/check-ins";
-import type {
-  NotificationSettings,
-  NotificationTransport,
-  NotificationTransportOption,
-  UpdateNotificationSettingsRequestRouting,
-  UpdateRoute,
-} from "../src/api/generated/model";
-import {
-  getNotificationSettings,
-  listNotificationTransports,
-  updateNotificationSettings,
-} from "../src/api/generated/notification-settings/notification-settings";
-import {
-  getPreferences,
-  updatePreferences,
-} from "../src/api/generated/people/people";
+import { Redirect, router } from "expo-router";
+import { ME, ORGANIZATION_ID } from "../src/api";
+import type { NotificationTransportOption } from "../src/api/generated/model";
+import { updatePreferences } from "../src/api/generated/people/people";
 import { authClient } from "../src/auth";
-import { ChiefOfStaffSection } from "../src/chief-of-staff";
+import { ChiefOfStaffSection, useBriefPause } from "../src/chief-of-staff";
 import {
   Notice,
   Row,
@@ -29,114 +13,54 @@ import {
   Text,
   Toggle,
 } from "../src/components";
-import { useAction } from "../src/use-action";
+import {
+  useHearsConnectorRequests,
+  useNotificationRouting,
+} from "../src/notification-routing";
+import {
+  NotificationsFirstRows,
+  WhereUpdatesGo,
+} from "../src/notification-rows";
+import { briefSummary } from "../src/proactivity";
+import { queries } from "../src/queries";
+import {
+  CONNECTOR_REQUESTS,
+  CONNECTOR_REQUESTS_ROW,
+  DESIGN_ORDER,
+  kindNamed,
+  requestsSummary,
+  routeSummary,
+  sends,
+  UPDATE_KINDS,
+  type UpdateKind,
+} from "../src/update-routes";
 import { useLoad } from "../src/use-load";
-
-/**
- * The kinds of update this screen sets. An admin sets where they hear about requests for apps
- * (`appAccessRequest`) in the web app. That route can also send email.
- */
-type Kind = Exclude<keyof NotificationSettings["routing"], "appAccessRequest">;
-
-/** Each kind of update, in the web app's words (Settings, Notifications). */
-const KINDS: { kind: Kind; title: string; description: string }[] = [
-  {
-    kind: "decision",
-    title: "Decisions",
-    description: "Approvals a Bot needs before it acts.",
-  },
-  {
-    kind: "question",
-    title: "Questions",
-    description: "Things a Bot asked you and is waiting on.",
-  },
-  {
-    kind: "progress",
-    title: "Progress",
-    description: "Replies and results from work you weren't watching.",
-  },
-  {
-    kind: "attention",
-    title: "Something needs you",
-    description: "What your Bots' proactivity found, every Bot in one message.",
-  },
-];
-
-/** Every way OpenBot reaches people, so a kind sent every way is saved as "all", as the web app saves it. */
-const EVERY_TRANSPORT: NotificationTransport[] = [
-  "push",
-  "slack",
-  "teams",
-  "sms",
-];
-
-const sends = (route: UpdateRoute, transport: NotificationTransport) =>
-  route === "all" || route.includes(transport);
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * Notification settings, opened from Account: whether the person's Bots check in for them at all, and which ways
  * each kind of update reaches them. The web app's Settings, Notifications, less what only a browser has. A way
  * OpenBot isn't set up to send by here isn't listed, and where only push is, each kind is one switch.
+ *
+ * In the new design (as the web app's): Proactivity, the Morning brief and Checks across Bots first, then Where updates
+ * go, each kind saying where it goes and opening a page of its switches (app/notification-kind.tsx), an admin's
+ * connector requests last.
  */
 export default function NotificationSettingsScreen() {
   const { data: session, isPending } = authClient.useSession();
-  const action = useAction();
-  const load = useCallback(
-    () =>
-      Promise.all([
-        getPreferences(ORGANIZATION_ID, ME),
-        listCheckIns(ORGANIZATION_ID),
-        getNotificationSettings(ORGANIZATION_ID, ME),
-        everyPage(
-          (page) => listNotificationTransports(ORGANIZATION_ID, page),
-          (page) => page.notificationTransports,
-        ),
-      ]).then(([preferences, checkIns, settings, transports]) => ({
-        checkIns: preferences.proactive === "on",
-        checkInsAllowed: checkIns.allowed,
-        routing: settings.routing,
-        transports,
-      })),
-    [],
-  );
-  const saved = useLoad(
-    { queryKey: ["notificationSettings"], queryFn: load },
-    Boolean(session),
-  );
-  // A switch follows the press while it saves, and what OpenBot kept after.
-  const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const signedIn = Boolean(session);
+  const routing = useNotificationRouting(signedIn);
+  const redesign = useRedesign(signedIn).on;
   if (!session && !isPending) return <Redirect href="/" />;
-  const data = saved.data;
-  async function save(key: string, on: boolean, work: () => Promise<unknown>) {
-    setPressed((all) => ({ ...all, [key]: on }));
-    await action.run(key, async () => {
-      await work();
-      await saved.refresh();
-    });
-    setPressed(({ [key]: _, ...rest }) => rest);
-  }
+  if (redesign) return <NewDesign routing={routing} />;
+  const { action, saved, data, save, setRoute, value } = routing;
   function setCheckIns(on: boolean) {
     void save("check-ins", on, () =>
       updatePreferences(ORGANIZATION_ID, ME, { proactive: on ? "on" : "off" }),
     );
   }
-  function setRoute(kind: Kind, transport: NotificationTransport, on: boolean) {
-    const route = data?.routing[kind] ?? "all";
-    const next = EVERY_TRANSPORT.filter((each) =>
-      each === transport ? on : sends(route, each),
-    );
-    void save(`${kind}-${transport}`, on, () =>
-      // One kind at a time, so a change on another device to another kind stays.
-      updateNotificationSettings(ORGANIZATION_ID, ME, {
-        routing: {
-          [kind]: next.length === EVERY_TRANSPORT.length ? "all" : next,
-        } as UpdateNotificationSettingsRequestRouting,
-      }),
-    );
-  }
-  const value = (key: string, stored: boolean) => pressed[key] ?? stored;
   const toggle = (
-    kind: Kind,
+    kind: UpdateKind,
     transport: NotificationTransportOption,
     label: string,
   ) => {
@@ -168,7 +92,7 @@ export default function NotificationSettingsScreen() {
               description={
                 !data.checkInsAllowed
                   ? "Turned off by your admin."
-                  : "Your Bots tell you when something needs you."
+                  : "Your Bots tell you when something needs your input."
               }
               trailing={
                 <Toggle
@@ -192,7 +116,7 @@ export default function NotificationSettingsScreen() {
           ) : only ? (
             <Section title={`${only.title} notifications`}>
               <Rows iconless>
-                {KINDS.map((each) => (
+                {UPDATE_KINDS.map((each) => (
                   <Row
                     key={each.kind}
                     title={each.title}
@@ -203,7 +127,7 @@ export default function NotificationSettingsScreen() {
               </Rows>
             </Section>
           ) : (
-            KINDS.map((each) => (
+            UPDATE_KINDS.map((each) => (
               <Section key={each.kind} title={each.title}>
                 <Rows iconless>
                   {data.transports.map((transport) => (
@@ -221,6 +145,91 @@ export default function NotificationSettingsScreen() {
               </Section>
             ))
           )}
+        </>
+      ) : null}
+    </ScrollScreen>
+  );
+}
+
+/**
+ * NOTIFICATIONS in the new design (notifications-phone): Proactivity's switch, the Morning brief and Checks across Bots,
+ * each where this OpenBot has it; then Where updates go. Everything today's screen sets is still here: the switches of
+ * each kind are a row away, on its own page.
+ */
+function NewDesign({
+  routing,
+}: {
+  routing: ReturnType<typeof useNotificationRouting>;
+}) {
+  const { action, saved, data, save, value } = routing;
+  const brief = useLoad(queries.morningBrief());
+  const checks = useLoad(queries.chiefOfStaff());
+  // Its Chief of Staff paused itself: the brief's row says Paused, never its days and time.
+  const briefPaused = useBriefPause() !== null;
+  const hearsRequests = useHearsConnectorRequests(true);
+  const open = (kind: string) =>
+    router.push({ pathname: "/notification-kind", params: { kind } });
+  return (
+    <ScrollScreen
+      refreshing={saved.pending}
+      onRefresh={() => {
+        void saved.refresh();
+        void brief.refresh();
+        void checks.refresh();
+      }}
+    >
+      <Notice message={action.error || saved.error || undefined} />
+      {data ? (
+        <>
+          <NotificationsFirstRows
+            proactivity={{
+              on: value("check-ins", data.checkIns),
+              allowed: data.checkInsAllowed,
+              disabled: Boolean(action.busy),
+              onChange: (on) =>
+                void save("check-ins", on, () =>
+                  updatePreferences(ORGANIZATION_ID, ME, {
+                    proactive: on ? "on" : "off",
+                  }),
+                ),
+            }}
+            // An OpenBot from before the brief or the checks answers null for them: no row.
+            {...(brief.data
+              ? {
+                  brief: {
+                    summary: briefSummary(brief.data, briefPaused),
+                    onPress: () => router.push("/morning-brief"),
+                  },
+                }
+              : {})}
+            {...(checks.data
+              ? { checks: { onPress: () => router.push("/chief-of-staff") } }
+              : {})}
+          />
+          <Notice message={brief.error || checks.error} />
+          <WhereUpdatesGo
+            kinds={[
+              ...DESIGN_ORDER.map((kind) => ({
+                key: kind,
+                title: kindNamed(kind)?.title ?? kind,
+                summary: routeSummary(data.routing[kind], data.transports),
+                onPress: () => open(kind),
+              })),
+              ...(hearsRequests
+                ? [
+                    {
+                      key: CONNECTOR_REQUESTS,
+                      title: CONNECTOR_REQUESTS_ROW.title,
+                      summary: requestsSummary(
+                        data.routing.appAccessRequest ?? "all",
+                        data.requestChannels,
+                      ),
+                      onPress: () => open(CONNECTOR_REQUESTS),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </>
       ) : null}
     </ScrollScreen>

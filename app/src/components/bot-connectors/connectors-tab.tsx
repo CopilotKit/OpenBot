@@ -181,7 +181,11 @@ export function ConnectorLine({
   return (
     <>
       <ItemMedia variant="icon">
-        <PluginLogo logo={connector.logo} name={connector.title} />
+        <PluginLogo
+          appId={connector.appId}
+          logo={connector.logo}
+          name={connector.title}
+        />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{connector.title}</ItemTitle>

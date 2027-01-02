@@ -1,10 +1,9 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
   coverageLine,
   routeOf,
-  useBotSeeds,
 } from "@/components/chief-of-staff/coverage-rows";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
 import { lookWhen } from "@/components/chief-of-staff/page-frame";
@@ -37,6 +36,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { statusFill } from "@/components/ui/status-tint";
+import { useRedesign } from "@/lib/deployment/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { NOT_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { LastCheckIn } from "@/lib/proactive";
@@ -44,6 +45,7 @@ import { relativeTime } from "@/lib/relative-time";
 import { intervalLabel } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { cn } from "@/lib/utils";
+import { CardBotOrb } from "./card-bot";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import { openScreen, ScreenLinks } from "./screen-link";
@@ -80,6 +82,9 @@ type Route = "reports" | "direct";
 type CoveredBot = {
   botId: string;
   name: string;
+  /** Its seed and saved finish (null: none chosen); absent from a server from before them. */
+  avatarSeed?: string;
+  finish?: string | null;
   owned: boolean;
   lastUsedAt: string | null;
   covered: boolean;
@@ -93,6 +98,9 @@ type ClosedItem = {
   id: string;
   botId: string;
   botName: string;
+  /** Its Bot's seed and saved finish (null: none chosen); absent from a server from before them. */
+  botAvatarSeed?: string;
+  botFinish?: string | null;
   title: string;
   detail?: string;
   sourceApp?: string | null;
@@ -132,6 +140,9 @@ export type ChiefOfStaffOutput = {
   chiefOfStaff?: {
     botId: string;
     name: string;
+    /** Its seed and saved finish (null: none chosen); absent from a server from before them. */
+    avatarSeed?: string;
+    finish?: string | null;
     conversationId: string;
     lastRun: LastCheckIn | null;
     nextSweepAt: string | null;
@@ -179,6 +190,36 @@ const OFF_SAID: Record<"admin" | "person", { title: string; detail: string }> =
         "Turn it back on in your Chief of Staff's settings for it to run.",
     },
   };
+
+/**
+ * The new design's words for the same card: the Chief of Staff became the Inbox, and what it did
+ * across the Bots is Checks across Bots (docs/proactivity.md, "Where the Chief of Staff went"). The
+ * approval titles say the same (shared/tool-name.ts). The old design keeps the words below.
+ */
+const CHECKS_SAID = {
+  off: {
+    admin: "Your checks across Bots can't run until they turn it back on.",
+    person:
+      "Turn it back on in Settings, under Notifications, for your checks across Bots to run.",
+  },
+  caption: "Your checks across Bots.",
+  title: "Checks across Bots",
+  appsEmpty:
+    "No connectors yet. Connect an account to let your checks across Bots read from it.",
+  instructions: "How your checks across Bots decide what's for your review.",
+  change: "Change your checks across Bots",
+  titles: {
+    set_up: "Set up your checks across Bots",
+    change_coverage: "Change which Bots your checks across Bots include",
+    change_instructions:
+      "Change what matters to you in your checks across Bots",
+    reset_instructions: "Reset what matters to you in your checks across Bots",
+    change_apps: "Change which connectors your checks across Bots read",
+    choose_bot: "Choose which Bot runs your checks across Bots",
+    pause: "Pause your checks across Bots",
+    resume: "Start your checks across Bots again",
+  } as Record<string, string>,
+};
 
 const CHANGES: Record<string, { title: string; icon: Icon; done: string }> = {
   set_up: {
@@ -242,8 +283,11 @@ function linksOf(output: ChiefOfStaffOutput) {
 
 /** Who turned proactivity off, as its page's notice says it. */
 function OffNotice({ off }: { off: ChiefOfStaffOutput["off"] }) {
+  const redesign = useRedesign();
   if (off !== "admin" && off !== "person") return null;
-  const said = OFF_SAID[off];
+  const said = redesign
+    ? { ...OFF_SAID[off], detail: CHECKS_SAID.off[off] }
+    : OFF_SAID[off];
   return (
     <div
       className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm"
@@ -262,18 +306,31 @@ function OffNotice({ off }: { off: ChiefOfStaffOutput["off"] }) {
   );
 }
 
-/** A Bot's avatar, as it looks in the sidebar and on the Chief of Staff's page. */
+/**
+ * A Bot's orb, as it looks in the sidebar and on the Chief of Staff's page: in its saved finish, from
+ * the result, or from the person's Bots list for a result an older server saved (`CardBotOrb`).
+ */
 function BotAvatar({
   botId,
   name,
-  seeds,
+  avatarSeed,
+  finish,
 }: {
   botId: string;
   name: string;
-  seeds: Map<string, string> | undefined;
+  avatarSeed?: string | undefined;
+  finish?: string | null | undefined;
 }) {
   return (
-    <AbstractAvatar name={name} seed={seeds?.get(botId) || botId} size={28} />
+    <CardBotOrb
+      bot={{
+        id: botId,
+        name,
+        ...(avatarSeed ? { avatarSeed } : {}),
+        ...(finish !== undefined ? { finish } : {}),
+      }}
+      size={28}
+    />
   );
 }
 
@@ -336,12 +393,11 @@ function CosRow({
 function CoverageSection({
   bots,
   title,
-  seeds,
 }: {
   bots: readonly CoveredBot[];
   title: string;
-  seeds: Map<string, string> | undefined;
 }) {
+  const words = useCoordinatorWords();
   return (
     <OwnSection
       empty="No Bots yet. Bots you start using join here, switched on."
@@ -355,11 +411,16 @@ function CoverageSection({
         return (
           <CosRow
             // What its switch on the Settings row is set to, in that row's words, and nothing else.
-            description={`${whose} · ${used} · ${coverageLine(bot.covered, routeOf(bot.route))}`}
+            description={`${whose} · ${used} · ${coverageLine(bot.covered, routeOf(bot.route), words)}`}
             id={bot.botId}
             key={bot.botId}
             media={
-              <BotAvatar botId={bot.botId} name={bot.name} seeds={seeds} />
+              <BotAvatar
+                avatarSeed={bot.avatarSeed}
+                botId={bot.botId}
+                finish={bot.finish}
+                name={bot.name}
+              />
             }
             title={bot.name}
           />
@@ -385,19 +446,22 @@ function StatusCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
-  const seeds = useBotSeeds();
   const clock = usePersonClock();
   const readOnly = useReadOnly();
   const chief = output.chiefOfStaff;
   const bots = output.coverage ?? [];
   const paused = output.paused ?? chief?.paused;
   const builtIn = output.builtIn ?? chief?.builtIn;
+  const redesign = useRedesign();
   return (
     <SettingsReadCard
-      caption={output.summary ?? "Your Chief of Staff."}
+      caption={
+        output.summary ??
+        (redesign ? CHECKS_SAID.caption : "Your Chief of Staff.")
+      }
       icon={IconUsersGroup}
       state={state}
-      title={chief?.name || "Chief of Staff"}
+      title={redesign ? CHECKS_SAID.title : chief?.name || "Chief of Staff"}
       {...(reason ? { reason } : {})}
     >
       <OffNotice off={output.off} />
@@ -440,9 +504,10 @@ function StatusCard({
             ) : (
               <span className="flex items-center gap-2">
                 <BotAvatar
+                  avatarSeed={chief.avatarSeed}
                   botId={chief.botId}
+                  finish={chief.finish}
                   name={chief.name}
-                  seeds={seeds}
                 />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   {chief.name}
@@ -470,7 +535,6 @@ function StatusCard({
       ) : null}
       <CoverageSection
         bots={bots}
-        seeds={seeds}
         title={chief ? "Bots it covers" : "Bots it would cover"}
       />
       {output.apps ? <AppsSection apps={output.apps} /> : null}
@@ -484,16 +548,21 @@ function StatusCard({
  * it, and a cut-off connection said in warning words with where to connect it again.
  */
 function AppsSection({ apps }: { apps: readonly ReadApp[] }) {
+  const redesign = useRedesign();
   return (
     <OwnSection
-      empty="No connectors yet. Connect an account to let your Chief of Staff read from it."
+      empty={
+        redesign
+          ? CHECKS_SAID.appsEmpty
+          : "No connectors yet. Connect an account to let your Chief of Staff read from it."
+      }
       title={APPS_TITLE}
     >
       {apps.map((app) => (
         <OwnRow
           description={
             app.needsReconnect
-              ? `Reconnect ${app.name} in Connectors in the sidebar.`
+              ? `Reconnect ${app.name} on ${CONNECTORS_PAGE}.`
               : app.enabled
                 ? "It reads through this connector."
                 : "It doesn't read through this connector."
@@ -526,7 +595,6 @@ function ClosedCard({
   state: SettingsToolCardProps["state"];
   reason?: string;
 }) {
-  const seeds = useBotSeeds();
   const items = output.closed ?? [];
   return (
     <SettingsReadCard
@@ -565,9 +633,10 @@ function ClosedCard({
               key={item.id}
               media={
                 <BotAvatar
+                  avatarSeed={item.botAvatarSeed}
                   botId={item.botId}
+                  finish={item.botFinish}
                   name={item.botName}
-                  seeds={seeds}
                 />
               }
               title={item.title}
@@ -593,10 +662,14 @@ function InstructionsCard({
 }) {
   const now = output.instructions;
   const versions = output.versions ?? [];
+  const redesign = useRedesign();
   return (
     <SettingsReadCard
       caption={
-        output.summary ?? "How your Chief of Staff decides what needs you."
+        output.summary ??
+        (redesign
+          ? CHECKS_SAID.instructions
+          : "How your Chief of Staff decides what needs you.")
       }
       icon={IconFileText}
       state={state}
@@ -784,6 +857,7 @@ export function ManageChiefOfStaffCard({
   reason,
 }: SettingsToolCardProps) {
   const read = (output ?? {}) as ChiefOfStaffOutput;
+  const redesign = useRedesign();
   const action =
     read.action ?? (typeof args.action === "string" ? args.action : "status");
   const props = { output: read, state, ...(reason ? { reason } : {}) };
@@ -812,7 +886,11 @@ export function ManageChiefOfStaffCard({
       icon={act.icon}
       state={state}
       stateLabels={{ done: act.done }}
-      title={act.title}
+      title={
+        redesign
+          ? (CHECKS_SAID.titles[action] ?? CHECKS_SAID.change)
+          : act.title
+      }
       {...(instructions
         ? {
             lead: (

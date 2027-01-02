@@ -20,6 +20,7 @@ import {
   usePickerCatalogue,
 } from "@/lib/models/run-model";
 import { cn } from "@/lib/utils";
+import { type CardBot, cardBotOf } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -64,7 +65,8 @@ function ModelMark({ model }: { model: ModelOption }) {
 
 type Offer = {
   conversationId: string | null;
-  bot: { id: string; name: string };
+  /** The Bot, with its seed and saved finish where the server sends them. */
+  bot: CardBot;
   picksOwnModel: boolean;
   current: {
     model: string;
@@ -93,8 +95,9 @@ const TITLE = "Model for this conversation";
 /** The tool's output as this card reads it, or null when it doesn't read as one. */
 export function offerOf(output: Record<string, unknown> | null): Offer | null {
   if (!output || typeof output !== "object") return null;
-  const bot = output.bot as Offer["bot"] | undefined;
-  if (!bot || typeof bot.name !== "string") return null;
+  const named = output.bot as { name?: unknown } | undefined;
+  if (!named || typeof named.name !== "string") return null;
+  const bot = cardBotOf(named) ?? { id: "", name: named.name };
   return {
     conversationId:
       typeof output.conversationId === "string" ? output.conversationId : null,
@@ -124,6 +127,7 @@ export function OfferModelChoiceCard({
   if (state === "done" && offer?.picksOwnModel)
     return (
       <SettingsReadCard
+        bot={offer.bot}
         caption="OpenBot doesn't run this Bot, so there's no model to pick here."
         icon={IconCpu}
         state="done"

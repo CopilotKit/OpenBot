@@ -566,7 +566,7 @@ function SubtaskStatus({
       <span className="shrink-0 text-destructive">Blocked</span>
     );
   /*
-   * NOT STARTED, IN THE LINE'S OWN MUTED COLOUR, NEVER RED. FOUND IN CANDIDATE 3 (EBNX14): helpers
+   * NOT STARTED, IN THE LINE'S OWN MUTED COLOUR, NEVER RED. SEEN IN REAL USE (EBNX14): helpers
    * OpenBot's one-round rule declined read "Blocked" in red, though nothing was blocked. Claude Code
    * names the same thing as the limit it is ("Concurrent subagent limit reached").
    */

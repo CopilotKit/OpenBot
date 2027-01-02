@@ -1,4 +1,5 @@
 import { type SpendState, spendStateOf } from "@/lib/bot-spend/words";
+import { type BotLook, botLookOf } from "./card-bot";
 
 /**
  * What `manage_bot_spend_limit` answers, as its card reads it: the Bot, its monthly limit, its
@@ -6,7 +7,7 @@ import { type SpendState, spendStateOf } from "@/lib/bot-spend/words";
  * read leniently: anything missing or of the wrong kind is zero or left out, never a crash in the
  * conversation.
  */
-export type BotSpendResult = {
+export type BotSpendResult = BotLook & {
   action: "read" | "set" | "remove";
   botId: string;
   name: string;
@@ -44,6 +45,7 @@ export function botSpendResultOf(
     action,
     botId: text(limit.botId),
     name: text(limit.name),
+    ...botLookOf(limit),
     monthlyLimitUsd:
       typeof monthly === "number" && Number.isFinite(monthly) ? monthly : null,
     spentUsd: amount(limit.spentUsd),

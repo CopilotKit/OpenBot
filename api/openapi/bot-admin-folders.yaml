@@ -519,6 +519,8 @@ components:
         avatarSeed:
           type: string
           description: The seed the Bot's avatar is drawn from.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
         space:
           $ref: '#/components/schemas/BotFolderSpaceAnswer'
         folderId:

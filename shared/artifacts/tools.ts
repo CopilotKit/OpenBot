@@ -173,6 +173,23 @@ export const artifactCreateParameters = z.object({
     ),
   title: z.string().min(1).max(200).describe("What it is called."),
   content: artifactContentParameter,
+  /*
+   * THE DRAWING IT IS MADE FROM, so the canvas showing that drawing opens this artifact rather than
+   * offering to make another (the API's `ArtifactSource.surfaceId`). An argument every Bot is offered,
+   * built-in or connected over AG-UI alike: the Bot drew the surface under an id of its own choosing,
+   * so only the Bot can name it. An interface the Bot wrote (`generateSandboxedUi`) and a component it
+   * showed (a gallery card or chart) have no surface id: each is named by the id of the call that drew
+   * it, which the conversation keeps and the Bot holds in its own history, so the row under that
+   * drawing finds it again after a reload (app drawn-answers.ts `drawingIdOf`).
+   */
+  drawing: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "Only when the person asks you to make one of your drawings an artifact: that drawing's surfaceId, the id you drew it under. For an interface you wrote (generateSandboxedUi) or a component you showed (a card or chart), which have no surfaceId, the id of the tool call that drew it. OpenBot remembers which drawing it came from, so the person opens this artifact from the drawing. Leave it out otherwise.",
+    ),
 });
 
 export const artifactEditParameters = z.object({
@@ -285,6 +302,14 @@ export const artifactListParameters = z.object({
     .optional()
     .describe("Part of an artifact's title."),
   kind: z.enum(ARTIFACT_KIND_NAMES).optional(),
+  bot: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "A Bot's name or id: only the artifacts made in the person's own conversations with that Bot, their pins first.",
+    ),
   limit: z.number().int().min(1).max(50).optional(),
 });
 
@@ -567,7 +592,7 @@ export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
   [ARTIFACT_READ_TOOL]:
     "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
   [ARTIFACT_LIST_TOOL]:
-    "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+    "Find the artifacts the person can open, most recently changed first, by part of a title, by kind, or by the Bot whose conversations they were made in (that Bot's, their pins first). Each names the conversation and message it was made in, and the drawing it was made from, where known. Use it when they refer to something made earlier that is not in this conversation.",
   [ARTIFACT_VERSIONS_TOOL]:
     "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
   [ARTIFACT_RESTORE_TOOL]:
@@ -668,6 +693,8 @@ export type ArtifactAnswer =
       artifact: ArtifactRef;
       restoredFrom?: number;
       warnings?: ArtifactBuildWarning[];
+      /** create: the drawing it was made from, where the Bot named one (`drawing`). */
+      madeFrom?: ArtifactDrawing;
     }
   /** rename: the artifact under its new name, at the version it was already at, and the old name. */
   | { ok: true; artifact: ArtifactRef; renamed: { from: string } }
@@ -705,6 +732,12 @@ export type ArtifactAnswer =
   | ArtifactRefusal;
 
 export type ArtifactDeleted = { id: string; title: string; kind: string };
+
+/**
+ * A drawing an artifact was made from: the conversation it is in and the surface's id there (the
+ * API's `ArtifactSource` `conversationId` and `surfaceId`).
+ */
+export type ArtifactDrawing = { conversationId: string; surfaceId: string };
 
 export type ArtifactCopiedFrom = { id: string; title: string; version: number };
 
@@ -1009,6 +1042,7 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
     return { ok: true, artifact, renamed: { from: renamed.from } };
   }
   const warnings = readBuildWarnings(answer.warnings);
+  const madeFrom = parsedObject(answer.madeFrom);
   return {
     ok: true,
     artifact,
@@ -1016,6 +1050,18 @@ export function readArtifactAnswer(text: unknown): ArtifactAnswer | null {
       ? { restoredFrom: answer.restoredFrom }
       : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
+    ...(madeFrom &&
+    typeof madeFrom.conversationId === "string" &&
+    madeFrom.conversationId &&
+    typeof madeFrom.surfaceId === "string" &&
+    madeFrom.surfaceId
+      ? {
+          madeFrom: {
+            conversationId: madeFrom.conversationId,
+            surfaceId: madeFrom.surfaceId,
+          },
+        }
+      : {}),
   };
 }
 

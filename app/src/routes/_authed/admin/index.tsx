@@ -1,5 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useAdminSections } from "@/components/admin/admin-sections";
+import {
+  useAdminSections,
+  withMonthlySpend,
+} from "@/components/admin/admin-sections";
 import { OpenBotUpdateNotice } from "@/components/admin/openbot-update-notice";
 import { SharedComputersNotice } from "@/components/admin/shared-computers-notice";
 import { IconChevronRight } from "@/components/icons";
@@ -9,6 +12,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { AdminSettingsIndex } from "@/components/settings-frame/admin-index";
 import {
   Item,
   ItemContent,
@@ -18,6 +22,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { computerModeQueryOptions } from "@/lib/enterprise/queries";
 import {
@@ -28,6 +33,8 @@ import {
   asksForOpenBotUpdate,
   openbotUpdateQueryOptions,
 } from "@/lib/openbot-update/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 
 export const Route = createFileRoute("/_authed/admin/")({
@@ -79,6 +86,21 @@ export const Route = createFileRoute("/_authed/admin/")({
  */
 function RouteComponent() {
   const sections = useAdminSections();
+  const redesign = useRedesignDrawn();
+  const botAdmin = useBotAdmin();
+  const organizationName = useCurrentOrganizationInWords();
+  // The new design: "Admin settings", a search over every page, and the design's groups.
+  if (redesign)
+    return (
+      <PageShell title="Admin settings">
+        <OpenBotUpdateNotice />
+        <SharedComputersNotice />
+        <AdminSettingsIndex
+          organizationName={organizationName}
+          sections={withMonthlySpend(sections, botAdmin)}
+        />
+      </PageShell>
+    );
   return (
     <PageShell
       description="Manage settings that apply to everyone and every Bot in this organization."

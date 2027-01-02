@@ -4,6 +4,7 @@ import {
   type Icon,
   IconBolt,
   IconCompass,
+  IconInbox,
   IconLayoutCollage,
   IconPlug,
   IconPlugins,
@@ -15,6 +16,7 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import {
   deploymentCapabilitiesQueryOptions,
   offersMemory,
+  useRedesign,
 } from "@/lib/deployment/queries";
 import { primitive } from "@/lib/primitives";
 
@@ -43,6 +45,7 @@ export type NavigationItem =
       kind?: undefined;
       id:
         | "chief-of-staff"
+        | "inbox"
         | "artifacts"
         | "bots"
         | "routines"
@@ -56,6 +59,7 @@ export type NavigationItem =
       searchAliases?: readonly string[];
       to:
         | "/chief-of-staff"
+        | "/inbox"
         | "/artifacts"
         | "/bots"
         | "/routines"
@@ -244,13 +248,40 @@ export function navigationFor(
 export function useNavigationItems(): readonly NavigationItem[] {
   const { data: user } = useQuery(currentUserQueryOptions());
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
-  const items = navigationFor(
-    user?.role,
-    capabilities?.edition ?? "team",
-    capabilities?.hostedSignIn === true,
+  const redesign = useRedesign();
+  const items = newDesignNavigation(
+    navigationFor(
+      user?.role,
+      capabilities?.edition ?? "team",
+      capabilities?.hostedSignIn === true,
+    ),
+    redesign,
   );
   return capabilities ? items : beforeCapabilities(items);
 }
+
+/**
+ * In the new design the Chief of Staff became the Inbox (docs/proactivity.md, "Where the Chief of
+ * Staff went"): no destination is named for it, and its place in the list opens the Inbox.
+ */
+export function newDesignNavigation(
+  items: readonly NavigationItem[],
+  redesign: boolean,
+): readonly NavigationItem[] {
+  if (!redesign) return items;
+  return items.map((item) =>
+    item.id === "chief-of-staff" ? INBOX_ITEM : item,
+  );
+}
+
+const INBOX_ITEM: NavigationLink = {
+  id: "inbox",
+  label: "Inbox",
+  to: "/inbox",
+  icon: IconInbox,
+  section: "primary",
+  inConversations: true,
+};
 
 /**
  * What the main menu lists before the edition is known: without the destinations that wait for it

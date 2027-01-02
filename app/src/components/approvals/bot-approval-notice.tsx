@@ -5,19 +5,27 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { lowerFirst } from "@openbot/shared/tool-name-words";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
+import { ANSWER_NOT_SENT, answerLine } from "@/lib/channels/unsent";
 import {
-  answersFor,
   asksForApproval,
   botRaisedInterrupts,
   expired,
   type HeldInterrupt,
-  type InterruptAnswer,
+  type InterruptRunInput,
   interruptedCall,
+  interruptRunInput,
 } from "@/lib/copilot/bot-raised-interrupts";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { noteAnsweredHere } from "@/lib/requests/answered-here";
+import {
+  answerSurface,
+  dockRequestFor,
+  useWorkDock,
+} from "@/lib/requests/drawn-once";
+import { offerCard } from "@/lib/requests/live-cards";
 
 type InterruptedAgent = {
   pendingInterrupts: HeldInterrupt[];
@@ -67,7 +75,8 @@ function CallArguments({ args }: { args: string }) {
  *
  * Only for a wait the Bot raised itself; OpenBot's own approvals have their cards
  * (`bot-raised-interrupts.ts` says which is which). The answer is sent as the next run's `resume`,
- * which is how AG-UI carries one.
+ * which is how AG-UI carries one, with the version of each wait as this card showed it in the run's
+ * forwarded props (`interruptRunInput`), so the server takes it for that version only.
  */
 export function BotApprovalNotice({
   agent,
@@ -78,11 +87,14 @@ export function BotApprovalNotice({
   agent: InterruptedAgent;
   botName: string;
   ready: boolean;
-  run: (resume: InterruptAnswer[]) => Promise<unknown>;
+  run: (input: InterruptRunInput) => Promise<unknown>;
 }) {
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(false);
+  // Held from the press itself, not the next render: two presses in one moment send one answer.
+  const sending = useRef(false);
   const [problem, setProblem] = useState<Failure | null>(null);
+  const dock = useWorkDock();
   // The agent's interrupts change when a run ends or starts, which is not a render of its own.
   useEffect(() => {
     const again = () => redraw((count) => count + 1);
@@ -94,8 +106,10 @@ export function BotApprovalNotice({
     return () => watching.unsubscribe();
   }, [agent]);
 
-  const pending = ready ? botRaisedInterrupts(agent.pendingInterrupts) : [];
-  if (pending.length === 0 || agent.isRunning) return null;
+  const pending =
+    ready && !agent.isRunning
+      ? botRaisedInterrupts(agent.pendingInterrupts)
+      : [];
   const approvals = pending.filter(asksForApproval);
   const renderedAt = new Date();
   const open = approvals.filter((asked) => !expired(asked, renderedAt));
@@ -104,25 +118,97 @@ export function BotApprovalNotice({
     open.length === 0
       ? pending
       : pending.filter((interrupt) => !expired(interrupt, renderedAt));
+  /*
+   * ONE SURFACE (`answerSurface`, drawn-once.ts). Where the dock is in charge and lists what the Bot
+   * asks, the dock alone offers Allow and Don't allow, and this card draws none: it was drawn twice,
+   * each with live buttons. One answer covers every wait of the step, so one wait the dock lists puts
+   * them all there.
+   */
+  const inDock = open.some(
+    (asked) =>
+      answerSurface({
+        closed: false,
+        dockInCharge:
+          dockRequestFor(dock, asked.toolCallId ?? asked.id) !== undefined,
+      }) === "dock",
+  );
+
+  /*
+   * THE DOCK ANSWERS IT TOO, the card's own way (`lib/requests/live-cards.ts`): the server lists the
+   * Bot's interrupt as a request, and the dock shows Allow and Don't allow for it, sent as this card
+   * sends them, in the next run's `resume`. Offered under the call it is about, or its own id when it
+   * names none, as the request names it.
+   */
+  const answerRef = useRef<(approved: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  const offered = open.map((asked) => asked.toolCallId ?? asked.id).join(" ");
+  useEffect(() => {
+    if (!offered) return;
+    const card = {
+      options: [
+        { value: "allow", label: "Allow" },
+        { value: "deny", label: "Don't allow" },
+      ],
+      takesWords: false,
+      submit: (given: { value: string } | { words: string }) => {
+        if ("value" in given)
+          void answerRef.current(given.value === "allow").catch(() => {});
+      },
+    };
+    const withdraw = offered.split(" ").map((key) => offerCard(key, card));
+    return () => {
+      for (const one of withdraw) one();
+    };
+  }, [offered]);
+
+  // What this card drew, as it drew it: the answer is to these, at these versions, and to nothing else.
+  const shownRef = useRef<readonly HeldInterrupt[]>([]);
+  shownRef.current = pending;
 
   const answer = async (approved: boolean) => {
-    if (busy) return;
+    if (busy || sending.current) return;
     const now = new Date();
     // If a displayed approval expired, redraw the card before taking the decision.
     if (approved && open.some((asked) => expired(asked, now))) {
       redraw((count) => count + 1);
       return;
     }
+    // The Bot asks something the card didn't show (a new wait, or the same id asking again): draw it.
+    const input = interruptRunInput(
+      shownRef.current,
+      agent.pendingInterrupts,
+      approved,
+      now,
+    );
+    if (!input) {
+      redraw((count) => count + 1);
+      return;
+    }
+    sending.current = true;
     setBusy(true);
     setProblem(null);
+    noteAnsweredHere(
+      ...input.resume.map((one) => `interrupt:${one.interruptId}`),
+      ...shownRef.current.map((one) =>
+        one.toolCallId ? `call:${one.toolCallId}` : null,
+      ),
+    );
     try {
-      await run(answersFor(agent.pendingInterrupts, approved, now));
+      await run(input);
     } catch (error) {
-      setProblem(failureOf(error, "Couldn't send your answer. Try again."));
+      // What OpenBot answered, or nothing answering, is said as every answer box says it
+      // (lib/channels/unsent.ts); the chat's own sentences for a resume (busy, not sent) stay.
+      setProblem(answerLine(failureOf(error, ANSWER_NOT_SENT)));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
+  answerRef.current = answer;
+
+  // Nothing to answer here: the dock offers the answers.
+  if (pending.length === 0 || inDock) return null;
 
   return (
     <div

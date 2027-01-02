@@ -18,8 +18,9 @@ import { desktopShell } from "@/lib/desktop/shell";
  * it now: the sidebar's button, and ⌘K's New conversation.
  *
  * OpenBot Desktop is no browser, so it has the platform's own keys too: ⌘N and Ctrl+N for New
- * conversation, as File → New Chat has them in Claude's and ChatGPT's desktop apps.
- * On a Mac the shell's menu bar names the same keys (File → New Conversation, OpenBot → Settings…,
+ * conversation (New Subthread in the new design), as File → New Chat has them in Claude's and
+ * ChatGPT's desktop apps.
+ * On a Mac the shell's menu bar names the same keys (File → New Subthread, OpenBot → Settings…,
  * `install_menus` in desktop/src-tauri). The page answers them first and the menu never fires
  * twice: WebKit offers a keystroke to the page, and only one the page leaves goes on to the menu.
  * A page from before these keys leaves it, and the menu opens the page instead.
@@ -53,6 +54,16 @@ export type Hotkey = {
    */
   desktopCombos?: readonly HotkeyCombo[];
   desktopOnly?: boolean;
+  /**
+   * Only in the new design's frame, drawn where the server offers it (`useRedesign`). Settings lists
+   * it only there, so today's list stays as it is everywhere else.
+   */
+  redesignOnly?: boolean;
+  /**
+   * What the new design calls it, where that differs from today's words: ⌘N starts a New Subthread
+   * there, as the subthread list's own button says. Read through `hotkeyWords`.
+   */
+  inRedesign?: { label: string; description: string };
 };
 
 export const HOTKEYS = [
@@ -60,6 +71,10 @@ export const HOTKEYS = [
     id: "new-chat",
     label: "New conversation",
     description: "Start a new conversation from anywhere in OpenBot.",
+    inRedesign: {
+      label: "New Subthread",
+      description: "Start a new subthread from anywhere in OpenBot.",
+    },
     combo: { key: "n", mod: true },
     desktopCombos: [{ key: "o", mod: true, shift: true }],
     desktopOnly: true,
@@ -107,6 +122,15 @@ export const HOTKEYS = [
     description: "Make more room for the page, then bring the sidebar back.",
     combo: { key: "b", mod: true },
   },
+  /* The new design's frame binds it (components/redesign-shell/rails-toggle.tsx). */
+  {
+    id: "focus-mode",
+    label: "Focus mode",
+    description:
+      "Hide your Bots and subthreads so the conversation has the whole window, then bring them back.",
+    combo: { key: "b", mod: true, shift: true },
+    redesignOnly: true,
+  },
   {
     id: "keyboard-shortcuts",
     label: "Keyboard shortcuts",
@@ -116,6 +140,18 @@ export const HOTKEYS = [
 ] as const satisfies readonly Hotkey[];
 
 export type HotkeyId = (typeof HOTKEYS)[number]["id"];
+
+/**
+ * What a shortcut is called, in the design the person has: the new design's words where it has its
+ * own (`inRedesign`), today's everywhere else. Every place that names a shortcut reads it here, so
+ * the list in Settings and ⌘K's row say the same.
+ */
+export function hotkeyWords(
+  hotkey: Hotkey,
+  redesign: boolean,
+): { label: string; description: string } {
+  return redesign && hotkey.inRedesign ? hotkey.inRedesign : hotkey;
+}
 
 /** The id of Settings' list of these, which Keyboard shortcuts (⌘/) opens. */
 export const KEYBOARD_SHORTCUTS_SECTION = "keyboard-shortcuts";

@@ -34,6 +34,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getBot } from "@/lib/api/generated/bots/bots";
 import { getConversation } from "@/lib/api/generated/conversations/conversations";
 import { ClientError } from "@/lib/client";
+import { askAgainWhileNotNow } from "@/lib/failure-wait";
 import { currentOrganizationId } from "./current";
 import { changeOver } from "./mutations";
 import {
@@ -41,6 +42,7 @@ import {
   ownOrganizationsQueryOptions,
   workIn,
 } from "./queries";
+import { saySwitchUnfinished } from "./switch-unfinished";
 
 /** The organization a link names, read as text whatever the router parsed it into. */
 export function linkedOrganizationOf(
@@ -67,10 +69,21 @@ async function mine(
   return queryClient.fetchQuery(ownOrganizationsQueryOptions());
 }
 
-/** Work in `organizationId`, on the server and then in the app, unless already there. */
+/** How long a link's switch refused "not now" is asked again before the link is given up. */
+export const LINK_SWITCH_WITHIN_MS = 15_000;
+
+/**
+ * Work in `organizationId`, on the server and then in the app, unless already there. A switch
+ * refused "not now" (a 429, an outage) is asked again on the app's one rule for it
+ * (lib/failure-wait.ts), within {@link LINK_SWITCH_WITHIN_MS}: a link opened while OpenBot was busy
+ * opened in the wrong organization.
+ */
 async function arriveIn(queryClient: QueryClient, organizationId: string) {
   if (currentOrganizationId() === organizationId) return;
-  await workIn(organizationId);
+  const startedAt = Date.now();
+  await askAgainWhileNotNow(() => workIn(organizationId), {
+    until: () => startedAt + LINK_SWITCH_WITHIN_MS,
+  });
   changeOver(queryClient, organizationId);
 }
 
@@ -94,6 +107,24 @@ export async function followLinkedOrganization(
 }
 
 /**
+ * The signed-in gate's way in: {@link followLinkedOrganization}, and when it couldn't finish (the
+ * switch refused, the person's organizations not read), the server's own sentence, said as the
+ * account menu's switch says it (`saySwitchUnfinished`). The page then opens where the person
+ * already works. It opened there with nothing said, so the link read as pointing at nothing.
+ */
+export async function openLinkedOrganization(
+  queryClient: QueryClient,
+  linked: string | undefined,
+): Promise<LinkedOrganization> {
+  try {
+    return await followLinkedOrganization(queryClient, linked);
+  } catch (error) {
+    saySwitchUnfinished(error);
+    return "none";
+  }
+}
+
+/**
  * Whether the organization a link names, still in the address, is one the person can't work in: not
  * the one they work in and not among theirs. The signed-in gate drops the name once the app works
  * there, so a name still in the address is one it couldn't follow. Unknown (false) until their
@@ -113,6 +144,11 @@ export function linkNamesOtherOrganization(
 
 const notFound = (error: unknown) =>
   error instanceof ClientError && error.status === 404;
+
+/** An organization's answer that it doesn't have a conversation, or the person can't open it there. */
+const notThere = (error: unknown) =>
+  error instanceof ClientError &&
+  (error.status === 404 || error.status === 403);
 
 /**
  * The most other organizations a conversation is looked for in. A person is in a few (OpenBot Cloud
@@ -148,15 +184,26 @@ export async function findConversationOrganization(
     .filter((one) => one.id !== here)
     .slice(0, MOST_ORGANIZATIONS_ASKED);
   if (others.length === 0) return "nowhere";
+  /*
+   * Each answers that it has it, or that it doesn't (not found, or not theirs to open). Any other
+   * answer is no answer: OpenBot busy, or a read that broke. FOUND IN REVIEW, 2 JAN 2027: every failure
+   * counted as "doesn't have it", so a conversation asked for while OpenBot was busy was said to be
+   * deleted.
+   */
   const answers = await Promise.all(
     others.map((one) =>
       getConversation(one.id, conversationId).then(
-        () => one.id,
-        () => undefined,
+        () => ({ found: one.id }),
+        (error: unknown) => (notThere(error) ? {} : { failed: error }),
       ),
     ),
   );
-  const found = answers.filter((id): id is string => id !== undefined);
+  const found = answers.flatMap((answer) =>
+    "found" in answer ? [answer.found] : [],
+  );
+  // No answer from one that might have it: looking couldn't finish, said by what it failed with.
+  const failed = answers.find((answer) => "failed" in answer);
+  if (found.length === 0 && failed && "failed" in failed) throw failed.failed;
   // A conversation id is one organization's: two answering would be a server that answers wrongly.
   if (found.length !== 1 || found[0] === undefined) return "nowhere";
   await arriveIn(queryClient, found[0]);

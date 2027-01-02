@@ -225,9 +225,17 @@ const GENERATIVE_UI = {
 } satisfies NonNullable<CopilotKitProviderProps["generativeUI"]>;
 
 /**
- * Prop presence is what makes the browser send the catalog, so an unresolved or disabled capability
- * must omit it. The server refuses the tool on its own as well; see the server.
+ * Prop presence is what makes the browser send the catalog: CopilotKit puts it on each run as the run
+ * starts, and only while the provider has it. So it is left out only where the server has said it
+ * doesn't draw generated interfaces (`false`), never while the answer isn't in (`undefined`).
+ *
+ * WHY NOT UNTIL THE ANSWER IS IN. Every turn must be able to draw. The signed-in gate reads what the
+ * server can do before the app is drawn, but a read that failed left the answer out for the rest of
+ * the visit, and every message sent meanwhile went without the catalog: the Bot drew nothing
+ * (tests/generative-ui-every-turn.test.tsx). Sending it while the answer isn't in is safe where
+ * generated interfaces are off: the server switches its half off explicitly, so a run's catalog can't
+ * turn it back on, and without that half no interface reaches the browser to draw.
  */
 export function generativeUiProviderOptions(enabled: boolean | undefined) {
-  return enabled ? { generativeUI: GENERATIVE_UI } : {};
+  return enabled === false ? {} : { generativeUI: GENERATIVE_UI };
 }

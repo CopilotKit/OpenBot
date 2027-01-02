@@ -7,6 +7,12 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
+import {
+  FirstVisitActions,
+  FirstVisitFine,
+  useDesignKnown,
+  useInFirstVisit,
+} from "@/components/onboarding/first-visit";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import {
   FollowSystemMotion,
@@ -15,7 +21,7 @@ import {
   STEP_LEAVING,
   Stage,
 } from "@/components/onboarding/stage";
-import { StepHeading } from "@/components/onboarding/step-content";
+import { StepBack, StepHeading } from "@/components/onboarding/step-content";
 import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import { WelcomeContent } from "@/components/onboarding/welcome-content";
 import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
@@ -94,6 +100,7 @@ function TermsScreen() {
   const reduce = useReducedMotionConfig() ?? false;
   const { next } = Route.useSearch();
   const terms = useQuery(serviceTermsQueryOptions());
+  const designKnown = useDesignKnown();
   const accept = useMutation(acceptServiceTermsMutationOptions(queryClient));
   const [agreedTo, setAgreedTo] = React.useState<string | null>(null);
   // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
@@ -185,7 +192,8 @@ function TermsScreen() {
     (welcome ? startButton : agreementHeading).current?.focus();
   }, [welcome]);
 
-  if (terms.isPending || (agreed && !pressed)) return null;
+  // One look from the first frame: nothing until the server has said which design this person gets.
+  if (terms.isPending || !designKnown || (agreed && !pressed)) return null;
 
   const current = terms.data?.current ?? null;
   const checked = current !== null && agreedTo === current.version;
@@ -231,22 +239,21 @@ function TermsScreen() {
         />
       ) : null}
       {notice}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {!changed && !failed && (
-          <Button
-            onClick={() => {
-              moved.current = true;
-              setAgreedTo(null);
-              accept.reset();
-              setShowAgreement(false);
-            }}
-            disabled={accept.isPending || leaving}
-            variant="ghost"
-          >
-            Back
-          </Button>
-        )}
+      <TermsActions
+        back={
+          !changed && !failed
+            ? () => {
+                moved.current = true;
+                setAgreedTo(null);
+                accept.reset();
+                setShowAgreement(false);
+              }
+            : undefined
+        }
+        busy={accept.isPending || leaving}
+      >
         <Button
+          data-first-next=""
           data-onboarding-primary=""
           disabled={!checked || accept.isPending || leaving}
           onClick={() => {
@@ -263,7 +270,7 @@ function TermsScreen() {
         >
           Agree and continue
         </Button>
-      </div>
+      </TermsActions>
     </Card>
   );
 
@@ -280,7 +287,10 @@ function TermsScreen() {
           : { duration: STEP_FADE_MS / 1000, ease: "easeIn" }
       }
     >
-      <Stage panel={changed ? null : <WorkspacePreview example />}>
+      <Stage
+        panel={changed ? null : <WorkspacePreview example />}
+        termsFirst={!changed && !returning}
+      >
         {welcome ? (
           <WelcomeContent
             onStart={() => {
@@ -300,9 +310,9 @@ function TermsScreen() {
             />
             {card}
             {!changed && !failed && (
-              <p className="text-sm text-muted-foreground">
+              <TermsPromise>
                 We'll never sell your data or use it for training purposes.
-              </p>
+              </TermsPromise>
             )}
           </div>
         )}
@@ -310,6 +320,42 @@ function TermsScreen() {
       <PageSignOut />
     </motion.div>
   );
+}
+
+/**
+ * The agreement's buttons: Back and Agree and continue at the foot of the agreement, or in the new
+ * design's card (`Stage`), Back as the arrow in its header and Agree and continue at its foot.
+ */
+function TermsActions({
+  back,
+  busy,
+  children,
+}: {
+  back?: () => void;
+  busy: boolean;
+  children: React.ReactNode;
+}) {
+  const framed = useInFirstVisit();
+  if (framed)
+    return (
+      <>
+        {back ? <StepBack disabled={busy} onClick={back} /> : null}
+        <FirstVisitActions>{children}</FirstVisitActions>
+      </>
+    );
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {back ? <StepBack disabled={busy} onClick={back} /> : null}
+      {children}
+    </div>
+  );
+}
+
+/** The promise under the agreement; in the new design's card, its fine print beside the button. */
+function TermsPromise({ children }: { children: React.ReactNode }) {
+  const framed = useInFirstVisit();
+  if (framed) return <FirstVisitFine>{children}</FirstVisitFine>;
+  return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
 /**

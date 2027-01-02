@@ -236,6 +236,69 @@ test("a token refused just after a message is sent is asked for again until the 
   watcher.stop();
 });
 
+/**
+ * SEEN IN REAL USE: a join token asked for before any Bot has run is refused (409), and the
+ * refusal is logged as an error. The phone asked on opening every conversation nobody had written in yet, and again
+ * just after the first message, before its run began. The run status answers "no run yet" as an ordinary answer.
+ */
+test("a conversation no Bot has run in yet reads its run status, and asks for no token until a run has begun", async () => {
+  let begun = false;
+  let reads = 0;
+  let refused = 0;
+  const { watcher } = watch(
+    async () => {
+      if (!begun) {
+        refused += 1;
+        throw new FakeApiError(
+          "Nothing to join",
+          409,
+          "CONVERSATION_NOT_STARTED",
+        );
+      }
+      return token("r1");
+    },
+    {
+      joinSoonMs: [1, 1, 1, 1],
+      runStatus: async () => {
+        reads += 1;
+        if (reads >= 4) begun = true;
+        return { runId: begun ? "r1" : null, lastRun: null };
+      },
+    },
+  );
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Opened with nothing sent: read once, and nothing asked for.
+  expect(reads).toBe(1);
+  expect(FakeSocket.opened).toHaveLength(0);
+  watcher.reconnect();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(FakeSocket.opened).toHaveLength(1);
+  expect(refused).toBe(0);
+  watcher.stop();
+});
+
+test("a server that doesn't serve the run status is asked for the token as before", async () => {
+  let asked = 0;
+  const { watcher } = watch(
+    async () => {
+      asked += 1;
+      return token();
+    },
+    {
+      runStatus: async () => {
+        throw new FakeApiError("Not found", 404);
+      },
+    },
+  );
+  await tick();
+  await tick();
+  await tick();
+  expect(asked).toBe(1);
+  expect(FakeSocket.opened).toHaveLength(1);
+  watcher.stop();
+});
+
 test("a conversation whose run never starts is not asked about for ever", async () => {
   let asked = 0;
   const { watcher } = watch(

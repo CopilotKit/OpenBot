@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconX } from "@/components/icons";
 import { DesktopDownloadBanner } from "@/components/layout/desktop-download-banner";
 import { NewVersionBanner } from "@/components/layout/new-version-banner";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import {
   dismissAppUpdateMutationOptions,
@@ -63,7 +64,7 @@ export function UpdateBanner() {
   const said = updateOffered(version, offer.data?.ready, "OpenBot Desktop");
 
   return (
-    <aside
+    <TopBanner
       aria-label="OpenBot update"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -106,7 +107,7 @@ export function UpdateBanner() {
           Couldn't install the update: {reason(install.error)}
         </p>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }
 
@@ -120,7 +121,7 @@ function RestartToUpdateBanner() {
   const restart = useMutation(restartOpenBotMutationOptions(queryClient));
   const said = "An OpenBot update is ready.";
   return (
-    <aside
+    <TopBanner
       aria-label="OpenBot update"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -148,7 +149,7 @@ function RestartToUpdateBanner() {
           Couldn't restart OpenBot: {reason(restart.error)}
         </p>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }
 

@@ -1,7 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import * as ImagePicker from "expo-image-picker";
 import { useCallback, useRef, useState } from "react";
 import { ME, ORGANIZATION_ID } from "./api";
 import {
@@ -14,14 +12,10 @@ import {
 } from "./api/generated/models/models";
 import { chatModelOptions } from "./chat-model";
 import type { AttachFrom, ComposerFile, ComposerModels } from "./components";
+import type { HeldFile, LocalFile } from "./hold-files";
+import { pickFiles } from "./pick-files";
 import { queries } from "./queries";
 import { useLoad } from "./use-load";
-
-/** The most files one message takes (the API's limit). */
-const MOST_FILES = 8;
-
-/** A file the person picked, as the phone hands it over. */
-type Picked = { uri: string; name: string; mimeType: string; image: boolean };
 
 /**
  * Files for the next message in a chat, as the web app's message box holds them: each one uploads
@@ -32,61 +26,17 @@ type Picked = { uri: string; name: string; mimeType: string; image: boolean };
  * the server.
  */
 export function useChatFiles(channelId: string) {
-  const [files, setFiles] = useState<(ComposerFile & { id?: string })[]>([]);
+  const [files, setFiles] = useState<
+    (ComposerFile & { id?: string; uri: string })[]
+  >([]);
   const [error, setError] = useState("");
 
-  async function pick(from: AttachFrom): Promise<Picked[]> {
-    const room = MOST_FILES - files.length;
-    if (room <= 0) {
-      setError(`A message takes up to ${MOST_FILES} files.`);
-      return [];
-    }
-    if (from === "photos") {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: room,
-        quality: 0.85,
-        /*
-         * A camera photo is HEIC on an iPhone, a type OpenBot does not take (the server refuses it,
-         * as Claude's and OpenAI's APIs do). Since expo-image-picker 17 the picker hands the photo over as it is stored
-         * (`.current`); asking for the most compatible representation has iOS give a JPEG instead,
-         * as the web app's file input gets from Safari. Android ignores it.
-         */
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-      });
-      if (result.canceled) return [];
-      return result.assets.map((asset, index) => ({
-        uri: asset.uri,
-        // iOS names a picked photo by a random id; it reads as "Photo" on the chip.
-        name:
-          asset.fileName && !/^[0-9A-F-]{36}/i.test(asset.fileName)
-            ? asset.fileName
-            : `Photo ${files.length + index + 1}`,
-        mimeType: asset.mimeType || "image/jpeg",
-        image: true,
-      }));
-    }
-    const result = await DocumentPicker.getDocumentAsync({
-      multiple: true,
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled) return [];
-    return result.assets.slice(0, room).map((asset) => ({
-      uri: asset.uri,
-      name: asset.name,
-      mimeType: asset.mimeType || "application/octet-stream",
-      image: Boolean(asset.mimeType?.startsWith("image/")),
-    }));
-  }
-
-  // A plain function, made again on each render: it reads the files held now, through pick.
+  // A plain function, made again on each render: it reads the files held now, through pickFiles.
   async function attach(from: AttachFrom) {
     setError("");
-    let picked: Picked[];
+    let picked: LocalFile[];
     try {
-      picked = await pick(from);
+      picked = await pickFiles(from, files.length);
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -96,11 +46,12 @@ export function useChatFiles(channelId: string) {
       return;
     }
     for (const file of picked) {
-      const key = `${file.uri}#${Math.random()}`;
+      const key = file.key;
       setFiles((now) => [
         ...now,
         {
           key,
+          uri: file.uri,
           name: file.name,
           image: file.image,
           preview: file.image ? file.uri : undefined,
@@ -145,7 +96,17 @@ export function useChatFiles(channelId: string) {
   /** After a message went: the server sent what it held with it. */
   const sent = useCallback(() => setFiles([]), []);
 
-  return { files, attach, remove, sent, error };
+  /** The files as held in this chat, for a message that goes elsewhere to take them along (hold-files.ts). */
+  const held = (): HeldFile[] =>
+    files.map(({ key, uri, name, image, id }) => ({
+      key,
+      uri,
+      name,
+      image,
+      ...(id ? { held: { conversationId: channelId, id } } : {}),
+    }));
+
+  return { files, attach, remove, sent, held, error };
 }
 
 /** The message box's model picker, and what the conversation needs around it. */

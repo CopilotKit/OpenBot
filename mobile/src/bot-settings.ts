@@ -14,6 +14,7 @@ import type {
   UpdateBotRequest,
 } from "./api/generated/model";
 import { PROVIDER_BRANDS } from "./shared-copy/ai-provider-brands";
+import { type BotTextField, botTextProblem } from "./shared-copy/bot-text";
 
 /* Who may change what. */
 
@@ -101,25 +102,17 @@ export function setupDraftOf(bot: Bot): SetupDraft {
   };
 }
 
-/** The server's limits, said as the web app says them. */
+/**
+ * The server's limits, in the web app's words: both read them from shared/bot-text.ts, counted as the server
+ * counts them, so the phone never refuses a Bot's text the web app saved.
+ */
 export function checkSetup(draft: SetupDraft): SetupErrors {
   const errors: SetupErrors = {};
-  const name = draft.name.trim();
-  if (!name) errors.name = "Name is required.";
-  else if (name.length > 80)
-    errors.name = "Name must be 80 characters or fewer.";
-  if (draft.title.trim().length > 120)
-    errors.title = "Title must be 120 characters or fewer.";
-  const role = draft.roleDescription.trim();
-  if (!role)
-    errors.roleDescription = "A description of what it does is required.";
-  else if (role.length > 1000)
-    errors.roleDescription = "What it does must be 1000 characters or fewer.";
-  if (draft.instructions !== undefined) {
-    const instructions = draft.instructions.trim();
-    if (!instructions) errors.instructions = "Instructions are required.";
-    else if (instructions.length > 1000)
-      errors.instructions = "Instructions must be 1000 characters or fewer.";
+  const fields: BotTextField[] = ["name", "title", "roleDescription"];
+  if (draft.instructions !== undefined) fields.push("instructions");
+  for (const field of fields) {
+    const problem = botTextProblem(field, draft[field] ?? "");
+    if (problem) errors[field] = problem;
   }
   if (
     draft.endpoint !== undefined &&
@@ -141,6 +134,7 @@ export type BotPatch = Partial<
     | "isolated"
     | "instructions"
     | "defaultModel"
+    | "finish"
   >
 >;
 
@@ -185,6 +179,7 @@ export function botUpdate(
     ...(patch.defaultModel !== undefined
       ? { defaultModel: patch.defaultModel }
       : {}),
+    ...(patch.finish !== undefined ? { finish: patch.finish } : {}),
   } as UpdateBotRequest;
 }
 

@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   IconDeviceDesktop,
   IconDeviceDesktopExclamation,
+  IconMoon,
 } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -16,6 +17,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { pauseComputerMutationOptions } from "@/lib/computers/mutations";
+import { failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
 /**
@@ -139,6 +142,62 @@ export function ComputerOff({
         variant="outline"
       >
         {turningOn ? "Turning on…" : "Turn on"}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * A Bot's computer the person paused (`ComputerStatus.paused`), in the frame where its screen or terminal would be,
+ * with Resume computer: as the design draws a paused computer in its panel, in place of the screen and the terminal.
+ * Nothing starts or acts on it until it is resumed, so it is never called off, and Turn on is not offered.
+ */
+export function ComputerPaused({
+  owner,
+  botId,
+  className,
+}: {
+  /** Whose computer, possessive and lower case: "Sales's", or "the Bot's" without a name. */
+  owner: string;
+  botId: string;
+  className?: string;
+}) {
+  const client = useQueryClient();
+  const resume = useMutation(pauseComputerMutationOptions(client, false));
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-2.5 p-4 text-center @sm:gap-3",
+        className,
+      )}
+      data-slot="computer-paused"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-background text-muted-foreground shadow-xs"
+      >
+        <IconMoon className="size-4" />
+      </span>
+      <span
+        className="max-w-xs text-muted-foreground text-xs @sm:text-sm"
+        role="status"
+      >
+        {`${owner.charAt(0).toUpperCase()}${owner.slice(1)} computer is paused. Nothing runs on it until you resume it.`}
+      </span>
+      {resume.error ? (
+        <span className="max-w-xs text-destructive text-xs" role="alert">
+          {failureSaid(resume.error)}
+        </span>
+      ) : null}
+      <Button
+        className="pointer-events-auto"
+        disabled={resume.isPending}
+        onClick={() => resume.mutate(botId)}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        {resume.isPending ? "Resuming…" : "Resume computer"}
       </Button>
     </div>
   );

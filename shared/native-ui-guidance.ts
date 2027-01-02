@@ -14,7 +14,7 @@
  * This is a prompt, written for a model, not copy a person reads.
  */
 
-import { HTML_PICTURES_RULE } from "./html-design-guide";
+import { HTML_DESIGN_GUIDE, HTML_PICTURES_RULE } from "./html-design-guide";
 
 /**
  * When to draw, and where. Sent on every run offered the catalog.
@@ -38,7 +38,7 @@ When an interface is useful, draw native A2UI in this conversation with render_u
  *
  * USED WHEN ASKED, NOT BY DEFAULT (12 Dec 2026, decision D-3, Claude's rule). It used to say "Every
  * data analysis goes here", and after D-3 moved research and analysis into the conversation this
- * still sent them to the canvas: on staging candidate 5, PX-53 ("is anything behind on the roadmap?")
+ * still sent them to the canvas: in real use, PX-53 ("is anything behind on the roadmap?")
  * went to a canvas nobody asked for, on GPT and on Claude, where drawing it took about four of the
  * Claude run's seven minutes; Claude.ai answered the same task in the chat in 41 seconds. Claude
  * draws its visuals in the chat and makes an artifact only for content that is "significant and
@@ -85,3 +85,65 @@ Follow the supplied A2UI protocol, including version 1.0 on every operation. Rev
  * workarounds stay in the guide.
  */
 export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView) has its own design rules: read_guide('html') before drawing it. ${HTML_PICTURES_RULE} render_ui's Image shows a web photo.`;
+
+/** The native catalog's tool, which {@link NATIVE_UI_WHEN} is the guidance for. */
+export const NATIVE_UI_TOOL = "render_ui";
+
+/** CopilotKit's sandboxed HTML tool, which the HTML design guide is for. */
+export const SANDBOXED_UI_TOOL = "generateSandboxedUi";
+
+/** The description of the AG-UI context entry that carries {@link NATIVE_UI_WHEN}. */
+export const NATIVE_UI_GUIDANCE_DESCRIPTION =
+  "Native generative UI guidance: when to answer with render_ui.";
+
+/**
+ * The description of the AG-UI context entry that carries the HTML design guide: CopilotKit's own
+ * words, as its React provider sends the guide (`openGenerativeUI.designSkill`), so an entry the
+ * browser sends and one the server writes are the same entry.
+ */
+export const HTML_DESIGN_GUIDANCE_DESCRIPTION =
+  "Design guidelines for the generateSandboxedUi tool. Follow these when building UI.";
+
+/** The descriptions of every entry {@link generativeUiGuidance} writes. */
+export const GENERATIVE_UI_GUIDANCE_DESCRIPTIONS: ReadonlySet<string> = new Set(
+  [HTML_DESIGN_GUIDANCE_DESCRIPTION, NATIVE_UI_GUIDANCE_DESCRIPTION],
+);
+
+/**
+ * The generative UI guidance for a run that holds these tools, as AG-UI context entries, in the
+ * order the browser has always sent them: the HTML design guide where the run holds the sandboxed
+ * HTML tool (the pointer to it where the native catalog is held too, as the browser sends it), then
+ * when to draw with the native catalog where the run holds `render_ui`.
+ *
+ * KEYED TO THE TOOLS, NOT TO WHO STARTED THE RUN (2 Jan 2027). The browser used to be the only
+ * sender: a run the server started (a turn carried on, a queued turn, a routine) or a chat begun
+ * from the phone was sent none, so the Bot was offered `render_ui` with nothing saying when to draw,
+ * and the engine's system text, which renders every context entry, changed between a person's run
+ * and the server's next one (seen in real use: the cache read 31,389 tokens of 156,232). The
+ * server writes these from here on every request (`@openbot/toolkit/tool-list-kept`), so every Bot,
+ * built-in or connected over AG-UI, is told the same words whoever starts the run.
+ */
+export function generativeUiGuidance(
+  tools: Iterable<string>,
+): { description: string; value: string }[] {
+  const held = new Set(tools);
+  const native = held.has(NATIVE_UI_TOOL);
+  return [
+    ...(held.has(SANDBOXED_UI_TOOL)
+      ? [
+          {
+            description: HTML_DESIGN_GUIDANCE_DESCRIPTION,
+            value: native ? HTML_GUIDE_POINTER : HTML_DESIGN_GUIDE,
+          },
+        ]
+      : []),
+    ...(native
+      ? [
+          {
+            description: NATIVE_UI_GUIDANCE_DESCRIPTION,
+            value: NATIVE_UI_WHEN,
+          },
+        ]
+      : []),
+  ];
+}

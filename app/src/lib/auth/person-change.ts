@@ -9,6 +9,7 @@ import {
   embedSessionDeps,
   withoutEmbedRenewal,
 } from "@/lib/embed/session";
+import { askAgainAfterMs } from "@/lib/load-failure";
 import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { forgetThePage, keptByThePage } from "@/lib/page-memory";
@@ -77,7 +78,8 @@ export async function forgetThePerson(
   clearOnboardingAttempts();
   clearSkin();
   if (leaving) queryClient.removeQueries();
-  else void queryClient.resetQueries();
+  // Never inside the cache's own notice of an answer (`answered`): the reset starts reads of its own.
+  else queueMicrotask(() => void queryClient.resetQueries());
   // And what this browser keeps for them: the lists and their conversations' copies.
   await forgetPersistedReads();
   if (replaced !== undefined) await forgetDeviceCopiesOf(replaced);
@@ -103,8 +105,11 @@ appQueryClient.getQueryCache().subscribe((event) => {
   if (event.type !== "updated" || event.action.type !== "success") return;
   const id = (event.query.state.data as AuthenticatedUser | null | undefined)
     ?.id;
-  // After the answer is in: the reset it may start must not run inside the cache's own notice.
-  if (id) queueMicrotask(() => answered(id, appQueryClient));
+  /*
+   * As the answer is heard, so nothing kept for the next person in the same moment (a queue, a draft)
+   * is forgotten after it; only the reset of the cached answers waits (`forgetThePerson`).
+   */
+  if (id) answered(id, appQueryClient);
 });
 
 /**
@@ -126,6 +131,7 @@ async function whoIsSignedIn(): Promise<string | undefined> {
   const organization = currentOrganizationId();
   if (!organization) return undefined;
   for (let tried = 1; ; tried++) {
+    let failed: unknown;
     try {
       const { person } = await withoutEmbedRenewal(() =>
         getPerson(organization, "me", {
@@ -135,12 +141,20 @@ async function whoIsSignedIn(): Promise<string | undefined> {
         }),
       );
       return person.id;
-    } catch {
+    } catch (error) {
       if (tried >= WHO_TRIES) return undefined;
+      failed = error;
     }
     const wait = embedSessionDeps.retryDelayMs * 2 ** (tried - 1);
+    // Never sooner than a 429's or a hold's Retry-After: the app's one rule (lib/failure-wait.ts).
     await new Promise((resolve) =>
-      setTimeout(resolve, wait / 2 + Math.random() * (wait / 2)),
+      setTimeout(
+        resolve,
+        Math.max(
+          wait / 2 + Math.random() * (wait / 2),
+          askAgainAfterMs(failed) ?? 0,
+        ),
+      ),
     );
   }
 }

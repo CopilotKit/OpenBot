@@ -1,0 +1,264 @@
+import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { recipientRows } from "@openbot/shared/home-recipient";
+import {
+  type ComponentProps,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type BotHighlight,
+  BotOptions,
+  LARGE_ROSTER,
+} from "@/components/agents/bot-options";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { IconChevronDown, IconSearch } from "@/components/icons";
+import {
+  Combobox,
+  ComboboxCollection,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "@/components/ui/combobox";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { EASE_OUT } from "@/lib/motion";
+
+const editorOf = (trigger: HTMLElement | null) =>
+  trigger
+    ?.closest("[data-slot=composer]")
+    ?.querySelector<HTMLElement>(".prompt-area-editor");
+
+/**
+ * WHO A MESSAGE WRITTEN ON HOME GOES TO, IN THE BOX ITSELF: the design's `#homeRecipient`. A pill
+ * with the Bot's orb and name that opens "Send to", a list of the person's Bots with a search ("Search
+ * Bots"), in their own order and ranked as the design ranks them (shared/home-recipient.ts). Choosing a
+ * Bot keeps the words in the box and their caret, and the box takes that Bot's colours.
+ *
+ * Only in the new design, where Home sends into the Bot's main chat: there the recipient is always
+ * shown, in place of the line above the box that named the default Bot.
+ */
+export function HomeRecipient({
+  bots,
+  current,
+  onChoose,
+  disabled = false,
+  inConversation = false,
+}: {
+  /** The person's Bots, in their own order. */
+  bots: readonly AgentProfile[];
+  /** The Bot a message goes to now. */
+  current: AgentProfile;
+  onChoose: (botId: string) => void;
+  disabled?: boolean;
+  /**
+   * In a conversation's box (a new subthread's draft) rather than Home's: the pill is the height of
+   * the controls beside it, and its list opens above the box, which sits at the foot of the page.
+   */
+  inConversation?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  // Move the chosen Bot to the top only on the next open. Re-ranking as it is picked
+  // swaps the rows under the pointer during the popup's exit.
+  const [first, setFirst] = useState(current.id);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Moving from an editable to a search input clears the selection in both Blink and WebKit.
+  // Remember it on blur, before either a click or Tab transfers focus to the picker.
+  const caret = useRef<Range | null>(null);
+  useLayoutEffect(() => {
+    const editor = editorOf(trigger.current);
+    if (!editor) return;
+    const remember = () => {
+      const selection = editor.ownerDocument.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      caret.current =
+        range && editor.contains(range.commonAncestorContainer)
+          ? range.cloneRange()
+          : null;
+    };
+    editor.addEventListener("blur", remember);
+    return () => editor.removeEventListener("blur", remember);
+  }, []);
+  const orb = useRef<HTMLSpanElement>(null);
+  const previous = useRef(current.id);
+  useLayoutEffect(() => {
+    if (previous.current === current.id) return;
+    previous.current = current.id;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // The design's illuminate(): only the new orb, never the editor or the button.
+    const animation = orb.current?.animate?.(
+      [
+        { opacity: 0.48, transform: "scale(0.85)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 185, easing: `cubic-bezier(${EASE_OUT})` },
+    );
+    return () => animation?.cancel();
+  }, [current.id]);
+  const rows = useMemo(
+    () => recipientRows(bots, query, first, (bot) => bot.roleDescription),
+    [bots, query, first],
+  );
+  // Stay on one path as a search narrows the list and clears again. Base UI keeps
+  // the full keyboard order, including the options outside the visible window.
+  const windowed = bots.length > LARGE_ROSTER;
+  const [highlight, setHighlight] = useState<BotHighlight | null>(null);
+  return (
+    <Combobox<AgentProfile>
+      disabled={disabled}
+      // The rows are ranked here, as the design ranks them; nothing is filtered again.
+      filteredItems={rows}
+      inputValue={query}
+      isItemEqualToValue={(one, two) => one.id === two.id}
+      items={rows}
+      itemToStringLabel={(bot) => bot.name}
+      onInputValueChange={setQuery}
+      onItemHighlighted={
+        windowed
+          ? (_, { index, reason }) => {
+              setHighlight(
+                index < 0 ? null : { index, reveal: reason !== "pointer" },
+              );
+            }
+          : undefined
+      }
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setFirst(current.id);
+          setQuery("");
+        }
+      }}
+      onValueChange={(bot) => {
+        if (bot) onChoose(bot.id);
+      }}
+      open={open}
+      value={current}
+      virtualized={windowed}
+    >
+      <ComboboxPrimitive.Trigger
+        aria-label={`Send to ${current.name}, choose a Bot`}
+        className="home-recipient"
+        data-in-conversation={inConversation ? "" : undefined}
+        data-slot="home-recipient"
+        nativeButton
+        ref={trigger}
+        render={<button type="button" />}
+      >
+        <span aria-hidden className="flex-none leading-none" ref={orb}>
+          <BotOrb
+            finish={current.finish}
+            name={current.name}
+            seed={current.avatarSeed}
+            size={inConversation ? 16 : 22}
+          />
+        </span>
+        <span className="home-recipient-name" dir="auto">
+          {current.name}
+        </span>
+        <IconChevronDown aria-hidden className="home-recipient-chevron" />
+      </ComboboxPrimitive.Trigger>
+      <ComboboxContent
+        align="start"
+        aria-label="Choose a Bot"
+        className="home-recipient-menu w-[min(285px,calc(100vw-32px))] min-w-0"
+        // Back in the box once a Bot is chosen, where the person goes on writing.
+        finalFocus={() => {
+          // Closing the menu can outlast the next press. Don't steal focus back from a
+          // different control or a second popup that has already opened.
+          const focused = document.activeElement;
+          if (
+            focused &&
+            focused !== document.body &&
+            focused !== trigger.current &&
+            !focused.closest(".home-recipient-menu")
+          )
+            return false;
+          const editor = editorOf(trigger.current);
+          const range = caret.current;
+          if (editor && range) {
+            editor.addEventListener(
+              "focus",
+              () => {
+                if (!editor.contains(range.commonAncestorContainer)) return;
+                const selection = editor.ownerDocument.getSelection();
+                selection?.removeAllRanges();
+                selection?.addRange(range);
+              },
+              { once: true },
+            );
+          }
+          return editor ?? true;
+        }}
+        collisionPadding={16}
+        side={inConversation ? "top" : "bottom"}
+        sideOffset={8}
+      >
+        <p className="px-3 pt-3 pb-1 font-[560] text-13 text-muted-foreground">
+          Send to
+        </p>
+        <ComboboxInput
+          aria-label="Search Bots"
+          className="sticky top-0 z-10"
+          placeholder="Search Bots"
+          search
+          showTrigger={false}
+        >
+          <InputGroupAddon className="pl-3">
+            <IconSearch aria-hidden className="size-4.5" />
+          </InputGroupAddon>
+        </ComboboxInput>
+        {rows.length === 0 ? (
+          <p className="px-3 py-4 text-center text-muted-foreground text-sm">
+            No matching Bots
+          </p>
+        ) : null}
+        {windowed ? (
+          <BotOptions
+            rows={rows}
+            highlight={highlight}
+            query={query}
+            className={LIST_HEIGHT}
+          >
+            {(bot, item) => <Recipient key={bot.id} bot={bot} {...item} />}
+          </BotOptions>
+        ) : (
+          <ComboboxList className={LIST_HEIGHT}>
+            <ComboboxCollection>
+              {(bot: AgentProfile) => <Recipient key={bot.id} bot={bot} />}
+            </ComboboxCollection>
+          </ComboboxList>
+        )}
+      </ComboboxContent>
+    </Combobox>
+  );
+}
+
+const LIST_HEIGHT = "max-h-[min(20rem,calc(var(--available-height)-6.5rem))]";
+function Recipient({
+  bot,
+  ...props
+}: ComponentProps<typeof ComboboxItem> & { bot: AgentProfile }) {
+  return (
+    <ComboboxItem
+      className="min-h-[39px] gap-2.5 py-1.5 pl-2 font-[450] phone:min-h-11"
+      value={bot}
+      {...props}
+    >
+      <span aria-hidden className="flex-none leading-none">
+        <BotOrb
+          finish={bot.finish}
+          name={bot.name}
+          seed={bot.avatarSeed}
+          size={22}
+        />
+      </span>
+      <span className="min-w-0 truncate" dir="auto">
+        {bot.name}
+      </span>
+    </ComboboxItem>
+  );
+}

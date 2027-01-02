@@ -21,7 +21,10 @@ import { FrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { type Failure, failureOf } from "@/lib/load-failure";
 import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
@@ -42,6 +45,7 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { CONVERSATIONS } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 import { ActivityRows } from "./activity-rows";
+import { FirstVisitTaskStep } from "./first-visit-task";
 import { useSetup } from "./setup-context";
 import { Part, Reveal, SETTLE_EASE } from "./stage";
 import type { StepProps } from "./step-props";
@@ -130,8 +134,20 @@ function boxIn(element: HTMLElement, root: HTMLElement): Box {
  * (`useFirstTaskHandOff`), which sends them to that Bot the way it sends a starter task, so the
  * conversation opens in the app as any other. Once: a second press while the first is on its way
  * does nothing. A completion that fails says so here and leaves everything usable.
+ *
+ * In the new design (`useRedesign`) it is the first visit's last step instead, in its card
+ * (`FirstVisitTaskStep`): a gate never draws the app's rails behind it, not even as placeholders.
  */
-export function FirstTaskStep({ finish }: StepProps) {
+export function FirstTaskStep(props: StepProps) {
+  const redesign = useRedesign();
+  return redesign ? (
+    <FirstVisitTaskStep {...props} />
+  ) : (
+    <TodayFirstTaskStep {...props} />
+  );
+}
+
+function TodayFirstTaskStep({ finish }: StepProps) {
   const setup = useSetup();
   const name = setup?.identity.name?.trim().split(/\s+/)[0];
   const greetingText = name ? `You're all set, ${name}.` : "You're all set.";
@@ -310,6 +326,8 @@ export function FirstTaskStep({ finish }: StepProps) {
           to: "/",
           state: {
             firstTask: words,
+            // The Bot this step showed: home sends to exactly it.
+            firstTaskBot: bot?.id,
             firstTaskRun: {
               runId,
               onboardingAttemptId: attempt?.id,
@@ -389,7 +407,12 @@ export function FirstTaskStep({ finish }: StepProps) {
                 className="grid shrink-0 place-items-center"
                 data-first-task-orb=""
               >
-                <BotOrb name={bot.name} seed={bot.avatarSeed} size={22} />
+                <BotOrb
+                  finish={bot.finish}
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={22}
+                />
               </span>
               <span className="min-w-0 text-sm tracking-tight">{bot.name}</span>
             </motion.div>
@@ -412,6 +435,7 @@ export function FirstTaskStep({ finish }: StepProps) {
               <span className="grid shrink-0 place-items-center">
                 <BotOrb
                   drawnAt={22 * middleCopy.zoom}
+                  finish={bot.finish}
                   name={bot.name}
                   seed={bot.avatarSeed}
                   size={22}
@@ -529,6 +553,7 @@ export function FirstTaskStep({ finish }: StepProps) {
                         >
                           <span className="flex shrink-0">
                             <BotOrb
+                              finish={bot.finish}
                               name={bot.name}
                               seed={bot.avatarSeed}
                               size={16}

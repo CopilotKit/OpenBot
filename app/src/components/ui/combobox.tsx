@@ -15,6 +15,7 @@ import {
   SearchClear,
   SearchFieldReporting,
 } from "@/components/ui/search-input";
+import { usePopupBoundary } from "@/components/ui/popup-boundary";
 import { cn } from "@/lib/utils";
 
 const Combobox = ComboboxPrimitive.Root;
@@ -126,6 +127,7 @@ function ComboboxContent({
   alignOffset = 0,
   anchor,
   collisionPadding,
+  collisionBoundary,
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
@@ -136,7 +138,10 @@ function ComboboxContent({
     | "alignOffset"
     | "anchor"
     | "collisionPadding"
+    | "collisionBoundary"
   >) {
+  // Inside a part that keeps its popups to its sides (popup-boundary.tsx), its sides.
+  const within = usePopupBoundary();
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner
@@ -145,6 +150,7 @@ function ComboboxContent({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
+        collisionBoundary={collisionBoundary ?? within}
         collisionPadding={collisionPadding}
         className="isolate z-50"
       >

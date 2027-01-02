@@ -1,21 +1,22 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards the Routines app's tools draw for what starts a person's goals, in a real browser: a
- * trigger changed (`update_trigger`), the GitHub repositories whose events reach the person's goals
- * (`list_github_event_sources`), and one disconnected (`disconnect_github_events`). Answered,
- * running and refused, from the result as the server writes it, and the change and the disconnect
- * waiting on the person as their approval cards.
+ * trigger changed (`update_trigger`), a trigger's sample started (`run_trigger_sample`), the GitHub
+ * repositories whose events reach the person's goals (`list_github_event_sources`), and one
+ * disconnected (`disconnect_github_events`). Answered, running and refused, from the result as the
+ * server writes it, and the change, the sample and the disconnect waiting on the person as their
+ * approval cards.
  *
  * Each reads in its screen's words and opens that screen. In the app's stylesheet, light and dark, at
  * a laptop's width and a phone's: nothing scrolls sideways and every card and value is whole inside
@@ -58,39 +59,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name ?? id);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice((name ?? id).length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -144,16 +112,15 @@ async function open(
   await page
     .locator('[data-part="trigger-changed"] [data-settings-card]')
     .waitFor({ timeout: 15_000 });
-  for (const part of ["approval-update-trigger", "approval-disconnect-github"])
+  for (const part of [
+    "approval-update-trigger",
+    "approval-trigger-sample",
+    "approval-disconnect-github",
+  ])
     await page
       .locator(`[data-part="${part}"] [data-slot="decision-card"]`)
       .waitFor({ timeout: 15_000 });
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
   return page;
@@ -188,7 +155,8 @@ function read(page: Page): Promise<Record<string, Drawn>> {
       out[part.getAttribute("data-part") ?? ""] = {
         state: card.getAttribute("data-state") ?? "",
         title: words(card.querySelector("figcaption p")),
-        badge: words(card.querySelector("figcaption span")),
+        // The state beside the title, by its own mark: the card's mark is a span in the caption too.
+        badge: words(card.querySelector("figcaption [data-badge]")),
         text: words(card),
         lead: words(card.querySelector("[data-trigger-lead]")),
         settings: Object.fromEntries(
@@ -258,15 +226,51 @@ describe.skipIf(!asked)("the goal trigger cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(9);
+            expect(Object.keys(cards)).toHaveLength(12);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
               // Never the tool's own name, an id or raw JSON.
               expect(card.text).not.toMatch(
-                /update_trigger|github_event|source-|trigger-github|[{}]/,
+                /update_trigger|trigger_sample|github_event|source-|trigger-github|run-sample|[{}]/,
               );
             }
+
+            // A sample started: which goal, the event it started with, and the goal to open.
+            const sampled = cards["sample-started"];
+            expect(sampled).toMatchObject({
+              state: "done",
+              title: "Triage new issues",
+              badge: "Started",
+              links: [
+                { text: "Open goal", href: "/routines/goals/goal-triage" },
+              ],
+            });
+            expect(sampled?.settings).toMatchObject({
+              Trigger: "GitHub trigger",
+              Event: "issues.opened",
+            });
+            expect(sampled?.text).toContain(
+              "Its reply appears in the goal's conversation.",
+            );
+            expect(cards["sample-refused"]).toMatchObject({
+              state: "refused",
+              badge: "Not started",
+            });
+            expect(cards["sample-refused"]?.text).toContain(
+              "a paused trigger never starts its goal",
+            );
+
+            // Waiting on the person: that it is real work, the event and what the goal does.
+            const askSample = cards["approval-trigger-sample"];
+            expect(askSample?.title).toBe(
+              "Start the goal “Triage new issues” with a sample event",
+            );
+            expect(askSample?.settings).toMatchObject({
+              "Sample event": "issues.opened",
+              "What it does": "Label each new issue and reply with next steps.",
+            });
+            expect(askSample?.text).toContain("now, for real");
 
             // A trigger changed: which one, on which goal, before and after, and the goal to open.
             const changed = cards["trigger-changed"];

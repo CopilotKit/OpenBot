@@ -48,6 +48,13 @@ const HISTORY_UNAVAILABLE =
   "Couldn't load earlier messages. You can keep using this conversation.";
 const SAVED = "Your name has been saved.";
 
+/**
+ * The moment each page starts at, on its own clock (browser-clock-pinned.test.ts says why). The clock
+ * moves on from it as the real one does: the app waits out each Retry-After against the page's Date.
+ */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
+const pinClock = (page: Page) => page.clock.install({ time: DRAWN_AT });
+
 /** Refuses an address 429 from the first time it is asked after `arm`, for REFUSED_FOR_SECONDS. */
 class Limiter {
   private armed = false;
@@ -216,7 +223,7 @@ describe.skipIf(!asked)(
       test(`a save whose refresh is refused says it is saved at once, and the refresh comes in after, in ${engine}`, async () => {
         const look = LOOKS[0];
         const server = new FollowUpServer();
-        const page = await open(engine, look, server, "/profile");
+        const page = await open(engine, look, server, "/profile", pinClock);
         try {
           const signedInAs = page.getByTestId("signed-in-as");
           await signedInAs.getByText("Dana Whitfield").waitFor({
@@ -271,7 +278,13 @@ describe.skipIf(!asked)(
         const look = LOOKS[0];
         const server = new FollowUpServer();
         server.history.arm();
-        const page = await open(engine, look, server, "/conversation");
+        const page = await open(
+          engine,
+          look,
+          server,
+          "/conversation",
+          pinClock,
+        );
         try {
           const box = page.getByRole("textbox", { name: "Message" });
           await box.waitFor({ timeout: 15_000 });

@@ -155,7 +155,7 @@ export const getListArtifactsUrl = (
 };
 
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it. conversationId narrows it to the artifacts made in one conversation, and surfaceId with it to the ones made from one drawing there, the newest first, as a canvas finds the artifact its drawing became.
  * @summary List artifacts
  */
 export const listArtifacts = async (
@@ -253,7 +253,7 @@ export type ListArtifactsQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it. conversationId narrows it to the artifacts made in one conversation, and surfaceId with it to the ones made from one drawing there, the newest first, as a canvas finds the artifact its drawing became.
  * @summary List artifacts
  */
 export function useListArtifacts<
@@ -293,7 +293,7 @@ export function useListArtifacts<
   >;
 };
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it. conversationId narrows it to the artifacts made in one conversation, and surfaceId with it to the ones made from one drawing there, the newest first, as a canvas finds the artifact its drawing became.
  * @summary List artifacts
  */
 export function useListArtifacts<
@@ -333,7 +333,7 @@ export function useListArtifacts<
   >;
 };
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it. conversationId narrows it to the artifacts made in one conversation, and surfaceId with it to the ones made from one drawing there, the newest first, as a canvas finds the artifact its drawing became.
  * @summary List artifacts
  */
 export function useListArtifacts<
@@ -365,7 +365,7 @@ export function useListArtifacts<
   >;
 };
 /**
- * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search and kinds that made it.
+ * Return one page of the artifacts the caller can open in this organization, most recently changed first. view narrows it: all is every artifact the caller can open, mine the ones they own, shared the ones somebody else owns that the caller can open, and pinned the ones the caller pinned. search narrows it to the artifacts whose title holds it, ignoring case, and kind to the artifacts of those kinds. botId narrows it to one Bot's artifacts, as that Bot's Artifacts page lists them, the caller's pins first. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the view, search, kinds and botId that made it. conversationId narrows it to the artifacts made in one conversation, and surfaceId with it to the ones made from one drawing there, the newest first, as a canvas finds the artifact its drawing became.
  * @summary List artifacts
  */
 export function useListArtifacts<

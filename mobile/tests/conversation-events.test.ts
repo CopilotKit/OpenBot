@@ -87,6 +87,27 @@ describe("reading a message", () => {
         lastMessageAt: "2026-12-06T09:00:00.000Z",
       },
     });
+    // Another person's message in a shared conversation names them, which makes it unread (shared-copy/unread.ts).
+    expect(
+      readMessage(
+        JSON.stringify({
+          channelId: "c1",
+          lastMessage: "Can you take the launch notes?",
+          lastMessageAt: "2026-12-31T10:00:00.000Z",
+          lastMessageAgentId: null,
+          lastMessagePersonId: "user-ana",
+        }),
+      ),
+    ).toEqual({
+      kind: "activity",
+      activity: {
+        channelId: "c1",
+        lastMessage: "Can you take the launch notes?",
+        lastMessageAt: "2026-12-31T10:00:00.000Z",
+        lastMessageBotId: null,
+        lastMessagePersonId: "user-ana",
+      },
+    });
     // Anything but a string or null isn't said.
     expect(
       readMessage(JSON.stringify({ channelId: "c1", lastMessage: 5 })),

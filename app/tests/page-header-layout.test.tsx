@@ -1,14 +1,14 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { compile } from "tailwindcss";
-import { PageAddButton } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-parts";
+import { PageAddButton } from "@/components/layout/page-shell";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -25,7 +25,6 @@ import { test } from "./renderer-crash";
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
-const APP = join(import.meta.dir, "..");
 
 const CASES = [
   { name: "one-word", title: "Connectors", button: "Add custom MCP connector" },
@@ -43,44 +42,6 @@ const UNDER: Record<number, string[]> = {
   320: ["one-word", "unbroken"],
   1024: ["unbroken"],
 };
-
-function packageStylesheet(id: string): string {
-  const name = id.startsWith("@")
-    ? id.split("/").slice(0, 2).join("/")
-    : (id.split("/")[0] ?? id);
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  return join(
-    dir,
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css"),
-  );
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
 
 const markup = CASES.map(
   ({ name, title, button }) =>

@@ -120,6 +120,16 @@ export function driveComputer(computerId: string): void {
   for (const listener of driveListeners) listener(computerId);
 }
 
+/**
+ * WATCHING IS NOT TAKING. The person asked to see the Bot's screen full size (Expand, Open computer, the request
+ * card's picture): the panel's screen opens large, as for driving, and nothing here or on the way asks for the
+ * wheel. Only a press on Take control does that, through the control store. The full-size view opens the same way
+ * for both, so the one difference between watching and driving is whether a take was asked for first.
+ */
+export function watchComputer(computerId: string): void {
+  driveComputer(computerId);
+}
+
 /** Whether the person asked to drive this computer and no screen has opened for it yet, taken once. */
 export function takeDriveRequest(computerId: string): boolean {
   return driveAsked.delete(computerId);

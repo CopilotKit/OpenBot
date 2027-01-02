@@ -11,8 +11,11 @@ import {
   updateBoundaryRule,
 } from "@/lib/api/generated/boundaries/boundaries";
 import {
+  clearComputerBrowser,
+  pauseComputer,
   resetComputer,
   restoreComputer,
+  resumeComputer,
   stopComputer,
   updateComputer,
 } from "@/lib/api/generated/computers/computers";
@@ -33,6 +36,7 @@ import {
   type ComputerProfile,
   type ComputerRestoreRun,
   type ComputerSnapshots,
+  type ComputerStatus,
   computerKeys,
 } from "./queries";
 
@@ -94,6 +98,34 @@ function onTheList(
     if ("pages" in held)
       return { ...held, pages: held.pages.map((page) => rows(page)) };
     return rows(held);
+  });
+}
+
+/**
+ * An administrator clearing one Bot's browser on a computer (`clearComputerBrowser`): its cookies,
+ * site storage and history, which signs that Bot out of every site. Files, the person's Vault and
+ * conversations stay. The server refuses a computer in use (409 `COMPUTER_IN_USE`); the page then
+ * says so and keeps everything as it was, so nothing here changes the list before the answer.
+ */
+export function clearComputerBrowserMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationKey: [...computerKeys.all, "clear-browser"] as const,
+    mutationFn: (variables: { computer: string; botId: string }) =>
+      clearComputerBrowser(
+        organizationId(),
+        { computer: variables.computer, botId: variables.botId },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "The browser could not be cleared." },
+      ),
+    onSuccess: () => {
+      // The Bot is signed out of every site, so its sign-ins read again.
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: [...botBrowserKeys.all, "sign-ins"],
+        }),
+      );
+      return refreshComputers(queryClient);
+    },
   });
 }
 
@@ -261,6 +293,43 @@ export function restoreSettled(queryClient: QueryClient, botId: string) {
     queryClient.invalidateQueries({ queryKey: computerKeys.status(botId) }),
     queryClient.invalidateQueries({ queryKey: computerKeys.fleet() }),
   ]);
+}
+
+/**
+ * Pause or resume this Bot's use of the person's own computer (`pauseComputer`, `resumeComputer`):
+ * Computer settings' Pause computer and, while it is paused, Resume computer. Paused, its browser
+ * closes and nothing starts, wakes or acts on it for this Bot and person; resuming never starts it.
+ * The server answers with the computer's status, paused or not, which the status read takes at once.
+ * A refusal (others share the computer, or it is in use) is thrown with the server's own sentence,
+ * which the page says.
+ */
+export function pauseComputerMutationOptions(
+  queryClient: QueryClient,
+  pause: boolean,
+) {
+  return mutationOptions({
+    mutationKey: [...computerKeys.all, pause ? "pause" : "resume"] as const,
+    mutationFn: (botId: string) =>
+      (pause ? pauseComputer : resumeComputer)(
+        organizationId(),
+        botId,
+        { "Idempotency-Key": idempotencyKey() },
+        {
+          fallback: pause
+            ? "The computer could not be paused."
+            : "The computer could not be resumed.",
+        },
+      ),
+    onSuccess: (answer, botId) => {
+      queryClient.setQueryData<ComputerStatus>(
+        computerKeys.status(botId),
+        answer,
+      );
+      return queryClient.invalidateQueries({
+        queryKey: computerKeys.status(botId),
+      });
+    },
+  });
 }
 
 /**

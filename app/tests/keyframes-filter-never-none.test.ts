@@ -1,7 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { compile } from "tailwindcss";
+import { stylesheet } from "./page-style";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -30,62 +28,8 @@ setDefaultTimeout(15_000);
  * is written at its first keyframe and its last, and neither is `none`.
  */
 
-const APP = join(import.meta.dir, "..");
-
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** Every class the app's source could draw, as the app's build scans it. */
-async function appClasses(): Promise<string[]> {
-  const between = /[\s"`]+/;
-  const words = new Set<string>();
-  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(join(APP, "src")))
-    for (const word of readFileSync(join(APP, "src", file), "utf8").split(
-      between,
-    ))
-      if (word) words.add(word);
-  return [...words];
-}
-
-/** The app's stylesheet as Tailwind builds it for the app's classes. */
-async function built(): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(await appClasses());
-}
+/** The app's stylesheet as Tailwind builds it for every class the app's source names (page-style.ts). */
+const built = (): Promise<string> => stylesheet();
 
 /** The block after `at` (the index just past its `{`), up to its matching `}`. */
 function block(source: string, at: number): string {

@@ -22,6 +22,7 @@ export {
 export { ConversationGone } from "./conversation-gone";
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
+export { FinishPicker, FinishPickerTrigger } from "./finish-picker";
 export { Icon } from "./icon";
 export { IconButton } from "./icon-button";
 export { KeyboardBar } from "./keyboard-bar";
@@ -59,8 +60,14 @@ export { Section, SectionHeading } from "./section";
 export { Segmented } from "./segmented";
 export { SheetTitle } from "./sheet-title";
 export { SkipApprovalsButton, SkipApprovalsLine } from "./skip-approvals";
-export { type CardSwipe, SwipeCard } from "./swipe-card";
-export { type SwipeAction, SwipeRow } from "./swipe-row";
+export { type CardAction, type CardSwipe, SwipeCard } from "./swipe-card";
+export {
+  closeSweptRow,
+  type SweepAction,
+  SweepRow,
+  type SwipeAction,
+  SwipeRow,
+} from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
 export {
@@ -70,5 +77,6 @@ export {
   RefusalNotice,
   RunGuardNotice,
   StepsLine,
+  TurnStoppedNotice,
 } from "./transcript";
 export { UndoBar } from "./undo-bar";

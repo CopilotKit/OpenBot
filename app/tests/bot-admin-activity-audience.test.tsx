@@ -144,9 +144,15 @@ async function activityOpens(botId: string): Promise<string | null> {
   const beforeLoad = ActivityRoute.options.beforeLoad as unknown as (match: {
     context: { queryClient: typeof queryClient };
     params: { botId: string };
+    search: Record<string, unknown>;
   }) => Promise<void>;
   try {
-    await beforeLoad({ context: { queryClient }, params: { botId } });
+    // As the router calls it: with the address's search, here none.
+    await beforeLoad({
+      context: { queryClient },
+      params: { botId },
+      search: {},
+    });
     return null;
   } catch (thrown) {
     if (!isRedirect(thrown)) throw thrown;

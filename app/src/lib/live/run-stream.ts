@@ -24,15 +24,23 @@ export type LiveChannel = {
   leave(): void;
   on(event: string, callback: (payload: unknown) => void): number;
   onClose(callback: () => void): void;
-  onError(callback: () => void): void;
+  /** Told why: phoenix.js says `{ source: "transport" }` for an error that is the socket's own. */
+  onError(callback: (reason?: unknown) => void): void;
 };
 export type LiveSocket = {
   connect(): void;
   disconnect(): void;
   channel(topic: string, payload: object): LiveChannel;
-  onClose(callback: () => void): void;
+  /** Told the socket's close, with the code the server closed it with. */
+  onClose(callback: (event?: { code?: number }) => void): void;
   onError(callback: () => void): void;
 };
+
+/**
+ * The code the server closes a member's live socket with once they are no longer in the
+ * conversation (taken out, or it was deleted), with the reason CONVERSATION_NOT_FOUND.
+ */
+export const CONVERSATION_GONE_CLOSE_CODE = 4404;
 export type SocketFactory = (
   url: string,
   params: Record<string, string>,
@@ -53,11 +61,12 @@ const phoenixSocket: SocketFactory = (url, params) => {
         leave: () => void channel.leave(),
         on: (event, callback) => channel.on(event, callback),
         onClose: (callback) => void channel.onClose(() => callback()),
-        onError: (callback) => void channel.onError(() => callback()),
+        onError: (callback) =>
+          void channel.onError((reason: unknown) => callback(reason)),
       };
     },
     onClose: (callback) => {
-      socket.onClose(() => callback());
+      socket.onClose((event: CloseEvent) => callback(event));
     },
     onError: (callback) => {
       socket.onError(() => callback());
@@ -65,7 +74,20 @@ const phoenixSocket: SocketFactory = (url, params) => {
   };
 };
 
-export type RunEnd = "finished" | "closed" | "refused";
+/**
+ * How a followed run ended: it finished, the socket dropped (join again), the join was refused, or
+ * the person is no longer in the conversation (`gone`: never join again).
+ */
+export type RunEnd = "finished" | "closed" | "refused" | "gone";
+
+/** A channel error phoenix.js raises for its socket's own drop, which the socket's callbacks say. */
+function socketsOwn(reason: unknown): boolean {
+  return (
+    typeof reason === "object" &&
+    reason !== null &&
+    (reason as { source?: unknown }).source === "transport"
+  );
+}
 
 /** Follow one run until it ends, the socket drops or the join is refused. Returns how to leave. */
 export function followRun(input: {
@@ -98,7 +120,14 @@ export function followRun(input: {
     input.onEnd(why);
   };
 
-  socket.onClose(() => end("closed"));
+  /*
+   * TAKEN OUT WHILE A REPLY STREAMS, THE SERVER CLOSES THE SOCKET WITH 4404: the person no longer
+   * has the conversation, and joining again would only be refused. Said as `gone`, never `closed`,
+   * so nothing joins again and the page says they no longer have access.
+   */
+  socket.onClose((event) =>
+    end(event?.code === CONVERSATION_GONE_CLOSE_CODE ? "gone" : "closed"),
+  );
   socket.onError(() => end("closed"));
   socket.connect();
   channel = socket.channel(input.topic, {
@@ -108,7 +137,13 @@ export function followRun(input: {
   });
   // A channel error or close ends it here, before phoenix.js joins it again by itself with the spent
   // token; so does the gateway giving up on the run. The caller joins again with a new token.
-  channel.onError(() => end("closed"));
+  /*
+   * Not for the socket's own drop: phoenix.js errors every channel on it first, then tells the
+   * socket's close (with its code) or error callbacks in the same call, and those say how it ended.
+   */
+  channel.onError((reason) => {
+    if (!socketsOwn(reason)) end("closed");
+  });
   channel.onClose(() => end("closed"));
   channel.on("expired", () => end("closed"));
   channel.on("replay_failed", () => end("closed"));

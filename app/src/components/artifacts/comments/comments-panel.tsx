@@ -1,5 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { OVER_THE_PANEL } from "@/components/artifacts/viewer/over-the-panel";
+import { IconPlus } from "@/components/icons";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { onArtifactActivity, onArtifactResync } from "@/lib/artifacts/activity";
 import { newCommentDraft } from "@/lib/artifacts/comments/draft";
@@ -35,6 +44,11 @@ export type CommentsPanelProps = {
   onClearSelection?: () => void;
   /** A thread's quote was pressed: take the person to those words or that element. */
   onSelectAnchor?: (anchor: CommentAnchor) => void;
+  /**
+   * The new design's side panel: Add a comment and the open or resolved switch on one line, the box
+   * to write in a dialog of its own, and the threads under them.
+   */
+  panel?: boolean;
 };
 
 /**
@@ -57,9 +71,16 @@ export function CommentsPanel({
   selection = null,
   onClearSelection,
   onSelectAnchor,
+  panel = false,
 }: CommentsPanelProps) {
   const [filter, setFilter] = useState<CommentThreadFilter>("open");
+  const [writing, setWriting] = useState(false);
   const threads = useQuery(commentThreadsQueryOptions(artifactId, filter));
+  // The panel's switch says how many are resolved, so it reads them while the open ones show.
+  const resolved = useQuery({
+    ...commentThreadsQueryOptions(artifactId, "resolved"),
+    enabled: panel,
+  });
   const create = useMutation(createCommentThreadMutationOptions(queryClient));
 
   useEffect(() => {
@@ -106,11 +127,117 @@ export function CommentsPanel({
       onClearSelection?.();
       // A new thread is open: show it, wherever the list was.
       setFilter("open");
+      setWriting(false);
       return true;
     } catch {
       return false;
     }
   };
+
+  const composer = (
+    <CommentComposer
+      anchor={anchor}
+      draft={newCommentDraft(artifactId)}
+      extra={(body, clear) => (
+        <SendToBotButton
+          defaultBotId={artifactBotId}
+          disabled={body.trim() === "" || create.isPending}
+          madeByBot={madeByBot}
+          onSend={(botId) =>
+            void start(body, botId ? { botId } : {}).then(
+              (saved) => saved && clear(),
+            )
+          }
+        />
+      )}
+      label="New comment"
+      onClearAnchor={onClearSelection}
+      onSubmit={(body) => start(body)}
+      pending={create.isPending}
+      placeholder={anchor ? "Comment on this" : "Add a comment"}
+      submitLabel="Comment"
+    />
+  );
+  const refused = create.error ? (
+    <p className="text-destructive text-sm" role="alert">
+      {failureSaid(create.error)}
+    </p>
+  ) : null;
+
+  if (panel) {
+    const resolvedCount = resolved.data?.length ?? 0;
+    return (
+      <section aria-label="Comments" className="artifact-comments">
+        <div className="artifact-comment-controls">
+          <button
+            aria-haspopup="dialog"
+            className="artifact-act"
+            onClick={() => setWriting(true)}
+            type="button"
+          >
+            <IconPlus aria-hidden />
+            Add a comment
+          </button>
+          <button
+            aria-pressed={filter === "resolved"}
+            className="artifact-act"
+            onClick={() =>
+              setFilter((now) => (now === "open" ? "resolved" : "open"))
+            }
+            type="button"
+          >
+            {filter === "resolved"
+              ? "Show open"
+              : resolvedCount > 0
+                ? `Resolved (${resolvedCount})`
+                : "Resolved"}
+          </button>
+        </div>
+        {threads.isPending ? null : threads.error ? (
+          <p className="artifact-comments-said" role="alert">
+            {loadFailure(
+              threads.error,
+              "Couldn't load the comments. Try again in a moment.",
+            )}
+          </p>
+        ) : threads.data.length === 0 ? (
+          <p className="artifact-comments-said">
+            {filter === "resolved"
+              ? "No resolved comments."
+              : "Add a comment here or select words in the preview to discuss them."}
+          </p>
+        ) : (
+          <div className="artifact-threads">
+            {threads.data.map((thread) => (
+              <CommentThreadCard
+                artifactBotId={artifactBotId}
+                currentVersion={currentVersion}
+                key={thread.id}
+                madeByBot={madeByBot}
+                onSelectAnchor={onSelectAnchor}
+                thread={thread}
+              />
+            ))}
+          </div>
+        )}
+        <Dialog onOpenChange={setWriting} open={writing}>
+          <DialogContent
+            className="artifact-desk"
+            overlayClassName={OVER_THE_PANEL}
+          >
+            <DialogHeader>
+              <DialogTitle>Add a comment</DialogTitle>
+              <DialogDescription className="sr-only">
+                On the words you picked, or on the whole artifact.
+              </DialogDescription>
+            </DialogHeader>
+            {composer}
+            {refused}
+          </DialogContent>
+        </Dialog>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Comments" className="flex min-w-0 flex-col gap-4">
@@ -126,33 +253,8 @@ export function CommentsPanel({
           </TabsList>
         </Tabs>
       </div>
-      <CommentComposer
-        anchor={anchor}
-        draft={newCommentDraft(artifactId)}
-        extra={(body, clear) => (
-          <SendToBotButton
-            defaultBotId={artifactBotId}
-            disabled={body.trim() === "" || create.isPending}
-            madeByBot={madeByBot}
-            onSend={(botId) =>
-              void start(body, botId ? { botId } : {}).then(
-                (saved) => saved && clear(),
-              )
-            }
-          />
-        )}
-        label="New comment"
-        onClearAnchor={onClearSelection}
-        onSubmit={(body) => start(body)}
-        pending={create.isPending}
-        placeholder={anchor ? "Comment on this" : "Add a comment"}
-        submitLabel="Comment"
-      />
-      {create.error ? (
-        <p className="text-destructive text-sm" role="alert">
-          {failureSaid(create.error)}
-        </p>
-      ) : null}
+      {composer}
+      {refused}
       {threads.isPending ? null : threads.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(

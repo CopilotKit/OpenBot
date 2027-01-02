@@ -13,6 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
@@ -32,7 +33,15 @@ import {
   type QueueTransition,
   reduceQueue,
 } from "@/components/channels/composer";
-import { StillWorkingError } from "@/components/channels/composer/queue";
+import { putInBox } from "@/components/channels/composer/kept-first-message";
+import {
+  putHeldWordsInBox,
+  reopenBox,
+} from "@/components/channels/composer/put-back";
+import {
+  isKeptForTheNextPage,
+  StillWorkingError,
+} from "@/components/channels/composer/queue";
 import {
   forgetReadByTheBot,
   keepReadByTheBot,
@@ -48,13 +57,28 @@ import {
 } from "@/components/channels/composer/queue-store";
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import {
+  JobHeldSteps,
+  JobStoppedByYou,
+  NOT_HELD,
+} from "@/components/channels/cut-off-word";
+import type { ComposerCall } from "@/components/channels/voice-call-slot";
+import { BannerStrip } from "@/components/layout/top-banner";
+import {
+  type JobEndedView,
+  transcriptClosing,
+} from "@/components/main-chat/job-ended";
+import {
   NotifyPrompt,
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
+import { BotMentionable } from "@/components/shared-chat/mention-text";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { personalSignal } from "@/lib/auth/signed-in-person";
+import { pageLeaving } from "@/lib/cancelled-reads";
+import { useArtifactAsks } from "@/lib/channels/artifact-asks";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
 import {
@@ -72,8 +96,11 @@ import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
+import type { DividerLabel } from "@/lib/main-chat/unread-divider";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
+import { isReplyDraftKey } from "@/lib/requests/dock-memory";
+import { type HeldFor, HeldForRequestError } from "@/lib/requests/held-for";
 import { newId } from "../../lib/new-id";
 import {
   type Resend,
@@ -102,6 +129,7 @@ export function stillWorkingWaitMs(
 }
 
 export function ConversationView({
+  mainChat = false,
   messages,
   threadId,
   busy = false,
@@ -109,6 +137,7 @@ export function ConversationView({
   attached,
   answerPrompt,
   composerPrompt,
+  dock,
   agents = [],
   commands,
   channelId,
@@ -118,6 +147,8 @@ export function ConversationView({
   attachmentLimits,
   disabled = false,
   onSendHeld,
+  holdsForRequest,
+  composerHint,
   onAddressedChange,
   pending = false,
   autoFocus = false,
@@ -126,6 +157,7 @@ export function ConversationView({
   stoppedNotice,
   carryOn,
   onSendUnsent,
+  stoppedWay,
   onStopResume,
   continueStopped,
   stoppedDismissed,
@@ -147,6 +179,7 @@ export function ConversationView({
   older,
   newer,
   intro,
+  firstView,
   starterSuggestions,
   onSubmit,
   onStop,
@@ -155,7 +188,75 @@ export function ConversationView({
   draftKey,
   composerOpening,
   starting = false,
+  hiddenMessages,
+  divider,
+  onFollowing,
+  aboveComposer,
+  composerHeader,
+  inPlaceOfComposer,
+  composerMenuRows,
+  mention,
+  onTaggedChange,
+  finish,
+  transcriptLabel,
+  jobStoppedByYou,
+  jobHeld,
+  jobCarriesOn,
+  jobEnded,
 }: {
+  /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
+  mainChat?: boolean;
+  /**
+   * This conversation's job as far as the person's take over goes: held by them now, and the steps a
+   * take over cut (`JobHeldSteps`). Redesign only.
+   */
+  jobHeld?: { now: boolean; steps: ReadonlySet<string> };
+  /**
+   * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
+   * (`JobStoppedByYou`). Redesign only.
+   */
+  jobStoppedByYou?: boolean;
+  /**
+   * This conversation's job is at work: a step cut off at the very end of it is being carried on,
+   * and reads as under way (`ChatTranscript`'s `carriesOn`). Redesign only.
+   */
+  jobCarriesOn?: boolean;
+  /** How this conversation's job ended, drawn at the end of its transcript (`JobEnded`). */
+  jobEnded?: JobEndedView;
+  /**
+   * The message box's @ beside +, named for where it is (`mentionLabel`): in a main chat or a
+   * subthread, where a tag brings in another Bot. Absent: no @ button. Redesign only.
+   */
+  mention?: string;
+  /** The transcript's name: "Chat with {Bot}" or "Subthread, {title}". Redesign only. */
+  transcriptLabel?: string;
+  /** The finish of the conversation's Bot (`finishAttributes`), set on the whole conversation. Redesign only. */
+  finish?: string;
+  /** Told every Bot tagged in the message box: forwarded to the composer. Redesign only. */
+  onTaggedChange?: ComposerProps["onTaggedChange"];
+  /** Rows under "Attach a file" in the message box's + menu: Hand back, in a subthread. */
+  composerMenuRows?: ComposerProps["menuRows"];
+  /** Told whether the transcript follows its end: forwarded to the transcript. Redesign only. */
+  onFollowing?: (following: boolean) => void;
+  /** A main chat's messages left out (`shownWork`): forwarded to the transcript. Redesign only. */
+  hiddenMessages?: ReadonlySet<string>;
+  /** A main chat's unread line: forwarded to the transcript. Redesign only. */
+  divider?: { at: string; label: DividerLabel };
+  /**
+   * Drawn right above the message box, under the dock, in its column: in a main chat or subthread,
+   * what the screen says of who drives it (`MainChatStack`). Redesign only.
+   */
+  aboveComposer?: ReactNode;
+  /**
+   * The message box's own top line, inside its frame, in place of the notifications offer: in a main
+   * chat or subthread, the line that says what Send will do with the Bots tagged. Redesign only.
+   */
+  composerHeader?: ReactNode;
+  /**
+   * Drawn in place of the message box: the bar of a subthread its Bot drives, with Take over.
+   * Redesign only.
+   */
+  inPlaceOfComposer?: ReactNode;
   messages: readonly Message[];
   threadId?: string;
   busy?: boolean;
@@ -169,9 +270,14 @@ export function ConversationView({
   answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own ("Message…" in the new design).
    */
   composerPrompt?: { placeholder: string; label: string };
+  /**
+   * The new design's decision dock, right above the message box: what the conversation's Bots wait
+   * on the person for, answered there and nowhere else (`useRequestDock`).
+   */
+  dock?: ReactNode;
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -200,6 +306,16 @@ export function ConversationView({
   disabled?: boolean;
   /** Writing is open and sending waits on the caller; forwarded to the composer. */
   onSendHeld?: () => void;
+  /**
+   * The request a message about to leave here is held for (lib/requests/held-for.ts), the caller
+   * having brought it forward; null when it goes. Asked of every way a message leaves: typed and
+   * sent, typed while the Bot works (never queued), and drained from the queue or sent from it with
+   * Send now. A held message's words go back in the box, never back in the queue, so a "yes" never
+   * goes out after the request is decided.
+   */
+  holdsForRequest?: (draft: ComposerDraft) => HeldFor | null;
+  /** Why a held message didn't go, drawn in the box (`useHeldHint`); forwarded to the composer. */
+  composerHint?: ComposerProps["hint"];
   /** Which Bot the message in the box goes to, as it changes; forwarded to the composer. */
   onAddressedChange?: (agentId: string | null) => void;
   /**
@@ -228,6 +344,8 @@ export function ConversationView({
   carryOn?: string;
   /** Try again beside `stopped`, for a message that never reached the server (the transcript's). */
   onSendUnsent?: () => void;
+  /** The way on beside `stopped`, for a message refused for good (the transcript's `stoppedWay`). */
+  stoppedWay?: ReactNode;
   /**
    * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
    * `onStopResume`), given when it would have.
@@ -319,6 +437,11 @@ export function ConversationView({
    */
   intro?: ReactNode;
   /**
+   * A Bot's first view in its empty main chat (`FirstGreeting`), in place of `intro` whatever the
+   * Bots look like. It carries the Bot's starter, so the starter suggestions aren't drawn with it.
+   */
+  firstView?: ReactNode;
+  /**
    * One-time starter tasks, separate from the Bot introduction and its attribution. Directly above
    * the composer, and not drawn while `attached` is out.
    */
@@ -329,7 +452,7 @@ export function ConversationView({
    * Send now's stop: the turn makes way for a queued message, so it is not said to have stopped.
    */
   onStop?: (stop?: { forNext?: boolean }) => void;
-  voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  voiceCall?: ComposerCall;
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
   /** Which conversation's unsent message the composer keeps. See `Composer`. */
@@ -359,6 +482,9 @@ export function ConversationView({
   const orbs = useBotLook() === "orb";
   const [ownKey] = useState(() => `view:${newId()}`);
   const key = queueKey ?? ownKey;
+  // The store reads the person working here now. A callback outliving this visit must never
+  // restore, release or send something from the queue the next person opens under this key.
+  const visit = personalSignal();
   const queued = useSyncExternalStore(
     useCallback(
       (changed: () => void) => onQueuedInChanged(key, changed),
@@ -565,6 +691,7 @@ export function ConversationView({
     cancelSendWhenTurnEndsAway(key);
     return () => {
       shown();
+      if (visit.aborted) return;
       if (queueKey === undefined) {
         for (const message of queuedIn(key)) {
           for (const attachment of message.attachments) {
@@ -584,7 +711,7 @@ export function ConversationView({
         send: (draft) => startRef.current(draft),
       });
     };
-  }, [key, queueKey]);
+  }, [key, queueKey, visit]);
 
   /**
    * A RUN BUILT OUT OF THIS QUEUE FAILED, SO THE DRAIN WAITS FOR A TURN BEFORE TRYING AGAIN.
@@ -634,9 +761,33 @@ export function ConversationView({
   }, []);
   const restoreFailedRun = useCallback(
     (messages: readonly QueuedMessage[], error?: unknown) => {
-      if (messages.length === 0) {
+      if (visit.aborted || messages.length === 0) {
         return;
       }
+      /*
+       * A PAGE THAT IS GOING PUTS NOTHING BACK IN THE QUEUE THAT IT KEPT FOR THE NEXT PAGE: THE KEPT
+       * COPY IS THE MESSAGE'S ONE OWNER. Leaving a page stops the requests it has out, and a send
+       * stopped so can read as refused (`StillWorkingError`) or as failed. Its message is kept in
+       * this browser until the server has it, and a page going never lets go of that copy
+       * (`forgetUnsent`, kept-first-message.ts): the next page reads the thread and puts the words
+       * back in the box only if the server never got them. Parked here as well, the queue (kept in
+       * the tab, `queue-store.ts`) held the same words too, and the next page sent them by itself
+       * from the queue while its box offered them again: one message with two owners, sent twice or
+       * shown twice. So a run whose message was kept so (`isKeptForTheNextPage`, noted by `say` in
+       * channel-chat.tsx) is not restored here, whatever it failed with. One refused before it was
+       * kept (the Bot still had the turn) is parked as before: the queue is its only owner.
+       */
+      if (isKeptForTheNextPage(error)) return;
+      /*
+       * HELD FOR A REQUEST (`holdsForRequest`, or the server's own hold): the words go back in the
+       * box, where the person decides what to send, and never back in the queue. Queued again, they
+       * went out with the next turn once the request was decided: a "yes" posted after the fact.
+       */
+      if (
+        error instanceof HeldForRequestError &&
+        heldBackInBox(channelId, messages)
+      )
+        return;
       const stillWorking = error instanceof StillWorkingError;
       // Before the restore, not after: the effect reads both off refs, and the guard has to be
       // true by the moment the queue is non-empty again rather than one statement later.
@@ -644,7 +795,7 @@ export function ConversationView({
       apply({ messages, type: "restore" });
       if (stillWorking) tryAgainSoon();
     },
-    [apply, tryAgainSoon],
+    [apply, channelId, tryAgainSoon, visit],
   );
   /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
   const freeToSendRef = useRef(freeToSend);
@@ -658,17 +809,36 @@ export function ConversationView({
   nowIdle.current = !(pending || running) && !disabled;
 
   const start = async (draft: ComposerDraft) => {
+    /*
+     * HELD BEFORE IT GOES, whichever way it leaves: drained from the queue, sent from it with Send
+     * now, or pressed as Continue. The caller puts the words back in the box (`restoreFailedRun`),
+     * never back in the queue.
+     */
+    const held = holdsForRequestRef.current?.(draft);
+    if (held) throw new HeldForRequestError(held);
     setRunning(true);
     try {
       await onSubmit(draft);
       busyTries.current = 0;
       // The person's files are in the conversation now: its Files and links list them.
-      if (draft.attachments.length > 0 && channelId !== undefined)
+      if (
+        !visit.aborted &&
+        draft.attachments.length > 0 &&
+        channelId !== undefined
+      )
         refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
     }
   };
+  /** Read through a ref, as `onSubmit` is: an inline function from the route re-runs nothing. */
+  const holdsForRequestRef = useRef(holdsForRequest);
+  holdsForRequestRef.current = holdsForRequest;
+  /** The same ask for the composer, one function for the life of the view. */
+  const composerHolds = useCallback(
+    (draft: ComposerDraft) => Boolean(holdsForRequestRef.current?.(draft)),
+    [],
+  );
   /** Read through a ref so an inline `onSubmit` from the route does not re-run the drain effect. */
   const startRef = useRef(start);
   startRef.current = start;
@@ -700,7 +870,8 @@ export function ConversationView({
         if (whileBusy && handsTo && parked && canHandToBot(parked)) {
           apply({ id, type: "handed" });
           void handToBot(handsTo, parked).then((taken) => {
-            if (!taken) apply({ ids: new Set([id]), type: "returned" });
+            if (!visit.aborted && !taken)
+              apply({ ids: new Set([id]), type: "returned" });
           });
         }
         return undefined;
@@ -767,7 +938,7 @@ export function ConversationView({
       }
       return parkWhenBusy;
     },
-    [apply, channelId, handsTo, key, queueKey, restoreFailedRun],
+    [apply, channelId, handsTo, key, queueKey, restoreFailedRun, visit],
   );
 
   /**
@@ -793,6 +964,7 @@ export function ConversationView({
      */
     if (queuedIn(key).some((message) => message.id === id && message.handed)) {
       void takeBack(channelId, id).then((answer) => {
+        if (visit.aborted) return;
         if (answer === "read") {
           apply({ ids: new Set([id]), type: "read" });
           return;
@@ -825,6 +997,7 @@ export function ConversationView({
       return;
     }
     void takeBack(channelId, id).then((answer) => {
+      if (visit.aborted) return;
       apply(
         answer === "read"
           ? { ids: new Set([id]), type: "read" }
@@ -964,6 +1137,8 @@ export function ConversationView({
       })
       .finally(() => setArtifactAskSending(null));
   };
+  // The same press from the canvas in the side panel ("Make this an artifact"), while one is offered.
+  useArtifactAsks(channelId, disabled || readOnly ? null : pressMakeArtifact);
 
   /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
@@ -1002,12 +1177,20 @@ export function ConversationView({
       return;
     }
     if (
+      visit.aborted ||
       disabled ||
       heldBack.current ||
       askingFree.current ||
       queuedIn(key).length === 0 ||
       Date.now() < tryNotBefore.current
     ) {
+      return;
+    }
+    // Reload can end the stream before it replaces this page. Leave the queue for the next
+    // page rather than starting a send here that it would have to recover as unsent.
+    if (pageLeaving()) {
+      // The person can cancel navigation, or this page can come back from the browser cache.
+      tryAgainSoon();
       return;
     }
     /*
@@ -1098,6 +1281,7 @@ export function ConversationView({
     queueKey,
     restoreFailedRun,
     tryAgainSoon,
+    visit,
     busyRetry,
   ]);
 
@@ -1118,14 +1302,27 @@ export function ConversationView({
     [channelId],
   );
 
+  // Offer once the person has sent a message. A question, custom header or replacement
+  // for the composer still takes priority. The new frame owns the space for the offer.
+  const strip = useContext(BannerStrip);
+  const offerNotifications =
+    inPlaceOfComposer == null &&
+    composerHeader == null &&
+    !attached &&
+    !answerPrompt &&
+    messages.some((message) => message.role === "user");
+
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
     <div
       className="flex flex-col flex-1 min-h-0"
       data-slot="conversation"
+      // The conversation's Bot's colour, for everything in it that takes one (`finishAttributes`).
+      {...(finish ? { "data-finish": finish } : {})}
       ref={dropArea}
     >
-      <div className="flex flex-1 min-h-0">
+      {/* Under the new design's glass the transcript runs on under the box (message-box.css). */}
+      <div className="flex flex-1 min-h-0" data-slot="conversation-transcript">
         {/*
          * The commands and their names as one string, rather than the option objects.
          *
@@ -1135,52 +1332,77 @@ export function ConversationView({
          * conversation to change nothing.
          */}
         <SendAsPersonContext.Provider value={sendAsPerson}>
-          <ChatTranscript
-            threadId={threadId}
-            {...(channelId ? { conversationId: channelId } : {})}
-            busy={busy}
-            commandLabels={skillLabels(commands ?? [])}
-            {...(orbs && intro ? { intro } : {})}
-            messages={drawn}
-            onRemoveQueued={removeQueued}
-            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-            queued={queued}
-            restoring={restoring}
-            unreadOnOpen={unreadOnOpen}
-            readThroughOnOpen={readThroughOnOpen}
-            onReadThrough={onReadThrough}
-            readOnly={readOnly}
-            kept={kept}
-            {...(carriedCalls ? { carriedCalls } : {})}
-            older={older}
-            {...(newer ? { newer } : {})}
-            {...(stopped ? { stopped } : {})}
-            {...(refusals ? { refusals } : {})}
-            {...((stopped || refusals) && stoppedNotice
-              ? { stoppedNotice }
-              : {})}
-            {...(stopped && pressCarryOn && !disabled
-              ? { onCarryOn: pressCarryOn }
-              : {})}
-            {...(stopped && onSendUnsent && !disabled && !readOnly
-              ? { onSendUnsent }
-              : {})}
-            {...(pressContinueStopped && !disabled && !readOnly
-              ? { onContinueStopped: pressContinueStopped }
-              : {})}
-            {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
-            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-            {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
-            working={working}
-            reconnecting={reconnecting}
-            {...(modelFallbacks ? { modelFallbacks } : {})}
-            {...(partsNotLoaded ? { partsNotLoaded } : {})}
-          />
+          <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
+            <JobHeldSteps.Provider value={jobHeld ?? NOT_HELD}>
+              <BotMentionable>
+                <ChatTranscript
+                  mainChat={mainChat}
+                  {...(hiddenMessages ? { hiddenMessages } : {})}
+                  {...(divider ? { divider } : {})}
+                  {...(onFollowing ? { onFollowing } : {})}
+                  {...(transcriptLabel ? { label: transcriptLabel } : {})}
+                  threadId={threadId}
+                  {...(channelId ? { conversationId: channelId } : {})}
+                  busy={busy}
+                  commandLabels={skillLabels(commands ?? [])}
+                  {...(firstView
+                    ? { intro: firstView }
+                    : orbs && intro
+                      ? { intro }
+                      : {})}
+                  messages={drawn}
+                  onRemoveQueued={removeQueued}
+                  onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+                  queued={queued}
+                  restoring={restoring}
+                  unreadOnOpen={unreadOnOpen}
+                  readThroughOnOpen={readThroughOnOpen}
+                  onReadThrough={onReadThrough}
+                  readOnly={readOnly}
+                  kept={kept}
+                  {...(carriedCalls ? { carriedCalls } : {})}
+                  {...(jobCarriesOn ? { carriesOn: true } : {})}
+                  older={older}
+                  {...(newer ? { newer } : {})}
+                  {...(stopped ? { stopped } : {})}
+                  {...(refusals ? { refusals } : {})}
+                  {...((stopped || refusals) && stoppedNotice
+                    ? { stoppedNotice }
+                    : {})}
+                  {...(stopped && pressCarryOn && !disabled
+                    ? { onCarryOn: pressCarryOn }
+                    : {})}
+                  {...(stopped && onSendUnsent && !disabled && !readOnly
+                    ? { onSendUnsent }
+                    : {})}
+                  {...(stopped && stoppedWay && !disabled && !readOnly
+                    ? { stoppedWay }
+                    : {})}
+                  {...(pressContinueStopped && !disabled && !readOnly
+                    ? { onContinueStopped: pressContinueStopped }
+                    : {})}
+                  {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+                  {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+                  {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+                  {...(stopped && onStopResume && !readOnly
+                    ? { onStopResume }
+                    : {})}
+                  working={working}
+                  {...transcriptClosing(jobEnded, busy)}
+                  reconnecting={reconnecting}
+                  {...(modelFallbacks ? { modelFallbacks } : {})}
+                  {...(partsNotLoaded ? { partsNotLoaded } : {})}
+                />
+              </BotMentionable>
+            </JobHeldSteps.Provider>
+          </JobStoppedByYou.Provider>
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
-      <ComposerColumn>
+      {strip && offerNotifications
+        ? createPortal(<NotifyPrompt banner />, strip)
+        : null}
+      <ComposerColumn dock={dock}>
         {notice}
         {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
@@ -1197,6 +1419,7 @@ export function ConversationView({
          */}
         {attached ||
         answerPrompt ||
+        dock ||
         disabled ||
         starting ||
         stopped ||
@@ -1212,111 +1435,124 @@ export function ConversationView({
           <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
           </Card>
-        ) : answerPrompt ? null : (
+        ) : answerPrompt || dock || firstView ? null : (
           starterSuggestions
         )}
-        <Composer
-          answerPrompt={answerPrompt}
-          // Offer notifications after a first message, and give a pending question priority.
-          header={
-            !attached &&
-            !answerPrompt &&
-            messages.some((message) => message.role === "user") ? (
-              <NotifyPrompt />
-            ) : undefined
-          }
-          key={composerOpening}
-          modelPicker={modelPicker}
-          {...(composerPrompt ?? {})}
-          {...(draftKey ? { draftKey } : {})}
-          agents={agents}
-          autoFocus={autoFocus}
-          // Typing anywhere in the conversation writes here, as ChatGPT's does.
-          takesPageTyping
-          {...(channelId ? { channelId } : {})}
-          {...(sendAgainKey ? { sendAgainKey } : {})}
-          holdsFilesUntilSent={holdsFilesUntilSent}
-          // No channel yet: this box's Send makes the conversation (`/channel/new`).
-          startsConversation={channelId === undefined}
-          dropArea={dropArea}
-          severalAgents={severalAgents}
-          {...(attachmentLimits ? { attachmentLimits } : {})}
-          {...(commands ? { commands } : {})}
-          className="relative w-full mt-auto"
-          compact
-          voiceCall={voiceCall}
-          disabled={disabled}
-          {...(onSendHeld ? { onSendHeld } : {})}
-          {...(onAddressedChange ? { onAddressedChange } : {})}
-          droppedAttachments={droppedAttachments}
-          onQueue={
-            queueWhileBusy
-              ? (draft) => {
-                  submit(draft, true);
-                }
-              : undefined
-          }
-          onStop={onStop}
-          onSubmit={(draft) => submit(draft, false)}
-          /*
-           * `inFlight` rather than the `pending` this was given. A drained turn is started from the
-           * effect above rather than from the composer, so the composer's own send tracking knows
-           * nothing about it — told only `pending`, it would believe the conversation was idle for
-           * as long as the drained run took to start, and the next thing typed would open a third
-           * turn instead of joining the queue.
-           */
-          pending={inFlight}
-          /*
-           * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
-           *
-           * The composer counts what is on its own strip, and parking a message empties it. The
-           * server counts every row this person has staged in that composer's `uploadGroup` that
-           * has not been sent, and parking a message changes nothing about those: `attachedAt` is
-           * written when the message really goes. So without this the two disagree by exactly the
-           * size of the queue, and a ninth pick behind eight parked files is accepted here and
-           * refused on arrival — a 409 the person was given no chance to avoid, phrased as a count
-           * against a strip they can see is empty.
-           *
-           * READ OFF THE QUEUE ON EVERY RENDER RATHER THAN ACCUMULATED, which is what makes it fall
-           * as well as rise. A running total would be right until somebody took a parked message
-           * back, and then it would hold slots that nothing occupies — the same refusal, now issued
-           * by their own client with no round trip to blame it on.
-           *
-           * `queued` and not `queuedIn`: this is a render, so the snapshot is the value React is
-           * drawing from, and the store read exists for the callbacks that cannot wait a render.
-           */
-          queuedAttachmentCount={queued.reduce(
-            (total, message) => total + message.attachments.length,
-            0,
-          )}
-          /*
-           * The caller's answer, not `inFlight`. `running` is true from the instant `start` is
-           * entered, which is before `onSubmit` has done anything at all, so a Stop drawn from
-           * `inFlight` appears while there is still nothing to stop — the press is swallowed and the
-           * message goes anyway.
-           */
-          stoppable={stoppable ?? pending}
-        />
+        {/*
+         * The design's order: the dock, then the box, whose own top line says what Send will do. The
+         * dock is drawn on the box's glass, by its stack (`ComposerColumn`'s `dock`).
+         */}
+        {aboveComposer}
+        {inPlaceOfComposer ?? (
+          <Composer
+            answerPrompt={answerPrompt}
+            header={
+              composerHeader ??
+              (strip === undefined && offerNotifications ? (
+                <NotifyPrompt />
+              ) : undefined)
+            }
+            // A reply to a request keeps a draft of its own: the box opens again on it, and back.
+            key={`${composerOpening ?? 0}:${draftKey && isReplyDraftKey(draftKey) ? draftKey : ""}`}
+            modelPicker={modelPicker}
+            {...(composerMenuRows ? { menuRows: composerMenuRows } : {})}
+            {...(mention ? { mentionButton: true, mentionLabel: mention } : {})}
+            {...(onTaggedChange ? { onTaggedChange } : {})}
+            {...(composerPrompt ?? {})}
+            {...(draftKey ? { draftKey } : {})}
+            agents={agents}
+            autoFocus={autoFocus}
+            // Typing anywhere in the conversation writes here, as ChatGPT's does.
+            takesPageTyping
+            {...(channelId ? { channelId } : {})}
+            {...(sendAgainKey ? { sendAgainKey } : {})}
+            holdsFilesUntilSent={holdsFilesUntilSent}
+            // No channel yet: this box's Send makes the conversation (`/channel/new`).
+            startsConversation={channelId === undefined}
+            dropArea={dropArea}
+            severalAgents={severalAgents}
+            {...(attachmentLimits ? { attachmentLimits } : {})}
+            {...(commands ? { commands } : {})}
+            className="relative w-full mt-auto"
+            compact
+            glass="conversation"
+            voiceCall={voiceCall}
+            disabled={disabled}
+            {...(onSendHeld ? { onSendHeld } : {})}
+            {...(holdsForRequest ? { holdsForRequest: composerHolds } : {})}
+            hint={composerHint ?? null}
+            {...(onAddressedChange ? { onAddressedChange } : {})}
+            droppedAttachments={droppedAttachments}
+            onQueue={
+              queueWhileBusy
+                ? (draft) => {
+                    submit(draft, true);
+                  }
+                : undefined
+            }
+            onStop={onStop}
+            onSubmit={(draft) => submit(draft, false)}
+            /*
+             * `inFlight` rather than the `pending` this was given. A drained turn is started from the
+             * effect above rather than from the composer, so the composer's own send tracking knows
+             * nothing about it — told only `pending`, it would believe the conversation was idle for
+             * as long as the drained run took to start, and the next thing typed would open a third
+             * turn instead of joining the queue.
+             */
+            pending={inFlight}
+            /*
+             * THE HALF OF THE PER-MESSAGE CAP THE COMPOSER CANNOT SEE.
+             *
+             * The composer counts what is on its own strip, and parking a message empties it. The
+             * server counts every row this person has staged in that composer's `uploadGroup` that
+             * has not been sent, and parking a message changes nothing about those: `attachedAt` is
+             * written when the message really goes. So without this the two disagree by exactly the
+             * size of the queue, and a ninth pick behind eight parked files is accepted here and
+             * refused on arrival — a 409 the person was given no chance to avoid, phrased as a count
+             * against a strip they can see is empty.
+             *
+             * READ OFF THE QUEUE ON EVERY RENDER RATHER THAN ACCUMULATED, which is what makes it fall
+             * as well as rise. A running total would be right until somebody took a parked message
+             * back, and then it would hold slots that nothing occupies — the same refusal, now issued
+             * by their own client with no round trip to blame it on.
+             *
+             * `queued` and not `queuedIn`: this is a render, so the snapshot is the value React is
+             * drawing from, and the store read exists for the callbacks that cannot wait a render.
+             */
+            queuedAttachmentCount={queued.reduce(
+              (total, message) => total + message.attachments.length,
+              0,
+            )}
+            /*
+             * The caller's answer, not `inFlight`. `running` is true from the instant `start` is
+             * entered, which is before `onSubmit` has done anything at all, so a Stop drawn from
+             * `inFlight` appears while there is still nothing to stop — the press is swallowed and the
+             * message goes anyway.
+             */
+            stoppable={stoppable ?? pending}
+          />
+        )}
       </ComposerColumn>
     </div>
   );
 }
 
 /**
- * WORDS SENT WHILE THE BOT IS STILL WORKING, BY SOMETHING WITH NO BOX OF ITS OWN (a button a Bot
- * drew), WAIT AS QUEUED, as a message typed then does: parked in the conversation's own queue
- * (`queueKey`), drawn as queued with Remove, and sent by the view showing the conversation once the
- * turn is over. Claude Code queues a message sent while Claude works and sends it when the turn ends
- * (code.claude.com/docs/en/interactive-mode, "Queue messages while Claude works"). Said as not sent,
- * with the words in the box, it read as a failure while nothing had failed. Pressed again while the
- * same words wait, nothing changes, as Continue's press (`sendCarryOn`).
+ * A PRESS THAT SPEAKS FOR THE PERSON (a button a Bot drew) WHILE THE BOT STILL HAS THE TURN WAITS AS
+ * QUEUED, exactly as a message typed then does: drawn as Queued, with Send now and Remove, and sent
+ * once the turn is over. Claude Code queues what is sent while it works ("Queue messages while Claude
+ * works", code.claude.com/docs/en/interactive-mode), and ChatGPT's Work and Codex queue while a run
+ * goes. It used to go in the box with "Your message wasn't sent", which was false: nothing failed.
+ * Pressed again while the same words wait, it changes nothing. `key` is the conversation's queue
+ * (`conversationQueueKey`), kept where a reload finds it, as a typed message's is.
  */
 export function queueBehindTurn(key: string, text: string): void {
   if (queuedIn(key).some((message) => message.text === text)) return;
   applyToQueue(
     key,
     {
-      busy: true,
+      type: "submit",
+      id: newId(),
       draft: {
         agentId: null,
         attachments: [],
@@ -1324,8 +1560,7 @@ export function queueBehindTurn(key: string, text: string): void {
         isEmpty: false,
         text,
       },
-      id: newId(),
-      type: "submit",
+      busy: true,
     },
     true,
   );
@@ -1371,6 +1606,32 @@ function withReadByTheBot(
 }
 
 /**
+ * A HELD MESSAGE'S WORDS GO BACK IN THE BOX, NOT THE QUEUE (`holdsForRequest`): the queue would send
+ * them with the next turn, after the request is decided, and the box is where the person says what
+ * goes. Ahead of anything typed since, its files with it, and the box opened again to show them.
+ * False without a conversation to keep them for: the caller queues them again instead.
+ */
+function heldBackInBox(
+  channelId: string | undefined,
+  messages: readonly QueuedMessage[],
+): boolean {
+  if (channelId === undefined) return false;
+  const text = messages
+    .map((message) => message.text)
+    .filter((words) => words.trim().length > 0)
+    .join("\n");
+  const attachments = messages.flatMap((message) => message.attachments);
+  // Held words carry no files (the rule holds only words that agree): the box on screen takes them.
+  if (attachments.length === 0 && putHeldWordsInBox(channelId, text))
+    return true;
+  // No box open here (the person went to another conversation): kept for it, read as it opens.
+  if (text.trim() || attachments.length > 0)
+    putInBox(channelId, text, attachments);
+  reopenBox(channelId);
+  return true;
+}
+
+/**
  * One change to a conversation's queue: the store written, and whatever it let go of released.
  * `keep` writes the queue where a reload finds it (`queue-store.ts`).
  */
@@ -1407,12 +1668,14 @@ async function takeBackHanded(
 ): Promise<void> {
   const handed = queuedIn(key).filter((message) => message.handed);
   if (handed.length === 0) return;
+  const visit = personalSignal();
   const answers = await Promise.all(
     handed.map(async (message) => ({
       answer: await takeBack(conversationId, message.id),
       id: message.id,
     })),
   );
+  if (visit.aborted) return;
   const read = new Set(
     answers.filter(({ answer }) => answer === "read").map(({ id }) => id),
   );
@@ -1461,11 +1724,13 @@ function sendQueuedWhenTurnEndsAway({
   send: (draft: ComposerDraft) => Promise<void>;
 }): void {
   cancelSendWhenTurnEndsAway(key);
+  const visit = personalSignal();
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending = false;
   const stop = () => {
     off();
+    visit.removeEventListener("abort", stop);
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     if (awayDrains.get(key) === stop) awayDrains.delete(key);
@@ -1478,12 +1743,18 @@ function sendQueuedWhenTurnEndsAway({
   const drain = () => {
     timer = undefined;
     if (sending) return;
-    if (queueShown(key) || queuedIn(key).length === 0) {
+    if (visit.aborted || queueShown(key) || queuedIn(key).length === 0) {
       stop();
       return;
     }
     // Another of its turns is still going: its end comes here too.
     if (turnsGoingAway(channelId) > 0) return;
+    // The same queue can drain in the background. A departing page keeps it in this tab.
+    // Wait for a return without spending a retry for a busy Bot.
+    if (pageLeaving()) {
+      timer = setTimeout(drain, stillWorkingWaitMs(tries));
+      return;
+    }
     // What was handed to the Bot is taken back first, as the open view does.
     if (queuedIn(key).some((message) => message.handed)) {
       sending = true;
@@ -1507,6 +1778,15 @@ function sendQueuedWhenTurnEndsAway({
       },
       (error: unknown) => {
         sending = false;
+        if (visit.aborted) return;
+        // Held for a request: back in the box, never the queue (`restoreFailedRun`).
+        if (
+          error instanceof HeldForRequestError &&
+          heldBackInBox(channelId, carried)
+        ) {
+          stop();
+          return;
+        }
         applyToQueue(key, { messages: carried, type: "restore" }, true);
         if (
           error instanceof StillWorkingError &&
@@ -1521,6 +1801,7 @@ function sendQueuedWhenTurnEndsAway({
     );
   };
   const off = onTurnFinishedAway(channelId, drain);
+  visit.addEventListener("abort", stop, { once: true });
   awayDrains.set(key, stop);
   if (idle) again();
 }

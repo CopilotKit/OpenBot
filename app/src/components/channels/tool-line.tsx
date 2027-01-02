@@ -5,6 +5,7 @@ import {
   useContext,
   useState,
 } from "react";
+import { useCutOffWord } from "@/components/channels/cut-off-word";
 import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 import { keptByThePage } from "@/lib/page-memory";
@@ -98,6 +99,7 @@ export function ToolLine({
   failedLabel,
   notYet,
   interrupted,
+  cutOff,
   byYou,
   bare,
   detailOnOneLine,
@@ -164,9 +166,15 @@ export function ToolLine({
   /**
    * The step was under way when its run was cut off, so nobody knows how it ended. Muted, because
    * nothing is known to have gone wrong, and labelled with what was tried so it reads neither as
-   * done nor as still happening.
+   * done nor as still happening. Cut off by the person's own Stop, it says "stopped", the job's
+   * word (`useCutOffWord`).
    */
   interrupted?: boolean;
+  /**
+   * A group's line whose own words already say a step of it was cut off ("Ran a command, stopped"):
+   * it carries the same word for what reads the line, as `interrupted` does, words unchanged.
+   */
+  cutOff?: boolean;
   /**
    * The step was handed to the person and they did it themselves. Muted like a success, because it
    * was done, and labelled so it does not read as the Bot having done it.
@@ -200,6 +208,8 @@ export function ToolLine({
   const contents = useDrawnOnceOpened(!folded);
   // Inside a fold that draws once opened, whatever this line holds is at rest too.
   const atRestAbove = useContext(DrawnWhenOpened);
+  // A cut-off step says what happened to it: "stopped" by the person's Stop, else "interrupted".
+  const cutOffWord = useCutOffWord();
   const tone = refused
     ? "text-destructive"
     : failed
@@ -219,6 +229,10 @@ export function ToolLine({
 
   const text = (
     <span
+      // How a step that never finished ended, for what reads the line: "stopped" or "interrupted".
+      data-cut-off={interrupted || cutOff ? cutOffWord : undefined}
+      // Still under way, for what reads the line: the shimmer's "In progress".
+      data-running={running ? "" : undefined}
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
         running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}
@@ -257,7 +271,7 @@ export function ToolLine({
           : failed
             ? (failedLabel ?? `${label}, didn't work`)
             : interrupted
-              ? `${attempted ?? label}, interrupted`
+              ? `${attempted ?? label}, ${cutOffWord}`
               : notYet
                 ? `${label}, not done yet`
                 : byYou

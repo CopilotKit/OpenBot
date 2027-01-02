@@ -152,8 +152,9 @@ export function WorkspacePreview({
                     <li className="flex items-center gap-2" key={entry.id}>
                       <span className="grid size-5 shrink-0 place-items-center [&_img]:size-4">
                         <PluginLogo
+                          appId={entry.id.replace(/^app:/, "")}
                           logo={entry.logo}
-                          name={entry.sidebarName}
+                          name={entry.sidebarName ?? ""}
                         />
                       </span>
                       <span className="truncate">{entry.sidebarName}</span>

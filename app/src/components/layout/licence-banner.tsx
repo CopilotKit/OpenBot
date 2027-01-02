@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useReducer, useState } from "react";
 import { IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { AskForMoreTimeDialog } from "@/components/licence/ask-for-more-time";
 import { PayAction, useBillingCheck } from "@/components/licence/billing-check";
 import { WhenEnded } from "@/components/licence/when-ended";
@@ -129,7 +130,7 @@ function LicenceBar({
   children?: ReactNode;
 }) {
   return (
-    <aside
+    <TopBanner
       aria-label={label}
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -170,7 +171,7 @@ function LicenceBar({
         )}
       </div>
       {children}
-    </aside>
+    </TopBanner>
   );
 }
 

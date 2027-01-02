@@ -59,6 +59,8 @@ export function subagentStepsQueryOptions(input: {
   const every = Math.max(input.every ?? SUBAGENT_POLL_MS, SUBAGENT_POLL_MS);
   return queryOptions({
     queryKey: subagentKeys.steps(toolCallId, parentThreadId, !live),
+    // signal not taken: the thread's read is shared by every place that shows it (`share`),
+    // and is let run until it answers.
     queryFn: async ({ client, queryKey }): Promise<StoredThread> => {
       /*
        * READ A MOMENT AGO FOR ANOTHER PLACE THAT SHOWS IT: THAT ANSWER IS THIS ONE. Each place that

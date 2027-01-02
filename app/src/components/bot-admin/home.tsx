@@ -1,15 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { BotAdminAppRequests } from "@/components/bot-connectors/bot-admin-app-requests";
-import { IconRobot } from "@/components/icons";
+import { IconChevronRight, IconRobot } from "@/components/icons";
 import {
   PageCard,
   PageEmpty,
+  PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
 import { Card } from "@/components/ui/card";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import {
   Table,
   TableBody,
@@ -29,11 +39,12 @@ import {
 } from "@/lib/bot-admin/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { organizationBotUsageQueryOptions } from "@/lib/bot-usage/queries";
-import { spendWords } from "@/lib/bot-usage/words";
+import { conversationsWords, spendWords } from "@/lib/bot-usage/words";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
-import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
 import { BotAdminSidebar, useBotAdminNavigation } from "./bot-admin-sidebar";
-import { BotStatus } from "./bot-status";
+import { BotStatus, botStatusWord } from "./bot-status";
 import { BotAdminHomeStats } from "./home-stats";
 import { Participants } from "./participants";
 
@@ -58,17 +69,26 @@ const DAYS = 30;
  * the table: what needs them comes first.
  */
 export function BotAdminHome() {
-  const organization = useCurrentOrganizationName();
+  const organization = useCurrentOrganizationInWords();
   const { onPickBot, onNewBot } = useBotAdminNavigation();
   const summary = useQuery(botAdminSummaryQueryOptions(DAYS));
   const admin = isOrganizationAdmin(
     useQuery(currentUserQueryOptions()).data?.role,
   );
+  const redesign = useRedesign();
+  const tree = <BotAdminSidebar onNewBot={onNewBot} onPickBot={onPickBot} />;
   return (
     <PageShell
+      // In the new design an admin opened it from Admin settings' Bots row, and goes back there.
+      backButton={
+        redesign && admin
+          ? { label: "Admin settings", linkProps: { to: "/admin" } }
+          : undefined
+      }
       description={`Every Bot in ${organization ?? "your organization"}. Pick a Bot to manage it, or open a folder to organize your Bots.`}
       title="Bot admin"
-      width="wide"
+      // Today's table needs the wide column; the new design's rows keep Admin settings' measure.
+      width={redesign ? undefined : "wide"}
     >
       {summary.isPending ? null : summary.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -89,11 +109,21 @@ export function BotAdminHome() {
           <BotsTable admin={admin} summary={summary.data} />
         </>
       )}
-      {admin ? (
+      {redesign ? (
+        /*
+         * The new design's rows, no card. Anybody else has the tree in the frame's second column,
+         * which a phone doesn't draw: there it is here, as an admin's is.
+         */
+        <PageSection
+          className={admin ? undefined : "hidden phone:block"}
+          id="folders"
+          title="Folders"
+        >
+          {tree}
+        </PageSection>
+      ) : admin ? (
         <PageSection title="Folders">
-          <PageCard className="p-0">
-            <BotAdminSidebar onNewBot={onNewBot} onPickBot={onPickBot} />
-          </PageCard>
+          <PageCard className="p-0">{tree}</PageCard>
         </PageSection>
       ) : null}
     </PageShell>
@@ -126,9 +156,16 @@ function Figures({ summary }: { summary: BotAdminSummary }) {
   ];
   return (
     <PageSection title={`Last ${days} days`}>
-      <dl className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <dl
+        className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3"
+        data-bot-admin-figures=""
+      >
         {figures.map((figure) => (
-          <Card className="flex flex-col gap-1 p-4" key={figure.label}>
+          <Card
+            className="flex flex-col gap-1 p-4"
+            data-bot-admin-figure=""
+            key={figure.label}
+          >
             <dt className="text-muted-foreground text-sm">{figure.label}</dt>
             <dd className="font-semibold text-2xl tabular-nums">
               {figure.value.toLocaleString()}
@@ -184,6 +221,7 @@ function BotsTable({
     ...organizationBotUsageQueryOptions(DAYS),
     enabled: admin && offered,
   });
+  const redesign = useRedesign();
   const spendOf = admin
     ? (botId: string): string => {
         if (!usage.data) return "";
@@ -199,6 +237,37 @@ function BotsTable({
         <PageEmpty icon={IconRobot} title="No Bots yet">
           The Bots you look after are listed here, with how much each is used.
         </PageEmpty>
+      </PageSection>
+    );
+
+  const failed = profiles.error ? (
+    <p className="mt-2 text-destructive text-sm" role="alert">
+      {loadFailure(profiles.error, "Couldn't load these Bots' names.")}
+    </p>
+  ) : null;
+
+  /*
+   * The new design has no tables in Settings: each Bot is a row, as Admin settings' rows and the
+   * Bot settings rows are (scenes "admin" and "bot-settings"). Its orb, name and what it does, then
+   * who it is shared with, its state, its conversations and, for an admin, its spend, stacked under
+   * the name so a narrow column keeps every one.
+   */
+  if (redesign)
+    return (
+      <PageSection count={summary.bots.length} title="Bots">
+        {failed}
+        <PageRows>
+          {summary.bots.map((bot, index) => (
+            <Fragment key={bot.botId}>
+              {index > 0 ? <Separator /> : null}
+              <BotItem
+                bot={bot}
+                profile={byId.get(bot.botId)}
+                spend={spendOf?.(bot.botId)}
+              />
+            </Fragment>
+          ))}
+        </PageRows>
       </PageSection>
     );
 
@@ -236,6 +305,69 @@ function BotsTable({
   );
 }
 
+/**
+ * A Bot in the new design's list: a row that opens the Bot where the reader looks after it, and
+ * only says it where they don't (somebody else's private Bot is named, never opened).
+ */
+function BotItem({
+  bot,
+  profile,
+  spend,
+}: {
+  bot: BotAdminBotSummary;
+  profile: AgentProfile | undefined;
+  spend: string | undefined;
+}) {
+  const name = profile?.name ?? "";
+  const opens = profile !== undefined && administers(profile);
+  const body = (
+    <>
+      <ItemMedia>
+        <AbstractAvatar
+          finish={profile?.finish}
+          name={name || bot.botId}
+          seed={profile?.avatarSeed ?? null}
+          size={28}
+        />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="w-full">
+          <span className="min-w-0 truncate">{name}</span>
+        </ItemTitle>
+        <ItemDescription className="line-clamp-2">
+          {profile?.withheld
+            ? "Private to its owner"
+            : (profile?.roleDescription ?? "")}
+        </ItemDescription>
+        <span className="bot-admin-row-meta" data-slot="bot-meta">
+          <Participants participants={bot.participants} />
+          <span className="bot-admin-row-facts">
+            <span data-cell="status">{botStatusWord(bot.status)}</span>
+            <span data-cell="conversations">
+              {conversationsWords(bot.conversations)}
+            </span>
+            {spend ? <span data-cell="spend">{spend}</span> : null}
+          </span>
+        </span>
+      </ItemContent>
+      {opens ? <IconChevronRight className="icon-chevron-right" /> : null}
+    </>
+  );
+  return opens ? (
+    <Item
+      data-bot={bot.botId}
+      render={<Link params={{ botId: bot.botId }} to="/bot-admin/$botId" />}
+      size="sm"
+    >
+      {body}
+    </Item>
+  ) : (
+    <Item data-bot={bot.botId} size="sm">
+      {body}
+    </Item>
+  );
+}
+
 function BotRow({
   bot,
   profile,
@@ -250,8 +382,9 @@ function BotRow({
   const identity = (
     <>
       <AbstractAvatar
+        finish={profile?.finish}
         name={name || bot.botId}
-        seed={profile?.avatarSeed ?? bot.botId}
+        seed={profile?.avatarSeed ?? null}
         size={28}
       />
       <span className="flex min-w-0 flex-col">

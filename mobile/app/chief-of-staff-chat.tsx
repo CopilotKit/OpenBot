@@ -1,9 +1,10 @@
-import { Redirect, router } from "expo-router";
+import { Redirect, router, Stack } from "expo-router";
 import { useEffect } from "react";
 import { authClient } from "../src/auth";
 import { Notice, ScrollScreen } from "../src/components";
 import { queries } from "../src/queries";
 import { useLoad } from "../src/use-load";
+import { useRedesign } from "../src/use-redesign";
 
 /**
  * The Chief of Staff's conversation, by name rather than by its id: what the morning brief's notification opens
@@ -14,6 +15,8 @@ import { useLoad } from "../src/use-load";
 export default function ChiefOfStaffChat() {
   const { data: session, isPending } = authClient.useSession();
   const state = useLoad(queries.chiefOfStaff(), Boolean(session));
+  // In the new design there is no Chief of Staff by name: on its way, the screen says its Bot's own name.
+  const redesign = useRedesign(Boolean(session)).on;
   const set = state.data?.chiefOfStaff;
   const answered = state.data !== undefined;
   useEffect(() => {
@@ -29,6 +32,7 @@ export default function ChiefOfStaffChat() {
   if (!session && !isPending) return <Redirect href="/" />;
   return (
     <ScrollScreen>
+      {redesign ? <Stack.Screen options={{ title: set?.name ?? "" }} /> : null}
       <Notice message={state.error} />
     </ScrollScreen>
   );

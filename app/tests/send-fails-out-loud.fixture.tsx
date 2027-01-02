@@ -1,5 +1,5 @@
-import { useRenderTool } from "@copilotkit/react-core/v2";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createBrowserHistory,
   createRootRoute,
@@ -7,42 +7,31 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useParams,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { z } from "zod";
-import { CanvasContext } from "@/components/channels/canvas";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import { Composer } from "@/components/channels/composer/composer";
 import { GroupChat } from "@/components/channels/group-chat";
-import { Button } from "@/components/ui/button";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
-import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
-import { useStartChannel } from "@/lib/channels/start";
-import { useConversation } from "@/lib/copilot/conversation";
-import { CopilotProvider } from "@/lib/copilot/provider";
-import { quietRunPeriod } from "@/lib/copilot/quiet-run";
+import {
+  type AgentChannel,
+  type ChannelPage,
+  channelKeys,
+} from "@/lib/channels/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * Every way a message is sent without a box of its own, for send-fails-out-loud-browser.test.tsx to
- * bundle and load in a browser: Home's box starting a conversation (its first message), and the
- * conversation itself (`ChannelChat`), with its starter tasks where the person's preferences offer
- * them, and a button a Bot draws. Everything is the app's own: its CopilotKit provider with every
- * tool it registers, the start of a conversation Home uses (`useStartChannel`), and the conversation.
- * A group's screen (`GroupChat`) too, whose messages go to the group. What the server answers comes
- * from the test.
+ * A subthread of a Bot's main chat, for send-fails-out-loud-browser.test.tsx to bundle and load in a
+ * browser: the real conversation (`ChannelChat`) and its message box, where a message that tags a Bot
+ * not in the subthread adds it, then goes to it. A group's screen is there too, drawn as a marked
+ * page, so a send that went is seen leaving; and any other conversation, one the notice's way on
+ * started, as a marked page with the first message it opens with.
  */
 setCurrentOrganization("default");
-/*
- * The quiet period is the test's (`?quietMs=`), as run-ended-unheard.fixture.tsx takes it: nothing
- * in a browser check can wait out the three quarters of a minute the app waits before it asks the
- * server about a quiet run.
- */
-quietRunPeriod.ms = Number(
-  new URLSearchParams(location.search).get("quietMs") ?? quietRunPeriod.ms,
-);
 queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
 queryClient.setQueryData(authKeys.currentUser(), {
   id: "sam",
@@ -50,130 +39,101 @@ queryClient.setQueryData(authKeys.currentUser(), {
   email: "sam.rivera@northwind.example",
 } as AuthenticatedUser);
 
-const BOT_ID = "general-assistant";
-
-/** The conversation opened by its address, as the scene's server knows it. */
-const CONVERSATION: AgentChannel = {
+const SUBTHREAD: AgentChannel = {
   id: "launch-conversation",
-  name: "General Assistant",
-  agentIds: [BOT_ID],
+  name: "Launch plan",
+  agentIds: ["general-assistant"],
   threadId: "launch-thread",
   active: true,
   lastMessageAt: "2026-12-08T18:00:00.000Z",
+  main: false,
+  originConversationId: "main-chat",
 };
 
 /**
- * A button a Bot draws, as every gallery button does: pressed, it asks in the person's name through
- * the conversation (`useConversation().ask`), which is `askFromComponent` in `ChannelChat`.
+ * A conversation started from the notice's way on, drawn as a marked page with the first message it
+ * opens with, as the conversation's screen takes it (`takeFirstMessage`).
  */
-function OfferedStep({ label, ask }: { label?: string; ask?: string }) {
-  const conversation = useConversation();
-  if (!label || !ask) return null;
+function Started({ channelId }: { channelId: string }) {
+  const [first] = useState(() => takeFirstMessage(channelId));
   return (
-    <div className="my-2">
-      <Button
-        onClick={() => conversation?.ask(ask)}
-        size="sm"
-        variant="outline"
-      >
-        {label}
-      </Button>
-    </div>
+    <main data-slot="started-conversation">
+      <p data-slot="first-message">{first?.text ?? ""}</p>
+    </main>
   );
 }
-
-function OfferedStepTool() {
-  useRenderTool({
-    name: "offer_next_step",
-    parameters: z.object({
-      label: z.string().optional(),
-      ask: z.string().optional(),
-    }),
-    render: ({ parameters }) => (
-      <OfferedStep ask={parameters?.ask} label={parameters?.label} />
-    ),
-  });
-  return null;
-}
-
-const rootRoute = createRootRoute({
-  component: () => (
-    <div className="flex h-svh flex-col overflow-hidden">
-      <Outlet />
-    </div>
-  ),
-});
-
-const CANVAS = { open: () => undefined };
 
 function Conversation() {
-  const { channelId } = conversationRoute.useParams();
-  // Made by Home's start, or the one opened by its address.
-  const channel =
-    queryClient.getQueryData<AgentChannel>(channelKeys.detail(channelId)) ??
-    (channelId === CONVERSATION.id ? CONVERSATION : undefined);
-  if (!channel) return null;
+  const { channelId } = useParams({ strict: false }) as { channelId?: string };
+  if (channelId && channelId !== SUBTHREAD.id)
+    return <Started channelId={channelId} />;
   return (
-    <CanvasContext.Provider value={CANVAS}>
-      <ChannelChat channel={channel} runtimeAgentId={BOT_ID} />
-    </CanvasContext.Provider>
-  );
-}
-
-const conversationRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "channel/$channelId",
-  component: Conversation,
-});
-
-/** Home's box, with the Bot already chosen: Send starts the conversation with it. */
-function HomePage() {
-  const { start } = useStartChannel("home");
-  return (
-    <div className="flex flex-1 items-center justify-center p-4">
-      <Composer
-        className="w-full max-w-3xl"
-        draftKey="home"
-        onSubmit={async (draft) => {
-          await start(BOT_ID, draft.text);
-        }}
-      />
+    <div className="flex h-svh min-h-0 flex-col">
+      <div
+        className="flex min-h-12 items-center px-3 py-2"
+        data-slot="conversation-header"
+      >
+        <h1 className="font-medium text-sm">{SUBTHREAD.name}</h1>
+      </div>
+      <ChannelChat channel={SUBTHREAD} runtimeAgentId="general-assistant" />
     </div>
   );
 }
 
-const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "home",
-  component: HomePage,
-});
-
 /** A group of two Bots, drawn by the real group screen: its sends go to the group's messages. */
+const GROUP = "launch-group";
+
+/**
+ * The group screen: the real one (`GroupChat`) for the group, and a marked page for the subthread a
+ * send turned into a group, so a send that went is seen leaving.
+ */
 function GroupScreen() {
-  const { channelId } = groupRoute.useParams();
-  return <GroupChat channelId={channelId} />;
+  const { channelId } = useParams({ strict: false }) as { channelId?: string };
+  if (channelId === GROUP)
+    return (
+      <div className="flex h-svh min-h-0 flex-col">
+        <GroupChat channelId={GROUP} />
+      </div>
+    );
+  return <main data-slot="group-screen">A group</main>;
 }
 
-const groupRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "group/$channelId",
-  component: GroupScreen,
+queryClient.setQueryDefaults(channelKeys.list(), { staleTime: Infinity });
+queryClient.setQueryData<InfiniteData<ChannelPage>>(channelKeys.list(), {
+  pages: [{ channels: [], nextCursor: null }],
+  pageParams: [""],
 });
 
+const rootRoute = createRootRoute({ component: () => <Outlet /> });
 const router = createRouter({
   history: createBrowserHistory(),
-  routeTree: rootRoute.addChildren([conversationRoute, homeRoute, groupRoute]),
+  routeTree: rootRoute.addChildren([
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "channel/$channelId",
+      component: Conversation,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "group/$channelId",
+      component: GroupScreen,
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "$",
+      component: () => null,
+    }),
+  ]),
 });
 
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <CopilotProvider>
-        <OfferedStepTool />
+      <CopilotKitProvider credentials="include" runtimeUrl="/api/copilotkit">
         <TooltipProvider>
           <RouterProvider router={router as never} />
         </TooltipProvider>
-      </CopilotProvider>
+      </CopilotKitProvider>
     </QueryClientProvider>,
   );

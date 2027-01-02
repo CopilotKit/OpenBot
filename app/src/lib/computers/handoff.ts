@@ -3,6 +3,8 @@ import type {
   BrowserChallenge,
   HandoffRequest,
 } from "@openbot/shared/computer-control";
+import { waitAfterFailure } from "@/lib/failure-wait";
+import { tooManyRequests } from "@/lib/load-failure";
 import { callComputer, stepOf, type ToolOutcome } from "./call";
 import { cancelControl, readControl } from "./control";
 
@@ -101,12 +103,29 @@ export async function awaitHandoff(
   active.set(identity, (active.get(identity) ?? 0) + 1);
   let lastRequest: HandoffRequest | undefined;
   let failures = 0;
+  let refusedInARow = 0;
   try {
     while (!signal?.aborted) {
-      const state = await readControl(botId, requestId, signal).catch(
-        () => null,
-      );
+      let refused: unknown;
+      const state = await readControl(botId, requestId, signal, (error) => {
+        refused = error;
+      }).catch(() => null);
       if (signal?.aborted) break;
+      /*
+       * Refused 429 ("try again shortly"): nothing about the handoff is known, and it is not a
+       * failure to reach it. Waited out on the app's one rule (doubled, jittered, never sooner than
+       * Retry-After, lib/failure-wait.ts) and asked again. It counted as a failure, so five quick
+       * refusals ended a handoff the person was still doing.
+       */
+      if (tooManyRequests(refused)) {
+        refusedInARow++;
+        await pause(
+          waitAfterFailure(refused, refusedInARow, pollMs) ?? pollMs,
+          signal,
+        );
+        continue;
+      }
+      refusedInARow = 0;
       if (!state) {
         if (++failures >= 5)
           return {
@@ -120,6 +139,21 @@ export async function awaitHandoff(
         continue;
       }
       failures = 0;
+      /*
+       * Another request is the computer's open one now: this one was replaced (another conversation
+       * asked for the computer), said in the server's own shape for that ending, so the card says so.
+       */
+      if (state.request && state.request.id !== requestId) {
+        answered.add(identity);
+        return {
+          ok: false,
+          requestId,
+          handoffStatus: "interrupted",
+          replaced: true,
+          reason:
+            "Another request for the computer replaced this one before the person handed it back. Nothing has been marked complete.",
+        };
+      }
       if (state.request?.id !== requestId)
         return {
           ok: false,

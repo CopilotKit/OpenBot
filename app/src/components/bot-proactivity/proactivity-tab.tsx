@@ -2,8 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { connectorNames } from "@/components/bot-profile/access";
+import { BotFindings } from "@/components/bot-profile/bot-findings";
 import { useBotPlugins } from "@/components/bot-profile/use-bot-reads";
 import { HeldWhy } from "@/components/chief-of-staff/held-why";
+import {
+  RaiseAnywayAction,
+  useRaiseAnyway,
+} from "@/components/chief-of-staff/raise-anyway";
 import {
   IconBulb,
   IconChevronRight,
@@ -54,11 +59,13 @@ import {
   scheduleLine,
 } from "@/lib/bot-proactivity/queries";
 import {
+  type ClosedItem,
   chiefOfStaffClosedQueryOptions,
   chiefOfStaffCoverageQueryOptions,
   chiefOfStaffQueryOptions,
 } from "@/lib/chief-of-staff/queries";
-import { useEventWakeUps } from "@/lib/deployment/queries";
+import { useEventWakeUps, useRedesign } from "@/lib/deployment/queries";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import {
@@ -70,7 +77,9 @@ import {
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { NotReadYet, type SettingRead } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+import { useOpensPage } from "./in-panel";
 import { RecentLooks } from "./recent-looks";
 import { useBotLooking } from "./use-bot-looking";
 import { WakesWhenRows } from "./wakes-when";
@@ -91,6 +100,8 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
   const looking = useBotLooking(agent.id);
   const checks = botChecks(settings.data, agent.id);
   const on = isProactive(checks);
+  // The new design lists what it raised as its Findings, each with where it stands.
+  const redesign = useRedesign();
   return (
     // Inside the Bot page's frame, which its other tabs share: the rows say all they hold here.
     <div className={cn("contents", WHOLE_ROWS)}>
@@ -112,7 +123,8 @@ export function ProactivityTab({ agent }: { agent: AgentProfile }) {
           <ReportsToSection agent={agent} />
           <WatchesSection agent={agent} checks={checks} />
           <WhenItLooksSection agent={agent} checks={checks} />
-          <RaisedSection agent={agent} checks={checks} />
+          {redesign ? <BotFindings botId={agent.id} /> : null}
+          <RaisedSection agent={agent} checks={checks} openRows={!redesign} />
         </>
       ) : null}
       <LearnedSection agentId={agent.id} />
@@ -173,9 +185,10 @@ function StatusSection({
   checks: ProactiveSetting[];
   /** Whether it looks now, and if not why: the sentence under the switch. */
   looking: BotLooking | null;
-  read: { isPending: boolean; error: Error | null };
+  read: SettingRead & { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
+  const words = useCoordinatorWords();
   const toggle = useMutation(setProactiveMutationOptions(queryClient));
   const on = isProactive(checks);
   const turn = (next: boolean) => {
@@ -185,7 +198,14 @@ function StatusSection({
   };
   return (
     <PageSection title="Status">
-      {read.isPending ? null : read.error ? (
+      {read.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading whether this Bot is proactive"
+          read={read}
+          said="Couldn't load your proactivity settings. Try again in a moment."
+        />
+      ) : read.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(read.error)}
         </p>
@@ -199,7 +219,7 @@ function StatusSection({
                   className="line-clamp-none"
                   data-looking={looking?.state}
                 >
-                  {looking ? lookingLine(looking) : ""}
+                  {looking ? lookingLine(looking, words) : ""}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -256,6 +276,8 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
     ...chiefOfStaffCoverageQueryOptions(),
     enabled: Boolean(chiefOfStaff),
   });
+  const words = useCoordinatorWords();
+  const opens = useOpensPage();
   if (state.isPending || state.error) return null;
   if (chiefOfStaff?.botId === agent.id) return null;
   const covered = coverage.data?.find((bot) => bot.botId === agent.id);
@@ -268,24 +290,25 @@ function ReportsToSection({ agent }: { agent: AgentProfile }) {
       <PageRows>
         <Item
           data-opens-setting="reports-to"
-          render={
+          render={opens(
+            "reportsTo",
             <Link
               params={{ agentId: agent.id }}
               to="/bots/$agentId/proactivity/reports-to"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>
             <ItemTitle>
-              {reports ? "Your Chief of Staff" : "Reaches you directly"}
+              {reports ? words.reportsTitle : "Reaches you directly"}
             </ItemTitle>
             <ItemDescription>
               {reports
-                ? "Your Chief of Staff decides what to bring you."
+                ? words.reportsLine
                 : chiefOfStaff
                   ? "It tells you itself."
-                  : "It tells you itself. You have no Chief of Staff yet."}
+                  : words.directNoneLine}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -313,14 +336,16 @@ function WatchesSection({
   // Each app by the name its Apps page gives it; the grants alone carry only its key.
   const named = useQuery(botAppsQueryOptions(agent.id));
   const apps = plugins.data ? connectorNames(plugins.data, named.data) : null;
+  const opens = useOpensPage();
   const addFocus = (
     <Button
-      render={
+      render={opens(
+        "addFocus",
         <Link
           params={{ agentId: agent.id }}
           to="/bots/$agentId/proactivity/focuses/new"
-        />
-      }
+        />,
+      )}
       size="sm"
       variant="ghost"
     >
@@ -394,15 +419,19 @@ function FocusRow({
     last?.outcome === "failed" || last?.outcome === "skipped"
       ? lastCheckInLine(last)
       : null;
+  const opens = useOpensPage();
   return (
     <Item
-      render={
+      data-opens-setting="focus"
+      render={opens(
+        "focus",
         <Link
           params={{ checkInId: check.id }}
           search={{ agentId: agent.id }}
           to="/routines/check-ins/$checkInId"
-        />
-      }
+        />,
+        check.id,
+      )}
       size="sm"
     >
       <ItemContent>
@@ -443,17 +472,20 @@ function WhenItLooksSection({
   checks: ProactiveSetting[];
 }) {
   const events = useEventWakeUps();
+  const words = useCoordinatorWords();
+  const opens = useOpensPage();
   return (
     <PageSection
       action={
         events ? (
           <Button
-            render={
+            render={opens(
+              "addEvent",
               <Link
                 params={{ agentId: agent.id }}
                 to="/bots/$agentId/proactivity/events/new"
-              />
-            }
+              />,
+            )}
             size="sm"
             variant="ghost"
           >
@@ -467,17 +499,18 @@ function WhenItLooksSection({
       <PageRows>
         <Item
           data-opens-setting="schedule"
-          render={
+          render={opens(
+            "schedule",
             <Link
               params={{ agentId: agent.id }}
               to="/bots/$agentId/proactivity/schedule"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>
             <ItemTitle>Schedule</ItemTitle>
-            <ItemDescription>{scheduleLine(checks)}</ItemDescription>
+            <ItemDescription>{scheduleLine(checks, words)}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <IconChevronRight className="size-4 text-muted-foreground" />
@@ -498,26 +531,47 @@ function WhenItLooksSection({
 function RaisedSection({
   agent,
   checks,
+  openRows = true,
 }: {
   agent: AgentProfile;
   checks: ProactiveSetting[];
+  /**
+   * Whether to list its open items here. In the new design they are in its Findings list
+   * (bot-profile/bot-findings.tsx), so this keeps only what the Chief of Staff closed of them.
+   */
+  openRows?: boolean;
 }) {
-  const suggestions = useQuery(proactiveSuggestionsQueryOptions());
+  const suggestions = useQuery({
+    ...proactiveSuggestionsQueryOptions(),
+    enabled: openRows,
+  });
   const state = useQuery(chiefOfStaffQueryOptions());
   const closed = useQuery({
     ...chiefOfStaffClosedQueryOptions(agent.id),
     enabled: Boolean(state.data?.chiefOfStaff),
   });
-  const open = (suggestions.data ?? []).filter(
-    (suggestion) => suggestion.botId === agent.id,
-  );
+  const open = openRows
+    ? (suggestions.data ?? []).filter(
+        (suggestion) => suggestion.botId === agent.id,
+      )
+    : [];
   const weighed = closed.data ?? [];
+  const words = useCoordinatorWords();
+  if (!openRows && weighed.length === 0) return null;
   return (
     <PageSection
       count={open.length + weighed.length || undefined}
       title="What it raised"
     >
-      {suggestions.isPending ? null : suggestions.error ? (
+      {openRows && suggestions.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what it raised"
+          read={suggestions}
+          rows={2}
+          said="Couldn't load what it raised. Try again in a moment."
+        />
+      ) : openRows && suggestions.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(suggestions.error)}
         </p>
@@ -552,8 +606,7 @@ function RaisedSection({
                   <ItemContent>
                     <ItemTitle>{one.item.title}</ItemTitle>
                     <ItemDescription>
-                      Raised to you by your Chief of Staff ·{" "}
-                      {relativeTime(one.closedAt)}
+                      {words.raisedBy} · {relativeTime(one.closedAt)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
@@ -561,18 +614,7 @@ function RaisedSection({
                   </ItemActions>
                 </Item>
               ) : (
-                <Item data-row="held-back" size="sm">
-                  <ItemContent>
-                    <ItemTitle className="text-muted-foreground">
-                      {one.item.title}
-                    </ItemTitle>
-                    <ItemDescription>
-                      Held back by your Chief of Staff ·{" "}
-                      {relativeTime(one.closedAt)}
-                    </ItemDescription>
-                    <HeldWhy why={one.why} />
-                  </ItemContent>
-                </Item>
+                <HeldRow entry={one} heldBy={words.heldBy} />
               )}
             </Fragment>
           ))}
@@ -583,22 +625,56 @@ function RaisedSection({
 }
 
 /**
+ * Something it raised that the checks across Bots held back: the finding's own title, who held it and
+ * when, why beneath, and Raise anyway, as Activity lists it (`HeldBackRow`). Raised once the person
+ * raised it anyway.
+ */
+function HeldRow({ entry, heldBy }: { entry: ClosedItem; heldBy: string }) {
+  const raise = useRaiseAnyway();
+  return (
+    <Item data-row="held-back" size="sm">
+      <ItemContent>
+        <ItemTitle>{entry.item.title}</ItemTitle>
+        <ItemDescription>
+          {heldBy} · {relativeTime(entry.closedAt)}
+          {raise.error ? (
+            <span className="block text-destructive" role="alert">
+              {failureSaid(raise.error)}
+            </span>
+          ) : null}
+        </ItemDescription>
+        <HeldWhy why={entry.why} />
+      </ItemContent>
+      <ItemActions>
+        <RaiseAnywayAction
+          itemId={entry.item.id}
+          raise={raise}
+          raised={entry.raisedAsItemId !== null}
+        />
+      </ItemActions>
+    </Item>
+  );
+}
+
+/**
  * What it has learned: how many points, and a chevron to the note on a screen of its own, where the
  * person reads and rewrites it (a free-text field gets its own screen).
  */
 function LearnedSection({ agentId }: { agentId: string }) {
   const note = useQuery(proactivityNoteQueryOptions(agentId));
+  const opens = useOpensPage();
   return (
     <PageSection title="What it has learned">
       <PageRows>
         <Item
           data-opens-setting="learned"
-          render={
+          render={opens(
+            "learned",
             <Link
               params={{ agentId }}
               to="/bots/$agentId/proactivity/learned"
-            />
-          }
+            />,
+          )}
           size="sm"
         >
           <ItemContent>

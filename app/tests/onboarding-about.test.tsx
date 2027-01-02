@@ -74,7 +74,7 @@ test("the heading, and the name filled in from the person", async () => {
   const view = openOnboarding("/onboarding?step=about");
   const title = await view.findByRole("heading", {
     level: 1,
-    name: "Tell us about yourself.",
+    name: "What should we call you?",
   });
   expect(title.parentElement?.textContent).toContain("in this organization");
   expect((await nameField(view)).value).toBe("Maya Lopez");
@@ -146,6 +146,45 @@ test("an unchanged name and organization are not saved again", async () => {
   await atStep(view, "ai");
   expect(server.names).toEqual([]);
   expect(server.renames).toEqual([]);
+});
+
+/*
+ * FOUND ON STAGING (first run, 1 Jan 2027): a new person's own organization showed here as it is
+ * stored, "Finn Tester's organization", and from the next step on every screen called it "Personal",
+ * so the name on this screen looked lost. The box and the card show what every screen will show.
+ */
+test("the person's own organization reads as every screen shows it, and is saved only when named", async () => {
+  const server = serveOnboarding("cloud-owner", {
+    organizationName: "Maya Lopez's organization",
+    organizationPersonal: true,
+  });
+  const view = openOnboarding("/onboarding?step=about");
+  const shown = await card(view);
+  await waitFor(() => expect(shown.textContent).toContain("Personal"));
+  expect(shown.textContent).not.toContain("Maya Lopez's organization");
+  const organization = await organizationField(view);
+  expect(organization.value).toBe("");
+  expect(organization.placeholder).toBe("Personal");
+  fireEvent.click(await continueButton(view));
+  await atStep(view, "ai");
+  expect(server.renames).toEqual([]);
+});
+
+test("a name typed for the person's own organization is saved, and shows beside Personal", async () => {
+  const server = serveOnboarding("cloud-owner", {
+    organizationName: "Maya Lopez's organization",
+    organizationPersonal: true,
+  });
+  const view = openOnboarding("/onboarding?step=about");
+  const shown = await card(view);
+  await waitFor(() => expect(shown.textContent).toContain("Personal"));
+  await typeInto(await organizationField(view), "Northwind");
+  await waitFor(() =>
+    expect(shown.textContent).toContain("Personal · Northwind"),
+  );
+  fireEvent.click(await continueButton(view));
+  await atStep(view, "ai");
+  expect(server.renames).toEqual(["Northwind"]);
 });
 
 test("a changed name is saved on Continue", async () => {

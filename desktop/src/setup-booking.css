@@ -19,8 +19,8 @@
   padding: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
+  border-radius: var(--radius);
+  background: var(--background);
   text-align: center;
 }
 

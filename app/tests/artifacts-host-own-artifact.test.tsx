@@ -12,6 +12,7 @@ import {
 } from "@/artifacts-host/host-page";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { MY_ORGANIZATIONS_PATH } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -40,7 +41,7 @@ const INSTALL_REFUSAL = {
 let signedOutAnswer: () => Response = () =>
   HttpResponse.json(INSTALL_REFUSAL, { status: 403 });
 const server = setupServer(
-  http.get("*/api/v2/people/me/organizations", () =>
+  http.get(`*${MY_ORGANIZATIONS_PATH}`, () =>
     HttpResponse.json({ error: "Not found" }, { status: 404 }),
   ),
   http.all("*/api/*", () => signedOutAnswer()),
@@ -108,6 +109,10 @@ test("on OpenBot Desktop's host, a browser is told the artifact is in OpenBot an
     expect(view.queryByText(/hasn't been shared with you/)).toBeNull();
     expect(view.queryByText("Were you sent a code?")).toBeNull();
     expect(replace).not.toHaveBeenCalled();
+    // The host's page is the new design's for everybody, signed in or not (OpenBot 1.5).
+    expect(document.documentElement.hasAttribute("data-redesign")).toBe(true);
+    view.unmount();
+    expect(document.documentElement.hasAttribute("data-redesign")).toBe(false);
   } finally {
     replace.mockRestore();
   }

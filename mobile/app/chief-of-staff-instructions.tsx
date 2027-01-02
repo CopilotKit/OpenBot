@@ -16,6 +16,7 @@ import { Badge } from "../src/gallery/frame";
 import { versionSource } from "../src/proactivity";
 import { queries } from "../src/queries";
 import { useAction } from "../src/use-action";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { usePull } from "../src/use-pull";
 import { shortWhen } from "../src/when";
@@ -37,6 +38,7 @@ export default function ChiefOfStaffInstructionsScreen() {
   const action = useAction();
   const [draft, setDraft] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const words = useChecksWords(signedIn);
 
   // The box holds what is stored until somebody types.
   useEffect(() => {
@@ -89,8 +91,7 @@ export default function ChiefOfStaffInstructionsScreen() {
       className="gap-6"
     >
       <Text tone="muted" className="px-1 text-sm leading-5">
-        How your Chief of Staff decides what needs you, and how it tells you.
-        Every save is kept as a version.
+        {words.decides}
       </Text>
       <Notice message={stored.error} />
       {stored.data ? (

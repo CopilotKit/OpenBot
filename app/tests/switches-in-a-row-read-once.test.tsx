@@ -406,6 +406,29 @@ test("a save still out on one screen holds up no other screen's reads", async ()
   await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 });
 
+test("two saves answered in the same moment still read each list once after them", async () => {
+  clock = queryClock();
+  const { server } = servingAsTheServer();
+  const view = await openSkillsPage();
+
+  fireEvent.click(view.getByRole("switch", { name: "Tide report" }));
+  await waitFor(() => expect(server.writes.length).toBe(1));
+  fireEvent.click(view.getByRole("switch", { name: "Quote writer" }));
+  await waitFor(() => expect(server.writes.length).toBe(2));
+  server.reads = { grants: 0, skills: 0, requests: 0 };
+
+  // The server answers both at once: each settles while the other still counts as out.
+  server.writes[0]?.();
+  server.writes[1]?.();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  await clock.pass(LONG_AFTER);
+  await everythingIn();
+
+  expect(server.reads).toEqual({ grants: 1, skills: 1, requests: 1 });
+  expect(checked(view, "Tide report")).toBe("true");
+  expect(checked(view, "Quote writer")).toBe("true");
+});
+
 for (const refused of [false, true])
   test(`a switch pressed while another is saving stays where it was pressed when the other is ${refused ? "refused" : "saved"}`, async () => {
     clock = queryClock();

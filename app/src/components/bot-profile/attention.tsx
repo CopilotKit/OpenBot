@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentProps, useEffect, useRef } from "react";
 import {
+  type AttentionBody,
   type BotAttention,
+  botAttentionBodyQueryOptions,
   botAttentionQueryOptions,
   lastPingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { useBotAttention } from "@/lib/channels/unread";
+import { useRedesign } from "@/lib/deployment/queries";
 // Whether this browser, or OpenBot Desktop, lets OpenBot interrupt: the same answer the offer to
 // turn notifications on reads, so the two cannot disagree.
 import { notificationsAllowed } from "@/lib/notifications/permission";
@@ -35,6 +38,9 @@ export function needsInput(bot: BotAttention): number {
  * (the server), so nothing here is counted twice.
  */
 export function asksOf(bot: BotAttention): number {
+  // The server's own count where it serves one: each request once, a request put off for Later left
+  // out. Added up here only from a server that predates it.
+  if (typeof bot.needsInput === "number") return bot.needsInput;
   return needsInput(bot) + bot.tasks.needsInput;
 }
 
@@ -147,6 +153,7 @@ const titleKey = (title: string) =>
 export function pingNotice(
   items: Pick<ProactiveSuggestion, "botId" | "title" | "originBots">[],
   botName: (agentId: string) => string | undefined,
+  redesign = false,
 ): { title: string; body: string } {
   const seen = new Set<string>();
   const once = items.filter((item) => {
@@ -158,7 +165,7 @@ export function pingNotice(
   if (once.length === 0)
     return {
       title: "Something needs you",
-      body: "Open Bots to see what's waiting.",
+      body: `Open ${redesign ? "Inbox" : "Bots"} to see what's waiting.`,
     };
   const lines = once.slice(0, PING_LISTED).map((item) => {
     const bot = botName(item.botId);
@@ -184,13 +191,23 @@ export function pingNotice(
 }
 
 /**
- * Where a "needs you" notice opens: the conversation that is waiting, when there is one, so the
- * person lands on the question or the card itself. Otherwise the Bot's page, which lists what it
- * waits on.
+ * Where what waits on the person is listed: Inbox in the new design, which lists it across Bots;
+ * the Bots page's Needs you board in today's. A ping, which folds several Bots' items, opens here.
  */
-export function noticePath(bot: BotAttention): string {
-  return bot.waitingIn
-    ? `/channel/${encodeURIComponent(bot.waitingIn)}`
+export function needsYouPath(redesign: boolean): string {
+  return redesign ? "/inbox" : "/bots";
+}
+
+/**
+ * Where a "needs you" notice opens: the conversation that is waiting, when there is one, so the
+ * person lands on the question or the card itself. Otherwise where what the Bot waits on is listed:
+ * Inbox in the new design, the Bot's page in today's. Never an address the new design no longer
+ * draws, so a click lands with no hop.
+ */
+export function noticePath(bot: BotAttention, redesign = false): string {
+  if (bot.waitingIn) return `/channel/${encodeURIComponent(bot.waitingIn)}`;
+  return redesign
+    ? needsYouPath(true)
     : `/bots/${encodeURIComponent(bot.botId)}`;
 }
 
@@ -202,8 +219,17 @@ export function noticePath(bot: BotAttention): string {
  * Check-in items are left to the ping: a Bot's items count rising is not news on its own, because
  * the ping pushes only what can't wait, and the rest waits for the morning brief.
  */
-function useAttentionNotifications(bots: BotAttention[] | undefined) {
+function useAttentionNotifications(
+  body: AttentionBody | undefined,
+  redesign: boolean,
+) {
+  const bots = body?.bots;
+  const speaker = body?.speaksFirst;
   const seen = useRef<Map<string, number> | null>(null);
+  const spoke = useRef<string | null | undefined>(undefined);
+  // Read as the notice goes out, not a reason to announce again.
+  const inRedesign = useRef(redesign);
+  inRedesign.current = redesign;
   // Asks OpenBot Desktop now, while OpenBot is in front, so its answer is in before anything needs
   // the person.
   useEffect(() => {
@@ -211,6 +237,37 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
   }, []);
   useEffect(() => {
     if (!bots) return;
+    /*
+     * ONE SPEAKS FIRST (the server's `speaksFirst`): when several Bots want the person at once, only
+     * the one the server puts first is announced, and the rest wait as marks on their Bots until it is
+     * dealt with, then the next one speaks. A request speaks here; a reply's notice is the reply's own
+     * (lib/notifications/reply-notice.ts), which waits while a request speaks.
+     */
+    if (speaker !== undefined) {
+      const key =
+        speaker?.mark === "needs_input"
+          ? `${speaker.botId}\u0000${speaker.since}`
+          : null;
+      const previous = spoke.current;
+      spoke.current = key;
+      // The first answer is the state on arrival, not news.
+      if (previous === undefined || key === null || key === previous) return;
+      const bot = bots.find((one) => one.botId === speaker?.botId);
+      if (!bot || bot.notify === "none") return;
+      void notificationsAllowed().then((allowed) => {
+        if (!allowed || inSight()) return;
+        const waitsIn = speaker?.conversationId ?? bot.waitingIn;
+        showNotice({
+          title: `${bot.name} needs you`,
+          body: attentionSummary(bot),
+          tag: waitsIn
+            ? conversationTag(waitsIn)
+            : `openbot-attention-${bot.botId}`,
+          path: noticePath({ ...bot, waitingIn: waitsIn }, inRedesign.current),
+        });
+      });
+      return;
+    }
     const previous = seen.current;
     seen.current = new Map(bots.map((bot) => [bot.botId, asksOf(bot)]));
     // The first answer is the state on arrival, not news.
@@ -231,10 +288,10 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
           tag: bot.waitingIn
             ? conversationTag(bot.waitingIn)
             : `openbot-attention-${bot.botId}`,
-          path: noticePath(bot),
+          path: noticePath(bot, inRedesign.current),
         });
     });
-  }, [bots]);
+  }, [bots, speaker]);
 }
 
 /**
@@ -249,7 +306,10 @@ function useAttentionNotifications(bots: BotAttention[] | undefined) {
 function usePingNotifications(
   lastPingId: string | null | undefined,
   bots: BotAttention[] | undefined,
+  redesign: boolean,
 ) {
+  const inRedesign = useRef(redesign);
+  inRedesign.current = redesign;
   // Read only when a ping arrives: the badge has no other use for the list, so it does not poll it.
   const suggestions = useQuery({
     ...proactiveSuggestionsQueryOptions(),
@@ -271,13 +331,14 @@ function usePingNotifications(
       const notice = pingNotice(
         (data ?? []).filter((item) => item.pingId === lastPingId),
         (agentId) => names.current?.find((bot) => bot.botId === agentId)?.name,
+        inRedesign.current,
       );
-      // Bots lists what the ping carried first, under Needs you.
+      // Where what the ping carried is listed: Inbox in the new design, Bots' Needs you in today's.
       showNotice({
         title: notice.title,
         body: notice.body,
         tag: `openbot-ping-${lastPingId}`,
-        path: "/bots",
+        path: needsYouPath(inRedesign.current),
       });
     })();
   }, [lastPingId, refetch]);
@@ -287,9 +348,6 @@ function usePingNotifications(
  * The badge on the sidebar's Bots item: how many things wait on this person across all their Bots,
  * or a dot when the only news is something unread. Opening Bots lists what is behind the number
  * first, under Needs you.
- *
- * It also sends the browser notifications, since it is the one piece of the app that is always on
- * screen and always reading this.
  *
  * Renders nothing when nothing is waiting, so a quiet day costs the sidebar nothing.
  *
@@ -332,15 +390,17 @@ export function NeedsYouCount({
 }
 
 /**
- * The browser's notices about what waits on the person, with nothing drawn: OpenBot's own sidebar
- * shows one number, the Chief of Staff's (`ChiefOfStaffRow`), and no count on Bots, but its notices
- * still go out once, from here. A skin that draws `BotsNavBadge` gets them from the badge instead.
+ * The browser's notices about what waits on the person, with nothing drawn. Mounted once for the
+ * whole app, above every frame (components/layout/live-updates.tsx), so they go out once whichever
+ * frame is drawn: today's sidebar, a skin's or the new design's. Badges only draw.
  */
 export function AttentionNotices() {
   const attention = useQuery(botAttentionQueryOptions());
+  const body = useQuery(botAttentionBodyQueryOptions());
   const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention.data);
-  usePingNotifications(lastPing.data, attention.data);
+  const redesign = useRedesign();
+  useAttentionNotifications(body.data, redesign);
+  usePingNotifications(lastPing.data, attention.data, redesign);
   return null;
 }
 
@@ -350,9 +410,7 @@ export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
    * moment the last unread conversation is opened, from any list, and comes with a new answer.
    */
   const attention = useBotAttention();
-  const lastPing = useQuery(lastPingQueryOptions());
-  useAttentionNotifications(attention);
-  usePingNotifications(lastPing.data, attention);
+  // Its notices go out from `AttentionNotices`, once for the app, not from each badge drawn.
   const bots = attention ?? [];
   const waiting = waitingAcross(bots);
   if (waiting > 0) {

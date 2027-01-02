@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { BotOrb } from "@/components/agents/bot-orb";
 import {
   IconArrowsExchange,
   IconCopy,
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useRedesign } from "@/lib/deployment/queries";
 import {
   AffectedRows,
   CardLabel,
@@ -44,6 +45,7 @@ import {
   placedSkillsOf,
   templateOf,
 } from "./bot-tool-results";
+import { CardBotOrb } from "./card-bot";
 import {
   HandedWorkRow,
   restoredCaption,
@@ -130,6 +132,17 @@ const ACTIONS: Record<
     icon: IconDeviceDesktop,
     running: "Turning on",
     done: "Starting",
+  },
+  pause_computer: {
+    icon: IconPlayerPause,
+    running: "Pausing",
+    done: "Paused",
+    takes: true,
+  },
+  resume_computer: {
+    icon: IconPlayerPlay,
+    running: "Resuming",
+    done: "Resumed",
   },
 };
 
@@ -284,7 +297,7 @@ function HandoffRow({
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar name={to.name} seed={to.avatarSeed} size={28} />
+              <CardBotOrb bot={to} size={28} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{to.name}</ItemTitle>
@@ -319,6 +332,7 @@ function HandoffRow({
 /** The body of a done card: the row the action changed, as the Bot page draws it. */
 function Done({ result }: { result: ManageBotResult }) {
   const { state, action } = result;
+  const redesign = useRedesign();
   switch (action) {
     case "pin":
     case "unpin":
@@ -361,11 +375,17 @@ function Done({ result }: { result: ManageBotResult }) {
         <CardRows>
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar
-                name={result.copy.name}
-                seed={result.copy.avatarSeed}
-                size={28}
-              />
+              {/* In the new design the copy is drawn as its orb, in the finish it kept. */}
+              {redesign && result.copy.avatarSeed !== undefined ? (
+                <BotOrb
+                  finish={result.copy.finish}
+                  name={result.copy.name}
+                  seed={result.copy.avatarSeed}
+                  size={28}
+                />
+              ) : (
+                <CardBotOrb bot={result.copy} size={28} />
+              )}
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle>{result.copy.name}</ItemTitle>
@@ -442,6 +462,9 @@ function Done({ result }: { result: ManageBotResult }) {
       ) : null;
     }
     case "turn_on_computer":
+    case "pause_computer":
+    case "resume_computer":
+      // The Computer row as it now stands: where it is after Turn on, or paused after Pause and Resume.
       return (
         <CardRows>
           <Item size="sm">
@@ -451,7 +474,11 @@ function Done({ result }: { result: ManageBotResult }) {
             <ItemContent className="min-w-0">
               <ItemTitle>Computer</ItemTitle>
               <ItemDescription>
-                {computerWords(result.computer).line}
+                {action === "turn_on_computer"
+                  ? computerWords(result.computer).line
+                  : (result.computer?.paused ?? action === "pause_computer")
+                    ? "Paused for you. Its browser is closed, and it does nothing on the computer for you until you resume it."
+                    : "It can use its computer for you again. It starts on the Bot's next action."}
               </ItemDescription>
             </ItemContent>
           </Item>
@@ -513,6 +540,10 @@ function doneCaption(result: ManageBotResult): string {
     }
     case "restore_computer":
       return restoredCaption(result.savedCopies?.restore ?? null);
+    case "pause_computer":
+      return "Its computer is paused for you.";
+    case "resume_computer":
+      return "Its computer is back in use for you.";
     case "turn_on_computer":
       return computerWords(result.computer).ok
         ? "Turned on for you. It turns off again once nobody has used it for a while."
@@ -657,10 +688,15 @@ export function ManageBotApproval({
       </div>
     );
   /*
-   * Stopping a handed task and restoring a computer reach only the person's own: the sentence, the
-   * row as it changes, and what else waits on it, said once under them.
+   * Stopping a handed task, restoring a computer, and pausing or resuming it reach only the person's
+   * own: the sentence, the row as it changes, and what else waits on it, said once under them.
    */
-  if (action === "stop_handed_work" || action === "restore_computer")
+  if (
+    action === "stop_handed_work" ||
+    action === "restore_computer" ||
+    action === "pause_computer" ||
+    action === "resume_computer"
+  )
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm">{change.summary}</p>

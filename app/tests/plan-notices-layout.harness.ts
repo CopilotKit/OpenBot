@@ -1,12 +1,10 @@
 import { afterAll } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { style } from "./page-style";
 
 /**
  * What the plan notices' browser test files share (plan-notices-layout.test.tsx and
@@ -147,38 +145,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 export type PlanBrowser = {
   /** A scene in a state, styled with the classes it wears, once `ready` is on the page. */
   open(
@@ -191,7 +157,7 @@ export type PlanBrowser = {
     },
   ): Promise<Page>;
   /** The app's stylesheet for every class on the page now, and the page's transitions waited out. */
-  restyle(page: Page, key: string): Promise<void>;
+  restyle(page: Page): Promise<void>;
 };
 
 /**
@@ -199,15 +165,19 @@ export type PlanBrowser = {
  * the scenes: launched when `asked`, at the file's top level (awaited there), and closed after its
  * tests. Not in `beforeAll`: a test's timeout stops every process a hook started
  * (scripts/test-timeouts.ts says why).
+ *
+ * The fixture makes its times off the page's clock (a trial ending in 12 days), so each calling file
+ * pins every page's clock to a stated moment with `pinClock`, run before the page loads
+ * (browser-clock-pinned.test.ts says why, and reads it in the calling file).
  */
 export async function withPlanBrowser(
   asked: boolean,
   fixture: string,
+  pinClock: (page: Page) => Promise<void>,
 ): Promise<PlanBrowser> {
   let browser: Browser | undefined;
   let script = "";
   const assets = new Map<string, Buffer>();
-  const styled = new Map<string, string>();
 
   if (asked) {
     const built = await browserBuild({
@@ -238,22 +208,10 @@ export async function withPlanBrowser(
     await browser?.close();
   }, BROWSER_TEARDOWN_MS);
 
-  async function restyle(page: Page, key: string) {
-    let css = styled.get(key);
-    if (!css) {
-      const classes = await page.evaluate(() =>
-        [...document.querySelectorAll("[class]")].flatMap((element) => [
-          ...element.classList,
-        ]),
-      );
-      css = await stylesheet([...new Set(classes)]);
-      styled.set(key, css);
-    }
-    await addStyle(page, css);
-    await page.evaluate(() => document.fonts.ready);
+  async function restyle(page: Page) {
     // Styled after it was drawn, so a button's colour transition runs from the browser's own link
     // blue: wait it out, or the picture catches it half way.
-    await still(page);
+    await style(page, { settle: "still" });
   }
 
   async function open(
@@ -275,7 +233,9 @@ export async function withPlanBrowser(
       deviceScaleFactor: 2,
       colorScheme: theme,
       reducedMotion: "reduce",
+      timezoneId: "UTC",
     });
+    await pinClock(page);
     page.on("pageerror", (error) => console.error(error));
     const inter = join(packageDir("@fontsource-variable/inter"), "files");
     await page.route(`${ORIGIN}/**`, (route) => {
@@ -305,7 +265,7 @@ export async function withPlanBrowser(
       () => (document.getElementById("root")?.textContent?.length ?? 0) > 0,
     );
     if (ready) await page.locator(ready).first().waitFor();
-    await restyle(page, `${scene}:${state.name}:${ready ?? ""}`);
+    await restyle(page);
     return page;
   }
 

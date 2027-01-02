@@ -44,7 +44,13 @@ paths:
         page and the filters. With state, only entries that stand at one of
         those; with botId, only entries that Bot holds or that came from it. A
         missing cursor starts at the first page and nextCursor null ends the
-        list.
+        list. An entry the person dismissed from review (dismissTaskListEntry)
+        is left off, and out of the counts, until it changes or is brought
+        back; listTaskListHistory lists it. One they saved for Later stays in
+        Needs you with `later` set. "Today" is the person's business day,
+        which the page states (`day`). Reading the list changes nothing and
+        starts nothing. A task's entry carries what its last finished turn
+        came to (`result`), the words it ended with, for Copy.
       security:
         - webSession: []
         - appOAuth: [tasks:read]
@@ -96,6 +102,152 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/history:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+    get:
+      tags: [Tasks]
+      operationId: listTaskListHistory
+      summary: List what a person finished or dismissed, a page at a time
+      description: >-
+        Return one page of what has left the person's Tasks list: with view
+        done, every task they marked done, on any day; with view dismissed,
+        everything they dismissed from review that is still dismissed
+        (dismissTaskListEntry, and a check-in item dismissed with
+        dismissCheckInItem). Nothing here is ever deleted for age, so a
+        person can page back as far as they like. Newest first, by when it
+        was done or dismissed, then by id. Each entry says the day it was
+        done or dismissed on, in the person's time zone (`day`), so a client
+        groups by the server's day, never its own clock. Reading it changes
+        nothing and starts nothing. With botId, only entries that Bot holds
+        or that came from it. A missing cursor starts at the newest, and
+        nextCursor null ends the list. Offered only where getDeployment says
+        inbox. A task done carries what its last finished turn came to
+        (`result`), as it does on the list.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:read]
+        - apiKey: []
+      parameters:
+        - name: view
+          in: query
+          required: true
+          description: done for what the person marked done, dismissed for what they dismissed.
+          schema:
+            $ref: '#/components/schemas/TaskListHistoryView'
+        - name: botId
+          in: query
+          description: Only entries this Bot holds, or that came from it.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: \S
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of what was done or dismissed.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListHistoryPage'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListHistoryPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/dismiss:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: >-
+          The entry's id on the list, as TaskListEntry's id gives it: its kind
+          and its source's id, such as item:<id> or approval:<id>.
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags: [Tasks]
+      operationId: dismissTaskListEntry
+      summary: Dismiss an entry from review
+      description: >-
+        Take an entry that needs the person off their review, for them alone.
+        It answers nothing, declines nothing and stops nothing: an approval or
+        a question still waits in its conversation and in the person's
+        requests (listRequests), and a task carries on as it was. A check-in
+        item is dismissed as dismissCheckInItem does it, so its check-in
+        doesn't raise the same thing again for 30 days. Anything else is left
+        off the list until it changes (its updatedAt moves on), when it comes
+        back by itself, or until restoreTaskListEntry brings it back. Either
+        way listTaskListHistory lists it with view dismissed. Only an entry in
+        Needs you can be dismissed; one being handled or done is refused 409
+        with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is
+        answered as it stands. Only the person themselves may, by me or by
+        their own id; another person's entry is not found. Offered only where
+        getDeployment says inbox.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: >-
+            The entry as it stands now, dismissed: its state dismissed, with
+            dismissedAt and day.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListDismissedEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotDismissible'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -155,6 +307,75 @@ paths:
           $ref: '#/components/responses/TaskListTaskNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/task-list/{taskListEntryId}/restore:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/PersonId'
+      - name: taskListEntryId
+        in: path
+        required: true
+        description: >-
+          The entry's id on the list, as TaskListEntry's id gives it: its kind
+          and its source's id, such as item:<id> or question:<id>.
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 300
+          pattern: ^[a-z_]+:\S+$
+    post:
+      tags: [Tasks]
+      operationId: restoreTaskListEntry
+      summary: Bring back an entry the person dismissed or finished
+      description: >-
+        Undo taking an entry off the person's Tasks list, whatever its kind:
+        an item or a question they dismissed goes back to Needs you, and a
+        task they marked done opens again, as reopenTask does. It answers
+        nothing and starts nothing: it puts back what was there. An entry
+        that is still on the list is answered as it stands. Nothing taken off
+        the list is ever deleted, so an entry can be brought back however long
+        ago it went. What can't be undone is refused 409 with
+        TASK_LIST_ENTRY_NOT_RESTORABLE: an approval decided, a question
+        answered, an item started or replaced by a newer one, a hand-off
+        stopped. Only the person themselves may, by me or by their own id;
+        another person's entry is not found. Offered only where getDeployment
+        says personalOrder.
+      security:
+        - webSession: []
+        - appOAuth: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The entry on the Tasks list, as it stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListEntry'
+              examples:
+                answer:
+                  $ref: '#/components/examples/TaskListTaskEntryExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/OwnOnly'
+        '404':
+          $ref: '#/components/responses/TaskListEntryNotFound'
+        '409':
+          $ref: '#/components/responses/TaskListEntryNotRestorable'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -416,12 +637,58 @@ components:
       description: A state to filter the Tasks list by.
     TaskListState:
       type: string
-      x-extensible-enum: [needs_you, being_handled, done]
+      x-extensible-enum: [needs_you, being_handled, done, dismissed]
       description: >-
         Where an entry stands. needs_you waits on the person: a decision, an
         approval, a question, a card a run is stopped on, a task to review,
         answer or try again, a stalled hand-off. being_handled is under way: a task or hand-off a Bot is
-        working on. done was finished today, in the person's time zone.
+        working on. done was finished today, in the person's time zone; in
+        listTaskListHistory, finished on any day. dismissed is one the person
+        dismissed from review, only in listTaskListHistory and in
+        dismissTaskListEntry's answer.
+    TaskListHistoryView:
+      type: string
+      enum: [done, dismissed]
+      description: >-
+        Which history to list: done, the tasks the person marked done, on any
+        day; dismissed, what they dismissed from review and is still
+        dismissed.
+    TaskListDay:
+      type: object
+      description: >-
+        The person's business day as the server counts it: the calendar day
+        it is now in their time zone (their saved one, else UTC). Done today
+        and every entry's `day` are counted in it. A client reads the day from
+        here, never from the device's clock or zone, and reads the list again
+        at endsAt, when the day turns over.
+      required: [date, timeZone, startsAt, endsAt]
+      properties:
+        date:
+          type: string
+          format: date
+          description: Today, YYYY-MM-DD, in the person's time zone.
+        timeZone:
+          $ref: './common.yaml#/components/schemas/TimeZoneName'
+          description: The IANA time zone the day is counted in, such as Europe/London.
+        startsAt:
+          type: string
+          format: date-time
+          description: When today began in that zone.
+        endsAt:
+          type: string
+          format: date-time
+          description: When today ends in that zone, and tomorrow begins.
+    TaskListLater:
+      type: object
+      description: >-
+        The person saved this for Later (deferRequest) at the version it has
+        now. A new version brings it back by itself.
+      required: [at]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When they saved it for Later.
     TaskListSpeed:
       type: string
       x-extensible-enum: [now, today]
@@ -488,6 +755,8 @@ components:
             - string
             - 'null'
           description: What its orb is drawn from, or null for its id.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
         role:
           $ref: '#/components/schemas/TaskListBotRole'
     TaskListLooksDone:
@@ -542,7 +811,8 @@ components:
           description: >-
             Its place on the whole list, 1 first: Needs you ranked now before
             today, then Being handled, then Done. The same entry keeps its rank
-            on every page of one read.
+            on every page of one read. In listTaskListHistory, and on a
+            dismissed entry, its place in that history, newest first.
         title:
           type: string
           description: The bottom line, in plain words.
@@ -640,6 +910,100 @@ components:
             it), so a list shows the rating it was given. Null until they
             said, and null on every other entry. Absent from a server that
             predates it.
+        later:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListLater'
+            - type: 'null'
+          description: >-
+            On an approval, a question or a card the person saved for Later
+            (deferRequest; the request whose source is this entry's kind and
+            sourceId), when: it stays in Needs you, and Inbox lists it under
+            Later rather than for review (counts.later says how many). Bring it
+            back with bringBackRequest. Null otherwise. Absent from a server
+            that predates it.
+        dismissedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            When the person dismissed it from review, on an entry whose state
+            is dismissed; null otherwise. Absent from a server that predates
+            it.
+        day:
+          type:
+            - string
+            - 'null'
+          format: date
+          description: >-
+            The person's business day it was done or dismissed on,
+            YYYY-MM-DD in their time zone (TaskListDay), on an entry whose
+            state is done or dismissed; null otherwise. Group by it, never by
+            the device's day. Absent from a server that predates it.
+        result:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListResult'
+            - type: 'null'
+          description: >-
+            On a task, what its last finished turn came to, for Copy. Null on
+            every other kind, on a task whose turns have not finished with
+            words yet, and on a task whose last turn ended before servers kept
+            it. Absent from a server that predates it. Absent or null: no Copy.
+        reconnect:
+          oneOf:
+            - $ref: '#/components/schemas/TaskReconnect'
+            - type: 'null'
+          description: >-
+            On a task that stopped for the person because its Bot found their
+            account for an app signed out, that app, for Reconnect. Null on
+            every other entry, and once the person reconnects the app. Absent
+            from a server that predates it.
+        tryingAgainAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            On a task in progress that waits to try its turn again after a
+            failure that passes (a rate limit, a service that did not answer),
+            when it will next try, as the task's own tryingAgainAt says. Null
+            on every other entry. Absent from a server that predates it.
+    TaskReconnect:
+      type: object
+      description: >-
+        An app a task's Bot found the person's account signed out of, which
+        the person reconnects for the task to carry on.
+      required: [appId, name]
+      properties:
+        appId:
+          type: string
+          description: The app's id, as the connectors pages and app access name it.
+        name:
+          type: string
+          description: The app's name, as the person knows it.
+    TaskListResult:
+      type: object
+      description: >-
+        What a task's last finished turn came to, as the person read it in the
+        task's conversation. It is the person's own: it is deleted with their
+        account, with their organization, and with the task's conversation,
+        and only they read it.
+      required: [text, label]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: >-
+            The words the turn ended with, in plain text, with what it drew
+            (cards, charts) left out. Never cut.
+        label:
+          type:
+            - string
+            - 'null'
+          description: >-
+            A short noun for what it is, from what the turn made (the kind of
+            the artifact it made, such as document or slides), for "Copy
+            <label>". Null when the turn made nothing with a kind.
     TaskListPausedRunReason:
       type: string
       x-extensible-enum: [step_limit, cost_limit]
@@ -793,10 +1157,19 @@ components:
           type: integer
           minimum: 0
           description: How many of Needs you are now.
+        later:
+          type: integer
+          minimum: 0
+          description: >-
+            How many of Needs you the person saved for Later (an entry's
+            `later`): Inbox's For review count is needsYou less later. Absent
+            from a server that predates it.
     TaskListPage:
       type: object
       required: [entries, counts, nextCursor]
       properties:
+        day:
+          $ref: '#/components/schemas/TaskListDay'
         entries:
           type: array
           description: By rank.
@@ -817,6 +1190,24 @@ components:
             there are any, on the first page.
           items:
             $ref: './common.yaml#/components/schemas/LostBotItems'
+    TaskListHistoryPage:
+      type: object
+      required: [entries, nextCursor, day]
+      properties:
+        entries:
+          type: array
+          description: >-
+            Newest first, by when each was done (doneAt) or dismissed
+            (dismissedAt), then by id. Each has its `day`.
+          items:
+            $ref: '#/components/schemas/TaskListEntry'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: Pass as cursor for the next page; null on the last.
+        day:
+          $ref: '#/components/schemas/TaskListDay'
     MorningBriefSettings:
       type: object
       description: The person's morning brief.
@@ -970,6 +1361,93 @@ components:
           format: date-time
           description: When it was posted.
   responses:
+    TaskListEntryNotFound:
+      description: >-
+        No entry has that id for the person: its source does not exist or is
+        another person's, its kind is one this server doesn't know, or the
+        organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Couldn't find that entry.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotRestorable:
+      description: >-
+        The entry left the list in a way that can't be undone: an approval
+        decided, a question answered, an item started or replaced, a hand-off
+        stopped (TASK_LIST_ENTRY_NOT_RESTORABLE). Or the Idempotency-Key was
+        used for a different request (IDEMPOTENCY_KEY_CONFLICT) or is still
+        being answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            answered:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-restorable
+                title: This can't be brought back.
+                status: 409
+                detail: This was answered, so it can't be brought back.
+                code: TASK_LIST_ENTRY_NOT_RESTORABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    TaskListEntryNotDismissible:
+      description: >-
+        The entry doesn't need the person, so there is nothing to dismiss from
+        review: a Bot is working on it, or it is done
+        (TASK_LIST_ENTRY_NOT_DISMISSIBLE). Nothing changed. Or the
+        Idempotency-Key was used for a different request
+        (IDEMPOTENCY_KEY_CONFLICT) or is still being answered
+        (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            working:
+              value:
+                type: https://open.bot/errors/task-list-entry-not-dismissible
+                title: There's nothing to dismiss.
+                status: 409
+                detail: Your Bot is still working on this, so there's nothing to dismiss.
+                code: TASK_LIST_ENTRY_NOT_DISMISSIBLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     TaskListTaskNotFound:
       description: >-
         The task does not exist or is another person's, or the organization
@@ -1137,6 +1615,10 @@ components:
         raisedAt: '2026-12-09T09:40:00Z'
         updatedAt: '2026-12-09T10:12:00Z'
         doneAt: null
+        result:
+          text: |-
+            Hi Dana, thanks for the renewal note. We can hold this year's price for a two-year term, with the support upgrade included.
+          label: null
     TaskListPageExample:
       summary: A Tasks list with a now item first.
       value:
@@ -1234,7 +1716,84 @@ components:
           beingHandled: 0
           done: 0
           now: 3
+          later: 0
         nextCursor: null
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
+    TaskListDismissedEntryExample:
+      summary: A question dismissed from review; it still waits in its conversation.
+      value:
+        id: question:q_4e2a9c1b
+        kind: question
+        sourceId: q_4e2a9c1b
+        state: dismissed
+        speed: now
+        rank: 1
+        title: Which region should the new workspace live in?
+        detail: The admin console asks before it creates it.
+        ask: question
+        bots:
+          - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            name: Sales Bot
+            avatarSeed: null
+            role: holder
+        taskId: null
+        conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+        link: null
+        sourceApp: null
+        waitingOn: null
+        looksDone: null
+        returnedAt: null
+        raisedAt: '2026-12-09T09:20:00Z'
+        updatedAt: '2026-12-09T09:20:00Z'
+        doneAt: null
+        pausedRun: null
+        feedback: null
+        later: null
+        dismissedAt: '2026-12-09T09:45:00Z'
+        day: '2026-12-09'
+    TaskListHistoryPageExample:
+      summary: The first page of what was marked done.
+      value:
+        entries:
+          - id: task:7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            kind: task
+            sourceId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            state: done
+            speed: today
+            rank: 1
+            title: Draft the Q1 renewal reply to Acme
+            detail: The draft is in the conversation, ready to send.
+            ask: review
+            bots:
+              - id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                name: Sales Bot
+                avatarSeed: null
+                role: holder
+            taskId: 7c2d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a
+            conversationId: 2e6a1c9d-4b3f-4e7a-8d15-0c9b7f2a6e31
+            link: null
+            sourceApp: null
+            waitingOn: null
+            looksDone: null
+            returnedAt: null
+            raisedAt: '2026-12-08T09:40:00Z'
+            updatedAt: '2026-12-08T16:02:00Z'
+            doneAt: '2026-12-08T16:02:00Z'
+            pausedRun: null
+            feedback: null
+            later: null
+            dismissedAt: null
+            day: '2026-12-08'
+        nextCursor: eyJhdCI6IjIwMjYtMTItMDhUMTY6MDI6MDBaIn0
+        day:
+          date: '2026-12-09'
+          timeZone: Europe/London
+          startsAt: '2026-12-09T00:00:00Z'
+          endsAt: '2026-12-10T00:00:00Z'
     PausedRunAnswerExample:
       summary: A scheduled check kept going.
       value:

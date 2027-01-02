@@ -15,6 +15,7 @@ import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
 import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import { failureSaid } from "@/lib/load-failure";
 import { completionOf, matchIn } from "@/lib/teams/people-search";
 import { cn } from "@/lib/utils";
@@ -83,9 +84,15 @@ export function useBotPicks({
 
   const source = typed ? search : nonePinned ? first : pinned;
   const active = typed || listsUntyped;
-  const bots = active
-    ? source.data?.pages.flatMap((page) => page.bots)
-    : undefined;
+  // Every picker reads this: the one rule of which Bots a list shows, never the coordinator's in
+  // the new design (lib/chief-of-staff/coordinator.ts). Nothing is offered until that is known.
+  const listed = useListedBot();
+  const bots =
+    active && listed.ready
+      ? source.data?.pages.flatMap((page) =>
+          page.bots.filter((bot) => listed.shows(bot.id)),
+        )
+      : undefined;
   const words = (shownFor ?? query).trim();
   // An answer for other words than the box holds: typing that hasn't rested, or an older search.
   const stale = (typed && search.isPlaceholderData) || words !== query;
@@ -154,7 +161,12 @@ export function BotTypeahead({
   extra = [],
   chooseWord = "Choose",
   avatar = (bot) => (
-    <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={24} />
+    <AbstractAvatar
+      finish={bot.finish}
+      name={bot.name}
+      seed={bot.avatarSeed}
+      size={24}
+    />
   ),
 }: {
   /** What the list of Bots found is called to a screen reader: "Bots this Bot can ask". */

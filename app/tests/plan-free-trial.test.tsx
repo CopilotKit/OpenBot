@@ -26,6 +26,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Composer } from "@/components/channels/composer/composer";
+import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
@@ -39,6 +40,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { billingQueryOptions } from "@/lib/licence/billing";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { organizationInWords } from "@/lib/organizations/label";
 import { organizationKeys } from "@/lib/organizations/queries";
 import {
   forgetCardNeededRefusal,
@@ -419,6 +421,11 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
           sent.push(draft.text);
         }}
       />
+      <StartElsewhereButton
+        botIds={["scout", "ledger"]}
+        names={["Scout", "Ledger"]}
+        text="Summarize this week's signups"
+      />
       <RoutinePage back={{ to: "/" }} routine={routine} />
       <GoalPage back={{ to: "/" }} goal={goal} routines={[]} />
     </>,
@@ -469,6 +476,13 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
 
   const tries: [string, () => HTMLElement][] = [
     ["send a message", () => view.getByLabelText("Send message")],
+    [
+      "start a new group with the unsent message",
+      () =>
+        view.getByRole("button", {
+          name: "Start a new conversation with them",
+        }),
+    ],
     [
       "Run now on a routine",
       () =>
@@ -1099,7 +1113,12 @@ test("an organization that buys each seat first sees no card row, and one button
   // With a card that can be saved, the whole amount, and what the next seat adds, as the server says.
   const paysByCard = { cardOnFile: false, billingUrl: BILLING };
   const total = await stopped(paysByCard, "$71.50 a month, before tax");
-  expect(total).toContain("Covers everyone in Ana's organization: 7 seats");
+  // Whose plan it is, as a sentence says the organization (label.ts `organizationInWords`): Ana's
+  // own organization, still with the name it was given, is "your Personal organization", never
+  // "everyone in Personal".
+  expect(total).toContain(
+    `Covers everyone in ${organizationInWords({ personal: true, name: "Ana's organization" })}: 7 seats`,
+  );
   expect(total).toContain("Inviting somebody adds a seat: $13 more a month");
   expect(total).not.toContain("$5");
   expect(total).toContain("You've used all 500 of your own free Bot runs");

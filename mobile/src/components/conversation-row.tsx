@@ -5,9 +5,16 @@ import { IconPin, IconPinnedOff } from "../icons";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { MentionCount, mentionsLabel } from "./mention-count";
 import { Text } from "./text";
 
-export type ConversationRowBot = { id: string; name: string; seed: string };
+export type ConversationRowBot = {
+  id: string;
+  name: string;
+  seed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
+};
 
 /**
  * A conversation in a list: the Bot it is with, as its orb, the Bots' names, the conversation's
@@ -20,6 +27,7 @@ export function ConversationRow({
   lastMessage,
   when,
   unread,
+  mentions = 0,
   working,
   selected,
   pinned,
@@ -31,6 +39,8 @@ export function ConversationRow({
   lastMessage?: string | null;
   when?: string;
   unread?: boolean;
+  /** Messages that @mentioned the person since they last read it (`mentionsUnread`), drawn as a count. */
+  mentions?: number;
   working?: boolean;
   /** The one open beside the list (iPhone Duo open), marked as the web app's sidebar marks its row. */
   selected?: boolean;
@@ -44,7 +54,7 @@ export function ConversationRow({
   const row = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}${pinned ? ", pinned" : ""}${unread ? ", new messages" : ""}`}
+      accessibilityLabel={`${name}${pinned ? ", pinned" : ""}${unread ? ", new messages" : ""}${mentions > 0 ? `, ${mentionsLabel(mentions)}` : ""}`}
       accessibilityActions={
         onSetPinned ? [{ name: "togglePin", label: pinLabel }] : undefined
       }
@@ -64,14 +74,16 @@ export function ConversationRow({
         <View className="size-10">
           <View className="absolute top-0 left-0">
             <BotOrb
-              seed={lead?.seed ?? ""}
+              seed={lead?.seed ?? null}
+              finish={lead?.finish}
               name={lead?.name ?? name}
               size={28}
             />
           </View>
           <View className="absolute right-0 bottom-0 rounded-full border-2 border-background">
             <BotOrb
-              seed={bots[1]?.seed ?? ""}
+              seed={bots[1]?.seed ?? null}
+              finish={bots[1]?.finish}
               name={bots[1]?.name ?? name}
               size={26}
               state={working ? "working" : "idle"}
@@ -81,7 +93,8 @@ export function ConversationRow({
       ) : (
         <View className="pt-0.5">
           <BotOrb
-            seed={lead?.seed ?? ""}
+            seed={lead?.seed ?? null}
+            finish={lead?.finish}
             name={lead?.name ?? name}
             size={40}
             state={working ? "working" : "idle"}
@@ -107,13 +120,16 @@ export function ConversationRow({
             </Text>
           ) : null}
         </View>
-        <Text
-          variant="label"
-          numberOfLines={1}
-          className={cn(unread && "font-semibold")}
-        >
-          {name}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            variant="label"
+            numberOfLines={1}
+            className={cn("flex-1", unread && "font-semibold")}
+          >
+            {name}
+          </Text>
+          <MentionCount count={mentions} />
+        </View>
         {lastMessage ? (
           <Text tone="muted" numberOfLines={2} className="text-sm leading-5">
             {lastMessage}

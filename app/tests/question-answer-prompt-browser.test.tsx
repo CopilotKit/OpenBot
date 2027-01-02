@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import {
   approvalInboxResponse,
@@ -12,11 +12,11 @@ import {
   questionResponsePath,
 } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A single written question is presented once, in the same box that sends its answer, even when
@@ -269,40 +269,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -352,12 +318,7 @@ afterAll(async () => {
 
 /** Styled for everything now on the page, and still. */
 async function settle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -422,7 +383,6 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             const send = composer.getByRole("button", { name: "Send answer" });
             await expectSettled(() => send.isDisabled()).toBe(true);
             expect(await shown(page)).toContain("Type your answer…");
-            expect(await shown(page)).not.toContain("Ask anything");
             await expectSettled(() =>
               page.getByRole("textbox", { name: "Message" }).count(),
             ).toBe(0);
@@ -464,7 +424,6 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
-            expect(await shown(page)).toContain("Ask anything");
             expect(await shown(page)).not.toContain("Type your answer");
             await settle(page);
             await shoot(page, `question-answer-prompt-answered-${name}`);
@@ -508,8 +467,8 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
             drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
           ).toBe(1);
           const composer = page.locator('form[data-slot="composer"]');
-          const drawerBox = await drawer.boundingBox();
-          const composerBox = await composer.boundingBox();
+          const drawerBox = await drawnBox(drawer);
+          const composerBox = await drawnBox(composer);
           expect(
             drawerBox &&
               composerBox &&

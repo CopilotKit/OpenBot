@@ -1,5 +1,5 @@
-import { IconDeviceDesktopDown } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
+import { IconDeviceDesktopDown } from "@/components/icons";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -10,6 +10,13 @@ import { desktopShell } from "@/lib/desktop/shell";
  */
 export const DESKTOP_DOWNLOAD_URL = "https://open.bot/";
 
+/** Whether Get the desktop app is offered here (see `DesktopAppMenuItem`). Help in Settings asks too. */
+export function useOffersDesktopApp() {
+  const cloud =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
+  return cloud && desktopShell() === null;
+}
+
 /**
  * Get the desktop app, in the account menu: the download page, in a new tab.
  *
@@ -19,9 +26,7 @@ export const DESKTOP_DOWNLOAD_URL = "https://open.bot/";
  * that company says.
  */
 export function DesktopAppMenuItem({ className }: { className?: string }) {
-  const cloud =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
-  if (!cloud || desktopShell() !== null) return null;
+  if (!useOffersDesktopApp()) return null;
   return (
     <DropdownMenuItem
       className={className}

@@ -11,12 +11,15 @@ import { Text } from "./text";
 export function BotTile({
   name,
   seed,
+  finish,
   title,
   working,
   onPress,
 }: {
   name: string;
-  seed: string;
+  seed: string | null;
+  /** The finish somebody chose for the Bot, drawn with its seed. */
+  finish: string | null | undefined;
   title?: string;
   working?: boolean;
   onPress: () => void;
@@ -30,6 +33,7 @@ export function BotTile({
     >
       <BotOrb
         seed={seed}
+        finish={finish}
         name={name}
         size={44}
         state={working ? "working" : "idle"}

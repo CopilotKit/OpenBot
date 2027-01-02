@@ -179,7 +179,7 @@ async function connectionsListed() {
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
   expect(
-    card.getByText(/^Reconnect .+ in Connectors in the sidebar\.$/),
+    card.getByText(/^Reconnect .+ on the Connectors page\.$/),
   ).toBeTruthy();
   // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
   for (const [id, name] of [

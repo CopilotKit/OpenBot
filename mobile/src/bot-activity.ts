@@ -5,8 +5,11 @@
  * entry lands in one group by where it stands, and a group with nothing in it is left out. It imports
  * nothing that needs a phone, so it can be tested.
  */
+
 import type { BotActivity, BotActivityItem, Task } from "./api/generated/model";
 import { stoppedLabel } from "./routines";
+import { INBOX_WORDS } from "./shared-copy/inbox-words";
+import { JOB_DONE_WORD, JOB_STOPPED_WORD } from "./shared-copy/job-end-words";
 
 export type ActivityGroupId =
   | "needs_you"
@@ -22,7 +25,7 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  { id: "needs_you", title: INBOX_WORDS.review },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },
@@ -94,10 +97,10 @@ export function taskLabel(
   task: Pick<Task, "status" | "stoppedAt" | "stopReason">,
   group: ActivityGroupId,
 ): string | undefined {
-  if (stoppedByYou(task)) return "Stopped";
+  if (stoppedByYou(task)) return JOB_STOPPED_WORD;
   // OpenBot stopped it: why, in a few words.
   if (task.status === "stopped") return stoppedLabel(task.stopReason);
-  if (group === "done") return "Done";
+  if (group === "done") return JOB_DONE_WORD;
   return TASK_LABEL[task.status];
 }
 
@@ -212,7 +215,7 @@ export function groupActivity({
 export function itemLine(item: BotActivityItem, when: string): string {
   return [
     kindLabel(item.kind),
-    item.needsYou ? "needs you" : item.status,
+    item.needsYou ? "for review" : item.status,
     when,
     item.detail,
   ]

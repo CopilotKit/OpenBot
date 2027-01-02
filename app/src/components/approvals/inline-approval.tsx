@@ -1,54 +1,44 @@
-import { stopIfReadOnly } from "@/lib/licence/read-only";
-import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
 import { offeredChoices } from "@openbot/shared/standing-rule";
-import {
-  approvalItemOf,
-  approvalPhrase,
-  isAppToolAction,
-} from "@openbot/shared/tool-name";
+import { approvalPhrase, approvalTitle } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
-import {
-  ActionDetails,
-  CommandPreview,
-  commandOf,
-  ShareItem,
-} from "@/components/approvals/action-details";
+import { ApprovalBody } from "@/components/approvals/approval-body";
 import { ApprovalPictures } from "@/components/approvals/approval-pictures";
-import { ShareText, shareOf } from "@/components/approvals/share-details";
-import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
+import { useRequestsHere } from "@/components/approvals/requests-here";
+import { shareOf } from "@/components/approvals/share-details";
+import { RequestReceipt } from "@/components/channels/requests/request-receipt";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
-import { ProposedChange } from "@/components/settings-tools/change-tense";
-import {
-  SettingsChangeRows,
-  settingsChangeOf,
-} from "@/components/settings-tools/settings-change-card";
-import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
-import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
-  type ApprovalRequest,
   approvalQueueOptions,
-  conversationApprovalsQueryOptions,
   decideApproval,
   markDecided,
 } from "@/lib/approvals";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import { noteAnswered } from "@/lib/computers/activity";
 import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
+import { stopIfReadOnly } from "@/lib/licence/read-only";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+import { noteAnsweredHere } from "@/lib/requests/answered-here";
+import {
+  closedRequestOf,
+  closedRequestsQueryOptions,
+  requestsServedQueryOptions,
+} from "@/lib/requests/queries";
 
 /**
  * Whether a waiting approval's card is drawn somewhere else on this page, so a step's own line keeps
@@ -84,31 +74,22 @@ const TONE: Record<ApprovalDecision, Tone> = {
 };
 
 /**
- * The requests a conversation's cards and answered lines are drawn from: the inbox, and the
- * conversation's own list.
- *
- * The inbox is read again when the server says it changed, so a decision made on the Approvals page
- * shows here too, but it keeps only the person's last hundred, across every conversation. In an older
- * conversation those were all elsewhere and its answered lines never showed. The conversation's own
- * list reaches back past them. Where both hold a request, the inbox's copy is the newer.
+ * The approval card for a call. A settings tool's own body loads with the settings cards
+ * (settings-tools/lazy-cards.tsx): until it is in, the call's own line stands in its place, and the
+ * card is drawn whole, never without its body.
  */
-function useRequestsHere(): ApprovalRequest[] {
-  const inbox = useQuery(approvalQueueOptions());
-  // The conversation this is drawn in, where it is drawn in one.
-  const threadId = useCopilotChatConfiguration()?.threadId;
-  const here = useQuery({
-    ...conversationApprovalsQueryOptions(threadId ?? ""),
-    enabled: Boolean(threadId),
-  });
-  const recent = inbox.data?.requests ?? [];
-  const known = new Set(recent.map((request) => request.id));
-  return [
-    ...recent,
-    ...(here.data ?? []).filter((request) => !known.has(request.id)),
-  ];
+export function InlineApproval(props: {
+  toolCallId?: string;
+  fallback: ReactNode;
+}) {
+  return (
+    <Suspense fallback={props.fallback}>
+      <InlineApprovalDrawn {...props} />
+    </Suspense>
+  );
 }
 
-export function InlineApproval({
+function InlineApprovalDrawn({
   toolCallId,
   fallback,
 }: {
@@ -127,8 +108,11 @@ export function InlineApproval({
    */
   const [answered, setAnswered] = useState<ApprovalDecision | null>(null);
   const decision = useMutation({
-    mutationFn: (choice: ApprovalDecision) =>
-      decideApproval(request?.id ?? "", choice),
+    mutationFn: (choice: ApprovalDecision) => {
+      // Answered from this tab: the dock knows not to say it closed somewhere else.
+      noteAnsweredHere(`approval:${request?.id ?? ""}`);
+      return decideApproval(request?.id ?? "", choice);
+    },
     /*
      * Answered once the server says so, and not a refetch later: the server's answer goes into the
      * lists the card is drawn from, and they are read again behind the screen.
@@ -186,19 +170,10 @@ export function InlineApproval({
   const titleOf = useAppTitleOf((lookup) =>
     request ? approvalPhrase(request.action, whose, lookup) : "",
   );
-  const title = request ? approvalPhrase(request.action, whose, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;
-  // A change to OpenBot's settings shows its before, after and who it reaches while it waits.
-  const change = settingsChangeOf(
-    (request?.action.target as { change?: unknown } | undefined)?.change,
-  );
-  // A settings tool, or a comment a Bot would write, may draw its own body; the shared rows otherwise.
-  const ownBody = request
-    ? (settingsApprovalBodyFor(request.action.toolRef) ??
-      commentApprovalBodyFor(request.action.toolRef))
-    : null;
-  const heading = title.charAt(0).toUpperCase() + title.slice(1);
+  // Headed as the decision dock heads it (`approvalTitle`): an app's tool by its own title, beside its app.
+  const heading = request ? approvalTitle(request.action, whose, titleOf) : "";
   const caption = request
     ? // A share says what it shares, with whom and why, before any rule's reason (shared/tool-name.ts).
       (share?.caption ??
@@ -217,47 +192,30 @@ export function InlineApproval({
     request && !pending && request.decision
       ? doneWords(request.decision)
       : undefined;
-  // What the person needs to decide, under the heading.
-  const words = !request ? null : change && ownBody ? (
-    // Waiting on the person: every part of the body words the change as one to come.
-    <ProposedChange>
-      <ownBody.Body
-        args={(request.action.args as Record<string, unknown> | null) ?? {}}
-        change={change}
-        tool={ownBody.tool}
-      />
-    </ProposedChange>
-  ) : change ? (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm">{change.summary}</p>
-      <SettingsChangeRows change={change} state="waiting" />
-    </div>
-  ) : share?.text || share?.files.length ? (
-    <div className="space-y-2">
-      <ShareItem target={request.action.target} />
-      <ShareText files={share.files} forBot={share.forBot} text={share.text} />
-    </div>
-  ) : commandOf(request.action) ? (
-    <CommandPreview command={commandOf(request.action) ?? ""} />
-  ) : isAppToolAction(request.action) ? (
-    <ActionDetails
-      args={request.action.args}
-      item={approvalItemOf(request.action.target)}
-      pictures={request.action.pictures}
-    />
-  ) : null;
-  // The screenshots it sends, above the words: what is under them may be folded, and they never are.
+  /*
+   * HOW IT CLOSED, where the server serves requests: who answered it, where (a phone, Slack, a rule),
+   * when, and what came of it, from the receipt the server wrote. Under the answered line, or alone
+   * where nobody answered (its work was stopped, its time ran out).
+   */
+  const answeredHere = Boolean(request) && !pending;
+  const requestsRead = requestsServedQueryOptions();
+  const served =
+    useQuery({
+      ...requestsRead,
+      enabled: requestsRead.enabled !== false && answeredHere,
+    }).data === true;
+  const closedList = useQuery({
+    ...closedRequestsQueryOptions(),
+    enabled: served && answeredHere,
+  }).data;
+  const closed =
+    request && !pending
+      ? closedRequestOf(closedList, "approval", request.id)
+      : undefined;
+  // Once answered, the screenshots it sent stay under the answer's card: each says it wasn't kept.
   const pictures = request?.action.pictures?.length ? (
     <ApprovalPictures request={request} />
   ) : null;
-  const details = pictures ? (
-    <div className="space-y-2">
-      {pictures}
-      {words}
-    </div>
-  ) : (
-    words
-  );
   return (
     <>
       {/* The card leaves by folding away; what is left behind is the answer's line and the tool's own. */}
@@ -296,7 +254,9 @@ export function InlineApproval({
               submitting={decision.isPending}
               title={heading}
             >
-              {details}
+              {/* The same body the decision dock draws (approval-body.tsx), its screenshots included,
+                  so neither drops a tool's own or a picture it would send. */}
+              <ApprovalBody approval={request} />
             </DecisionCard>
           </motion.section>
         ) : null}
@@ -318,6 +278,13 @@ export function InlineApproval({
           />
           {pictures}
         </ToolLine>
+      ) : null}
+      {closed ? (
+        <RequestReceipt
+          className="mt-1"
+          request={closed}
+          {...(said ? { variant: "line" as const } : { subject: heading })}
+        />
       ) : null}
       {pending ? null : fallback}
       {/*

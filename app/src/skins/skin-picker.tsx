@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { IconPalette } from "@/components/icons";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -14,10 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { appConfig } from "@/lib/generated/application-config";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   saveSkinMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { SKINS } from "./registry";
 import { useSkinId } from "./store";
 import { SKIN_IDS } from "./types";
@@ -35,16 +39,29 @@ export function SkinPicker() {
     saveSkinMutationOptions(queryClient, preferences.userId),
   );
 
+  /*
+   * The new design's Preferences row, beside Appearance: its icon, its name and the choice at the
+   * end, as every row there is drawn. The description moves into the menu, under each skin's name.
+   */
+  const redesign = useRedesignDrawn();
+
   return (
     <>
-      <Item size="sm">
+      <Item data-pref={redesign ? "skin" : undefined} size="sm">
+        {redesign ? (
+          <ItemMedia variant="icon">
+            <IconPalette />
+          </ItemMedia>
+        ) : null}
         <ItemContent>
           <ItemTitle>Skin</ItemTitle>
-          <ItemDescription>
-            Change how {appConfig.brand.productName} looks for you, on every
-            device. Every skin keeps everything {appConfig.brand.productName}{" "}
-            does.
-          </ItemDescription>
+          {redesign ? null : (
+            <ItemDescription>
+              Change how {appConfig.brand.productName} looks for you, on every
+              device. Every skin keeps everything {appConfig.brand.productName}{" "}
+              does.
+            </ItemDescription>
+          )}
         </ItemContent>
         <ItemActions>
           <Select
@@ -78,6 +95,12 @@ export function SkinPicker() {
           </Select>
         </ItemActions>
       </Item>
+      {/* Its menu waits for the account's preferences: while they can't be read, it says why. */}
+      <ValueUnknownLine
+        className="px-3 pb-3"
+        read={preferences}
+        said="Couldn't load the skin saved on your account. Try again in a moment."
+      />
       {save.isError ? (
         <p className="px-3 pb-3 text-sm text-destructive" role="alert">
           Couldn't save that skin to your account, so {SKINS[skin].name} is

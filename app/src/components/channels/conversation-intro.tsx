@@ -12,7 +12,9 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
  * side (52rem, with room for a scrollbar). Below that the intro steps in by the 24px it lacks.
  * Reported on 1.0.1 at the desktop's default window: the halo was cut flat at the pane's edge.
  */
-const HALO_ROOM = "@max-[52rem]:ps-6";
+// Once the heading needs the full line, the orb goes above it. Its halo has room on both sides.
+const INTRO_LAYOUT =
+  "flex items-center gap-5 pt-4 pb-2 @min-[20rem]:@max-[52rem]:ps-6 @max-[20rem]:flex-col @max-[20rem]:gap-3";
 
 /**
  * The top of a conversation with one Bot: its orb, its name, what it does, and who can use it.
@@ -32,6 +34,7 @@ export function ConversationIntro({
     title?: string | null;
     roleDescription?: string | null;
     avatarSeed?: string | null;
+    finish?: string | null;
     visibility: "public" | "private";
   };
 }) {
@@ -45,16 +48,17 @@ export function ConversationIntro({
     .filter((part): part is string => Boolean(part?.trim()))
     .join(" · ");
   return (
-    <div className={`flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}>
+    <div className={INTRO_LAYOUT}>
       <div className="relative isolate grid shrink-0 place-items-center">
         <div aria-hidden className="orb-pattern" />
         <BotOrb
+          finish={agent.finish}
           name={agent.name}
-          seed={agent.avatarSeed || agent.id}
+          seed={agent.avatarSeed || null}
           size={96}
         />
       </div>
-      <div className="min-w-0">
+      <div className="min-w-0 max-w-full wrap-anywhere">
         <h1 className="font-bold text-3xl tracking-tight">{agent.name}</h1>
         {/* Two lines at most: a role can run to a paragraph, and the intro introduces, it doesn't brief.
             The whole role is on the Bot's page and in the detail pane. */}
@@ -107,13 +111,13 @@ export function ConversationIntroPlaceholder() {
   return (
     <div
       aria-hidden
-      className={`invisible flex items-center gap-5 pt-4 pb-2 ${HALO_ROOM}`}
+      className={`invisible ${INTRO_LAYOUT}`}
       data-slot="conversation-intro-room"
     >
       {/* The orb's size, then the heading's line, two lines of role (as `line-clamp-2` allows) and
           the sharing tag's line, set in the intro's own type so each is exactly as tall as its line
           there (fixed heights were 3px off the role's two lines, and the message moved by that). */}
-      <div className="size-24 shrink-0" />
+      <div className="size-[96px] shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="font-bold text-3xl tracking-tight">&nbsp;</div>
         <p className="mt-1 text-muted-foreground">

@@ -2,15 +2,16 @@ import { expect, test } from "bun:test";
 import {
   membershipRuns,
   membershipSaid,
-} from "@/components/channels/group-chat";
+} from "@openbot/shared/membership-words";
 import type { GroupMessage } from "@/lib/groups";
 import { membershipEventOf } from "@/lib/shared-conversations/wire";
 
 /**
  * A shared conversation's membership lines, as the server writes them (a system line with an
- * event) and as the transcript says them: back-to-back lines by the same person merged, as Slack
- * merges joins, the reader named "you", and an action this app doesn't know said in the server's
- * own sentence.
+ * event), read into the web app's own lines and said in the words the web app and OpenBot Mobile
+ * share (shared/membership-words.ts): back-to-back lines by the same person merged, as Slack merges
+ * joins, the reader named "you", and an action this app doesn't know said in the server's own
+ * sentence.
  */
 
 const who = {
@@ -56,7 +57,7 @@ test("back-to-back adds by one person are one line, naming each person added", (
     line("2", { action: "added", actorId: "priya", personId: "sam" }),
     line("3", { action: "bot_added", actorId: "marcus", botId: "planner" }),
   ];
-  const { heads } = membershipRuns(messages);
+  const heads = membershipRuns(messages);
   expect([...heads.keys()]).toEqual(["1", "3"]);
   expect(membershipSaid(heads.get("1") ?? [], who)).toBe(
     "You added Marcus and Sam",
@@ -68,11 +69,11 @@ test("back-to-back adds by one person are one line, naming each person added", (
 
 test("leaving and taking out read as Slack's lines do", () => {
   const left = membershipRuns([line("1", { action: "left", actorId: "sam" })]);
-  expect(membershipSaid(left.heads.get("1") ?? [], who)).toBe("Sam left");
+  expect(membershipSaid(left.get("1") ?? [], who)).toBe("Sam left");
   const removed = membershipRuns([
     line("2", { action: "removed", actorId: "marcus", personId: "priya" }),
   ]);
-  expect(membershipSaid(removed.heads.get("2") ?? [], who)).toBe(
+  expect(membershipSaid(removed.get("2") ?? [], who)).toBe(
     "Marcus removed you",
   );
 });
@@ -90,13 +91,13 @@ test("someone or a Bot no longer in the conversation is still named in its line"
       "Priya Shah removed Ines Duarte.",
     ),
   ]);
-  expect(membershipSaid(removed.heads.get("1") ?? [], who)).toBe(
+  expect(membershipSaid(removed.get("1") ?? [], who)).toBe(
     "Priya Shah removed Ines Duarte.",
   );
   const left = membershipRuns([
     line("2", { action: "left", actorId: "lin" }, "Lin Wu left."),
   ]);
-  expect(membershipSaid(left.heads.get("2") ?? [], who)).toBe("Lin Wu left.");
+  expect(membershipSaid(left.get("2") ?? [], who)).toBe("Lin Wu left.");
   const botRemoved = membershipRuns([
     line(
       "3",
@@ -104,18 +105,18 @@ test("someone or a Bot no longer in the conversation is still named in its line"
       "Marcus Lee removed Courier.",
     ),
   ]);
-  expect(membershipSaid(botRemoved.heads.get("3") ?? [], who)).toBe(
+  expect(membershipSaid(botRemoved.get("3") ?? [], who)).toBe(
     "Marcus Lee removed Courier.",
   );
   for (const run of [removed, left, botRemoved])
-    for (const events of run.heads.values())
+    for (const events of run.values())
       expect(membershipSaid(events, who)).not.toMatch(
         /someone|no longer here/i,
       );
 });
 
 test("an action this app doesn't know is said in the server's own words", () => {
-  const { heads } = membershipRuns([
+  const heads = membershipRuns([
     line(
       "1",
       { action: "renamed", actorId: "marcus" },
@@ -124,6 +125,62 @@ test("an action this app doesn't know is said in the server's own words", () => 
   ]);
   expect(membershipSaid(heads.get("1") ?? [], who)).toBe(
     "Marcus renamed the conversation.",
+  );
+});
+
+test("a hand-over says who made whom the owner, naming the reader you, and stands alone", () => {
+  const messages = [
+    line("1", {
+      action: "owner_changed",
+      actorId: "priya",
+      personId: "marcus",
+    }),
+    line("2", {
+      action: "owner_changed",
+      actorId: "marcus",
+      personId: "priya",
+    }),
+    line(
+      "3",
+      { action: "owner_changed", actorId: "marcus", personId: "gone" },
+      "Marcus made Lin the owner.",
+    ),
+  ];
+  const heads = membershipRuns(messages);
+  expect([...heads.keys()]).toEqual(["1", "2", "3"]);
+  expect(membershipSaid(heads.get("1") ?? [], who)).toBe(
+    "You made Marcus the owner",
+  );
+  expect(membershipSaid(heads.get("2") ?? [], who)).toBe(
+    "Marcus made you the owner",
+  );
+  // Somebody the app can't name now is said as the server says it.
+  expect(membershipSaid(heads.get("3") ?? [], who)).toBe(
+    "Marcus made Lin the owner.",
+  );
+});
+
+test("taking it over says who took it over, naming the reader you, each its own line", () => {
+  const heads = membershipRuns([
+    line("1", { action: "took_over", actorId: "marcus" }),
+    line("2", { action: "took_over", actorId: "priya" }),
+    line("3", { action: "took_over", actorId: "priya" }),
+    line(
+      "4",
+      { action: "took_over", actorId: "lin" },
+      "Lin Wu took over this conversation.",
+    ),
+  ]);
+  expect([...heads.keys()]).toEqual(["1", "2", "3", "4"]);
+  expect(membershipSaid(heads.get("1") ?? [], who)).toBe(
+    "Marcus took over this conversation",
+  );
+  expect(membershipSaid(heads.get("2") ?? [], who)).toBe(
+    "You took over this conversation",
+  );
+  // Somebody the app can't name now is said as the server says it.
+  expect(membershipSaid(heads.get("4") ?? [], who)).toBe(
+    "Lin Wu took over this conversation.",
   );
 });
 

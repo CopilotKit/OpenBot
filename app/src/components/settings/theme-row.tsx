@@ -1,11 +1,14 @@
+import { IconColors, IconMoon, IconSun } from "@/components/icons";
 import { useTheme } from "@/components/theme-provider";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { Segmented } from "@/components/ui/segmented";
 import {
   Select,
   SelectContent,
@@ -13,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
 
 const THEME_NAMES: Record<ThemePreference, string> = {
@@ -27,6 +31,34 @@ const THEME_NAMES: Record<ThemePreference, string> = {
  */
 export function ThemeRow() {
   const { theme, setTheme } = useTheme();
+
+  /*
+   * The new design's Appearance: the choices side by side. The design shows Light and Dark; System,
+   * where everybody starts, stays the third choice.
+   */
+  if (useRedesignDrawn())
+    return (
+      <Item data-pref="appearance" size="sm">
+        <ItemMedia variant="icon">
+          <IconColors />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>Appearance</ItemTitle>
+        </ItemContent>
+        <ItemActions>
+          <Segmented
+            label="Appearance"
+            onValueChange={setTheme}
+            options={[
+              { value: "light", label: "Light", icon: IconSun },
+              { value: "dark", label: "Dark", icon: IconMoon },
+              { value: "system", label: "System" },
+            ]}
+            value={theme}
+          />
+        </ItemActions>
+      </Item>
+    );
 
   return (
     <Item size="sm">

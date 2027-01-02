@@ -36,6 +36,8 @@ setDefaultTimeout(180_000);
  * - A connected Bot nobody answers at: a stock AG-UI agent, which knows nothing of OpenBot, down; the
  *   server ends the run with its sentence and no code, before it began.
  * - A Bot no longer shared with the person: no Try again, which could only fail the same way.
+ * - A subthread's message that adds a Bot, taken by the server and its answer lost: it was sent, and
+ *   is settled by its id against the conversation, so nothing says it wasn't and nothing sends it twice.
  * - A group's message the server refuses, on the real group screen: the same notice and Try again.
  *
  * The real conversation (`ChannelChat`) against the server in `conversation-browser-scene.ts`.
@@ -73,6 +75,13 @@ const KNOWLEDGE = {
   packageBotId: null,
   avatarSeed: "knowledge",
 };
+const ADD = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/bots`;
+const MESSAGE = `POST ${ORGANIZATION}/conversations/${CONVERSATION}/messages`;
+const MESSAGES = `GET ${ORGANIZATION}/conversations/${CONVERSATION}/messages`;
+/** A group of two Bots, on the real group screen (the fixture's `GroupScreen`). */
+const GROUP = "launch-group";
+const GROUP_PATH = `${ORGANIZATION}/conversations/${GROUP}`;
+const GROUP_MESSAGE = `POST ${GROUP_PATH}/messages`;
 /**
  * What OpenBot's server ends a connected Bot's run with when nothing answers at its address
  * (`sayingWhenUnreachable`): its sentence, no code, before any RUN_STARTED.
@@ -108,15 +117,17 @@ let failedIds: (string | undefined)[] = [];
 let runAsked = false;
 /** The Bot is no longer shared with the person: reading it answers 404 BOT_NOT_FOUND. */
 let botGone = false;
+/** The server takes the subthread's message and the answer to it is lost (500). */
+let answerLost = false;
+/** Every write the app made, and the reads this test watches, by method and path, in order. */
+let writes: string[] = [];
+/** The messages the subthread holds, as the server took them. */
+let held: { id: string; text: string }[] = [];
 /** The group refuses the messages sent to it (503, as a server that is down answers), or takes them. */
 let groupRefuses = false;
 /** Each message sent to the group, refused or taken, in order; and the ones it holds. */
 let groupPosts: { id: string; text: string }[] = [];
 let groupHeld: { id: string; text: string }[] = [];
-
-/** A group of two Bots, on the real group screen (the fixture's `GroupScreen`). */
-const GROUP = "launch-group";
-const GROUP_PATH = `${ORGANIZATION}/conversations/${GROUP}`;
 
 /** The group's reads and its messages, as the server answers them. */
 async function theGroup(
@@ -124,7 +135,8 @@ async function theGroup(
   path: string,
 ): Promise<Response | undefined> {
   if (!path.startsWith(GROUP_PATH)) return undefined;
-  if (request.method === "POST" && path === `${GROUP_PATH}/messages`) {
+  const call = `${request.method} ${path}`;
+  if (call === GROUP_MESSAGE) {
     const { id, text } = (await request.json()) as { id: string; text: string };
     groupPosts.push({ id, text });
     if (groupRefuses) return problem(503, "The service is unavailable.");
@@ -164,8 +176,11 @@ async function theGroup(
 async function everyTransport(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
   const path = url.pathname;
+  const call = `${request.method} ${path}`;
   const group = await theGroup(request, path);
   if (group) return group;
+  if (path.startsWith(ORGANIZATION) && request.method !== "GET")
+    writes.push(call);
   if (path.endsWith("/run")) {
     runAsked = true;
     if (runs === "run") return undefined;
@@ -197,6 +212,34 @@ async function everyTransport(request: Request): Promise<Response | undefined> {
   }
   if (path === `${ORGANIZATION}/bots/${BOT_ID}` && botGone && runAsked)
     return problem(404, "Couldn't find that Bot.", "BOT_NOT_FOUND");
+  if (call === ADD) return new Response(null, { status: 204 });
+  if (call === MESSAGE) {
+    const { id, text } = (await request.json()) as {
+      id: string;
+      text: string;
+    };
+    held.push({ id, text });
+    return answerLost
+      ? problem(500, "Something went wrong.")
+      : json({ id, queued: true }, 202);
+  }
+  if (call === MESSAGES && held.length > 0) {
+    writes.push(call);
+    return json({
+      messages: held
+        .map(({ id, text }) => ({
+          id,
+          role: "person",
+          personId: "sam",
+          botId: null,
+          text,
+          status: "queued",
+          createdAt: new Date().toISOString(),
+        }))
+        .reverse(),
+      nextCursor: null,
+    });
+  }
   if (path === `${ORGANIZATION}/deployment`)
     return json({
       generativeUi: true,
@@ -206,15 +249,29 @@ async function everyTransport(request: Request): Promise<Response | undefined> {
       authProviders: [],
       ssoConfigured: false,
       ssoRequired: false,
+      redesign: true,
+      requests: true,
+      mainConversations: true,
     });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [LEAD, KNOWLEDGE], nextCursor: null });
   if (path === `${ORGANIZATION}/bots/${KNOWLEDGE.id}`)
     return json({ bot: KNOWLEDGE });
+  if (path === `${ORGANIZATION}/people/me/requests`)
+    return json({
+      requests: [],
+      counts: { open: 0, later: 0 },
+      nextCursor: null,
+    });
   if (path === `${ORGANIZATION}/people/me/approvals`)
     return json({ approvals: [], nextCursor: null });
   if (path === `${ORGANIZATION}/people/me/questions`)
     return json({ questions: [], nextCursor: null });
+  if (
+    path === `${ORGANIZATION}/conversations` &&
+    url.searchParams.has("subthreadsOf")
+  )
+    return json({ conversations: [], nextCursor: null });
   if (path.endsWith("/files")) return json({ items: [], nextCursor: null });
   return undefined;
 }
@@ -248,6 +305,9 @@ beforeEach(() => {
   failedIds = [];
   runAsked = false;
   botGone = false;
+  answerLost = false;
+  writes = [];
+  held = [];
   groupRefuses = false;
   groupPosts = [];
   groupHeld = [];
@@ -270,7 +330,7 @@ async function open(
   }: {
     window?: { width: number; height: number };
     theme?: "light" | "dark";
-    /** The screen opened: the conversation, or the group's. */
+    /** The screen opened: the subthread's conversation, or the group's. */
     at?: string;
   } = {},
 ): Promise<Page> {
@@ -286,6 +346,9 @@ async function open(
   atTestEnd(() => page.close());
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${server.origin}${at}?theme=${theme}`);
+  await page.evaluate(() =>
+    document.documentElement.setAttribute("data-redesign", ""),
+  );
   await box(page).waitFor({ timeout: 30_000 });
   return page;
 }
@@ -411,8 +474,40 @@ describe.skipIf(!asked)("a send that fails, whichever way it travels", () => {
       expect(failedIds).toHaveLength(1);
     });
 
+    test(`a subthread's message that adds a Bot, taken by the server and its answer lost: sent, nothing said, the box empty, sent once, in ${engine}`, async () => {
+      answerLost = true;
+      const page = await open(engine);
+      await box(page).click();
+      await page.keyboard.type("@Know");
+      await page.getByRole("option", { name: KNOWLEDGE.name }).click();
+      await page.keyboard.type(" compare the three venues");
+      await page.locator('[data-slot="composer-send"]').click();
+      // Settled by its id against the conversation, which holds it: it was sent, and goes on.
+      await expectSettled(() => new URL(page.url()).pathname).toBe(
+        `/group/${CONVERSATION}`,
+      );
+      // Read to settle it (and again by the group screen it opens).
+      expect(
+        writes.filter((made) => made === MESSAGES).length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(writes.filter((made) => made === ADD)).toHaveLength(1);
+      expect(writes.filter((made) => made === MESSAGE)).toHaveLength(1);
+      expect(held).toHaveLength(1);
+      // Back in the subthread: its words were not handed back, and nothing says it wasn't sent.
+      await page.goto(`${server.origin}/channel/${CONVERSATION}?theme=light`);
+      await box(page).waitFor({ timeout: 30_000 });
+      await expectSettled(async () => (await typed(page)).trim()).toBe("");
+      // at once: the box is drawn and settled above, with the conversation under it.
+      expect(await notice(page).count()).toBe(0);
+      // at once: as above, the settled box with the conversation under it.
+      expect(
+        await page.getByRole("button", { name: "Try again" }).count(),
+      ).toBe(0);
+      expect(writes.filter((made) => made === MESSAGE)).toHaveLength(1);
+    });
+
     /*
-     * FOUND ON STAGING E2E (build 317): a group's send that failed said "Couldn't reach OpenBot..." as
+     * SEEN IN REAL USE: a group's send that failed said "Couldn't reach OpenBot..." as
      * red text over the box, with no notice and no Try again, on both engines. It reads as a
      * conversation with one Bot's does (lib/channels/unsent.ts).
      */

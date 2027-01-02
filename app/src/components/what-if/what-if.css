@@ -1,0 +1,34 @@
+/*
+ * WHAT WOULD HAPPEN, in the new design (components/what-if/action-rows.tsx): each part of the action
+ * a short pick list, as the design's what-if scene draws its Action and Destination lists. Its
+ * settings stylesheet: a pressed row's name at 620 (`.setItem[aria-pressed=true] .setText>span`), the
+ * tick a 15px muted glyph at the row's end (`.setItem>.icon:last-child`), and no line between rows.
+ * The rows themselves are the page's (redesign-page.css).
+ */
+.redesign-page
+  .what-if-picks
+  [data-slot="item"][aria-pressed="true"]
+  [data-slot="item-title"] {
+  font-weight: 620;
+}
+
+.redesign-page .what-if-picks .what-if-tick {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+/* A search row with nothing chosen yet names what to choose, in the hint's colour. */
+.redesign-page
+  .what-if-picks
+  [data-row][data-empty="true"]
+  [data-slot="item-title"] {
+  color: var(--muted-foreground);
+  font-weight: 420;
+}
+
+/* The answer's row: its mark at the row's top, as the design's verdict row draws its shield. */
+.redesign-page [data-what-if-headline] [data-slot="item-media"] {
+  align-self: flex-start;
+}

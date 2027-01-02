@@ -264,7 +264,18 @@ export type ComputerRow = {
   label: string;
   running: boolean;
   updateAvailable: boolean;
+  /**
+   * Whether something is using it now (`activity.state` other than idle; one this app doesn't know
+   * reads as in use). Null where the server doesn't say.
+   */
+  inUse: boolean | null;
 };
+
+/** A computer's `activity`, as the computers read carries it, to whether it is in use. */
+function inUseOf(activity: unknown): boolean | null {
+  const state = objectOf(activity)?.state;
+  return typeof state === "string" ? state !== "idle" : null;
+}
 
 export type SetupCheckRow = {
   id: string;
@@ -334,6 +345,7 @@ export function organizationResultOf(
             label: row.label,
             running: row.running === true,
             updateAvailable: row.updateAvailable === true,
+            inUse: inUseOf(row.activity),
           }
         : undefined,
     ),

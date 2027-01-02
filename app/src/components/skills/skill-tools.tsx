@@ -159,7 +159,9 @@ export function SkillTools({
     ...servers.map((server) => ({
       key: server.id,
       title: server.title,
-      media: <PluginLogo logo={server.logo} name={server.title} />,
+      media: (
+        <PluginLogo appId={server.id} logo={server.logo} name={server.title} />
+      ),
       /*
        * In words and what each does in one sentence (`toolInWords`), as every list of an app's tools
        * says them. FOUND IN DOGFOODING (9 Dec 2026): a GitHub of hundreds of actions listed

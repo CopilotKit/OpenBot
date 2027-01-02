@@ -14,6 +14,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createElement, Fragment, type ReactNode, useEffect } from "react";
 import { waitUntil } from "../../../tests/support/wait-until";
 import appConfig from "../../app.config";
+import { iconFakes } from "./icon-fakes";
 
 /** Each device registration the phone sent. */
 const sent: string[] = [];
@@ -132,6 +133,8 @@ mock.module("expo-constants", () => ({
   },
 }));
 mock.module("expo-device", () => ({ isDevice: true }));
+// Reached through the phone's reads (queries.ts, main-chat/api.ts, hold-files.ts); this test sends no file.
+mock.module("expo-file-system", () => ({ File: class {} }));
 mock.module("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ status: permission }),
   requestPermissionsAsync: async () => {
@@ -177,15 +180,15 @@ mock.module("../../app/conversation", () => ({ Conversation: nothing }));
 mock.module("../../src/header", () => ({
   TabHeading: nothing,
   tabRoot: () => ({}),
+  useTabRoot: () => ({}),
+}));
+// The new design's list, which this test never shows: the switch is off here, as on a server that doesn't offer it.
+mock.module("../../src/subthreads/list", () => ({ SubthreadList: nothing }));
+mock.module("../../src/subthreads/scope-sheet", () => ({
+  ScopeSheet: nothing,
 }));
 mock.module("../../src/hiding-header", () => ({ useTopRoom: () => 0 }));
-mock.module("../../src/icons", () => ({
-  IconBell: nothing,
-  IconBuilding: nothing,
-  IconEdit: nothing,
-  IconMessages: nothing,
-  IconSearch: nothing,
-}));
+mock.module("../../src/icons", () => iconFakes(nothing));
 mock.module("../../src/components", () => ({
   ConversationRow: nothing,
   EmptyState: nothing,

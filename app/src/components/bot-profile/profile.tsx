@@ -26,7 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
-import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
+import { useWhoseBot } from "@/lib/agents/whose";
 import {
   setBotNotifyMutationOptions,
   setBotPausedMutationOptions,
@@ -35,10 +35,16 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { BotActivityRow } from "./activity";
+
+const LIFECYCLE_UNREAD =
+  "Couldn't load this Bot's settings. Try again in a moment.";
+
+import { BotFindings } from "./bot-findings";
 import { BotPausedBanner } from "./pause-banner";
 import { BotRoutinesSummary } from "./routines-summary";
 
@@ -54,27 +60,19 @@ export function BotProfileHeader({
 }: {
   agent: Pick<
     AgentProfile,
-    "name" | "title" | "roleDescription" | "avatarSeed"
+    "name" | "title" | "roleDescription" | "avatarSeed" | "finish"
   > &
     Partial<Pick<AgentProfile, "mine" | "ownerless">>;
 }) {
-  const team =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
-  /*
-   * WHOSE IT IS, in the team edition: the person's own, or one nobody owns that everyone in the
-   * organization uses, which only an admin gives apps. FOUND IN DOGFOODING: a member asked his
-   * organization's shared assistant for an app, not knowing it wasn't his, or why that mattered.
-   */
-  const whose = !team
-    ? null
-    : agent.ownerless === true
-      ? `${SHARED_BOT_LINE}.`
-      : agent.mine === true
-        ? "Your Bot."
-        : null;
+  const whose = useWhoseBot(agent);
   return (
     <div className="mt-6 flex items-center gap-3">
-      <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
+      <AbstractAvatar
+        finish={agent.finish}
+        name={agent.name}
+        seed={agent.avatarSeed}
+        size={40}
+      />
       <div className="min-w-0">
         {/* Up to three lines, so a phone shows the whole of a subtitle like the starter's. */}
         {agent.title && (
@@ -117,6 +115,7 @@ export function BotProfile({
   manage?: React.ReactNode;
 }) {
   const lifecycle = useQuery(botLifecycleQueryOptions(agent.id));
+  const redesign = useRedesign();
   const { done } = useNeedsYou(agent.id);
   const pause = useMutation(setBotPausedMutationOptions(queryClient));
   const notify = useMutation(setBotNotifyMutationOptions(queryClient));
@@ -140,8 +139,12 @@ export function BotProfile({
         <BotPausedBanner agentId={agent.id} />
       )}
 
-      {/* Its questions and approvals, its tasks, and what its check-ins found, in one card. */}
-      <BotNeedsYou agentId={agent.id} />
+      {/*
+       * Its questions and approvals, its tasks, and what its check-ins found, in one card. In the new
+       * design what it found is its Findings list, each with where it stands, under the card.
+       */}
+      <BotNeedsYou agentId={agent.id} finds={!redesign} />
+      {redesign ? <BotFindings botId={agent.id} /> : null}
 
       {lead}
 
@@ -152,12 +155,17 @@ export function BotProfile({
         {agent.canManage ? (
           <SharedAppNotice botId={agent.id} reason="publish" />
         ) : null}
-        {lifecycle.isPending ? null : lifecycle.error ? (
+        {lifecycle.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading this Bot's settings"
+            read={lifecycle}
+            rows={2}
+            said={LIFECYCLE_UNREAD}
+          />
+        ) : lifecycle.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              lifecycle.error,
-              "Couldn't load this Bot's settings. Try again in a moment.",
-            )}
+            {loadFailure(lifecycle.error, LIFECYCLE_UNREAD)}
           </p>
         ) : (
           <>

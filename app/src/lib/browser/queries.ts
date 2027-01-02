@@ -63,8 +63,9 @@ export function sidebarInterval(
 export function browserStateQueryOptions(options?: { poll?: boolean }) {
   return queryOptions({
     queryKey: browserKeys.state,
-    queryFn: (): Promise<BrowserApiState> =>
+    queryFn: ({ signal }): Promise<BrowserApiState> =>
       getPersonBrowser(organizationId(), "me", {
+        signal,
         fallback: "Couldn't load your browser.",
       }),
     refetchInterval: options?.poll

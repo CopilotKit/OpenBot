@@ -18,8 +18,8 @@ import {
 } from "@/components/ui/item";
 import { skillTitle } from "@/lib/learning/display";
 import { CardRows, ChangeRows } from "./admin-card-parts";
-import { useOutcomeWords, useProposed } from "./change-tense";
 import { changeViewOf } from "./admin-tool-results";
+import { useOutcomeWords, useProposed } from "./change-tense";
 import type { SettingsApprovalBody, SettingsToolCardProps } from "./registry";
 import {
   SettingsChangeCard,

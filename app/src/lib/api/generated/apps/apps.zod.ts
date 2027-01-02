@@ -2332,7 +2332,7 @@ export const SetAppOAuthClientBody = zod.object({
 export const SetAppOAuthClientResponse = zod.void();
 
 /**
- * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.
+ * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one. With matchActions, search also matches each entry's categories and the names of its actions, compared in lowercase letters and digits only, and each entry names the first action that matched (matchedAction). category narrows the list to entries in that category; catalogue entries have none, so it lists directory entries only. A cursor belongs to category and matchActions too. categories names every category the source holds, whatever the search and category.
  * @summary List the apps that can be added
  */
 export const listAppDirectoryPathOrganizationIdMin = 1;
@@ -2350,6 +2350,11 @@ export const listAppDirectoryQuerySearchMax = 200;
 
 export const listAppDirectoryQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listAppDirectoryQueryUnavailableDefault = false;
+export const listAppDirectoryQueryMatchActionsDefault = false;
+export const listAppDirectoryQueryCategoryMin = 1;
+export const listAppDirectoryQueryCategoryMax = 200;
+
+export const listAppDirectoryQueryCategoryRegExp = new RegExp("^[^\\x00]*$");
 export const listAppDirectoryQueryLimitDefault = 50;
 export const listAppDirectoryQueryLimitMin = 1;
 export const listAppDirectoryQueryLimitMax = 100;
@@ -2377,6 +2382,21 @@ export const ListAppDirectoryQueryParams = zod.object({
     .default(listAppDirectoryQueryUnavailableDefault)
     .describe(
       "Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before.",
+    ),
+  matchActions: zod
+    .boolean()
+    .default(listAppDirectoryQueryMatchActionsDefault)
+    .describe(
+      "Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before.",
+    ),
+  category: zod
+    .string()
+    .min(listAppDirectoryQueryCategoryMin)
+    .max(listAppDirectoryQueryCategoryMax)
+    .regex(listAppDirectoryQueryCategoryRegExp)
+    .optional()
+    .describe(
+      "Only the entries in this category, as categories names it, matched without regard to case.",
     ),
   limit: zod
     .int()
@@ -2428,6 +2448,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .nullable()
                 .describe("The app it was added as, or null."),
               vendor: zod.string().describe("Who makes the app."),
+              logo: zod
+                .string()
+                .nullish()
+                .describe(
+                  "The address of the vendor's logo, as a data address holding its SVG. Null for OpenBot's own apps. Absent from an older server.",
+                ),
               docsUrl: zod.string().describe("The vendor's documentation."),
               auth: zod
                 .enum(["none", "deployment-bearer", "user-oauth", "builtin"])
@@ -2443,6 +2469,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .boolean()
                 .describe(
                   "Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with.",
+                ),
+              matchedAction: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Set only when the list was asked for with matchActions: the name of the first of the app's actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app's name, description or a category instead, when there was no search, or when the app's actions aren't known before it is added. Absent means null.",
                 ),
             })
             .describe("An app in OpenBot's own catalogue."),
@@ -2521,6 +2553,12 @@ export const ListAppDirectoryResponse = zod.object({
                 .describe(
                   "The same app connected with a key, for an app the directory offers as a sign-in in place of its key. Add it with createApp and connectsWith key. Absent for any other app.",
                 ),
+              matchedAction: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Set only when the list was asked for with matchActions: the name of the first of the app's actions whose name holds the search, compared in lowercase letters and digits only, for a screen to show beside the app. Null when the search matched the app's name, description or a category instead, when there was no search, or when the app's actions aren't known before it is added. Absent means null.",
+                ),
             })
             .describe("An app from the wider app directory."),
         ])
@@ -2543,6 +2581,12 @@ export const ListAppDirectoryResponse = zod.object({
     .optional()
     .describe(
       "How many entries the whole list holds for this search and source, across every page, so a screen can say how many there are while it reads only the first page.",
+    ),
+  categories: zod
+    .array(zod.string())
+    .optional()
+    .describe(
+      "Every category the list holds for the source asked, whatever the search and category, each once, by name ignoring case: what a screen offers to narrow the list by (the category parameter). Absent from a server that doesn't say.",
     ),
 });
 
@@ -2612,8 +2656,19 @@ export const GetShortenedToolNamesParams = zod.object({
     ),
 });
 
+export const getShortenedToolNamesResponseTitlesMaxOne = 81;
+
 export const GetShortenedToolNamesResponse = zod.object({
   names: zod
     .record(zod.string(), zod.string())
     .describe("Each shortened name, with the whole name it stands for."),
+  titles: zod
+    .record(
+      zod.string(),
+      zod.string().max(getShortenedToolNamesResponseTitlesMaxOne),
+    )
+    .optional()
+    .describe(
+      "Each app action that gave itself a name for people (its title), by its whole name, with that title. A step shows the title, as the action's approval does. Actions with no title are left out.",
+    ),
 });

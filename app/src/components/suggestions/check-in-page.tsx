@@ -1,7 +1,7 @@
-import { WorkRow } from "@/components/licence/work-button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { useProactivityInPanel } from "@/components/bot-proactivity/in-panel";
 import { useBotLooking } from "@/components/bot-proactivity/use-bot-looking";
 import { IconRadar } from "@/components/icons";
 import {
@@ -9,6 +9,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WorkRow } from "@/components/licence/work-button";
 import { sayLookAnswer } from "@/components/proactivity/look-answer";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { routinesOf } from "@/components/routines/new-routine-page";
@@ -43,7 +44,9 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
-import { stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { PAUSED_LABEL, stoppedLabel } from "@/lib/bot-proactivity/looking";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { failureSaid } from "@/lib/load-failure";
@@ -51,12 +54,12 @@ import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationKey,
   changeProactiveSettingMutationOptions,
+  checkInPause,
   type ProactiveChange,
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
   watchedSubject,
 } from "@/lib/proactive";
-import { ON_CHIEF_OF_STAFF_SCHEDULE } from "@/lib/routines/merged";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import {
@@ -67,7 +70,9 @@ import {
   lastCheckInLine,
   lastCheckInState,
   lastCheckInTone,
+  PausedWhy,
   type ProactivityOff,
+  TurnBackOnButton,
   useProactivityOff,
 } from "./proactive-panel";
 
@@ -117,6 +122,7 @@ export function CheckInRoutePage({
       listed === undefined,
     retry: false,
   });
+  const naming = useListedBot();
   if (!setting)
     return (
       <RoutineDetailMissing
@@ -128,7 +134,11 @@ export function CheckInRoutePage({
         read={settings}
       />
     );
-  const botName = listed ?? alone.data?.name ?? "A Bot";
+  // Named by the one rule: the coordinator's Bot is the checks across Bots in the new design.
+  const botName = naming.from(
+    setting.botId,
+    listed ?? alone.data?.name ?? "A Bot",
+  );
   // A Bot at an AG-UI address looks with its own agent there.
   const ownAgent = Boolean(listedBot?.endpoint ?? alone.data?.endpoint);
   return (
@@ -175,6 +185,7 @@ export function CheckInPage({
   // It doesn't look while its Bot doesn't: off for all, paused, or read-only (`useBotLooking`).
   const looking = useBotLooking(setting.botId);
   const readOnly = useReadOnly();
+  const words = useCoordinatorWords();
   const blocked = looking ? stoppedLabel(looking) : blockedLabel(off, readOnly);
   /*
    * The admin's choice is theirs: the switch shows off and can't be pressed, as the person's own
@@ -195,21 +206,27 @@ export function CheckInPage({
   const removing =
     change.isPending && change.variables.change.kind === "remove";
   const subject = watchedSubject(setting.subject, botName);
+  const status = checkInStatus(setting, blocked);
+  // Its Bot's Proactivity paused: said with why, and Turn back on, in place of a next time.
+  const paused = status === PAUSED_LABEL;
+  // In the new design, a page of the Bot's Proactivity in the side panel, with the panel's Back.
+  const inPanel = useProactivityInPanel();
+  const title = subject || `${botName}'s proactivity`;
 
-  return (
-    <PageShell
-      backButton={{ label: "Proactivity", linkProps: back }}
-      description={[subject ? botName : null, setting.focus]
-        .filter(Boolean)
-        .join(" · ")}
-      title={subject || `${botName}'s proactivity`}
-    >
+  const body = (
+    <>
       {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
-          <Item size="sm">
+          <Item data-paused={paused ? "" : undefined} size="sm">
             <ItemContent>
-              <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
+              <ItemTitle>{status}</ItemTitle>
+              {paused ? (
+                <PausedWhy
+                  botId={setting.botId}
+                  pause={checkInPause(setting)}
+                />
+              ) : null}
               {onItsWay ? (
                 <ItemDescription>
                   Queued. It looks within a minute.
@@ -226,6 +243,11 @@ export function CheckInPage({
                 </ItemDescription>
               ) : null}
             </ItemContent>
+            {paused ? (
+              <ItemActions>
+                <TurnBackOnButton botId={setting.botId} />
+              </ItemActions>
+            ) : null}
           </Item>
           {ownAgent ? (
             <>
@@ -252,9 +274,11 @@ export function CheckInPage({
                     ? "It looks again once your admin turns proactivity back on."
                     : off === "self"
                       ? "It looks again once you turn proactivity back on in your Chief of Staff's settings."
-                      : readOnly
-                        ? "On, but it doesn't look while OpenBot is read-only."
-                        : "It looks on its own, and tells you when something needs you."}
+                      : paused
+                        ? "Paused. It doesn't look until you turn it back on."
+                        : readOnly
+                          ? "On, but it doesn't look while OpenBot is read-only."
+                          : "It looks on its own, and tells you when something needs you."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -333,7 +357,7 @@ export function CheckInPage({
             <Item data-follows-chief-of-staff size="sm">
               <ItemContent>
                 <ItemTitle>How often</ItemTitle>
-                <ItemDescription>{ON_CHIEF_OF_STAFF_SCHEDULE}</ItemDescription>
+                <ItemDescription>{words.onSchedule}</ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
@@ -432,8 +456,13 @@ export function CheckInPage({
                 change.mutate(
                   { setting, change: { kind: "remove" } },
                   // Usually the route has gone back already, on the list without it. This is
-                  // for a list that couldn't be read again.
-                  { onSuccess: () => navigate({ ...back, replace: true }) },
+                  // for a list that couldn't be read again. In the panel, its Back.
+                  {
+                    onSuccess: () =>
+                      inPanel
+                        ? inPanel.back()
+                        : navigate({ ...back, replace: true }),
+                  },
                 )
               }
               size="sm"
@@ -445,6 +474,30 @@ export function CheckInPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  // The design's focus page (`focusPage`): what it watches, its Bot, then what it looks for.
+  if (inPanel)
+    return (
+      <div className="plan-page" data-plan-view="proactivity-focus">
+        <h2 className="plan-title">{title}</h2>
+        <p className="plan-intro">{botName}</p>
+        <p className="plan-instruction">
+          {setting.focus || "Anything that needs you"}
+        </p>
+        {body}
+      </div>
+    );
+  return (
+    <PageShell
+      backButton={{ label: "Proactivity", linkProps: back }}
+      description={[subject ? botName : null, setting.focus]
+        .filter(Boolean)
+        .join(" · ")}
+      title={title}
+    >
+      {body}
     </PageShell>
   );
 }

@@ -19,11 +19,13 @@ import type {
   CarryOnConversationRequest,
   ConversationActivity,
   ConversationBusy,
+  ConversationDriverChange,
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
   ConversationMessage,
   ConversationMessagePage,
+  ConversationOwner,
   ConversationPage,
   ConversationPresencePage,
   ConversationResponse,
@@ -34,19 +36,26 @@ import type {
   ConversationWaitPage,
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
+  CreateSubthreadRequest,
   CreatedConversation,
   DecideConversationApprovalRequest,
+  FoundConversationFilePage,
+  HandBackConversationRequest,
+  MainConversation,
   MarkConversationReadRequest,
   MidTurnMessageResponse,
   QuestionAnswer,
   RefusedTurnPage,
+  ReplyModelPage,
   RespondToConversationQuestionRequest,
   RouteMessageRequest,
   RoutedMessage,
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SetConversationOwnerRequest,
   SharePrivateAnswerRequest,
+  TakeOverConversationRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -142,6 +151,52 @@ export const getUpdateConversationResponseMock = (): UpdatedConversation => ({
   pinned: true,
 });
 
+export const getOpenMainConversationResponseMock = (): MainConversation => ({
+  conversation: {
+    id: "channel_3b8e",
+    name: "Research Assistant",
+    botIds: ["research-assistant"],
+    threadId: "thread_5c1a",
+    active: true,
+    lastMessageAt: "2026-12-31T09:12:44.000Z",
+    main: true,
+    unread: false,
+  },
+  created: false,
+});
+
+export const getCreateSubthreadResponseMock = (): ConversationResponse => ({
+  conversation: {
+    id: "channel_7d1c",
+    name: "Research Assistant",
+    botIds: ["research-assistant"],
+    threadId: "thread_8e2b",
+    active: true,
+    lastMessageAt: null,
+    originConversationId: "channel_3b8e",
+    driver: "person",
+    tookOver: false,
+    run: 0,
+    unread: false,
+  },
+});
+
+export const getTakeOverConversationResponseMock =
+  (): ConversationDriverChange => ({
+    conversationId: "channel_7d1c",
+    driver: "person",
+    tookOver: true,
+    run: 3,
+  });
+
+export const getHandBackConversationResponseMock =
+  (): ConversationDriverChange => ({
+    conversationId: "channel_7d1c",
+    driver: "bot",
+    tookOver: false,
+    run: 4,
+  });
+
 export const getListConversationMembersResponseMock =
   (): ConversationMemberPage => ({
     members: [
@@ -159,7 +214,14 @@ export const getListConversationMembersResponseMock =
   });
 
 export const getAddConversationMemberResponseMock =
-  (): AddedConversationMember => ({ personId: "usr_2f4a8c1b" });
+  (): AddedConversationMember => ({
+    personId: "usr_2f4a8c1b",
+    status: "member",
+  });
+
+export const getSetConversationOwnerResponseMock = (): ConversationOwner => ({
+  personId: "usr_2f4a8c1b",
+});
 
 export const getDecideConversationApprovalResponseMock = (): Approval => ({
   id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
@@ -388,6 +450,47 @@ export const getListConversationFilesResponseMock =
     nextCursor: null,
   });
 
+export const getSearchConversationFilesResponseMock =
+  (): FoundConversationFilePage => ({
+    items: [
+      {
+        id: "0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+        kind: "file",
+        title: "Q3 budget.xlsx",
+        createdAt: "2026-12-30T15:02:11.000Z",
+        messageId: null,
+        botId: "research-assistant",
+        file: {
+          attachmentId: "0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+          name: "Q3 budget.xlsx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          sizeBytes: 48211,
+          producer: "person",
+          url: "/api/v2/organizations/default/attachments/0d6c4a8e-5f21-4b7a-9c3e-2a1f8b6d4e90",
+        },
+        conversationId: "channel_3b8e",
+        conversationTitle: "Planning the quarter",
+      },
+      {
+        id: "art_7f2c9d1e",
+        kind: "artifact",
+        title: "Budget summary",
+        createdAt: "2026-12-28T10:44:02.000Z",
+        messageId: "msg_5e2a",
+        botId: "research-assistant",
+        artifact: {
+          artifactId: "art_7f2c9d1e",
+          kind: "document",
+          title: "Budget summary",
+        },
+        conversationId: "channel_9a41",
+        conversationTitle: "Finance questions",
+      },
+    ],
+    nextCursor: null,
+  });
+
 export const getUploadConversationAttachmentResponseMock = (): Attachment => ({
   id: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
   name: "budget.csv",
@@ -419,6 +522,29 @@ export const getGetConversationRunResponseMock =
       outcome: "succeeded",
       endedAt: "2026-11-14T12:04:10.000Z",
     },
+  });
+
+export const getListConversationReplyModelsResponseMock =
+  (): ReplyModelPage => ({
+    replyModels: [
+      {
+        runId: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+        askedMessageId: "msg_8a2f",
+        lastMessageId: "msg_9c3d",
+        model: "anthropic/claude-sonnet-4-6",
+        name: "Claude Sonnet 4.6",
+        startedAt: "2026-11-14T12:04:02.000Z",
+      },
+      {
+        runId: "5d2e7a19-4b6c-4f0d-8e3a-1c9b7f2d6e40",
+        askedMessageId: "msg_6b0c",
+        lastMessageId: "msg_7d1e",
+        model: "openai/gpt-4.1",
+        name: "GPT-4.1",
+        startedAt: "2026-11-14T11:58:40.000Z",
+      },
+    ],
+    nextCursor: null,
   });
 
 export const getStopConversationRunResponseMock = () => ({
@@ -762,6 +888,153 @@ export const getMarkConversationReadMockHandler = (
   );
 };
 
+export const getOpenMainConversationMockHandler = (
+  overrideResponse?:
+    | MainConversation
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<MainConversation> | MainConversation),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/main-conversation",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getOpenMainConversationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getCreateSubthreadMockHandler = (
+  overrideResponse?:
+    | ConversationResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            CreateSubthreadRequest
+          >
+        >[0],
+      ) => Promise<ConversationResponse> | ConversationResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    CreateSubthreadRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/subthreads",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          CreateSubthreadRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCreateSubthreadResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTakeOverConversationMockHandler = (
+  overrideResponse?:
+    | ConversationDriverChange
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            TakeOverConversationRequest
+          >
+        >[0],
+      ) => Promise<ConversationDriverChange> | ConversationDriverChange),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    TakeOverConversationRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/take-over",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          TakeOverConversationRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTakeOverConversationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHandBackConversationMockHandler = (
+  overrideResponse?:
+    | ConversationDriverChange
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            HandBackConversationRequest
+          >
+        >[0],
+      ) => Promise<ConversationDriverChange> | ConversationDriverChange),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string },
+    HandBackConversationRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/hand-back",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          HandBackConversationRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHandBackConversationResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getRecordConversationActivityMockHandler = (
   overrideResponse?:
     | void
@@ -940,6 +1213,45 @@ export const getRemoveConversationMemberMockHandler = (
       }
 
       return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSetConversationOwnerMockHandler = (
+  overrideResponse?:
+    | ConversationOwner
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            SetConversationOwnerRequest
+          >
+        >[0],
+      ) => Promise<ConversationOwner> | ConversationOwner),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<
+    { organizationId: string; conversationId: string },
+    SetConversationOwnerRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/owner",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          SetConversationOwnerRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSetConversationOwnerResponseMock(),
+        { status: 200 },
+      );
     },
     options,
   );
@@ -1496,6 +1808,32 @@ export const getListConversationFilesMockHandler = (
   );
 };
 
+export const getSearchConversationFilesMockHandler = (
+  overrideResponse?:
+    | FoundConversationFilePage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<FoundConversationFilePage> | FoundConversationFilePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversation-files",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSearchConversationFilesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUploadConversationAttachmentMockHandler = (
   overrideResponse?:
     | Attachment
@@ -1710,6 +2048,39 @@ export const getGetConversationRunMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetConversationRunResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getListConversationReplyModelsMockHandler = (
+  overrideResponse?:
+    | ReplyModelPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ReplyModelPage> | ReplyModelPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/reply-models",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListConversationReplyModelsResponseMock(),
         { status: 200 },
       );
     },
@@ -2023,11 +2394,16 @@ export const getConversationsMock = () => [
   getUpdateConversationMockHandler(),
   getDeleteConversationMockHandler(),
   getMarkConversationReadMockHandler(),
+  getOpenMainConversationMockHandler(),
+  getCreateSubthreadMockHandler(),
+  getTakeOverConversationMockHandler(),
+  getHandBackConversationMockHandler(),
   getRecordConversationActivityMockHandler(),
   getSignalConversationBusyMockHandler(),
   getListConversationMembersMockHandler(),
   getAddConversationMemberMockHandler(),
   getRemoveConversationMemberMockHandler(),
+  getSetConversationOwnerMockHandler(),
   getDecideConversationApprovalMockHandler(),
   getRespondToConversationQuestionMockHandler(),
   getListConversationPresenceMockHandler(),
@@ -2043,6 +2419,7 @@ export const getConversationsMock = () => [
   getSendConversationMessageMockHandler(),
   getListRefusedTurnsMockHandler(),
   getListConversationFilesMockHandler(),
+  getSearchConversationFilesMockHandler(),
   getUploadConversationAttachmentMockHandler(),
   getGetAttachmentMockHandler(),
   getDeleteAttachmentMockHandler(),
@@ -2050,6 +2427,7 @@ export const getConversationsMock = () => [
   getGetConversationThreadMockHandler(),
   getCreateTranscriptionMockHandler(),
   getGetConversationRunMockHandler(),
+  getListConversationReplyModelsMockHandler(),
   getStopConversationRunMockHandler(),
   getCarryOnConversationMockHandler(),
   getSendMidTurnMessageMockHandler(),

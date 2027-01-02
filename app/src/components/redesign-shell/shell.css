@@ -1,0 +1,207 @@
+/*
+ * The new design's frame: the Bot rail, the subthread list, the page and the side panel. Drawn only
+ * while <html data-redesign> is set (the server offers the new design), so today's app is untouched.
+ *
+ * Colours, corners, shadows and type come only from the new design's tokens (redesign.css) and
+ * shadcn's; the `--shell-*` values below are the frame's measured widths, not colours.
+ */
+
+@import "./bot-rail/rail.css";
+@import "./subthread-list/list.css";
+@import "./side-panel/panel.css";
+@import "../planning/planning.css";
+@import "../planning/work-panels.css";
+@import "../main-chat/conversation-head.css";
+
+:root[data-redesign] {
+  --shell-rail: 66px;
+  --shell-rail-wide: 248px;
+  --shell-list: clamp(256px, 25vw - 50px, 320px);
+  --shell-bar: 56px;
+  --shell-panel: 403px;
+  --shell-ease: cubic-bezier(0.21, 0.79, 0.26, 1);
+}
+
+.redesign-shell {
+  display: flex;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.redesign-shell .shell-rails {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+
+/*
+ * The list's grip (list-width.tsx): the side panel's grip (panel.css `.side-panel-grip`, the design's
+ * `#panelSize`) on the list's right edge, between the bars, over the seam between list and page.
+ */
+:root[data-redesign] .side-panel-grip.shell-list-grip {
+  top: var(--shell-bar);
+  right: -12px;
+  bottom: var(--shell-bar);
+  left: auto;
+}
+
+.redesign-shell[data-rails="closed"] .shell-rails {
+  display: none;
+}
+
+.redesign-shell .shell-main {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/*
+ * THE PAGE'S HEADER STARTS AFTER THE RAILS TOGGLE. The toggle sits over the top left of the page
+ * (panel.css), where the design's `.cHead` holds it in the header's own row: padding 16px, the 32px
+ * toggle, a 6px gap, then `#location` at 54px. Every screen's header band (a Bot's chat, a subthread,
+ * a group, a shared conversation, a task) keeps that room, so nothing it heads is drawn under the
+ * toggle: a shared conversation's title was cut off beneath it. On a small screen the 44px toggle
+ * sits 8px in and `#location` starts at 52px, in a 54px band; in focus mode the gear beside the
+ * toggle takes its place too.
+ *
+ * A head that draws the toggle in its own row (`data-in-head`, panel.css) keeps no room for it
+ * here: the toggle already takes its place in the row, and room kept for it as well left a blank
+ * 44px before it on a phone, squeezing the Bot's name to nothing.
+ */
+.redesign-shell
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
+  padding-inline-start: 54px;
+}
+
+.redesign-shell
+  .shell-main:has(> .shell-collapsed-gear)
+  [data-slot="conversation-header"] {
+  padding-inline-start: 83px;
+}
+
+.redesign-shell[data-small] .shell-main [data-slot="conversation-header"] {
+  min-height: 54px;
+  padding-block: 5px;
+}
+
+.redesign-shell[data-small]
+  .shell-main
+  [data-slot="conversation-header"]:not(:has([data-in-head])) {
+  padding-inline-start: 52px;
+}
+
+/* The content lane, under the banner strip: the rails toggle and the page are placed in it. */
+.redesign-shell .shell-lane {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/*
+ * A page's Back in the lane starts after the rails toggle, which sits over the lane's top left
+ * (panel.css), and after the gear beside it in focus mode: never under them. Settings draws no
+ * toggle (settings-frame.css), so its Back keeps its place.
+ */
+.redesign-shell:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 52px;
+}
+
+.redesign-shell:not(:has(.settings-nav)):has(.shell-collapsed-gear)
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 81px;
+}
+
+.redesign-shell[data-small]:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  .settings-back {
+  margin-left: 0;
+}
+
+.redesign-shell[data-small]:not(:has(.settings-nav))
+  .shell-lane
+  .redesign-page
+  [data-slot="settings-bar"]:has(.settings-back) {
+  padding-inline-start: 52px;
+}
+
+/*
+ * The skip links (skip-links.tsx): out of sight until the keyboard reaches one, then drawn at the
+ * top left over everything, as the design's `.skipTo` and `.skipNav` are: 2px focus outline 2px
+ * out, a soft shadow, the canvas behind the words, 10px inside, the one corner.
+ */
+.redesign-shell .shell-skip {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.redesign-shell .shell-skip:focus {
+  left: 8px;
+  top: 8px;
+  z-index: 60;
+  width: auto;
+  height: auto;
+  padding: 10px;
+  clip-path: none;
+  border-radius: var(--radius);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: var(--elevation-skip);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* A small screen: the rails open over the page, with a scrim behind them. */
+.redesign-shell[data-small] .shell-rails[data-overlay] {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  box-shadow: var(--shadow-desk);
+}
+
+/* A slow first read gets two gentle pulses. Keep the reserved columns if it takes longer. */
+@keyframes frame-breathe {
+  0% {
+    opacity: 0;
+  }
+  5%,
+  50%,
+  100% {
+    opacity: 1;
+  }
+  25%,
+  75% {
+    opacity: 0.55;
+  }
+}
+
+[data-frame-placeholder] [data-slot="skeleton"] {
+  animation: none;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-frame-placeholder] [data-slot="skeleton"] {
+    animation: frame-breathe 2800ms ease-in-out 160ms backwards;
+  }
+}

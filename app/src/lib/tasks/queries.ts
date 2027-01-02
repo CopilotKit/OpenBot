@@ -1,8 +1,17 @@
+import { jobEnded } from "@openbot/shared/job-end";
+import {
+  JOB_COULD_NOT_FINISH_WORD,
+  JOB_DONE_WORD,
+  JOB_STOPPED_WORD,
+} from "@openbot/shared/job-end-words";
 import { queryOptions } from "@tanstack/react-query";
 import type {
   Reaction,
   RunStopReason,
   Task,
+  TaskEnding,
+  TaskJobState,
+  TaskSuccessRecord,
   TaskTurn,
 } from "@/lib/api/generated/model";
 import { listReactions } from "@/lib/api/generated/reactions/reactions";
@@ -14,6 +23,7 @@ import {
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 import { stoppedLabel } from "@/lib/run-stop";
 
 /*
@@ -102,8 +112,39 @@ export type BotTask = {
    * somebody else is named "Private agent".
    */
   agent?: { id: string; name: string } | null;
+  /**
+   * Another of the person's Bots its work went to: the first its thread asked, or ran a subagent as,
+   * whether or not the person tagged it. Null when it reached none; absent from a server that doesn't
+   * say. Its orb sits beside the Bot's on the task's row.
+   */
+  with?: { id: string; name: string } | null;
   /** The latest thing the person told it directly in its conversation, unasked. See `TaskSteer`. */
   steer?: { text: string; at: string } | null;
+  /**
+   * Where it stands as a job (`TaskJobState`). Unlike `status`, one the person stopped reads
+   * `stopped`. Absent from a server that does not say; a value this app doesn't know says nothing.
+   */
+  jobState?: TaskJobState;
+  /** Which run of it this is, from 1: a reply that carries it on, or Try again, starts the next. */
+  runNumber?: number;
+  /** What it was handed out to achieve, and the limit OpenBot holds it to. See `TaskSuccessRecord`. */
+  successRecord?: TaskSuccessRecord | null;
+  /**
+   * The line its job ended on, as OpenBot said it in its conversation: a notice that conversation's
+   * messages never hold, so its subthread shows it (`TaskEnding`). Null or absent otherwise.
+   */
+  ending?: TaskEnding | null;
+  /**
+   * Every line its job ended on, oldest first, kept for good: each stays in its conversation's
+   * history at its moment, after the person writes there again too (`jobEndings`). Absent from a
+   * server that keeps only the last one (`ending`).
+   */
+  endings?: TaskEnding[];
+  /**
+   * The steps a take over by the person cut, by their call ids: they read "held" for good, and
+   * under way again once the job carries on, never "interrupted". Absent from a server that doesn't say.
+   */
+  heldSteps?: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -122,8 +163,9 @@ export const taskKeys = {
 export type { Reaction };
 
 /**
- * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
- * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ * A task is working, on a server that sends no word of what moved: read again soon, so its steps and
+ * its end show. Where the server says so, its own turn's edges and the word that what waits on the
+ * person changed (`needsYou`, `lib/live/hinted.ts`) keep it current instead (`lib/tasks/live.ts`).
  *
  * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
  * the list used to be read every three seconds for as long as one did. Their answer, and anything
@@ -157,7 +199,7 @@ export function botTaskOf({
 export const taskListQueryOptions = () =>
   queryOptions({
     queryKey: taskKeys.list,
-    queryFn: async (): Promise<BotTask[]> => {
+    queryFn: async ({ signal }): Promise<BotTask[]> => {
       const tasks: BotTask[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -166,7 +208,7 @@ export const taskListQueryOptions = () =>
         const page = await listTasks(
           organizationId(),
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your tasks" },
+          { signal, fallback: "Couldn't load your tasks" },
         );
         tasks.push(...page.tasks.map(botTaskOf));
         if (cursor) seen.add(cursor);
@@ -185,6 +227,8 @@ export const taskListQueryOptions = () =>
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
         : hintedInterval("needsYou"),
+    // After what a screen shows: its messages never wait for the task list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
 
 /**
@@ -233,11 +277,12 @@ export function taskNotFound(error: unknown): boolean {
 export const taskQueryOptions = (id: string) =>
   queryOptions({
     queryKey: taskKeys.one(id),
-    queryFn: async (): Promise<BotTask | null> => {
+    queryFn: async ({ signal }): Promise<BotTask | null> => {
       try {
         return botTaskOf(
           (
             await getTask(organizationId(), id, {
+              signal,
               fallback: "Couldn't load this task",
             })
           ).task,
@@ -247,12 +292,25 @@ export const taskQueryOptions = (id: string) =>
         throw error;
       }
     },
+    /*
+     * KEPT CURRENT BY THE SERVER'S WORDS, NOT BY EACH PART THAT DRAWS IT (lib/tasks/live.ts). Its turn
+     * starting or ending, and a word that some task moved, read it again (or lay it from the task
+     * list's answer) whatever this says; a card, its steer line and its report mounting one after
+     * another read it once. Only a server that sends no such word has it read every few seconds while
+     * it works.
+     */
     staleTime: (query) =>
       query.state.status === "success" && query.state.data === null
         ? Number.POSITIVE_INFINITY
-        : 0,
+        : hintsSent("needsYou")
+          ? HINTED_STALE_MS
+          : LIVE_MS,
     refetchInterval: (query) =>
-      query.state.data && moving(query.state.data.status) ? LIVE_MS : false,
+      !hintsSent("needsYou") &&
+      query.state.data &&
+      moving(query.state.data.status)
+        ? LIVE_MS
+        : false,
   });
 
 /** One finished turn of a task: what it answered, how long it worked, and which model answered. */
@@ -266,7 +324,7 @@ export type { TaskTurn };
 export const taskTurnsQueryOptions = (id: string, live = false) =>
   queryOptions({
     queryKey: taskKeys.turns(id),
-    queryFn: async (): Promise<TaskTurn[]> => {
+    queryFn: async ({ signal }): Promise<TaskTurn[]> => {
       const turns: TaskTurn[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -276,7 +334,7 @@ export const taskTurnsQueryOptions = (id: string, live = false) =>
           organizationId(),
           id,
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load how long this task worked." },
+          { signal, fallback: "Couldn't load how long this task worked." },
         );
         turns.push(...page.turns);
         if (cursor) seen.add(cursor);
@@ -294,7 +352,7 @@ export const taskTurnsQueryOptions = (id: string, live = false) =>
 export const reactionsQueryOptions = (threadId: string) =>
   queryOptions({
     queryKey: taskKeys.reactions(threadId),
-    queryFn: async (): Promise<Reaction[]> => {
+    queryFn: async ({ signal }): Promise<Reaction[]> => {
       const reactions: Reaction[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
@@ -303,7 +361,7 @@ export const reactionsQueryOptions = (threadId: string) =>
         const page = await listReactions(
           organizationId(),
           { threadId, limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load reactions." },
+          { signal, fallback: "Couldn't load reactions." },
         );
         reactions.push(...page.reactions);
         if (cursor) seen.add(cursor);
@@ -347,15 +405,6 @@ export function taskStateLabel(task: {
     : taskStatusLabel(task.status);
 }
 
-/**
- * Whether OpenBot stopped this task's turn before its Bot finished: at the step limit of a run
- * nobody watches, or because its Bot kept repeating itself. Not the person's own stop
- * (`stoppedByYou`), and not a failure: a reply in its conversation carries it on.
- */
-export function stoppedByOpenBot(task: { status?: TaskStatus }): boolean {
-  return task.status === "stopped";
-}
-
 /** A status in a word or two, or nothing for one a newer server sends that this app doesn't know. */
 export function taskStatusLabel(status: TaskStatus): string | null {
   const known: Partial<Record<string, string>> = TASK_STATUS_LABEL;
@@ -371,7 +420,7 @@ export function couldNotFinish(failure: string | null): string {
  * A task that couldn't finish, in a word or two: what its card in the conversation says, and its
  * row on the Needs you board, so the two never name one state twice.
  */
-export const TASK_FAILED_LABEL = "Couldn't finish";
+export const TASK_FAILED_LABEL = JOB_COULD_NOT_FINISH_WORD;
 
 /**
  * Why a task couldn't finish, as a line of its own after a status that already says so: a
@@ -396,24 +445,115 @@ export function canTryAgain(task: {
   return task.status === "failed" && task.canTryAgain !== false;
 }
 
-/**
- * Whether the person stopped this task. Its status is `failed` either way, and only a stop sets
- * `stoppedAt`. A stop is the person's own choice, so nothing that lists the task calls it a failure.
+/*
+ * THE JOB RULE ITSELF lives once in shared/job-end.ts, which the phone reads a copy of: where a job
+ * stands, whether it is under way, at work or ended and how, and whether its end is still where its
+ * conversation stands. Re-exported here so every screen of the web app reads it from one place.
  */
-export function stoppedByYou(
-  task: { status?: TaskStatus; stoppedAt?: string | null } | undefined,
-): boolean {
-  return task?.status === "failed" && Boolean(task.stoppedAt);
+export {
+  endedAt,
+  endingPlaces,
+  JOB_STATES,
+  type JobEnd,
+  type JobEnding,
+  jobAtWork,
+  jobEnded,
+  jobEndings,
+  jobEndStands,
+  jobHeld,
+  jobKeepsItsBotDriving,
+  jobStateOf,
+  jobUnderWay,
+  type KnownJobState,
+  notedOnArrival,
+  type SaidLine,
+  type SeenOnArrival,
+  stoppedByOpenBot,
+  stoppedByYou,
+  subthreadJob,
+} from "@openbot/shared/job-end";
+
+/** A held job, in a word or two, wherever it is listed: the person's own doing, never a stop. */
+export { JOB_HELD_LABEL } from "@openbot/shared/job-end-words";
+
+/**
+ * How a job ended, in a word or two, as every place that shows an ended job says it: Done, Stopped,
+ * Couldn't finish, or why OpenBot stopped it (`taskStateLabel`). Null while it is under way.
+ */
+export function jobEndedLabel(
+  task:
+    | {
+        status?: TaskStatus;
+        stoppedAt?: string | null;
+        jobState?: string;
+        stopReason?: RunStopReason | null;
+      }
+    | null
+    | undefined,
+): string | null {
+  switch (jobEnded(task)) {
+    case "done":
+      return TASK_DONE_LABEL;
+    case "stopped":
+      return TASK_STOPPED_LABEL;
+    case "stopped_short":
+      return (
+        (task?.status
+          ? taskStateLabel({ ...task, status: task.status })
+          : null) ?? TASK_STOPPED_LABEL
+      );
+    case "failed":
+      return TASK_FAILED_LABEL;
+    default:
+      return null;
+  }
+}
+
+/** The limit a task's success record holds it to, as its label; nothing for no limit. */
+const SUCCESS_LIMIT_LABEL: Partial<Record<string, string>> = {
+  read_only: "Read only",
+  draft_only: "Draft only",
+};
+
+/**
+ * The limit OpenBot holds a task to, as the label its row shows: "Draft only" or "Read only".
+ * Nothing for no limit, no record, or a limit this app doesn't know.
+ */
+export function successLimitLabel(
+  task: { successRecord?: TaskSuccessRecord | null } | undefined,
+): string | null {
+  const limit = task?.successRecord?.limit;
+  return (limit && SUCCESS_LIMIT_LABEL[limit]) ?? null;
+}
+
+/**
+ * What a task was handed out to achieve, in one line: its goal, and the limit OpenBot holds it to
+ * when there is one ("Goal: A list of renewals · Draft only"). The limit is said even where no goal
+ * was written. Nothing for a task handed out without a record, or from a server that doesn't keep
+ * one; a limit this app doesn't know says nothing. The run number is not shown: the design draws
+ * none on the job.
+ */
+export function successLine(
+  task: { successRecord?: TaskSuccessRecord | null } | undefined,
+): string | null {
+  const record = task?.successRecord;
+  if (!record) return null;
+  const result = record.result.trim();
+  const said = [
+    result ? `Goal: ${result}` : null,
+    successLimitLabel(task),
+  ].filter(Boolean);
+  return said.length ? said.join(" · ") : null;
 }
 
 /**
  * A finished task's status in a word, on its card and on its row under Done on a Bot's Activity
  * page. One name for one state: a row under Done never reads "Ready for review".
  */
-export const TASK_DONE_LABEL = "Done";
+export const TASK_DONE_LABEL = JOB_DONE_WORD;
 
 /** A stopped task's status in a word, on its card and on every row that lists it. */
-export const TASK_STOPPED_LABEL = "Stopped";
+export const TASK_STOPPED_LABEL = JOB_STOPPED_WORD;
 
 /**
  * What a task OpenBot stopped says after its status, when the server gave no sentence of its own:

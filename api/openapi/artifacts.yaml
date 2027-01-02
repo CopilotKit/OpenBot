@@ -28,9 +28,14 @@ paths:
         shared the ones somebody else owns that the caller can open, and
         pinned the ones the caller pinned. search narrows it to the
         artifacts whose title holds it, ignoring case, and kind to the
-        artifacts of those kinds. A missing cursor starts at the first page
-        and nextCursor null ends the list. A cursor belongs to the view,
-        search and kinds that made it.
+        artifacts of those kinds. botId narrows it to one Bot's artifacts, as
+        that Bot's Artifacts page lists them, the caller's pins first. A
+        missing cursor starts at the first page and nextCursor null ends the
+        list. A cursor belongs to the view, search, kinds and botId that made
+        it. conversationId narrows it to the artifacts made in one
+        conversation, and surfaceId with it to the ones made from one drawing
+        there, the newest first, as a canvas finds the artifact its drawing
+        became.
       security:
         - webSession: []
         - appOAuth: [artifacts:read]
@@ -60,6 +65,43 @@ paths:
             maxItems: 20
             items:
               $ref: '#/components/schemas/ArtifactKind'
+        - name: botId
+          in: query
+          description: >-
+            Only the artifacts made in one of the caller's own conversations
+            that this Bot takes part in (its main chat, its subthreads and the
+            group ones), among those the caller can open, with the ones the
+            caller pinned first, then the most recently changed. A Bot the
+            caller has no conversations with answers an empty page. A client
+            sends it only where getDeployment says listFilters: a server older
+            than it doesn't read it and lists every artifact.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: conversationId
+          in: query
+          description: >-
+            Only the artifacts made in this conversation (their source's
+            conversationId), among those the caller can open. A client sends it
+            only where getDeployment says artifactsFromDrawings: a server older
+            than it doesn't read it and lists every artifact.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: surfaceId
+          in: query
+          description: >-
+            With conversationId, only the artifacts made from this drawing in
+            that conversation: the surface a Bot drew, by the id it drew it
+            under (their source's surfaceId). Refused with 400 without
+            conversationId. A client sends it only where getDeployment says
+            artifactsFromDrawings.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -1193,6 +1235,27 @@ components:
         turnId:
           type: [string, 'null']
           description: The Bot's turn (its run) that made it, when known.
+        messageId:
+          type: [string, 'null']
+          maxLength: 500
+          description: >-
+            The message in that conversation that made it, as the
+            conversation's messages name it: the Bot's message that called
+            the tool, or the reply a person made an artifact of. An app opens
+            the conversation at it for Show in conversation. Null when it isn't
+            known (an artifact made before servers kept it, or not from a
+            message). Absent from a server older than it, which an app reads
+            as null.
+        surfaceId:
+          type: [string, 'null']
+          maxLength: 200
+          description: >-
+            The drawing in that conversation it was made from: the surface a
+            Bot drew, by the id it drew it under, as the Bot named it when it
+            made the artifact. A canvas showing that drawing opens this
+            artifact instead of offering to make one. Null when it wasn't made
+            from a drawing. Absent from a server older than it, which an app
+            reads as null.
     ArtifactSummary:
       type: object
       description: >-
@@ -1285,7 +1348,9 @@ components:
       properties:
         artifacts:
           type: array
-          description: Most recently changed first.
+          description: >-
+            Most recently changed first; with botId, the caller's pins first,
+            then the most recently changed.
           items:
             $ref: '#/components/schemas/ArtifactSummary'
         nextCursor:
@@ -1453,6 +1518,28 @@ components:
           maxLength: 200
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
           description: The Bot's turn (its run) in that conversation.
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: >-
+            The message in that conversation it was made from, such as the
+            reply a person made an artifact of, as the conversation's messages
+            name it. Kept as sent, for Show in conversation. A client sends it
+            only where getDeployment says listFilters: a server older than it
+            refuses it with 400.
+        surfaceId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: >-
+            The drawing in that conversation it was made from: the surface a
+            Bot drew, by the id it drew it under. Kept as sent, so the canvas
+            showing it opens this artifact. A client sends it only where
+            getDeployment says artifactsFromDrawings: a server older than it
+            refuses it with 400.
     CreateArtifactRequest:
       type: object
       additionalProperties: false

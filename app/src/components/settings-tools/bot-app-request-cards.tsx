@@ -1,9 +1,7 @@
 import { connectorName } from "@openbot/shared/tool-name";
-import { useQuery } from "@tanstack/react-query";
 import { IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Badge } from "@/components/ui/badge";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   BotAppRequester,
   BotAppRequestGroup,
@@ -17,9 +15,11 @@ import {
   whoAsked,
   whyAsked,
 } from "@/lib/bot-app-requests/words";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { relativeTime } from "@/lib/relative-time";
 import { connectorChangeOf, LevelChangeRows } from "./bot-connector-cards";
+import { type CardBot, CardBotOrb, cardBotOf, listedBot } from "./card-bot";
 import type { SettingsToolCardProps } from "./registry";
 import {
   type SettingsChange,
@@ -50,17 +50,22 @@ function personOf(value: unknown): BotAppRequester["person"] | null {
   return { id: person.id, name: text(person.name), email: text(person.email) };
 }
 
+/** A request group, its Bot with its seed and saved finish where the server sends them. */
+export type RequestGroup = BotAppRequestGroup & { bot: CardBot };
+
 /** A request group as the tool answers it, or null where it doesn't read as one. */
-export function groupOf(value: unknown): BotAppRequestGroup | null {
+export function groupOf(value: unknown): RequestGroup | null {
   if (!value || typeof value !== "object") return null;
   const group = value as Record<string, unknown>;
   const bot = group.bot as Record<string, unknown> | null | undefined;
+  const named =
+    bot && typeof bot.id === "string" && typeof bot.name === "string"
+      ? cardBotOf(bot)
+      : undefined;
   if (
     typeof group.appId !== "string" ||
     typeof group.appTitle !== "string" ||
-    !bot ||
-    typeof bot.id !== "string" ||
-    typeof bot.name !== "string"
+    !named
   )
     return null;
   const requesters = Array.isArray(group.requesters)
@@ -81,7 +86,7 @@ export function groupOf(value: unknown): BotAppRequestGroup | null {
       })
     : [];
   return {
-    bot: { id: bot.id, name: bot.name },
+    bot: named,
     appId: group.appId,
     appTitle: group.appTitle,
     logo: text(group.logo),
@@ -109,7 +114,9 @@ export function groupOf(value: unknown): BotAppRequestGroup | null {
 /** The inbox the list answers: under `inbox`, or the answer itself. */
 export function inboxOf(
   output: Record<string, unknown> | null,
-): BotAppRequestInbox | null {
+):
+  | (BotAppRequestInbox & { waiting: RequestGroup[]; handled: RequestGroup[] })
+  | null {
   if (!output) return null;
   const candidate = (output.inbox ?? output) as Record<string, unknown>;
   if (!Array.isArray(candidate.waiting)) return null;
@@ -131,10 +138,11 @@ export function inboxOf(
   };
 }
 
-function botOf(output: Record<string, unknown> | null) {
+/** The Bot the answer names, with its seed and saved finish where the server sends them. */
+function botOf(output: Record<string, unknown> | null): CardBot | null {
   const bot = output?.bot as Record<string, unknown> | undefined;
   return bot && typeof bot.id === "string" && typeof bot.name === "string"
-    ? { id: bot.id, name: bot.name }
+    ? (cardBotOf(bot) ?? null)
     : null;
 }
 
@@ -142,14 +150,22 @@ function botOf(output: Record<string, unknown> | null) {
 function useBotTitle(
   output: Record<string, unknown> | null,
   args: Record<string, unknown>,
-  group: BotAppRequestGroup | null,
+  group: RequestGroup | null,
 ) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const declared = useDeclaredBotId();
   const answered = botOf(output) ?? group?.bot ?? null;
+  const named = botNamed(roster.data, args.bot, declared);
+  // Before the answer, the Bot the call names, as the person's list has it.
+  const listed = named
+    ? (roster.data?.find((bot) => bot.id === args.bot) ??
+      roster.data?.find((bot) => bot.name === named))
+    : undefined;
   return {
     answered,
-    named: answered?.name ?? botNamed(roster.data, args.bot, declared) ?? null,
+    bot: answered ?? (listed ? listedBot(listed) : null),
+    named: answered?.name ?? named ?? null,
   };
 }
 
@@ -170,7 +186,7 @@ export function RequestLead({
   title,
   withBot = false,
 }: {
-  group: BotAppRequestGroup | null;
+  group: RequestGroup | null;
   title: string;
   withBot?: boolean;
 }) {
@@ -182,7 +198,11 @@ export function RequestLead({
       data-request={group ? groupKey(group) : undefined}
     >
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-        <PluginLogo logo={group?.logo ?? null} name={title} />
+        <PluginLogo
+          appId={group?.appId}
+          logo={group?.logo ?? null}
+          name={title}
+        />
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-1.5 font-medium text-sm [overflow-wrap:anywhere]">
@@ -192,8 +212,11 @@ export function RequestLead({
           ) : null}
         </span>
         {withBot && group ? (
-          <span className="text-muted-foreground text-xs">
-            For {group.bot.name}
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+            <CardBotOrb bot={group.bot} size={16} />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              For {group.bot.name}
+            </span>
           </span>
         ) : null}
         {why ? (
@@ -237,7 +260,7 @@ export function ListBotAppRequestsCard({
   reason,
 }: SettingsToolCardProps) {
   const inbox = inboxOf(output);
-  const { answered, named } = useBotTitle(output, args, null);
+  const { answered, bot, named } = useBotTitle(output, args, null);
   // One Bot named, or every Bot the person reviews.
   const oneBot = Boolean(answered ?? (typeof args.bot === "string" && named));
   const spans =
@@ -246,6 +269,7 @@ export function ListBotAppRequestsCard({
   const waiting = inbox?.waitingTotal ?? 0;
   return (
     <SettingsChangeCard
+      bot={oneBot ? bot : null}
       change={null}
       icon={IconPlug}
       state={state}
@@ -307,7 +331,7 @@ export function ApproveBotAppRequestCard({
   reason,
 }: SettingsToolCardProps) {
   const group = groupOf(output?.group);
-  const { answered, named } = useBotTitle(output, args, group);
+  const { answered, bot, named } = useBotTitle(output, args, group);
   const change = connectorChangeOf(
     output?.change ? (output as Record<string, unknown>) : null,
   );
@@ -322,6 +346,7 @@ export function ApproveBotAppRequestCard({
       : null;
   return (
     <SettingsChangeCard
+      bot={bot}
       change={null}
       icon={IconPlug}
       state={state}
@@ -354,7 +379,7 @@ export function DeclineBotAppRequestCard({
   reason,
 }: SettingsToolCardProps) {
   const group = groupOf(output?.group);
-  const { answered, named } = useBotTitle(output, args, group);
+  const { answered, bot, named } = useBotTitle(output, args, group);
   const app = group?.appTitle ?? appAsked(args);
   const said =
     group && state === "done"
@@ -362,6 +387,7 @@ export function DeclineBotAppRequestCard({
       : null;
   return (
     <SettingsChangeCard
+      bot={bot}
       change={null}
       icon={IconPlug}
       state={state}

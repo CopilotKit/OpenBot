@@ -4,13 +4,18 @@ import {
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
 import {
   IconChevronDown,
   IconChevronRight,
   IconExternalLink,
+  IconMail,
+  IconOrganization,
   IconSearch,
+  IconShield,
+  IconUserPlus,
+  IconUsersGroup,
 } from "@/components/icons";
 import {
   PageEmpty,
@@ -21,6 +26,8 @@ import {
 import { BillingRows } from "@/components/plan/billing-rows";
 import { KeepPlanButton } from "@/components/plan/keep-plan-button";
 import { PlanPeopleSection } from "@/components/plan/plan-people-section";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
+import { InvitationCount } from "@/components/settings-frame/invitation-count";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -58,6 +65,11 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin, type KnownRole } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import {
+  chosenName,
+  nameToStore,
+  organizationLabel,
+} from "@/lib/organizations/label";
+import {
   changeMemberRoleMutationKey,
   changeMemberRoleMutationOptions,
   deleteOrganizationMutationOptions,
@@ -72,6 +84,10 @@ import {
   organizationMemberPagesQueryOptions,
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
+import {
+  keepInviteForSeat,
+  takeInviteAfterSeat,
+} from "@/lib/organizations/seat";
 import {
   DEACTIVATED,
   givableRoles,
@@ -94,12 +110,13 @@ import {
 import {
   cardAction,
   PRICING_URL,
-  pricingRow,
   planSummary,
+  pricingRow,
   runsUsed,
   trialUsed,
   whenUsedUp,
 } from "@/lib/plan/words";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { PersonAvatar } from "./person-avatar";
@@ -121,9 +138,71 @@ export function OrganizationSettingsPage() {
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
+  const redesign = useRedesignDrawn();
+  // Admin settings is for an admin of the organization the person works in, as Settings' list says.
+  const adminSettings = isOrganizationAdmin(
+    useQuery(currentUserQueryOptions()).data?.role,
+  );
   // Nothing until the list has answered. Where OpenBot lists none, the route never opens this page.
   if (!organization) return null;
   const canManage = isOrganizationAdmin(organization.role);
+
+  if (redesign)
+    return (
+      <PageShell phoneTitle="Organization" title="Organization">
+        <PageSection>
+          <PageRows>
+            <OrganizationRow
+              canManage={canManage}
+              organization={organization}
+            />
+            <Separator />
+            <SettingsLinkRow
+              icon={IconMail}
+              link={{ to: "/invitations" }}
+              title="Your invitations"
+              value={<InvitationCount />}
+            />
+          </PageRows>
+        </PageSection>
+        <PlanPeopleSection />
+        <MembersSection organization={organization} />
+        {canManage ? (
+          <SentInvitationsSection
+            offersInvite={false}
+            organization={organization}
+          />
+        ) : null}
+        <PageSection>
+          <PageRows>
+            {canManage ? (
+              <>
+                <NameRow canManage organization={organization} />
+                <Separator />
+              </>
+            ) : null}
+            <SettingsLinkRow
+              icon={IconUsersGroup}
+              link={{ to: "/settings/teams" }}
+              title="Teams"
+            />
+            {adminSettings ? (
+              <>
+                <Separator />
+                <SettingsLinkRow
+                  icon={IconShield}
+                  link={{ to: "/admin" }}
+                  title="Admin settings"
+                />
+              </>
+            ) : null}
+          </PageRows>
+        </PageSection>
+        {organization.role === "owner" ? (
+          <DeleteOrganizationSection organization={organization} />
+        ) : null}
+      </PageShell>
+    );
 
   return (
     <PageShell
@@ -153,6 +232,69 @@ export function OrganizationSettingsPage() {
 }
 
 /**
+ * THE ORGANIZATION'S OWN ROW, in the new design: its mark, its name and how many people are in it,
+ * and for an owner or an admin Invite, which opens Invite a member as a page of its own.
+ *
+ * How many is said only once the server has sent the whole list (no next page): the first page
+ * alone would undercount a large organization, so a large one says nothing rather than a wrong
+ * number. An invitation kept while a seat was added comes back here, where adding the seat returns
+ * to (`lib/organizations/seat.ts`), and goes on to the Invite page, which sends it.
+ */
+function OrganizationRow({
+  canManage,
+  organization,
+}: {
+  canManage: boolean;
+  organization: OrganizationSummary;
+}) {
+  const navigate = useNavigate();
+  const members = useInfiniteQuery(
+    organizationMemberPagesQueryOptions(organization.id, ""),
+  );
+  const count =
+    members.data && !members.hasNextPage
+      ? members.data.pages.reduce((all, page) => all + page.members.length, 0)
+      : undefined;
+  useEffect(() => {
+    if (!canManage) return;
+    const kept = takeInviteAfterSeat(organization.id);
+    if (!kept) return;
+    keepInviteForSeat(kept);
+    void navigate({ to: "/settings/organization/invite", replace: true });
+  }, [canManage, organization.id, navigate]);
+  return (
+    <Item data-row="organization" size="sm">
+      <ItemMedia variant="icon">
+        <IconOrganization />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="[overflow-wrap:anywhere]">
+          {organizationLabel(organization)}
+        </ItemTitle>
+        {count === undefined ? null : (
+          <ItemDescription>
+            {count === 1 ? "1 member" : `${count} members`}
+          </ItemDescription>
+        )}
+      </ItemContent>
+      {canManage ? (
+        <ItemActions>
+          <Button
+            render={(props) => (
+              <Link {...props} to="/settings/organization/invite" />
+            )}
+            variant="outline"
+          >
+            <IconUserPlus />
+            Invite
+          </Button>
+        </ItemActions>
+      ) : null}
+    </Item>
+  );
+}
+
+/**
  * The organization's name. A summary that opens a dialog for somebody who may rename it, and the
  * name with nothing to click for a member.
  */
@@ -172,7 +314,7 @@ function NameRow({
         </ItemContent>
         <ItemActions className="min-w-0 max-w-[60%]">
           <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
-            {organization.name}
+            {organizationLabel(organization)}
           </span>
         </ItemActions>
       </Item>
@@ -186,7 +328,7 @@ function NameRow({
       >
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
-          <ItemDescription>{organization.name}</ItemDescription>
+          <ItemDescription>{organizationLabel(organization)}</ItemDescription>
         </ItemContent>
         <ItemActions>
           <IconChevronRight className="size-4 text-muted-foreground" />
@@ -328,21 +470,32 @@ function RenameOrganizationDialog({
   const formId = useId();
   const rename = useMutation(renameOrganizationMutationOptions(queryClient));
   const { reset } = rename;
-  const [name, setName] = useState(organization.name);
+  // What the person chose for it: empty for their own one while it has the name it was given, which
+  // every screen calls "Personal" (lib/organizations/label.ts `chosenName`).
+  const chosen = chosenName(organization);
+  const own = organization.personal;
+  const [name, setName] = useState(chosen);
 
   // Each opening starts from the name it has, and a refusal from the last one is not news about this one.
   useEffect(() => {
     if (open) {
-      setName(organization.name);
+      setName(chosen);
       reset();
     }
-  }, [open, organization.name, reset]);
+  }, [open, chosen, reset]);
 
+  // Their own organization may be left unnamed again: "Personal".
+  const canSave = own || name.trim() !== "";
   const save = async () => {
+    const stored = nameToStore(organization, name);
+    if (stored === undefined) {
+      onOpenChange(false);
+      return;
+    }
     try {
       await rename.mutateAsync({
         organizationId: organization.id,
-        name: name.trim(),
+        name: stored,
       });
     } catch {
       // The error is on the mutation and drawn below; staying open says "not done".
@@ -365,7 +518,7 @@ function RenameOrganizationDialog({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              if (!rename.isPending && name.trim()) void save();
+              if (!rename.isPending && canSave) void save();
             }}
           >
             <Field>
@@ -380,6 +533,7 @@ function RenameOrganizationDialog({
                   setName(event.target.value);
                   reset();
                 }}
+                {...(own ? { placeholder: "Personal" } : {})}
                 value={name}
               />
             </Field>
@@ -395,7 +549,7 @@ function RenameOrganizationDialog({
             Cancel
           </Button>
           <Button
-            disabled={rename.isPending || !name.trim()}
+            disabled={rename.isPending || !canSave}
             form={formId}
             size="sm"
             type="submit"
@@ -409,7 +563,7 @@ function RenameOrganizationDialog({
 }
 
 /** A member and the role they are about to be given. */
-type RoleChange = {
+export type RoleChange = {
   member: OrganizationMemberSummary;
   role: KnownRole;
 };
@@ -470,6 +624,7 @@ function MembersSection({
   const [changing, setChanging] = useState<RoleChange | null>(null);
   const [changeOpen, setChangeOpen] = useState(false);
   const viewer = { id: me?.id, role: organization.role };
+  const redesign = useRedesignDrawn();
 
   // Making somebody an owner, and stepping down, are asked about first. The rest apply at once.
   const giveRole = (change: RoleChange) => {
@@ -487,7 +642,7 @@ function MembersSection({
   };
 
   return (
-    <PageSection title="Members">
+    <PageSection title={redesign ? "People" : "Members"}>
       {/*
         Server-side search, as on Admin's People: filtering what already arrived would only search
         the first page, which is the opposite of what somebody looking for a colleague needs.
@@ -517,6 +672,17 @@ function MembersSection({
             const roles = givableRoles(member);
             // Only this member's own write holds their row.
             const busy = writing(member.id);
+            if (redesign)
+              return (
+                <Fragment key={member.id}>
+                  <PersonRow
+                    member={member}
+                    opens={control !== null || roles.length > 0}
+                    you={member.id === me?.id}
+                  />
+                  {index !== rows.length - 1 && <Separator />}
+                </Fragment>
+              );
             return (
               <Fragment key={member.id}>
                 <Item size="sm">
@@ -660,10 +826,78 @@ function MembersSection({
 }
 
 /**
+ * ONE PERSON, in the new design's People list: their picture or initials, their name ("(you)" for
+ * the person looking), their address, and their role in a quiet pill. Where the person looking can
+ * change their role or end their membership (`opens`), the row is a link to the member's own page,
+ * which does both; otherwise it only reads.
+ */
+function PersonRow({
+  member,
+  opens,
+  you,
+}: {
+  member: OrganizationMemberSummary;
+  opens: boolean;
+  you: boolean;
+}) {
+  const name = personName(member);
+  const content = (
+    <>
+      <ItemMedia>
+        <PersonAvatar className="org-initials" person={member} />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle>
+          <span className="truncate">{you ? `${name} (you)` : name}</span>
+        </ItemTitle>
+        <ItemDescription
+          className={
+            member.notOpenedYet
+              ? "line-clamp-2 break-words"
+              : "line-clamp-1 break-all"
+          }
+        >
+          {member.email || memberLine(member)}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <span className="org-pill" data-role={member.role}>
+          {member.deactivated ? DEACTIVATED : roleName(member.role)}
+        </span>
+        {opens ? (
+          <IconChevronRight className="icon-chevron-right size-4 shrink-0 text-muted-foreground" />
+        ) : null}
+      </ItemActions>
+    </>
+  );
+  if (!opens)
+    return (
+      <Item data-row="person" size="sm">
+        {content}
+      </Item>
+    );
+  return (
+    <Item
+      data-row="person"
+      render={(props) => (
+        <Link
+          {...props}
+          params={{ personId: member.id }}
+          to="/settings/organization/members/$personId"
+        />
+      )}
+      size="sm"
+    >
+      {content}
+    </Item>
+  );
+}
+
+/**
  * Asks before making somebody an owner, or before the person steps down from owner, saying what
  * it means, and then changes the role. A refusal stays in the dialog.
  */
-function ChangeRoleDialog({
+export function ChangeRoleDialog({
   change,
   onOpenChange,
   open,
@@ -744,14 +978,17 @@ function ChangeRoleDialog({
 }
 
 /** Asks before removing somebody, naming them, and removes them. A refusal stays in the dialog. */
-function RemoveMemberDialog({
+export function RemoveMemberDialog({
   member,
   onOpenChange,
+  onRemoved,
   open,
   organization,
 }: {
   member: OrganizationMemberSummary;
   onOpenChange: (open: boolean) => void;
+  /** Told once the server has ended the membership, for a page about that member alone. */
+  onRemoved?: () => void;
   open: boolean;
   organization: OrganizationSummary;
 }) {
@@ -775,6 +1012,7 @@ function RemoveMemberDialog({
       return;
     }
     onOpenChange(false);
+    onRemoved?.();
   };
 
   return (

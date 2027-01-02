@@ -11,6 +11,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { checksWords } from "../../mobile/src/checks-words";
+import {
+  DEFAULT_SCHEDULE_MINUTES,
+  SCHEDULES,
+} from "../../mobile/src/proactivity";
 import {
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -19,6 +24,7 @@ import {
   scheduleChoiceLabel,
 } from "../chief-of-staff-schedule";
 import { wrongDefaultClaims } from "../chief-of-staff-schedule-claims";
+import { CHECKS_WORDS } from "../inbox-words";
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -36,6 +42,7 @@ function filesUnder(path: string): string[] {
 /** Everywhere the Chief of Staff's timing is said to a person, or to a Bot or a client that reads the API. */
 const SURFACES = [
   "app/src/components/chief-of-staff",
+  "app/src/components/checks-across-bots",
   "app/src/lib/chief-of-staff",
   "app/src/components/settings-tools/manage-chief-of-staff-card.tsx",
   // Settings' Proactivity row and where what proactivity found is sent (found on the test box:
@@ -48,6 +55,8 @@ const SURFACES = [
   "mobile/app/notification-settings.tsx",
   "api/openapi/notifications.yaml",
   "mobile/src/proactivity.ts",
+  "mobile/src/checks-words.ts",
+  "mobile/src/old-design-words.ts",
   "mobile/src/chief-of-staff.tsx",
   "mobile/app/chief-of-staff.tsx",
   "mobile/app/chief-of-staff-instructions.tsx",
@@ -123,11 +132,11 @@ describe("the Chief of Staff's default timing", () => {
     expect(wrong).toEqual([]);
   });
 
-  test("the docs say the default where they say what a Chief of Staff is and does", () => {
+  test("the docs say the default where they say what checks across Bots are and do", () => {
     const docs = read("docs/proactivity.md").replace(/\s+/g, " ");
     const intro = docs.slice(0, docs.indexOf("## "));
     expect(intro).toContain(CHIEF_OF_STAFF_DEFAULT_WORDS);
-    const does = docs.slice(docs.indexOf("## What a Chief of Staff does"));
+    const does = docs.slice(docs.indexOf("### What checks across Bots do"));
     expect(does.slice(0, 400)).toContain(CHIEF_OF_STAFF_DEFAULT_WORDS);
     expect(read("docs/README.md").replace(/\s+/g, " ")).toContain(
       CHIEF_OF_STAFF_DEFAULT_WORDS,
@@ -153,12 +162,20 @@ describe("the Chief of Staff's default timing", () => {
     expect(phone.CHIEF_OF_STAFF_DEFAULT).toEqual(CHIEF_OF_STAFF_DEFAULT);
     expect(phone.CHIEF_OF_STAFF_WHAT_IT_IS).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
     expect(phone.CHIEF_OF_STAFF_SCHEDULES).toEqual(CHIEF_OF_STAFF_SCHEDULES);
-    const proactivity = read("mobile/src/proactivity.ts");
-    expect(proactivity).toContain(
-      "export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;",
-    );
-    expect(proactivity).toContain(
+    // The old design states the default in its introduction. Checks across Bots puts it in its picker.
+    expect(checksWords(false).whatItIs).toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
+    expect(checksWords(true).whatItIs).not.toBe(CHIEF_OF_STAFF_WHAT_IT_IS);
+    expect(checksWords(true).onSchedule).toBe(CHECKS_WORDS.onSchedule);
+    // A copied 240 would agree today, then drift the next time the shared default changes.
+    expect(read("mobile/src/proactivity.ts")).toContain(
       "DEFAULT_SCHEDULE_MINUTES = CHIEF_OF_STAFF_DEFAULT.intervalMinutes",
+    );
+    expect(DEFAULT_SCHEDULE_MINUTES).toBe(
+      CHIEF_OF_STAFF_DEFAULT.intervalMinutes,
+    );
+    expect(SCHEDULES).toBe(phone.CHIEF_OF_STAFF_SCHEDULES);
+    expect(phone.scheduleChoiceLabel(DEFAULT_SCHEDULE_MINUTES)).toBe(
+      scheduleChoiceLabel(CHIEF_OF_STAFF_DEFAULT.intervalMinutes),
     );
     expect(read("mobile/src/chief-of-staff.tsx")).toContain(
       "scheduleChoiceLabel(schedule.minutes)",

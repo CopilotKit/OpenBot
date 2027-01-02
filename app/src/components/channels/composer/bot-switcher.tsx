@@ -23,10 +23,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
-import { mayMoveConversation } from "@/lib/channels/move";
+import { mayMoveConversation, maySubthreadMove } from "@/lib/channels/move";
 import { changeChannelBotMutationOptions } from "@/lib/channels/mutations";
+import { ownsConversation } from "@/lib/channels/owner";
 import { channelListQueryOptions } from "@/lib/channels/queries";
-import { useChangesConversationBots } from "@/lib/deployment/queries";
+import {
+  useChangesConversationBots,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useOnePress } from "@/lib/one-press";
 import { cn } from "@/lib/utils";
@@ -38,7 +42,17 @@ import { CONTROL_CHEVRON, NAMED_CONTROL } from "./frame";
  * is a task's come from the conversation list, already loaded; a conversation further down than the
  * pages read so far is offered, and the server refuses anybody else in words of its own.
  */
-export function useMayChangeBot(channelId: string, botCount: number): boolean {
+export function useMayChangeBot(
+  channelId: string,
+  botCount: number,
+  /** A Bot's main chat (`main`, from its own read): never moved to another Bot. */
+  main: boolean | undefined,
+  /**
+   * In the new design, also whether it is shared and who drives it: the design's switcher is left out
+   * of a shared conversation and a subthread its Bot drives, as Move to… is (`maySubthreadMove`).
+   */
+  subthread?: { shared: boolean | undefined; driver: string | undefined },
+): boolean {
   const offered = useChangesConversationBots();
   const row = useInfiniteQuery({
     ...channelListQueryOptions(),
@@ -47,16 +61,24 @@ export function useMayChangeBot(channelId: string, botCount: number): boolean {
         .flatMap((page) => page.channels)
         .find((candidate) => candidate.id === channelId);
       return channel
-        ? { canRename: channel.canRename, task: channel.task }
+        ? { owner: ownsConversation(channel), task: channel.task }
         : undefined;
     },
   }).data;
-  return mayMoveConversation({
+  const conversation = {
     offered,
     botCount,
-    startedByYou: row?.canRename,
+    startedByYou: row?.owner,
     task: row?.task,
-  });
+    main,
+  };
+  /*
+   * Busy and a call only turn it off (the switcher's `disabled`), as the design's does, so it is not
+   * asked here.
+   */
+  return subthread
+    ? maySubthreadMove({ ...conversation, ...subthread, busy: false })
+    : mayMoveConversation(conversation);
 }
 
 /**
@@ -94,6 +116,17 @@ export function BotSwitcher({
    */
   const once = useOnePress();
   const name = bot?.name ?? "Bot";
+  /*
+   * The new design says what it does to a subthread (`#switchBot`): "Move subthread to another Bot",
+   * and a screen reader hears whose subthread it is.
+   */
+  const redesign = useRedesign();
+  const triggerLabel = redesign
+    ? `Move subthread from ${name} to another Bot`
+    : `Bot: ${name}. Continue with another Bot`;
+  const tip = redesign
+    ? "Move subthread to another Bot"
+    : "Continue with another Bot";
 
   return (
     <Popover
@@ -108,7 +141,7 @@ export function BotSwitcher({
         <TooltipTrigger
           render={
             <PopoverTrigger
-              aria-label={`Bot: ${name}. Continue with another Bot`}
+              aria-label={triggerLabel}
               className={cn(
                 NAMED_CONTROL,
                 "h-8 gap-1 px-2 font-normal text-muted-foreground",
@@ -136,7 +169,7 @@ export function BotSwitcher({
             </PopoverTrigger>
           }
         />
-        <TooltipContent side="top">Continue with another Bot</TooltipContent>
+        <TooltipContent side="top">{tip}</TooltipContent>
       </Tooltip>
       <PopoverContent
         align="start"
@@ -146,10 +179,14 @@ export function BotSwitcher({
         sideOffset={8}
       >
         <PopoverHeader className="px-0.5">
-          <PopoverTitle>Continue with</PopoverTitle>
+          {/* The design's popover (`botUI`): "Move subthread". */}
+          <PopoverTitle>
+            {redesign ? "Move subthread" : "Continue with"}
+          </PopoverTitle>
           <PopoverDescription>
-            The Bot you choose gets this whole conversation and answers from
-            here on.
+            {redesign
+              ? "The Bot you choose gets this subthread and responds from here."
+              : "The Bot you choose gets this whole conversation and answers from here on."}
           </PopoverDescription>
         </PopoverHeader>
         {open ? (

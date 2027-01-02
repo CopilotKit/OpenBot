@@ -19,6 +19,7 @@ import {
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
   DATA_CHANGED,
+  REQUEST_HELD,
   SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
@@ -37,6 +38,11 @@ import {
   SIGN_IN_HEADER,
   waitForRenewal,
 } from "@/lib/auth/renewal";
+import {
+  givenUpRequest,
+  leftWithThePage,
+  pageGone,
+} from "@/lib/cancelled-reads";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
 import {
@@ -47,6 +53,7 @@ import {
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { type Lane, laneLimit, laneNow } from "@/lib/request-lanes";
 import { apiUrl, embedConfig } from "./embed/config";
 import {
   EMBED_SESSION_PATH,
@@ -85,6 +92,9 @@ export const CLIENT_NAME = clientToken("web");
  *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
  * - `shared-conversations`: shared conversations are listed and opened, on the group screen whatever
  *   their number of Bots (lib/channels/kind.ts), and the conversation events socket tells about them.
+ * - `request-held`: a message that only agrees, sent while a request waits on the person, is held for
+ *   it and never sent; the request comes forward in the dock and the words stay in the box
+ *   (lib/requests/held-for.ts).
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
@@ -92,6 +102,7 @@ export const PAGE_CAPABILITIES: readonly string[] = [
   ARTIFACT_ACTIVITY,
   DATA_CHANGED,
   SHARED_CONVERSATIONS,
+  REQUEST_HELD,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -222,22 +233,27 @@ function answeredByAPage(response: Response): boolean {
  * hundred streams at once, and nothing did. This holds every request the app sends through this
  * file, so no screen, today's or one written later, can burst past the server's limit.
  *
- * WHY 6. So one page alone is never refused, and a second tab or OpenBot Desktop beside it still
- * fits. The browsers' own number over HTTP/1.1 (Chrome queues a request while "there are already six
- * TCP connections open for this origin": its DevTools network reference). A safety net only: a
- * screen keeps well under it by asking each thing once.
+ * WHY 4. So two tabs together stay well inside what a server takes from one person at once, and a
+ * third tab or OpenBot Desktop beside them still fits. Below the browsers' own number over
+ * HTTP/1.1 (Chrome queues a request while "there are already six TCP connections open for this
+ * origin": its DevTools network reference). A safety net only: a screen keeps its load small by asking each
+ * thing once (`SAME_SCREEN_MS`, query-client.ts), so few wait their turn.
  *
- * FOUND ON STAGING (build 332, 1 Jan 2027): at 12 a person with two tabs was refused on their
- * tasks, their requests and their conversations ("Try again in a second"). A screen opening now
- * asks for far fewer things at once (each read once, however many parts show it), so the round trip
- * a seventh waits is rare.
+ * SEEN IN REAL USE (1 Jan 2027): at 12, with two tabs a Bot's chat and its
+ * computer page were refused on reads at random ("Try again in a second"), with 30 in flight at once
+ * across the two.
  *
  * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
  * arrive: the moment the server gives its place back too, since a streamed answer holds none while
  * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
  * not come through here, and the server does not count them either.
+ *
+ * WHICH GOES FIRST. What a screen shows goes ahead of what nobody looks at yet, whatever was asked
+ * first, and a conversation's messages ahead of the rest of what it shows (`lib/request-lanes.ts`): at
+ * 4, a Bot's chat opened cold had its messages wait behind about 35 reads of panels that were closed
+ * (seen in real use).
  */
-export const REQUESTS_AT_ONCE = 6;
+export const REQUESTS_AT_ONCE = 4;
 
 /**
  * The most of the page's {@link REQUESTS_AT_ONCE} places that requests sending a file may hold.
@@ -249,7 +265,7 @@ export const REQUESTS_AT_ONCE = 6;
  */
 export const UPLOADS_AT_ONCE = REQUESTS_AT_ONCE / 2;
 
-let inFlight = pLimit(REQUESTS_AT_ONCE);
+let inFlight = laneLimit(REQUESTS_AT_ONCE);
 let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 
 /**
@@ -261,18 +277,18 @@ let uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 export function freeEveryPlace(): void {
   resetPagePersonForTests();
   inFlight.clearQueue();
-  inFlight = pLimit(REQUESTS_AT_ONCE);
+  inFlight = laneLimit(REQUESTS_AT_ONCE);
   uploadsInFlight.clearQueue();
   uploadsInFlight = pLimit(UPLOADS_AT_ONCE);
 }
 
 /**
- * `send` through `limit`, failing at once, unsent, when its caller gives up while it waits. Nor is it
+ * `send` through `run`, failing at once, unsent, when its caller gives up while it waits. Nor is it
  * sent once its place is free if the page is no longer the person's who asked for it (`askedIn`,
  * lib/page-person.ts), and it waits while whose the session is is being found out.
  */
 function within<T>(
-  limit: () => ReturnType<typeof pLimit>,
+  run: (send: () => Promise<T>) => Promise<T>,
   send: () => Promise<T>,
   signal?: AbortSignal | null,
   askedIn = pageEra(),
@@ -283,12 +299,12 @@ function within<T>(
     await clearToSend(askedIn);
     return send();
   };
-  if (!signal) return limit()(cleared);
+  if (!signal) return run(cleared);
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const gaveUp = () => reject(signal.reason);
     signal.addEventListener("abort", gaveUp, { once: true });
-    limit()(async () => {
+    run(async () => {
       if (signal.aborted) throw signal.reason;
       return cleared();
     })
@@ -298,9 +314,9 @@ function within<T>(
 }
 
 /**
- * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free. A request its caller gives
- * up on while it waits fails at once with the signal's reason, and is never sent: its place goes to
- * the next.
+ * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free, in its `lane`
+ * (`lib/request-lanes.ts`): by default its read's, or `first`. A request its caller gives up on while
+ * it waits fails at once with the signal's reason, and is never sent: its place goes to the next.
  *
  * For the few requests the app makes to its OpenBot without `client` (a file's bodyless probe), so
  * they wait their turn with everything else.
@@ -308,20 +324,25 @@ function within<T>(
 export function whenFree<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
+  lane: Lane = laneNow(signal),
   askedIn = pageEra(),
 ): Promise<T> {
-  return within(() => inFlight, send, signal, askedIn);
+  return within((go) => inFlight(go, lane), send, signal, askedIn);
 }
 
-/** `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}). */
+/**
+ * `send`, a request sending a file, when it may have a place ({@link UPLOADS_AT_ONCE}), and then in
+ * the `later` lane: a file's part holds its place until the whole part has gone out, so it never goes
+ * ahead of the reads a screen shows, which are answered in a moment (`lib/request-lanes.ts`).
+ */
 function whenFreeForFile<T>(
   send: () => Promise<T>,
   signal?: AbortSignal | null,
   askedIn = pageEra(),
 ): Promise<T> {
   return within(
-    () => uploadsInFlight,
-    () => whenFree(send, signal, askedIn),
+    (go) => uploadsInFlight(go),
+    () => whenFree(send, signal, "later", askedIn),
     signal,
     askedIn,
   );
@@ -434,33 +455,55 @@ async function attempt(
    */
   let watch = undefined as ReturnType<typeof watchRequest> | undefined;
   let response: Response;
+  /*
+   * A page hidden for going sends nothing it can't be answered to: WebKit refuses such a request and
+   * logs it as an access control failure. Only what is marked to outlive the page goes (`keepalive`,
+   * a last report or "I closed it"). Given up as a cancelled read is (`lib/cancelled-reads.ts`).
+   */
+  if (pageGone() && !init.keepalive) throw leftWithThePage();
+  // Its lane, known now, before anything here waits (`lib/request-lanes.ts`); a file's is `later`.
+  const file = sendsFile(init, onUploadProgress);
+  const lane = file ? "later" : laneNow(init.signal);
   try {
     const sent: RequestInit = {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
+      // What can wait goes after the page's own at the browser too, and what the screen is there to
+      // show ahead of it (the Fetch Priority API).
+      ...(lane === "later"
+        ? { priority: "low" as const }
+        : lane === "now"
+          ? { priority: "high" as const }
+          : {}),
     };
     /*
-     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`);
-     * a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
+     * One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`),
+     * in its lane; a file only among the few places files may hold (`UPLOADS_AT_ONCE`).
      */
-    const place = sendsFile(init, onUploadProgress)
-      ? whenFreeForFile
-      : whenFree;
-    response = await place(
-      () => {
-        watch = watchRequest(path, init.method);
-        return onUploadProgress
-          ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
-          : fetch(apiUrl(path), sent);
-      },
-      init.signal,
-      askedIn,
-    );
+    const go = () => {
+      watch = watchRequest(path, init.method);
+      return onUploadProgress
+        ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
+        : fetch(apiUrl(path), sent);
+    };
+    response = await (file
+      ? whenFreeForFile(go, init.signal, askedIn)
+      : whenFree(go, init.signal, lane, askedIn));
   } catch (error) {
     // Never sent: nothing was asked of OpenBot, and nothing is known of it.
     if (error instanceof NotSentError) throw error;
+    /*
+     * A request given up, by its own signal or by the page leaving, got no answer because nobody
+     * waits for one: it says nothing about whether OpenBot answers, and fails as given up, with the
+     * signal's own reason, whatever words the browser rejected it with (`givenUpRequest`).
+     */
+    const gaveUp = givenUpRequest(error, init.signal);
+    if (gaveUp !== undefined) {
+      watch?.rejected(gaveUp);
+      throw gaveUp;
+    }
     watch?.rejected(error);
     noteNoAnswer(error);
     // A request the page gave up on (an AbortError) is not this, and is handed back as it is.
@@ -641,6 +684,9 @@ async function refusal(
     code?: unknown;
     appId?: unknown;
   } | null;
+  // Even a body already on its way can finish after the screen (or organization) gave up the
+  // request. Its refusal must not open a plan dialog or renew and replay the write on the next one.
+  sent?.init.signal?.throwIfAborted();
   const message =
     typeof body?.error === "string"
       ? body.error

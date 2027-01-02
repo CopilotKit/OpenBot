@@ -33,6 +33,12 @@ export function useDictation(
     onLiveText: (text: string) => void;
   },
   disabled: boolean,
+  /**
+   * The new design's box (under the `redesign` switch): live dictation takes the box's place with the
+   * same line a recording does (Cancel, the time, the words, Stop and transcribe, Transcribe and send),
+   * and says a problem inside it, so it counts as `busy` too. Today's box keeps the words in the box.
+   */
+  liveInLine = false,
 ) {
   const { data, isError } = useQuery(
     { ...deploymentCapabilitiesQueryOptions(), enabled: !disabled },
@@ -86,22 +92,32 @@ export function useDictation(
       live.release();
     };
   }, [disabled, mode, session, live]);
+  const liveActive =
+    liveState.phase === "preparing" ||
+    liveState.phase === "listening" ||
+    liveState.phase === "stopping";
   return {
     mode,
     session,
     state,
     available: mode !== null,
     supported: mode === "live" || recordingSupported(),
-    /** A recording is under way and has the composer's place: the box is hidden. */
-    busy: state.phase !== "idle",
+    /**
+     * A recording is under way and has the composer's place: the box is hidden. In the new design's
+     * box, so is live dictation, and its problem, until Cancel lets it go.
+     */
+    busy:
+      state.phase !== "idle" ||
+      (liveInLine &&
+        mode === "live" &&
+        (liveActive || liveState.phase === "error")),
+    /** Live dictation draws the recording's line in the box's place (the new design). */
+    liveInLine,
     live: {
       session: live,
       state: liveState,
       /** Listening, about to, or finishing: Enter stops it, and nothing sends. */
-      active:
-        liveState.phase === "preparing" ||
-        liveState.phase === "listening" ||
-        liveState.phase === "stopping",
+      active: liveActive,
     },
   };
 }

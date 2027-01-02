@@ -1,6 +1,6 @@
 import { SKIP_APPROVALS_TITLE } from "@openbot/shared/approval-settings-words";
 import { appToolName } from "@openbot/shared/tool-name";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import {
   IconChecks,
   IconCircleCheck,
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import type { AdminCardState } from "./admin-card-parts";
+import { CardBotOrb } from "./card-bot";
 import {
   counted,
   FromWords,
@@ -174,13 +175,23 @@ function ToolPermissionList({ result }: { result: ApprovalRulesResult }) {
  * Where an allow is, under its action: the conversation's own line says "is allowed in this
  * conversation", and one elsewhere is named by its title, with the Bot it lets act.
  */
-function allowWhere(allow: ConversationAllowRow): string {
+function allowWhere(allow: ConversationAllowRow): ReactNode {
   const where = allow.conversation.here
     ? "Allowed in this conversation"
     : allow.conversation.title
       ? `Allowed in “${allow.conversation.title}”`
       : "Allowed in another conversation";
-  return allow.botName ? `${where} · ${allow.botName}` : where;
+  if (!allow.botName) return where;
+  if (!allow.bot) return `${where} · ${allow.botName}`;
+  return (
+    <>
+      {`${where} · `}
+      <span className="inline-flex items-center gap-1 align-middle">
+        <CardBotOrb bot={allow.bot} size={14} />
+        {allow.botName}
+      </span>
+    </>
+  );
 }
 
 /**

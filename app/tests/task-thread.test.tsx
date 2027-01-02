@@ -38,7 +38,6 @@ import type { ReactNode } from "react";
 import { Streamdown } from "streamdown";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import {
-  MessageReactions,
   SentFromBot,
   TaskCard,
   TaskReport,
@@ -424,7 +423,10 @@ test("a link list reads each task as it is now, not as it was when the Bot looke
 
 test("a Bot's reaction is read through the generated client and drawn under its message", async () => {
   const view = draw(
-    <MessageReactions messageId="message-thanks" threadId="thread_main" />,
+    <ChatTranscript
+      threadId="thread_main"
+      messages={[{ id: "message-thanks", role: "user", content: "Thanks." }]}
+    />,
   );
   const chip = await view.findByRole("img", {
     name: "General Assistant reacted 👍",
@@ -1296,7 +1298,7 @@ test("a task handed to an agent names it on its card, never as the one its threa
 
   /*
    * The thread's brief says only which Bot sent it: the Bot sent the work to itself, and its agent is
-   * never named there as if another Bot had been sent it (staging, candidate 290: "sent by General
+   * never named there as if another Bot had been sent it (seen in real use: "sent by General
    * Assistant to OpenBot" under "General Assistant is driving").
    */
   const brief = draw(

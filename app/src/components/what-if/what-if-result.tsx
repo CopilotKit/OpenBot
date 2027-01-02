@@ -21,10 +21,12 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { statusWash, statusInk } from "@/components/ui/status-tint";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 
 /**
@@ -214,10 +216,17 @@ export function WhatIfResultView({
 }) {
   const outcome = OUTCOMES[result.outcome];
   const decider = result.layers.find((layer) => layer.decides);
+  // The new design leads the answer with its mark, as its verdict row leads with a shield.
+  const drawn = useRedesignDrawn();
   return (
     <div className="flex flex-col" data-what-if-result={result.outcome}>
       <PageRows className={inDialog ? "mt-0" : undefined}>
         <Item size="sm" data-what-if-headline>
+          {drawn ? (
+            <ItemMedia variant="icon">
+              <outcome.icon />
+            </ItemMedia>
+          ) : null}
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-none">{outcome.label}</ItemTitle>
             <ItemDescription className="line-clamp-none">

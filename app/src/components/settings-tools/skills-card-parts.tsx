@@ -1,8 +1,6 @@
 import { formatDate } from "@openbot/shared/time-text";
 import type { ReactNode } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
-import { MetaLine } from "@/components/meta-line";
 import {
   IconAlertTriangle,
   IconBook,
@@ -10,6 +8,7 @@ import {
   IconUsersGroup,
   IconWorld,
 } from "@/components/icons";
+import { MetaLine } from "@/components/meta-line";
 import {
   Item,
   ItemActions,
@@ -25,6 +24,7 @@ import { skillTitle } from "@/lib/learning/display";
 import { cn } from "@/lib/utils";
 import { AffectedRows, CardLabel, CardRows } from "./admin-card-parts";
 import type { Affected } from "./admin-tool-results";
+import { type CardBot, CardBotOrb, cardBotOf } from "./card-bot";
 import { openScreen, type SettingsScreenLink } from "./screen-link";
 
 /**
@@ -176,27 +176,17 @@ const changeOf = (value: unknown): Change | undefined =>
     : undefined;
 
 /** A Bot, as the Bots page draws it: its avatar and its name. */
-export type BotShown = {
-  id: string;
-  name: string;
-  avatarSeed: string;
-  change?: Change;
-};
+export type BotShown = CardBot & { change?: Change };
 
 /** The Bots a result names, with what happens to each. */
 export function botsOf(value: unknown): BotShown[] {
   return Array.isArray(value)
     ? value.flatMap((bot): BotShown[] => {
         if (!isObject(bot) || !text(bot.name)) return [];
+        const shown = cardBotOf({ ...bot, id: text(bot.id) || text(bot.name) });
+        if (!shown) return [];
         const change = changeOf(bot.change);
-        return [
-          {
-            id: text(bot.id) || text(bot.name),
-            name: text(bot.name),
-            avatarSeed: text(bot.avatarSeed) || text(bot.id) || text(bot.name),
-            ...(change ? { change } : {}),
-          },
-        ];
+        return [{ ...shown, ...(change ? { change } : {}) }];
       })
     : [];
 }
@@ -259,7 +249,7 @@ export function BotRows({
           {index > 0 ? <Separator /> : null}
           <Item size="sm">
             <ItemMedia>
-              <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={32} />
+              <CardBotOrb bot={bot} size={32} />
             </ItemMedia>
             <ItemContent className="min-w-0">
               <ItemTitle className="w-auto min-w-0">

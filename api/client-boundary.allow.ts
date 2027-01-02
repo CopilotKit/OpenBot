@@ -379,6 +379,7 @@ export const ALLOWED: Allowed[] = [
   },
   ...[
     "app/src/lib/channels/use-channel-events.ts",
+    "app/src/lib/channels/early-socket.ts",
     "app/src/components/computer/live-screen.tsx",
     "app/src/components/computer/live-terminal.tsx",
     "app/src/lib/artifacts/events.ts",
@@ -734,6 +735,12 @@ export const ALLOWED: Allowed[] = [
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",
     why: "model providers' listings and the harness images the model check starts on this machine, never OpenBot's server",
+  },
+  {
+    file: "scripts/phone-list-check.ts",
+    what: "/api/",
+    rule: "transport",
+    why: "the check run by hand tells the app's own requests to the server apart from its page's files, to carry the test header on them; it calls nothing",
   },
   // Scripts that run and stop a server on this machine.
   {

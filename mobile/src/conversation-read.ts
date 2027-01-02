@@ -27,6 +27,8 @@ export async function readConversation(
       return {
         ...row,
         lastReadAt: readAt({ lastMessageAt: row.lastMessageAt ?? null }, now),
+        // Read, it has no unread mentions left: otherwise the count it was listed with comes back.
+        unreadMentions: 0,
       };
     }),
   );

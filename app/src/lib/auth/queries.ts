@@ -1,8 +1,12 @@
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryFunctionContext,
+  queryOptions,
+} from "@tanstack/react-query";
 import type { GetPersonResponse } from "@/lib/api/generated/model";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { ClientError } from "@/lib/client";
-import { askDeployment, type DeploymentAsker } from "@/lib/deployment/queries";
+import { askDeployment } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
@@ -90,16 +94,25 @@ export type SignInOptions = {
   sso: boolean;
   /** An administrator requires SSO; social sign-in stays only as the administrators' break-glass. */
   ssoRequired: boolean;
+  /**
+   * Whether the pages shown before anybody is in an organization (sign-in and the gates) draw the new
+   * design (`redesignBeforeSignIn`): only where the server offers it in every organization. Absent,
+   * on an older server, is today's design.
+   */
+  redesign: boolean;
 };
 
-async function signInOptions(asker: DeploymentAsker): Promise<SignInOptions> {
+async function signInOptions(
+  context: QueryFunctionContext,
+): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
-  const body = await askDeployment(asker, "Could not load sign-in");
+  const body = await askDeployment(context, "Could not load sign-in");
   return {
     providers: body.authProviders.filter(drawnProvider),
     hosted: body.hostedSignIn === true,
     sso: body.ssoConfigured,
     ssoRequired: body.ssoRequired,
+    redesign: body.redesignBeforeSignIn === true,
   };
 }
 

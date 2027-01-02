@@ -9,6 +9,7 @@ import {
   updateCheckIn,
 } from "../src/api/generated/check-ins/check-ins";
 import { updateChiefOfStaffCoverage } from "../src/api/generated/chief-of-staff/chief-of-staff";
+import { raiseHeldBackItem } from "../src/api/generated/proactivity-activity/proactivity-activity";
 import { listConversations } from "../src/api/generated/conversations/conversations";
 import type { CheckIn } from "../src/api/generated/model";
 import { authClient } from "../src/auth";
@@ -34,13 +35,13 @@ import {
 import { MenuRow } from "../src/menu-row";
 import { usePersonZone } from "../src/person-clock";
 import {
+  checksPause,
   closedLine,
   followsChiefOfStaff,
   lookLine,
-  ON_CHIEF_OF_STAFF_SCHEDULE,
   proactiveLine,
-  ROUTES,
   routeLabel,
+  routes,
   SCHEDULES,
   scheduleLabel,
   wakeUpLine,
@@ -49,6 +50,7 @@ import {
 import { KINDS, queries } from "../src/queries";
 import { readAgain } from "../src/query-client";
 import { useAction } from "../src/use-action";
+import { useChecksWords } from "../src/use-checks-words";
 import { useLoad } from "../src/use-load";
 import { usePendingHides } from "../src/use-pending-hides";
 import { usePull } from "../src/use-pull";
@@ -64,7 +66,7 @@ const FIRST_INTERVAL = 1440;
  * - Reports to: the person's Chief of Staff, or the person directly.
  * - What it watches: each thing it looks at.
  * - When it looks: its schedule (the Chief of Staff's, or its own), and the app events that wake it.
- * - What it raised: what still waits, each a card that swipes right to Work on it and left to hide it, with Useful
+ * - What it raised: what still waits, each a card with a Work on it button that swipes left to hide it, with Useful
  *   and Not useful; then what the Chief of Staff raised or held back of it.
  * - What it has learned: the note it reads on every look, on a screen of its own.
  * - Recent looks: when it looked, what woke it, what came of it and what it cost.
@@ -83,6 +85,7 @@ export default function BotProactivityScreen() {
   const closed = useLoad(queries.closedItems(botId), signedIn);
   const checks = useLoad(queries.proactiveChecks(), signedIn);
   const chiefOfStaff = useLoad(queries.chiefOfStaff(), signedIn);
+  const words = useChecksWords(Boolean(session));
   const coverage = useLoad(
     queries.chiefOfStaffCoverage(),
     signedIn && Boolean(chiefOfStaff.data?.chiefOfStaff),
@@ -112,6 +115,8 @@ export default function BotProactivityScreen() {
 
   const name = bot.data?.bot.name ?? "";
   const own = (checks.data ?? []).filter((check) => check.botId === botId);
+  // Paused by its 14 days unanswered: the Bot's own read, else what its checks carry.
+  const paused = pause.data ?? checksPause(checks.data ?? [], botId);
   const on = pressed ?? own.some((check) => check.enabled);
   const follows = followsChiefOfStaff(checks.data ?? [], botId);
   const interval = own[0]?.intervalMinutes;
@@ -178,6 +183,20 @@ export default function BotProactivityScreen() {
       await deleteCheckInPause(ORGANIZATION_ID, botId);
       readAgain(KINDS.needsYou);
     });
+  /**
+   * Raise anyway: what the checks across Bots held back comes to the person, in Inbox under For review,
+   * and opens there, as the web app's Raise anyway opens Inbox.
+   */
+  const raiseAnyway = (itemId: string) =>
+    void action.run(`raise:${itemId}`, async () => {
+      const raised = await raiseHeldBackItem(ORGANIZATION_ID, ME, itemId);
+      await closed.refresh();
+      readAgain(KINDS.needsYou);
+      router.push({
+        pathname: "/check-in-item",
+        params: { itemId: raised.itemId },
+      });
+    });
 
   return (
     <View className="flex-1">
@@ -202,7 +221,13 @@ export default function BotProactivityScreen() {
           <Rows iconless>
             <Row
               title="Proactive"
-              description={proactiveLine(on, follows, interval)}
+              description={proactiveLine(
+                on,
+                follows,
+                words,
+                interval,
+                paused !== null,
+              )}
               trailing={
                 <Toggle
                   label="Proactive"
@@ -213,10 +238,10 @@ export default function BotProactivityScreen() {
               }
             />
           </Rows>
-          {pause.data ? (
+          {paused ? (
             <Notice
               tone="warning"
-              message={`Proactivity is paused. ${pause.data.why}`}
+              message={`Proactivity is paused. ${paused.why}`}
               action={
                 <Button
                   size="sm"
@@ -238,7 +263,7 @@ export default function BotProactivityScreen() {
                 icon={IconRoute}
                 title={
                   covered.enabled
-                    ? routeLabel(covered.route)
+                    ? routeLabel(covered.route, words)
                     : "Reaches me directly"
                 }
                 description={`Where what ${name || "it"} raises goes`}
@@ -246,7 +271,7 @@ export default function BotProactivityScreen() {
                 disabled={Boolean(action.busy)}
                 groups={[
                   {
-                    choices: ROUTES.map((route) => ({
+                    choices: routes(words).map((route) => ({
                       id: route.value,
                       title: route.label,
                       on: covered.enabled
@@ -287,7 +312,7 @@ export default function BotProactivityScreen() {
                * with the one place to change it.
                */
               <Row
-                title={ON_CHIEF_OF_STAFF_SCHEDULE}
+                title={words.onSchedule}
                 trailing={
                   <Button
                     size="sm"
@@ -350,25 +375,52 @@ export default function BotProactivityScreen() {
           )}
           {closed.data?.length ? (
             <Rows>
-              {closed.data.map((closedItem) => (
-                <Row
-                  key={closedItem.item.id}
-                  icon={
-                    closedItem.outcome === "raised" ? IconCheck : IconEyeOff
-                  }
-                  title={closedItem.item.title}
-                  description={`Your Chief of Staff · ${closedLine(closedItem, new Date(), zone)}`}
-                  onPress={
-                    closedItem.raisedAsItemId
-                      ? () =>
-                          router.push({
-                            pathname: "/check-in-item",
-                            params: { itemId: closedItem.raisedAsItemId ?? "" },
-                          })
-                      : undefined
-                  }
-                />
-              ))}
+              {closed.data.map((closedItem) => {
+                const line = `${words.closedBy} · ${closedLine(closedItem, new Date(), zone)}`;
+                // Held back and not raised since: why, and Raise anyway, as the web app's tab has.
+                const held =
+                  closedItem.outcome === "held" && !closedItem.raisedAsItemId;
+                return (
+                  <Row
+                    key={closedItem.item.id}
+                    icon={
+                      closedItem.outcome === "raised" ? IconCheck : IconEyeOff
+                    }
+                    title={closedItem.item.title}
+                    description={
+                      held
+                        ? `${line}\n${closedItem.why?.trim() || "No reason given"}`
+                        : line
+                    }
+                    wholeDescription={held}
+                    trailing={
+                      held ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={Boolean(action.busy)}
+                          onPress={() => raiseAnyway(closedItem.item.id)}
+                        >
+                          {action.busy === `raise:${closedItem.item.id}`
+                            ? "Raising…"
+                            : "Raise anyway"}
+                        </Button>
+                      ) : undefined
+                    }
+                    onPress={
+                      closedItem.raisedAsItemId
+                        ? () =>
+                            router.push({
+                              pathname: "/check-in-item",
+                              params: {
+                                itemId: closedItem.raisedAsItemId ?? "",
+                              },
+                            })
+                        : undefined
+                    }
+                  />
+                );
+              })}
             </Rows>
           ) : null}
         </Section>

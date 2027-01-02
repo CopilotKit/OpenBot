@@ -9,7 +9,17 @@ import type {
   ArtifactShareEntry,
   ArtifactVersionEntry,
 } from "@openbot/shared/artifacts/tools";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import {
+  cutOffSentence,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
+import { SentFileCard } from "@/components/channels/sent-file-card";
+import { ToolLine } from "@/components/channels/tool-line";
+import {
+  type Icon,
   IconAlertTriangle,
   IconArrowRight,
   IconArrowUpRight,
@@ -31,14 +41,8 @@ import {
   IconUsersGroup,
   IconWorld,
   IconX,
-  type Icon,
 } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { SentFileCard } from "@/components/channels/sent-file-card";
-import { ToolLine } from "@/components/channels/tool-line";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -52,6 +56,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { statusWash } from "@/components/ui/status-tint";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   noteArtifactCopied,
   noteArtifactDeleted,
@@ -66,6 +71,7 @@ import {
 } from "@/lib/artifacts/tool-view";
 import { kindName } from "@/lib/artifacts/words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { CUT_OFF_SENTENCE } from "@/lib/plugins/tool-result";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -243,11 +249,22 @@ const OPENS =
 export function ArtifactListCard({
   artifacts,
   search,
+  bot,
+  kind,
 }: {
   artifacts: ArtifactRef[];
-  search?: string;
+  search?: string | undefined;
+  /** The Bot the list was narrowed to, by name or id: its artifacts, made with the person. */
+  bot?: string | undefined;
+  /** The kind it was narrowed to. */
+  kind?: string | undefined;
 }) {
   const open = useOpenArtifact();
+  const bots = useQuery(agentListQueryOptions()).data;
+  // A Bot named by its id is said by its name.
+  const botName = bot
+    ? (bots?.find((one) => one.id === bot)?.name ?? bot)
+    : undefined;
   const count =
     artifacts.length === 1 ? "1 artifact" : `${artifacts.length} artifacts`;
   const subtitle = search
@@ -257,13 +274,29 @@ export function ArtifactListCard({
     : artifacts.length === 0
       ? "None yet"
       : count;
+  const kindShown = kind ? kindName(kind) : undefined;
   return (
     <ArtifactFrame label="Artifacts found" slot="artifact-list">
       <ArtifactHeader
         icon={<IconFolders className="size-4" />}
         subtitle={subtitle}
-        title="Artifacts"
+        title={botName ? `Artifacts made with ${botName}` : "Artifacts"}
       />
+      {kindShown ? (
+        <ul
+          aria-label="Narrowed to"
+          className="flex flex-wrap gap-1.5 px-3 pb-2"
+          data-filters=""
+        >
+          <li
+            className="inline-flex h-6 items-center rounded-full bg-muted px-2.5 font-medium text-foreground text-xs"
+            data-filter="kind"
+            data-value={kind}
+          >
+            {kindShown}
+          </li>
+        </ul>
+      ) : null}
       {artifacts.length > 0 ? (
         <Rows
           label="Artifacts"
@@ -1021,6 +1054,8 @@ export function ArtifactNotice({
 
 /** One artifact tool call, as the conversation draws it. */
 export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
+  // A cut-off call says what happened to it: the person's Stop, or a cut-off nobody chose.
+  const cutOffWord = useCutOffWord();
   switch (view.view) {
     case "running":
       return <ToolLine detail={view.detail} label={view.label} running />;
@@ -1028,13 +1063,20 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       return (
         <ToolLine attempted={view.attempted} interrupted label={view.label}>
           {view.why ? (
-            <p className="text-muted-foreground">{view.why}</p>
+            <p className="text-muted-foreground">
+              {view.why === CUT_OFF_SENTENCE
+                ? cutOffSentence(cutOffWord)
+                : view.why}
+            </p>
           ) : undefined}
         </ToolLine>
       );
     case "card":
       return (
-        <ArtifactCard artifact={view.artifact}>
+        <ArtifactCard
+          artifact={view.artifact}
+          {...(view.madeFrom ? { madeFrom: view.madeFrom } : {})}
+        >
           {view.warnings?.length ? (
             <ArtifactBuildWarnings warnings={view.warnings} />
           ) : null}
@@ -1046,7 +1088,12 @@ export function ArtifactToolCard({ view }: { view: ArtifactToolView }) {
       return <ArtifactPinCard artifact={view.artifact} pinned={view.pinned} />;
     case "list":
       return (
-        <ArtifactListCard artifacts={view.artifacts} search={view.search} />
+        <ArtifactListCard
+          artifacts={view.artifacts}
+          bot={view.bot}
+          kind={view.kind}
+          search={view.search}
+        />
       );
     case "versions":
       return (

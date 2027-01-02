@@ -277,6 +277,51 @@ function CursorPaging() {
   };
 }
 
+/**
+ * Answers whose mock is given in app/orval.config.ts instead of from an example: orval makes no
+ * mock of its own for them.
+ */
+const MOCKED_IN_ORVAL_CONFIG = ["exportBotRunTrace"];
+
+/**
+ * Every JSON answer a write or a read succeeds with carries an example.
+ *
+ * The app's mocks are generated from the spec's examples (app/orval.config.ts, `useExamples`). An
+ * answer with none is mocked with faker, which the app does not depend on, so one missing example
+ * broke the app's typecheck on a spec-only pull request. Caught here, at lint, with the example's
+ * place named.
+ */
+function SuccessExamples() {
+  return {
+    PathItem: {
+      enter(pathItem, ctx) {
+        for (const [method, operation] of operationsOf(pathItem)) {
+          if (MOCKED_IN_ORVAL_CONFIG.includes(operation.operationId)) continue;
+          for (const [status, raw] of Object.entries(
+            operation.responses ?? {},
+          )) {
+            if (!/^2/.test(status)) continue;
+            const media = resolved(ctx, raw)?.content?.["application/json"];
+            if (!media) continue;
+            const schema = resolved(ctx, media.schema);
+            if (
+              media.examples ||
+              media.example !== undefined ||
+              schema?.example !== undefined ||
+              schema?.examples
+            )
+              continue;
+            ctx.report({
+              message: `${method.toUpperCase()} ${status} answers JSON with no example. Give it one (content.application/json.examples): the app's mocks are made from examples, and one without is mocked with a library the app doesn't have.`,
+              location: ctx.location.child([method, "responses", status]),
+            });
+          }
+        }
+      },
+    },
+  };
+}
+
 /** The document is OpenAPI 3.1, which every tool in the chain was checked against. */
 function OpenApi31() {
   return {
@@ -302,6 +347,7 @@ export default function openbotRules() {
         "problem-details-errors": ProblemDetailsErrors,
         "idempotency-key-on-writes": IdempotencyKeyOnWrites,
         "cursor-paging": CursorPaging,
+        "success-examples": SuccessExamples,
         "openapi-3-1": OpenApi31,
       },
     },

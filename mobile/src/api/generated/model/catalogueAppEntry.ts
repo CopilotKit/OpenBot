@@ -3,6 +3,7 @@
  */
 import type { CatalogueAppEntryAuth } from "./catalogueAppEntryAuth";
 import type { CatalogueAppEntrySource } from "./catalogueAppEntrySource";
+import type { DirectoryMatchedAction } from "./directoryMatchedAction";
 
 /**
  * An app in OpenBot's own catalogue.
@@ -21,6 +22,11 @@ export interface CatalogueAppEntry {
   appId: string | null;
   /** Who makes the app. */
   vendor: string;
+  /**
+   * The address of the vendor's logo, as a data address holding its SVG. Null for OpenBot's own apps. Absent from an older server.
+   * @nullable
+   */
+  logo?: string | null;
   /** The vendor's documentation. */
   docsUrl: string;
   /** How the app is reached: needing nothing, with a key an administrator gives for everybody, as each person through their own sign-in, or inside OpenBot itself. */
@@ -29,4 +35,5 @@ export interface CatalogueAppEntry {
   perInstance: boolean;
   /** Whether connecting needs nothing typed first: no account at all, or a vendor OpenBot registers itself with. */
   oneStep: boolean;
+  matchedAction?: DirectoryMatchedAction | null;
 }

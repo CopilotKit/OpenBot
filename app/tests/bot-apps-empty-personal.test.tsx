@@ -111,7 +111,7 @@ function draw() {
   );
 }
 
-test("in the personal edition, a Bot with no apps points to Apps in the sidebar, not Your apps or an admin", async () => {
+test("in the personal edition, a Bot with no apps links the Connectors page, not Your apps or an admin", async () => {
   servePersonal();
   const view = draw();
 
@@ -119,12 +119,13 @@ test("in the personal edition, a Bot with no apps points to Apps in the sidebar,
   const empty = title.closest("[data-slot='empty']");
   expect(empty).not.toBeNull();
   const text = empty?.textContent ?? "";
-  expect(text).toContain("Connect an account under Connectors in the sidebar.");
   expect(text).not.toContain("Your connectors");
   expect(text).not.toMatch(/admin/i);
+  // It names the page, never where the page sits: the sidebar is only one design's.
+  expect(text).not.toMatch(/sidebar/i);
 
   const link = within(empty as HTMLElement).getByRole("link", {
-    name: "Connectors",
+    name: "Connectors page",
   });
   expect(link.getAttribute("href")).toBe("/connections");
 

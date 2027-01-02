@@ -1,18 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId } from "react";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import { IconPlug } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import {
-  AppInitial,
-  appVendorLogo,
-  appVendorMark,
-  PluginLogo,
-} from "@/components/plugins/plugin-logo";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +42,10 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+
+const APPS_UNREAD = "Couldn't load your connectors. Try again in a moment.";
 
 /**
  * What the Chief of Staff's page shows of what it sees beyond its Bots, on a server that has it: the
@@ -220,21 +219,11 @@ export function ChooseBotRow({
 }
 
 /**
- * An app's mark on its tile: its logo where the app has one bundled, its initial otherwise. The
- * page's rows and the chat card's draw the same one.
+ * An app's mark on its tile: the mark the app ships for the service, found by its key or name, else
+ * its initial (`PluginLogo`). The page's rows and the chat card's draw the same one.
  */
 export function AppMark({ id, name }: { id: string; name: string }) {
-  const mark = appVendorMark(id);
-  if (mark) {
-    const Mark = mark;
-    return <Mark />;
-  }
-  const logo = appVendorLogo(id);
-  return logo ? (
-    <PluginLogo logo={logo} name={name} />
-  ) : (
-    <AppInitial name={name} />
-  );
+  return <PluginLogo appId={id} name={name} />;
 }
 
 /** The apps section's title, and each app's switch's name. */
@@ -264,12 +253,17 @@ export function AppsSection({ off }: { off: string | null }) {
       learnMore="It has read-only access. Switching a connector off here keeps it available to your other Bots. Newly connected accounts are included by default."
       title={APPS_TITLE}
     >
-      {apps.isPending ? null : apps.error ? (
+      {apps.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your connectors"
+          read={apps}
+          rows={3}
+          said={APPS_UNREAD}
+        />
+      ) : apps.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            apps.error,
-            "Couldn't load your connectors. Try again in a moment.",
-          )}
+          {loadFailure(apps.error, APPS_UNREAD)}
         </p>
       ) : list.length === 0 ? (
         <PageEmpty
@@ -306,9 +300,7 @@ export function AppsSection({ off }: { off: string | null }) {
                   <ItemDescription>
                     {app.needsReconnect ? (
                       <>
-                        Reconnect {app.name} in{" "}
-                        <Link to="/connections">Connectors in the sidebar</Link>
-                        .
+                        Reconnect {app.name} on <ConnectorsPageLink />.
                       </>
                     ) : reads(app) ? (
                       "It reads through this connector."

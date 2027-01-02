@@ -13,6 +13,7 @@ import { StandingInstructionsRow } from "@/components/settings/standing-instruct
 import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
 import { UsageDataSection } from "@/components/settings/usage-data";
+import { GeneralRows } from "@/components/settings-frame/general-rows";
 import { Separator } from "@/components/ui/separator";
 import {
   asksCompanySignIn,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/auth/company-sign-in";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { loadFirstScreenAfter } from "@/lib/route-data";
 import { instructionsQueryOptions } from "@/lib/settings/queries";
 import { SkinPicker } from "@/skins/skin-picker";
@@ -63,6 +65,23 @@ function RouteComponent() {
    * more from a person than one switch, and a section cannot grow a page's worth of that. So is the
    * AI Bots run on (AI providers): several providers, each with a page of its own.
    */
+  /*
+   * The new design: the person's own row (opening Your profile, which holds their name and standing
+   * instructions), Preferences (Help holds the keyboard shortcuts) and the organization's pages as
+   * one list (on a phone, all of Settings), then what else General has always held, unchanged.
+   */
+  if (useRedesignDrawn())
+    return (
+      <PageShell phoneTitle="Settings" title="General">
+        <GeneralRows />
+        <CompanySignInSection />
+        <UsageDataSection />
+        <PageSection title="OpenBot">
+          <StarOnGitHubButton />
+        </PageSection>
+        <DeleteAccountSection />
+      </PageShell>
+    );
   return (
     <PageShell
       // OpenBot itself, not one of this person's settings, so beside the title, not in the list.

@@ -14,6 +14,7 @@ import {
   type BotAdminTab,
 } from "@/components/bot-admin/bot-page";
 import { BotAdminHome } from "@/components/bot-admin/home";
+import { BotAdminFrame } from "@/components/bot-admin/layout";
 import { BotAdminOverview } from "@/components/bot-admin/overview";
 import { BotAdminRoutinesTab } from "@/components/bot-admin/routines-tab";
 import {
@@ -22,6 +23,8 @@ import {
   BotAdminSharingTab,
   BotAdminSkillsTab,
 } from "@/components/bot-admin/tabs";
+import { ThemeProvider } from "@/components/theme-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -791,6 +794,8 @@ const answers: Record<string, unknown> = {
   [`${ORG}/goals`]: { goals: [], nextCursor: null },
   [`${ORG}/check-ins`]: { checkIns: [], allowed: true, nextCursor: null },
   [`${ORG}/check-in-items`]: { checkInItems: [], nextCursor: null },
+  // What the Bot found, on its Overview.
+  [`${ORG}/bots/${BOT}/check-in-items`]: { checkInItems: [], nextCursor: null },
   [`${ORG}/people/me/preferences`]: { proactive: "on", skin: "openbot" },
 };
 
@@ -932,6 +937,56 @@ const routes = [
   tab("sharing", (agent) => <BotAdminSharingTab agent={agent} />),
   tab("activity", (agent) => <BotAdminActivityTab agent={agent} />),
 ];
+/**
+ * `&redesign=1`: the same screens in the new design, drawn inside Bot admin's own frame
+ * (`BotAdminFrame`) as its route draws them: in Settings' frame for an organization admin, or with
+ * the folder tree in the second column for `&who=delegate`, somebody who looks after Bots without
+ * being an organization admin. Settings' and Admin's own pages are here only as addresses its
+ * navigation links to.
+ */
+const redesign = new URLSearchParams(location.search).has("redesign");
+const delegate = new URLSearchParams(location.search).get("who") === "delegate";
+/* Whether the organization has the new design, already answered as the app's shell has it by the
+ * time Bot admin opens: off for today's screens, on for `&redesign=1`. */
+queryClient.setQueryData(deploymentKeys.redesign("default"), redesign);
+if (redesign) {
+  document.documentElement.dataset.redesign = "";
+  if (delegate)
+    queryClient.setQueryData(authKeys.currentUser(), {
+      id: "u-dana",
+      name: "Dana Reyes",
+      email: "dana@example.com",
+      role: "member",
+    });
+}
+const frame = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/bot-admin",
+  component: BotAdminFrame,
+});
+const inFrame = (path: string, component: () => ReactNode) =>
+  createRoute({ getParentRoute: () => frame, path, component });
+const framed = (
+  id: BotAdminTab,
+  body: (agent: AgentProfile) => ReactNode,
+  width?: "wide",
+) =>
+  inFrame(id === "overview" ? "$botId" : `$botId/${id}`, () => (
+    <BotAdminBotPage botId={BOT} tab={id} width={width}>
+      {body}
+    </BotAdminBotPage>
+  ));
+const redesignRoutes = [
+  frame.addChildren([
+    inFrame("/", BotAdminHome),
+    framed("overview", (agent) => <BotAdminOverview agent={agent} />),
+    framed("connectors", (agent) => <BotAdminConnectorsTab agent={agent} />),
+    framed("sharing", (agent) => <BotAdminSharingTab agent={agent} />),
+  ]),
+  page("/settings", () => null),
+  page("/admin", () => null),
+];
+
 const start =
   view === "home"
     ? "/bot-admin"
@@ -939,7 +994,7 @@ const start =
       ? `/bot-admin/${BOT}`
       : `/bot-admin/${BOT}/${view}`;
 const router = createRouter({
-  routeTree: rootRoute.addChildren(routes),
+  routeTree: rootRoute.addChildren(redesign ? redesignRoutes : routes),
   history: createMemoryHistory({ initialEntries: [start] }),
   // A screen that throws says why, for the test's "never drew" to print.
   defaultErrorComponent: ({ error }) => (
@@ -955,6 +1010,14 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router as never} />
+      {redesign ? (
+        <ThemeProvider>
+          <TooltipProvider>
+            <RouterProvider router={router as never} />
+          </TooltipProvider>
+        </ThemeProvider>
+      ) : (
+        <RouterProvider router={router as never} />
+      )}
     </QueryClientProvider>,
   );

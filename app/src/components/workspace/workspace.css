@@ -1,0 +1,66 @@
+/*
+ * Workspace (workspace.tsx): Home's nine-dot button and the panel it opens. Drawn only under
+ * <html data-redesign>. Sizes are the design's measured ones (prototype `#workspaceButton`,
+ * `.wRow`, `.libraryGap`); colours and corners are the new design's tokens.
+ */
+
+/*
+ * The button in Home's head, just before Search (`#homeTools`): 32px, 6px apart from it, in the
+ * muted ink of the head's tools. On a phone 44px with no gap, in the foreground ink, as Search is.
+ */
+:root[data-redesign] .shell-workspace {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-inline-end: 6px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  @variant phone {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: 0;
+    color: var(--foreground);
+  }
+}
+
+:root[data-redesign] .shell-workspace svg {
+  width: 18px;
+  height: 18px;
+  @variant phone {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/*
+ * Home in focus mode: the plan entry, drawn at the head's end over the page, moves before Workspace
+ * and Search (12px in, two 32px tools 6px apart, 6px before them).
+ */
+:root[data-redesign]
+  .redesign-shell:not([data-small]):has(.shell-workspace)
+  .shell-home-billing {
+  right: 88px;
+}
+
+/* ---------- The panel ---------- */
+
+/* Each group's rows run the panel's width; 14px between groups and no rule (`.libraryGap`). */
+:root[data-redesign] .workspace-group + .workspace-group {
+  margin-top: 14px;
+}
+
+/* One line each: 42px, not the 48px of Bot settings' rows (`.wRow` min-height 42px). */
+:root[data-redesign] .workspace .bot-settings-row {
+  min-height: 42px;
+}
+
+/* "7 for review": the row's own muted 12px line at its end. */
+:root[data-redesign] .workspace .bot-settings-value {
+  font-size: 12px;
+}
+
+/* A phone's rows: 15px and 48px high (`#chatApp .wRow` under 700px). */
+:root[data-redesign] .side-panel[data-phone] .workspace .bot-settings-row {
+  min-height: 48px;
+  font-size: 15px;
+}

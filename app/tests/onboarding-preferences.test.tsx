@@ -92,7 +92,7 @@ test("both rows are there, both off at first (Risky changes), under the question
   const view = openOnboarding("/onboarding?step=preferences");
   await view.findByRole("heading", {
     level: 1,
-    name: "Your preferences",
+    name: "When should I ask?",
   });
   // Off is Risky changes.
   expect(on(await askBefore(view))).toBe(false);
@@ -194,6 +194,6 @@ test("back on the step after turning notifications on, the switch still says on"
     ).not.toBe("preferences"),
   );
   fireEvent.click(await view.findByRole("button", { name: "Back" }));
-  await view.findByRole("heading", { level: 1, name: "Your preferences" });
+  await view.findByRole("heading", { level: 1, name: "When should I ask?" });
   expect(on(await toggle(view, NOTIFY))).toBe(true);
 });

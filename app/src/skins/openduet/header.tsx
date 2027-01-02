@@ -1,4 +1,3 @@
-import { IconChevronLeft } from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -12,6 +11,8 @@ import {
   OpenBotOrb,
   type OpenBotOrbState,
 } from "@/components/agents/openbot-orb";
+import { IconChevronLeft } from "@/components/icons";
+import { SkinHeadSlot } from "@/components/redesign-shell/head-slot";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   type ChannelWork,
@@ -142,8 +143,9 @@ export function TabHeader({
     // window (`data-desktop-drag`, read by the desktop on macOS only).
     <header
       data-desktop-drag="deep"
+      // Three columns, so the page's tools beside the initial (`SkinHeadSlot`) never move the orb.
       className={cn(
-        "z-20 flex items-start justify-between px-4 pt-3",
+        "z-20 grid grid-cols-[1fr_auto_1fr] items-start px-4 pt-3",
         floating
           ? "pointer-events-none absolute inset-x-0 top-0 h-32 bg-(image:--openduet-fade)"
           : "relative h-[84px] shrink-0 bg-openduet-surface",
@@ -152,7 +154,7 @@ export function TabHeader({
       <button
         aria-expanded={menuOpen}
         aria-label="Menu"
-        className={cn(DISC, "pointer-events-auto mt-2")}
+        className={cn(DISC, "pointer-events-auto mt-2 justify-self-start")}
         onClick={onMenu}
         style={{ width: SIDE, height: SIDE }}
         type="button"
@@ -160,7 +162,7 @@ export function TabHeader({
         <IconMenuShort size={21} stroke={1.8} />
       </button>
       {/* The span between the discs, so the pill under the orb never reaches under either. */}
-      <div className="flex min-w-0 flex-1 flex-col items-center gap-1 px-2">
+      <div className="flex min-w-0 flex-col items-center gap-1 px-2">
         <button
           aria-label={label}
           aria-pressed={canDictate ? presence.recording : undefined}
@@ -177,16 +179,26 @@ export function TabHeader({
         </button>
         <DoingPill line={doingLine(working, conversation.work)} />
       </div>
-      <Link
-        aria-label="Your settings"
-        to={settings?.to ?? "/settings"}
-        className={cn(DISC, "pointer-events-auto mt-2")}
-        style={{ width: SIDE, height: SIDE }}
+      <div
+        className="pointer-events-auto mt-2 flex items-center gap-1 justify-self-end"
+        data-openduet-end=""
       >
-        <span className="openduet-type-nav font-semibold">
-          {user ? initialOf(user) : null}
-        </span>
-      </Link>
+        {/*
+         * The page's head tools (Home's Workspace and Search), in the header rather than a row
+         * under it (head-slot.tsx). The column is a phone's, with room for a few.
+         */}
+        <SkinHeadSlot className="gap-1" few />
+        <Link
+          aria-label="Your settings"
+          to={settings?.to ?? "/settings"}
+          className={DISC}
+          style={{ width: SIDE, height: SIDE }}
+        >
+          <span className="openduet-type-nav font-semibold">
+            {user ? initialOf(user) : null}
+          </span>
+        </Link>
+      </div>
     </header>
   );
 }
@@ -227,10 +239,25 @@ export type PageFacts = {
  */
 export function readPageFacts(root: ParentNode): PageFacts {
   const header = root.querySelector('[data-slot="page-header"]');
+  const heading = root.querySelector('[data-slot="page-title"]');
+  /*
+   * The new design's page may give its title twice, the wide one and a phone's, one of them hidden
+   * (`RedesignPage`'s `phoneTitle`): the title is the one shown, or the wide one while the page's
+   * styles have not said which, never the two run together.
+   */
+  const parts = heading ? [...heading.children] : [];
+  const shown = parts.filter((child) => child.checkVisibility?.() ?? true);
   const title =
-    root.querySelector('[data-slot="page-title"]')?.textContent?.trim() || null;
+    (parts.length > 1
+      ? (shown.length === 1 ? shown[0] : parts[0])?.textContent
+      : heading?.textContent
+    )?.trim() || null;
   const bar = header?.parentElement?.parentElement?.previousElementSibling;
-  const link = bar?.querySelector<HTMLAnchorElement>("a[href]");
+  // The new design's page draws its back link in its own bar (`RedesignPage`'s `settings-bar`).
+  const link =
+    root.querySelector<HTMLAnchorElement>(
+      '[data-slot="settings-bar"] a[href]',
+    ) ?? bar?.querySelector<HTMLAnchorElement>("a[href]");
   const href = link?.getAttribute("href");
   return {
     title,
@@ -258,14 +285,20 @@ function usePageFacts(root: HTMLElement | null): PageFacts {
       subtree: true,
       characterData: true,
     });
-    return () => observer.disconnect();
+    // A window crossing the phone's width swaps which title the page shows.
+    window.addEventListener("resize", read);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", read);
+    };
   }, [root]);
   return facts;
 }
 
 /**
  * The chrome for a page opened over the app: a back disc on the left, the page's title in a glass
- * pill in the middle, and nothing on the right. No menu, no avatar and no tab bar, so a page reads
+ * pill in the middle, and the page's own head tools on the right (its search, head-slot.tsx). No
+ * menu, no avatar and no tab bar, so a page reads
  * as somewhere you came to and go back from. Back goes where the page's own back link goes when it
  * has one (a Bot's page goes to Bots), back through history otherwise, and to Chat with neither.
  */
@@ -305,7 +338,13 @@ export function PageHeader({ main }: { main: HTMLElement | null }) {
           </div>
         ) : null}
       </div>
-      <span aria-hidden className="shrink-0" style={{ width: SIDE }} />
+      {/* The page's own head tools (Settings' search), in the header's right (head-slot.tsx). */}
+      <div
+        className="flex h-[46px] shrink-0 items-center justify-end"
+        style={{ minWidth: SIDE }}
+      >
+        <SkinHeadSlot className="gap-1" few />
+      </div>
     </header>
   );
 }

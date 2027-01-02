@@ -1,17 +1,19 @@
-import {
-  IconArrowUp,
-  IconLoader2,
-  IconMicrophone,
-  IconPlayerStopFilled,
-  IconX,
-} from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import {
   type MouseEventHandler,
   type ReactNode,
   useEffect,
   useRef,
+  useState,
 } from "react";
+import {
+  IconArrowUp,
+  IconCheck,
+  IconLoader2,
+  IconMicrophone,
+  IconPlayerStopFilled,
+  IconX,
+} from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { LiveWaveform } from "@/components/ui/live-waveform";
 import { failureSaid } from "@/lib/load-failure";
@@ -26,6 +28,7 @@ export function DictationButton({
   disabled,
   onPress,
   onStarted,
+  offBecause,
 }: {
   dictation: Dictation;
   disabled: boolean;
@@ -33,6 +36,8 @@ export function DictationButton({
   onPress?: () => void;
   /** Live dictation began: the caret goes to the box, so Enter stops it there. */
   onStarted?: () => void;
+  /** Why it is off, said on it in place of its name ("End the call to dictate a message"). */
+  offBecause?: string;
 }) {
   if (!dictation.available) return null;
   if (dictation.mode === "live")
@@ -40,6 +45,7 @@ export function DictationButton({
       <LiveDictationButton
         dictation={dictation}
         disabled={disabled}
+        offBecause={offBecause}
         onPress={onPress}
         onStarted={onStarted}
       />
@@ -49,9 +55,10 @@ export function DictationButton({
       aria-label="Dictate a message"
       data-slot="composer-dictate"
       title={
-        dictation.supported
+        offBecause ??
+        (dictation.supported
           ? "Dictate a message"
-          : "Dictation needs a supported browser and a secure (HTTPS) connection"
+          : "Dictation needs a supported browser and a secure (HTTPS) connection")
       }
       className="size-8 shrink-0 self-end rounded-full"
       disabled={disabled || !dictation.supported || dictation.busy}
@@ -79,11 +86,13 @@ function LiveDictationButton({
   disabled,
   onPress,
   onStarted,
+  offBecause,
 }: {
   dictation: Dictation;
   disabled: boolean;
   onPress?: () => void;
   onStarted?: () => void;
+  offBecause?: string;
 }) {
   const { session, state, active } = dictation.live;
   if (!active)
@@ -91,7 +100,7 @@ function LiveDictationButton({
       <Button
         aria-label="Dictate a message"
         data-slot="composer-dictate"
-        title="Dictate a message"
+        title={offBecause ?? "Dictate a message"}
         className="size-8 shrink-0 self-end rounded-full"
         disabled={disabled}
         onClick={() => {
@@ -226,6 +235,284 @@ export function DictationSurface({
           <RecordingControls dictation={dictation} canSend={canSend} />
         )}
       </div>
+    </div>
+  );
+}
+
+/** What live dictation's line needs from the box it writes into. */
+export type LiveLineActions = {
+  /** What it has heard so far, in this dictation. */
+  heard: string;
+  /** Transcribe and send was pressed: the last words are on their way, then it sends. */
+  sending: boolean;
+  /** Stop, and put the box back as it was when listening began. */
+  onCancel: () => void;
+  /** Stop, wait for the last words, and send the box, once. */
+  onSend: () => void;
+};
+
+/**
+ * THE NEW DESIGN'S DICTATION (the design's `#dictation`, in the box in place of the draft): one line
+ * of Cancel, the time, what is being heard, Stop and transcribe, and Transcribe and send, in that
+ * order. A problem is said on the same line, inside the box, with Cancel to let it go.
+ *
+ * Both ways of dictating draw it. A recording draws its own sound, from its stream; live dictation
+ * has no sound to draw (the recognizer holds the microphone), so it draws the words it has heard,
+ * and the design's rule holds: no drawn activity that isn't real. The box stays mounted and out of
+ * sight underneath, so the words, the caret point and the draft are all kept.
+ */
+export function DictationPanel({
+  dictation,
+  canSend,
+  live,
+  children,
+  onMouseDown,
+}: {
+  dictation: Dictation;
+  canSend: boolean;
+  live: LiveLineActions;
+  children: ReactNode;
+  onMouseDown?: MouseEventHandler<HTMLDivElement>;
+}) {
+  const shown = dictation.busy;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a press here only moves the caret to the editor inside, which the keyboard reaches by itself.
+    <div className="min-w-0" onMouseDown={onMouseDown}>
+      <div
+        aria-hidden={shown || undefined}
+        className="min-w-0"
+        hidden={shown}
+        inert={shown}
+      >
+        {children}
+      </div>
+      {shown ? (
+        <DictationLine canSend={canSend} dictation={dictation} live={live} />
+      ) : null}
+    </div>
+  );
+}
+
+/** "00:00", as the design's clock reads. */
+function clock(seconds: number) {
+  return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Whole seconds since `running` last turned true, counted while it stays true. */
+function useSecondsWhile(running: boolean) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const started = Date.now();
+    setSeconds(0);
+    const timer = setInterval(
+      () => setSeconds(Math.floor((Date.now() - started) / 1000)),
+      250,
+    );
+    return () => clearInterval(timer);
+  }, [running]);
+  return seconds;
+}
+
+type LineView =
+  | { kind: "waiting"; words: string }
+  | {
+      kind: "listening";
+      seconds: number;
+      finishing: boolean;
+      body: ReactNode;
+    }
+  | {
+      kind: "problem";
+      words: ReactNode;
+      recovery?: { label: string; onPress: () => void };
+    };
+
+function DictationLine({
+  dictation,
+  canSend,
+  live,
+}: {
+  dictation: Dictation;
+  canSend: boolean;
+  live: LiveLineActions;
+}) {
+  const recording = dictation.mode === "recording";
+  const { state, session } = dictation;
+  const liveState = dictation.live.state;
+  const liveSeconds = useSecondsWhile(
+    !recording &&
+      (liveState.phase === "listening" || liveState.phase === "stopping"),
+  );
+  /** Which of the two was pressed, so that one turns while the last words come. */
+  const [pressed, setPressed] = useState<"stop" | "send" | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // The way out takes the caret, as the design's `cancelAudio.focus()` does.
+  useEffect(() => {
+    cancel.current?.focus();
+  }, []);
+
+  let view: LineView;
+  let onCancel: () => void;
+  let onStop: () => void;
+  let onSend: () => void;
+  let sendOff: boolean;
+  if (recording) {
+    onCancel = session.cancel;
+    onStop = () => void session.finish("draft");
+    onSend = () => void session.finish("send");
+    sendOff = !canSend;
+    if (state.phase === "error")
+      view = {
+        kind: "problem",
+        words: failureSaid(state.error),
+        recovery: {
+          label: state.canRetry ? "Retry" : "Record again",
+          onPress: () =>
+            void (state.canRetry ? session.retry() : session.start()),
+        },
+      };
+    else if (state.phase === "requesting")
+      view = { kind: "waiting", words: "Waiting for microphone permission…" };
+    else
+      view = {
+        kind: "listening",
+        seconds: state.seconds,
+        finishing: state.phase === "transcribing",
+        body: (
+          <div className="min-w-0 flex-1" data-slot="composer-dictation-meter">
+            <LiveWaveform
+              height={40}
+              processing={state.phase === "transcribing"}
+              stream={state.stream}
+            />
+          </div>
+        ),
+      };
+  } else {
+    onCancel = live.onCancel;
+    onStop = () => void dictation.live.session.stop();
+    onSend = live.onSend;
+    sendOff = false;
+    if (liveState.phase === "error")
+      view = { kind: "problem", words: liveState.error };
+    else if (liveState.phase === "preparing" || liveState.phase === "idle")
+      view = {
+        kind: "waiting",
+        words:
+          "Waiting for permission to use the microphone and speech recognition.",
+      };
+    else
+      view = {
+        kind: "listening",
+        seconds: liveSeconds,
+        finishing: liveState.phase === "stopping" || live.sending,
+        body: (
+          // The newest words at the end, the oldest giving way at the start (message-box.css).
+          <p className="min-w-0 flex-1" data-slot="composer-dictation-heard">
+            <span>{live.heard || "Listening…"}</span>
+          </p>
+        ),
+      };
+  }
+
+  return (
+    <div data-slot="composer-dictation" data-state={view.kind}>
+      <Button
+        aria-label="Cancel dictation"
+        data-slot="composer-dictate-cancel"
+        onClick={onCancel}
+        ref={cancel}
+        size="icon"
+        title="Cancel dictation"
+        type="button"
+        variant="ghost"
+      >
+        <IconX />
+      </Button>
+      {view.kind === "problem" ? (
+        <>
+          <p
+            className="min-w-0 flex-1"
+            data-slot="composer-dictate-error"
+            role="alert"
+          >
+            {view.words}
+          </p>
+          {view.recovery ? (
+            <Button
+              data-slot="composer-dictate-recover"
+              onClick={view.recovery.onPress}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {view.recovery.label}
+            </Button>
+          ) : null}
+        </>
+      ) : view.kind === "waiting" ? (
+        <p className="min-w-0 flex-1" role="status">
+          {view.words}
+        </p>
+      ) : (
+        <>
+          <span className="sr-only" role="status">
+            {view.finishing
+              ? recording
+                ? "Transcribing…"
+                : "Finishing dictation"
+              : "Listening"}
+          </span>
+          <time aria-label="Recording duration" role="timer">
+            {clock(view.seconds)}
+          </time>
+          {view.body}
+          <Button
+            aria-label="Stop and transcribe"
+            data-slot="composer-dictate-stop"
+            disabled={view.finishing}
+            onClick={() => {
+              setPressed("stop");
+              onStop();
+            }}
+            size="icon"
+            title="Stop and transcribe"
+            type="button"
+            variant="ghost"
+          >
+            {view.finishing && pressed === "stop" ? (
+              <IconLoader2
+                aria-hidden="true"
+                className="motion-safe:animate-spin"
+              />
+            ) : (
+              <IconCheck />
+            )}
+          </Button>
+          <Button
+            aria-label="Transcribe and send"
+            data-slot="composer-dictate-send"
+            disabled={view.finishing || sendOff}
+            onClick={() => {
+              setPressed("send");
+              onSend();
+            }}
+            size="icon"
+            title="Transcribe and send"
+            type="button"
+          >
+            {view.finishing && pressed !== "stop" ? (
+              <IconLoader2
+                aria-hidden="true"
+                className="motion-safe:animate-spin"
+              />
+            ) : (
+              <IconArrowUp />
+            )}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

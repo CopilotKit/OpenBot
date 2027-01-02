@@ -7,7 +7,11 @@
  * back one page at a time as `{ credentials, nextCursor }`, `null` ending it.
  */
 
-import type { ModelCatalogue } from "@/lib/api/generated/model";
+import type {
+  ImageModelOption,
+  ModelCatalogue,
+  ModelOption,
+} from "@/lib/api/generated/model";
 
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file
@@ -39,39 +43,6 @@ export function modelChoiceConversation(pathname: string): string | undefined {
     );
   return match?.[1] ? decodeURIComponent(match[1]) : undefined;
 }
-
-/**
- * The models an organization offers, as getModelCatalogue answers them at MODEL_CATALOGUE_PATH.
- * A running connection's page in Settings › AI providers reads it for its Images row, so a fake
- * that draws that page answers it. Left to a catch-all 404, the read fails, is retried after a
- * random wait (query-client.ts) and only then draws "Couldn't check": a page judged before the
- * retry lands passes and one judged after it fails, at random (flaky-test issues #4233, #4174).
- */
-export const OFFERED_CATALOGUE: ModelCatalogue = {
-  provider: "anthropic",
-  source: "anthropic",
-  exposure: "all",
-  default: "claude-sonnet-5-5",
-  models: [
-    {
-      id: "claude-sonnet-5-5",
-      label: "Claude Sonnet 5.5",
-      vendor: "anthropic",
-    },
-    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", vendor: "google" },
-  ],
-  choosable: true,
-  listed: true,
-  imageModels: [
-    {
-      id: "gemini-3.1-flash-image",
-      label: "Nano Banana 2",
-      vendor: "google",
-      edits: true,
-    },
-  ],
-  imageModel: "gemini-3.1-flash-image",
-};
 
 /** Which view of the catalogue a request asked for: what people may pick, or everything listed. */
 export function catalogueView(url: URL): "offered" | "all" | undefined {
@@ -122,6 +93,25 @@ export function catalogueBody(
     choosable: catalogue.choosable ?? extra.choosable ?? true,
     listed: catalogue.listed ?? extra.listed ?? true,
     ...catalogue,
+  };
+}
+
+/** A ready provider's Images row reads the offered catalogue, including when it has no image model. */
+export function providerCatalogue(
+  source: ModelCatalogue["source"],
+  model: ModelOption,
+  imageModels: ImageModelOption[] = [],
+): ModelCatalogue {
+  return {
+    provider: model.vendor === "anthropic" ? "anthropic" : "openai",
+    source,
+    exposure: "allowed",
+    default: model.id,
+    models: [model],
+    listed: true,
+    choosable: false,
+    imageModels,
+    imageModel: imageModels[0]?.id ?? null,
   };
 }
 

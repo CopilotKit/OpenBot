@@ -114,6 +114,9 @@ const server = setupServer(
         ? {}
         : { roleDescription: body.roleDescription }),
       ...(body.visibility === undefined ? {} : { visibility: body.visibility }),
+      ...(typeof body.ownInstructions === "string"
+        ? { ownInstructions: body.ownInstructions, ownInstructionsInUse: true }
+        : {}),
     };
     return { bot: stored };
   }),
@@ -218,15 +221,53 @@ test("a tab that read the Bot again after the other tab's change still sends onl
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: agentKeys.all });
   });
-  await settleReactWork();
-  expect(
-    (view.getByLabelText("What it does") as HTMLTextAreaElement).value,
-  ).toBe(TAB_A_DOES);
+  // The read can finish before the second tab renders the new value.
+  expect(await view.findByDisplayValue(TAB_A_DOES)).toBe(
+    view.getByLabelText("What it does"),
+  );
 
   await tabBRenames(view);
 
   expect(patches[1]).toEqual({ name: "Expense Desk" });
   expect(stored.roleDescription).toBe(TAB_A_DOES);
+});
+
+/*
+ * What a Bot does and what it is told are two fields, changed apart, as a GPT's Description and its
+ * Instructions are. Before updateBot took `ownInstructions`, a Bot other than the starter had only
+ * What it does, so its own instructions could not be changed from Setup at all.
+ */
+test("a What it does edit sends What it does alone, and an Instructions edit sends the instructions alone", async () => {
+  stored = {
+    ...BOT,
+    ownInstructions: "Cite the receipt for every amount.",
+    ownInstructionsInUse: true,
+  };
+  const view = await openTabB();
+  const user = userEvent.setup({ document, delay: null });
+  const press = async (label: string, value: string) => {
+    const field = await view.findByLabelText(label);
+    await user.clear(field);
+    await user.type(field, value);
+    await act(async () => {
+      fireEvent.click(
+        within(field.closest("form") as HTMLElement).getByRole("button", {
+          name: "Save",
+        }),
+      );
+    });
+    await settleReactWork();
+  };
+
+  await press("What it does", "Review travel receipts.");
+  expect(patches).toEqual([{ roleDescription: "Review travel receipts." }]);
+  expect(stored.ownInstructions).toBe("Cite the receipt for every amount.");
+
+  await press("Instructions", "Cite the receipt and its date.");
+  expect(patches[1]).toEqual({
+    ownInstructions: "Cite the receipt and its date.",
+  });
+  expect(stored.roleDescription).toBe("Review travel receipts.");
 });
 
 /*
@@ -255,6 +296,34 @@ test("a rename pressed while the page loads never sends back who the Bot is for"
 
   expect(patches).toEqual([{ name: "Expense Desk" }]);
   expect(stored).toMatchObject({ name: "Expense Desk", visibility: "private" });
+});
+
+/*
+ * Saving only "What it does" on a Bot whose form also holds its instructions (the starter Bot's
+ * Setup) sends what it does alone: the instructions the form read stay out of the body, so the
+ * server keeps them as it holds them (reported on staging, 1 January 2027, as a save of What it
+ * does wiping a new Bot's instructions).
+ */
+test("saving only what a Bot does never sends its instructions", async () => {
+  stored = { ...BOT, instructions: "Keep every answer to three bullets." };
+  const view = await openTabB();
+  expect(
+    (view.getByLabelText("Instructions") as HTMLTextAreaElement).value,
+  ).toBe("Keep every answer to three bullets.");
+  const does = view.getByLabelText("What it does");
+  const user = userEvent.setup({ document: does.ownerDocument, delay: null });
+  await user.clear(does);
+  await user.type(does, "Checks receipts.");
+  await act(async () => {
+    fireEvent.click(
+      within(does.closest("form") as HTMLElement).getByRole("button", {
+        name: "Save",
+      }),
+    );
+  });
+  await settleReactWork();
+
+  expect(patches).toEqual([{ roleDescription: "Checks receipts." }]);
 });
 
 /*

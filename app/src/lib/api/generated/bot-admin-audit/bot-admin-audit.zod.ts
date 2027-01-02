@@ -178,6 +178,8 @@ export const ListBotAuditLogResponse = zod
  *
  * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
  *
+ * Each model call after the first of its conversation says where its prompt first changed against the previous call (prefixChange), beside its cache reads and writes. conversationRun names the runs before and after this one in its conversation, so every run of a conversation has its trace, not only the one that started it.
+ *
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
@@ -226,7 +228,13 @@ export const getBotRunTraceResponseStepsItemOffsetMsMin = 0;
 
 export const getBotRunTraceResponseStepsItemDurationMsMin = 0;
 
+export const getBotRunTraceResponseStepsItemPrefixChangeAtMin = 0;
+
 export const getBotRunTraceResponseRetentionDaysMin = 1;
+
+export const getBotRunTraceResponseConversationRunOneNumberMin = 1;
+
+export const getBotRunTraceResponseConversationRunOneOfMin = 1;
 
 export const GetBotRunTraceResponse = zod
   .object({
@@ -350,6 +358,25 @@ export const GetBotRunTraceResponse = zod
             output: zod
               .record(zod.string(), zod.unknown())
               .describe("What came out, without content, as input."),
+            prefixChange: zod
+              .string()
+              .nullish()
+              .describe(
+                "For a model call after the first of its conversation, where its prompt first changed against the conversation's previous call: none (it only grew at its end, so a prompt cache could be read whole), model, tools, system (the system prompt), params (the call's settings) or messages (an earlier message changed or went, at prefixChangeAt, as when a conversation is compacted). Null for the first call, and where it couldn't be told. Hashes are compared, never content. Read a value you don't know as a change.",
+              ),
+            prefixChangeAt: zod
+              .int()
+              .min(getBotRunTraceResponseStepsItemPrefixChangeAtMin)
+              .nullish()
+              .describe(
+                "For prefixChange messages, the index of the first item of the conversation that changed or went.",
+              ),
+            purpose: zod
+              .string()
+              .nullish()
+              .describe(
+                "For a model call, what it was for, as its usage record says: conversation (a step of the conversation), helper (a helper's run), compaction (the summary or compaction asked when the conversation reached its limit), prepared_summary (a summary prepared ahead, in the background, before the limit; the conversation is compacted only where it is later used) or side (the server's own one-off work, which may name itself more exactly). Null for other steps, and for a call recorded without one. Read a value you don't know as a model call.",
+              ),
           })
           .describe("One step of a run."),
       )
@@ -363,6 +390,40 @@ export const GetBotRunTraceResponse = zod
       .int()
       .min(getBotRunTraceResponseRetentionDaysMin)
       .describe("How many days traces are kept."),
+    conversationRun: zod
+      .union([
+        zod
+          .object({
+            number: zod
+              .int()
+              .min(getBotRunTraceResponseConversationRunOneNumberMin)
+              .describe("The run's place in the conversation, from 1."),
+            of: zod
+              .int()
+              .min(getBotRunTraceResponseConversationRunOneOfMin)
+              .describe(
+                "How many runs of the Bot the conversation has in the window.",
+              ),
+            previousRunId: zod
+              .string()
+              .nullable()
+              .describe(
+                "The run before it, whose trace getBotRunTrace reads. Null for the first.",
+              ),
+            nextRunId: zod
+              .string()
+              .nullable()
+              .describe("The run after it. Null for the last."),
+          })
+          .describe(
+            "Where a run sits among the Bot's runs in its conversation, over the trace window, oldest first.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "Where the run sits among the Bot's runs in its conversation, so each of them can be read in turn. Null where the run has no conversation.",
+      ),
   })
   .describe("One run of a Bot, step by step, without what anybody wrote.");
 

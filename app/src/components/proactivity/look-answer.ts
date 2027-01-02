@@ -121,7 +121,13 @@ export function followLook({
   pressedAt,
   runs,
   found,
+  ended: say = sayLookEnded,
 }: {
+  /**
+   * What is said once it ends, in place of the look's own words (`sayLookEnded`): Inbox's Check now says
+   * it in the design's words ("One new finding from …", "No new findings").
+   */
+  ended?: (run: LastCheckIn, found: () => void) => void;
   checkInId: string;
   /** When the newest run there was at the press started, or null when there was none. */
   before: string | null;
@@ -152,7 +158,7 @@ export function followLook({
     started = true;
     if (lookRunning(run)) return;
     stop();
-    sayLookEnded(run, found);
+    say(run, found);
   };
   followed.set(checkInId, stop);
   tell();

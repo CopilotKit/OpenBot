@@ -22,6 +22,7 @@ import {
 import { forgetQueuedMessages } from "@/components/channels/composer/queue-store";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
+import { forgetLeaving } from "@/lib/cancelled-reads";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { forgetAgents } from "@/lib/copilot/kept-agents";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -228,6 +229,7 @@ afterEach(async () => {
   releaseFirst();
   cleanup();
   await settleReactWork();
+  forgetLeaving();
   forgetUnsent(channel.id);
   forgetSendingHere();
   forgetQueuedMessages();

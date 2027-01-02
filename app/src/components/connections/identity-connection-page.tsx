@@ -106,13 +106,14 @@ export function IdentityConnectionPage({
 
 /**
  * The vendor's mark beside the page's title, as on its tile in Apps: GitHub's bundled mark, and
- * Slack's own icon.
+ * Slack's, the one the app ships (found by the key), with Slack's icon should it fail to load.
  */
 function IdentityMark({ provider }: { provider: LinkableProvider }) {
   const Icon = providerIcon(provider);
   return (
     <ItemMedia className="size-10" variant="icon">
       <PluginLogo
+        appId={provider}
         fallback={<Icon className="size-5" />}
         logo={identityVendorLogo(provider)}
         name={linkableProviderTitle(provider)}

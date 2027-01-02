@@ -10,6 +10,7 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import { seesActivity } from "@/lib/bot-admin/access";
 import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { useRedesign } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 
 /**
@@ -54,6 +55,8 @@ export function BotAdminBotPage({
 }) {
   const agent = useBot(botId);
   const bot = agent.data;
+  // The new design's Bot head draws its orb at 36px beside the 28px title (scene "bot-settings").
+  const orb = useRedesign() ? 36 : 48;
   return (
     <PageShell
       width={width}
@@ -78,7 +81,12 @@ export function BotAdminBotPage({
       description={bot ? <BotLines agent={bot} /> : undefined}
       media={
         bot ? (
-          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={48} />
+          <AbstractAvatar
+            finish={bot.finish}
+            name={bot.name}
+            seed={bot.avatarSeed}
+            size={orb}
+          />
         ) : undefined
       }
       title={bot?.name ?? "Bot"}
@@ -149,7 +157,10 @@ function BotAdminTabs({
   activity: boolean;
 }) {
   return (
-    <nav aria-label="Bot pages" className="-mx-1 overflow-x-auto px-1">
+    <nav
+      aria-label="Bot pages"
+      className="bot-admin-tabs -mx-1 overflow-x-auto px-1"
+    >
       <Tabs value={tab}>
         <TabsList variant="line">
           {BOT_ADMIN_TABS.filter(

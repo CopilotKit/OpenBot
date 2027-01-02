@@ -33,11 +33,17 @@ export interface SendConversationMessageRequest {
    */
   botIds?: string[];
   /**
-   * In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
+   * In a shared conversation, the people the message mentions, by their person ids. Each one in the conversation and offered shared conversations gets a notice, as their own notification settings say; the sender never does. Each one in the conversation other than the sender also has the message counted in the conversation's unreadMentions until they read it. Anyone else named is skipped, with no error. Ignored in any other conversation, and the answer is the same either way.
    * @maxItems 20
    * @items.minLength 1
    * @items.maxLength 256
    * @items.pattern \S
    */
   mentions?: string[];
+  /**
+   * In a shared conversation, where getDeployment says sharedConversationAttachments, the files this message carries, in the order given: each the caller's own, uploaded to this conversation (uploadConversationAttachment, or an upload in parts, with any uploadGroup or none) and not yet sent with a message. A file that isn't one of those is refused with 400 and nothing is sent. The same id sent again with the same files is the same message. Without it, the files the caller holds for their next message there go with it, as attachmentsSentWithMessage says. Refused with 400 in any other conversation, where the files held for the next message go with it instead.
+   * @minItems 1
+   * @maxItems 8
+   */
+  attachmentIds?: string[];
 }

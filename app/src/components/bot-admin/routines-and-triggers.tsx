@@ -165,7 +165,7 @@ function RoutineList({
  * made from a description that leaves out what a routine needs, or isn't one: the answer says what to
  * change, under the box, and the words stay to be fixed.
  */
-function RoutineComposer({
+export function RoutineComposer({
   botId,
   onDrafted,
 }: {
@@ -240,7 +240,7 @@ function RoutineComposer({
   );
 }
 
-function KindIcon({ item }: { item: BotRoutineRecord }) {
+export function KindIcon({ item }: { item: BotRoutineRecord }) {
   if (item.state === "paused") return <IconPlayerPause />;
   switch (item.kind) {
     case "goal":
@@ -261,7 +261,7 @@ function KindIcon({ item }: { item: BotRoutineRecord }) {
  * digest", "Turn on Weekly digest"), as the prototype's do. A completed goal has none, since nothing
  * turns it back on, and neither has an item of a kind this app can't ask about.
  */
-function useSwitch(botId: string, item: BotRoutineRecord) {
+export function useSwitch(botId: string, item: BotRoutineRecord) {
   const change = useMutation(setBotRoutineOnMutationOptions(queryClient));
   const kind = requestKind(item);
   const [wanted, setWanted] = useState(item.state === "on");
@@ -431,7 +431,7 @@ function RoutineOrTriggerRow({
 }
 
 /** A test followed to its end: read again while it runs or waits on you. */
-function TestResult({
+export function TestResult({
   botId,
   routineId,
   testId,
@@ -452,7 +452,7 @@ function TestResult({
 }
 
 /** The prototype's detail rows, then the status line and the run history. */
-function Details({
+export function Details({
   botId,
   detail,
   detailError,

@@ -24,9 +24,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
+import { redesignQueryOptions } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
+import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
 import { atStep, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
@@ -211,7 +213,7 @@ test("keyboard focus follows the active setup step during rapid navigation", asy
   fireEvent.click(view.getByRole("button", { name: "Back" }));
   await atStep(view, "about");
   expect(document.activeElement).toBe(
-    view.getByRole("heading", { name: "Tell us about yourself." }),
+    view.getByRole("heading", { name: "What should we call you?" }),
   );
 });
 
@@ -258,27 +260,43 @@ test("on OpenBot Cloud, no step after Your AI is reachable until an AI is connec
   ).toBe(true);
 });
 
-test("until the deployment answers nothing is drawn; a failure says so and Try again goes on", async () => {
-  server = serveOnboarding("cloud-member");
-  server.failing.add("deployment");
-  const view = open("/onboarding?step=about");
-  const retry = await view.findByRole("button", { name: "Try again" });
-  expect(view.container.querySelector("[data-onboarding-step]")).toBeNull();
-  expect(server.saves).toEqual([]);
-  server.failing.delete("deployment");
-  fireEvent.click(retry);
-  await onStep(view, "about");
-});
+// The signed-in gate has already decided the design when onboarding opens. Its own read
+// of deployment capabilities still has to succeed before any step is known.
+for (const redesign of [false, true]) {
+  const design = redesign ? "new" : "current";
+  test(`a failed deployment read holds the steps until Try again succeeds in the ${design} design`, async () => {
+    server = serveOnboarding("cloud-member");
+    queryClient.setQueryData(redesignQueryOptions().queryKey, redesign);
+    server.failing.add("deployment");
+    const view = open("/onboarding?step=about");
+    const retry = await view.findByRole("button", { name: "Try again" });
+    expect(view.getByRole("alert")).toBeTruthy();
+    expect(view.container.querySelector("[data-onboarding-step]")).toBeNull();
+    expect(server.saves).toEqual([]);
+    const attempts = () =>
+      server.requests.filter((read) => read === `GET ${DEPLOYMENT_PATH}`)
+        .length;
+    const failed = attempts();
+    expect(failed).toBeGreaterThan(0);
+    server.failing.delete("deployment");
+    fireEvent.click(retry);
+    await onStep(view, "about");
+    expect(attempts()).toBeGreaterThan(failed);
+    expect(view.container.querySelector("[data-first-visit]") !== null).toBe(
+      redesign,
+    );
+  });
 
-test("OpenBot for Business is never shown while the answer that decides it is missing", async () => {
-  server = serveOnboarding("desktop");
-  server.failing.add("deployment");
-  const view = open("/onboarding?step=business");
-  await view.findByRole("button", { name: "Try again" });
-  expect(
-    view.container.querySelector('[data-onboarding-step="business"]'),
-  ).toBeNull();
-});
+  test(`OpenBot for Business waits for its deployment answer in the ${design} design`, async () => {
+    server = serveOnboarding("desktop");
+    queryClient.setQueryData(redesignQueryOptions().queryKey, redesign);
+    server.failing.add("deployment");
+    const view = open("/onboarding?step=business");
+    await view.findByRole("button", { name: "Try again" });
+    expect(view.container.querySelector("[data-onboarding-step]")).toBeNull();
+    expect(server.saves).toEqual([]);
+  });
+}
 
 test("an AI connected on Your AI, then a reload, stays on Your AI with Continue there to press", async () => {
   server = serveOnboarding("cloud-owner");

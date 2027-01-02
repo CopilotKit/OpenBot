@@ -1,13 +1,14 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
+import { drawnBox, styler } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
+
+const style = styler({ settle: "still" });
 
 /**
  * A Bot's saved copies hold their layout, drawn by a real Chromium with the app's stylesheet: the
@@ -26,6 +27,8 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const WIDE = { width: 1024, height: 1000 };
 const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
@@ -53,38 +56,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let browser: Browser;
 let script: string;
 if (asked) {
@@ -97,18 +68,6 @@ afterAll(async () => {
   await browser?.close();
 }, BROWSER_TEARDOWN_MS);
 
-/** Styles every class now on the page, and waits for transitions to finish. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet(classes) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
-}
-
 async function open(
   scene: string,
   theme: (typeof THEMES)[number],
@@ -119,7 +78,11 @@ async function open(
     viewport: window,
     deviceScaleFactor: 2,
     colorScheme: theme,
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -160,7 +123,7 @@ async function fits(page: Page) {
   expect(sideways).toBe(0);
   const viewport = page.viewportSize();
   for (const dialog of await page.getByRole("dialog").all()) {
-    const box = await dialog.boundingBox();
+    const box = await drawnBox(dialog, { empty: true });
     if (!box || !viewport) continue;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
@@ -218,10 +181,10 @@ describe.skipIf(!asked)("a Bot's saved copies, drawn", () => {
             await shot(page, `retention-${retention}-${at}`);
             await fits(page);
             // Whole inside the column, and above the saved copies.
-            const box = await notice.boundingBox();
-            const copies = await page
-              .getByRole("heading", { name: "Saved copies" })
-              .boundingBox();
+            const box = await drawnBox(notice);
+            const copies = await drawnBox(
+              page.getByRole("heading", { name: "Saved copies" }),
+            );
             expect(box && copies && box.y + box.height < copies.y).toBe(true);
             expect(box && box.x >= 0 && box.x + box.width <= window.width).toBe(
               true,

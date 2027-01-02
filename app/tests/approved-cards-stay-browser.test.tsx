@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { RECONNECTING_LINE } from "@/lib/copilot/reconnecting";
@@ -17,15 +16,16 @@ import {
   conversationApprovalsResponse,
 } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * APPROVED CARDS STAY IN THE CONVERSATION, WITH THEIR ANSWER, THROUGH THE RESUME AND AFTER A RELOAD.
  *
- * Found on candidate 5 (staging, 12 Dec 2026), on GPT and on Claude alike, after a person allowed
+ * Seen in real use (12 Dec 2026), on GPT and on Claude alike, after a person allowed
  * several Slack posts at once (six on PX-51):
  * - every card left the conversation, with no "Allowed once" line where it had been: the answers
  *   folded into the turn's line with the Bot's own steps, and stayed folded after the answer;
@@ -480,38 +480,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -560,12 +528,7 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await style(page);
   await still(page);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -706,7 +669,7 @@ describe.skipIf(!asked)("approved cards stay in the conversation", () => {
         await page.getByText(ANSWERED).first().waitFor({ timeout: 15_000 });
         // In the order it was said: the ask, the answers, the Bot's words, its answer.
         const top = async (text: string) =>
-          (await page.getByText(text).first().boundingBox())?.y ?? -1;
+          (await drawnBox(page.getByText(text).first()))?.y ?? -1;
         await expectSettled(
           async () => (await top(ASKED)) < (await top(POSTING)),
         ).toBe(true);

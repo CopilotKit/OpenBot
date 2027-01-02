@@ -150,6 +150,9 @@ export const LARGEST_TEXT_SHOWN = 1024 * 1024;
 /** The most rows of a table drawn; the rest are a download away, and the viewer says so. */
 export const MOST_TABLE_ROWS = 500;
 
+/** The most columns of a table drawn, as the design's preview caps them (`textPreview`). */
+export const MOST_TABLE_COLUMNS = 50;
+
 /** The most pages of a PDF drawn; the rest are a download away, and the viewer says so. */
 export const MOST_PDF_PAGES = 50;
 

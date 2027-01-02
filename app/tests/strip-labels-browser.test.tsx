@@ -4,13 +4,15 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
-import { bundle, packageDir, stylesheet } from "./artifacts-screens.harness";
+import { bundle, packageDir } from "./artifacts-screens.harness";
 import { answerBotAttention, answerBotsList } from "./bots-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
-import { still } from "./page-still";
+import { styler } from "./page-style";
 import { test } from "./renderer-crash";
 import { pathOf } from "./schedules-api";
+
+const style = styler({ settle: "still" });
 
 /**
  * Every section's name on the strip is written in full, at every width and zoom, in light and dark.
@@ -120,19 +122,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-/** Every class the page draws with, styled by one stylesheet built from them. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({
-    content: await stylesheet([...new Set(classes)]),
-  });
-  await still(page);
-}
 
 async function open(
   engine: string,

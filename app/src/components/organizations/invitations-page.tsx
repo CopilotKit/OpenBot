@@ -8,6 +8,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -25,9 +26,15 @@ import {
   receivedInvitationsQueryOptions,
 } from "@/lib/organizations/queries";
 import { receivedInvitationLine } from "@/lib/organizations/words";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { useSwitchOrganization } from "./use-switch-organization";
+
+/** An organization's initial, for its mark where it has no picture. */
+function initialOf(name: string): string {
+  return Array.from(name.trim())[0]?.toUpperCase() ?? "";
+}
 
 /**
  * Whether invitations are answered at OpenBot Cloud's hosted sign-in (`hostedSignIn`): there the
@@ -88,6 +95,7 @@ export function InvitationRow({
   const hosted = useHostedInvitations();
   const switching = useSwitchOrganization();
   const current = useCurrentOrganizationId();
+  const redesign = useRedesignDrawn();
   const busy = accept.isPending || decline.isPending;
   /*
    * Only while the invitation still waits. A refusal that changed it (it expired or was canceled
@@ -97,6 +105,100 @@ export function InvitationRow({
   const failure =
     invitation.status === "pending" ? (accept.error ?? decline.error) : null;
   const { name } = invitation.organization;
+
+  const decliner = (
+    <Button
+      aria-label={`Decline invitation to ${name}`}
+      disabled={busy}
+      onClick={() => {
+        accept.reset();
+        decline.mutate(invitation.id);
+      }}
+      size={redesign ? "default" : "sm"}
+      variant="outline"
+    >
+      {decline.isPending ? "Declining…" : "Decline"}
+    </Button>
+  );
+  const accepter = hosted ? (
+    <a
+      aria-disabled={busy || undefined}
+      aria-label={`Accept invitation to ${name}`}
+      className={cn(
+        buttonVariants({ size: redesign ? "default" : "sm" }),
+        busy && "pointer-events-none opacity-50",
+      )}
+      href={acceptAtCloudHref(invitation.organization.id)}
+    >
+      Accept
+    </a>
+  ) : (
+    <Button
+      aria-label={`Accept invitation to ${name}`}
+      disabled={busy}
+      onClick={() => {
+        decline.reset();
+        accept.mutate(invitation.id);
+      }}
+      size={redesign ? "default" : "sm"}
+    >
+      {accept.isPending ? "Accepting…" : "Accept"}
+    </Button>
+  );
+  const switcher =
+    invitation.status === "accepted" &&
+    invitation.organization.id !== current ? (
+      <Button
+        className="max-w-full"
+        disabled={switching.pending}
+        onClick={() => switching.run(invitation.organization.id)}
+        size={redesign ? "default" : "sm"}
+      >
+        <span className="truncate">Switch to {name}</span>
+      </Button>
+    ) : null;
+  const refusal = failure ? (
+    <p className="px-4 pb-3 text-destructive text-sm" role="alert">
+      {failureSaid(failure)}
+    </p>
+  ) : null;
+
+  /*
+   * The new design: the organization's initial, its name over what the invitation says, and the
+   * answers under them as the page's own buttons, lined up with the words.
+   */
+  if (redesign)
+    return (
+      <div className="org-invite" data-invite-state={invitation.status}>
+        <PageRows>
+          <Item data-row="invitation" size="sm">
+            <ItemMedia>
+              <span
+                aria-hidden="true"
+                className="org-initials org-initials-large"
+              >
+                {initialOf(name)}
+              </span>
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle className="[overflow-wrap:anywhere]">{name}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {receivedInvitationLine(invitation)}
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        </PageRows>
+        {invitation.status === "pending" ? (
+          <div className="org-actions">
+            {decliner}
+            {accepter}
+          </div>
+        ) : switcher ? (
+          <div className="org-actions">{switcher}</div>
+        ) : null}
+        {refusal}
+      </div>
+    );
 
   return (
     <>
@@ -109,63 +211,14 @@ export function InvitationRow({
         </ItemContent>
         {invitation.status === "pending" ? (
           <ItemActions>
-            <Button
-              aria-label={`Decline invitation to ${name}`}
-              disabled={busy}
-              onClick={() => {
-                accept.reset();
-                decline.mutate(invitation.id);
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {decline.isPending ? "Declining…" : "Decline"}
-            </Button>
-            {hosted ? (
-              <a
-                aria-disabled={busy || undefined}
-                aria-label={`Accept invitation to ${name}`}
-                className={cn(
-                  buttonVariants({ size: "sm" }),
-                  busy && "pointer-events-none opacity-50",
-                )}
-                href={acceptAtCloudHref(invitation.organization.id)}
-              >
-                Accept
-              </a>
-            ) : (
-              <Button
-                aria-label={`Accept invitation to ${name}`}
-                disabled={busy}
-                onClick={() => {
-                  decline.reset();
-                  accept.mutate(invitation.id);
-                }}
-                size="sm"
-              >
-                {accept.isPending ? "Accepting…" : "Accept"}
-              </Button>
-            )}
+            {decliner}
+            {accepter}
           </ItemActions>
-        ) : invitation.status === "accepted" &&
-          invitation.organization.id !== current ? (
-          <ItemActions className="min-w-0">
-            <Button
-              className="max-w-full"
-              disabled={switching.pending}
-              onClick={() => switching.run(invitation.organization.id)}
-              size="sm"
-            >
-              <span className="truncate">Switch to {name}</span>
-            </Button>
-          </ItemActions>
+        ) : switcher ? (
+          <ItemActions className="min-w-0">{switcher}</ItemActions>
         ) : null}
       </Item>
-      {failure ? (
-        <p className="px-4 pb-3 text-destructive text-sm" role="alert">
-          {failureSaid(failure)}
-        </p>
-      ) : null}
+      {refusal}
     </>
   );
 }
@@ -185,9 +238,24 @@ export function InvitationsPage() {
     ...accepted.filter((one) => !listed.some((other) => other.id === one.id)),
     ...listed,
   ];
+  const redesign = useRedesignDrawn();
+  const keep = (joined: ReceivedInvitation) =>
+    setAccepted((before) => [
+      joined,
+      ...before.filter((one) => one.id !== joined.id),
+    ]);
 
   return (
     <PageShell
+      // The new design opens it from the organization's "Your invitations" row.
+      backButton={
+        redesign
+          ? {
+              label: "Organization",
+              linkProps: { to: "/settings/organization" },
+            }
+          : undefined
+      }
       description={
         hosted
           ? "Accept an invitation to join an organization and start working in it."
@@ -203,19 +271,19 @@ export function InvitationsPage() {
         <PageEmpty icon={IconMail} title="No invitations">
           When somebody invites you to an organization, it shows here.
         </PageEmpty>
+      ) : redesign ? (
+        rows.map((invitation) => (
+          <InvitationRow
+            invitation={invitation}
+            key={invitation.id}
+            onAccepted={keep}
+          />
+        ))
       ) : (
         <PageRows>
           {rows.map((invitation, index) => (
             <Fragment key={invitation.id}>
-              <InvitationRow
-                invitation={invitation}
-                onAccepted={(joined) =>
-                  setAccepted((before) => [
-                    joined,
-                    ...before.filter((one) => one.id !== joined.id),
-                  ])
-                }
-              />
+              <InvitationRow invitation={invitation} onAccepted={keep} />
               {index !== rows.length - 1 && <Separator />}
             </Fragment>
           ))}
@@ -231,6 +299,7 @@ export function InvitationsPage() {
  */
 export function InvitationPage({ invitationId }: { invitationId: string }) {
   const invitation = useQuery(receivedInvitationQueryOptions(invitationId));
+  const redesign = useRedesignDrawn();
 
   return (
     <PageShell
@@ -245,6 +314,8 @@ export function InvitationPage({ invitationId }: { invitationId: string }) {
         <PageEmpty icon={IconMailOff} title="Invitation not found">
           Check that you're signed in with the address it was sent to.
         </PageEmpty>
+      ) : redesign ? (
+        <InvitationRow invitation={invitation.data} />
       ) : (
         <PageRows>
           <InvitationRow invitation={invitation.data} />

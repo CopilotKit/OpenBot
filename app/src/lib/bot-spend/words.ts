@@ -51,6 +51,30 @@ export function spendLine(
     : `${usd(spentUsd)} of ${usd(limitUsd)}`;
 }
 
+/** "$12.40 of $50.00", or "$12.40 · No limit": a Bot's line in the new design's Monthly spend. */
+export function spendSummary(
+  spentUsd: number,
+  limitUsd: number | null,
+  unpricedRequests = 0,
+): string {
+  return limitUsd === null
+    ? `${spendLine(spentUsd, null, unpricedRequests)} · No limit`
+    : spendLine(spentUsd, limitUsd, unpricedRequests);
+}
+
+/**
+ * Under the bar on a Bot's limit page in the new design: what the limit does, in the design's words
+ * (prototype 14309), with the day the month resets.
+ */
+export function limitHint(resetsAt: string, canChange = true): string {
+  // Somebody who can't change the limit is told who can raise it, not asked to.
+  const raiser = canChange ? "you raise" : "an admin raises";
+  return `At the limit, work in progress can finish. New runs wait until ${resetDay(resetsAt)} UTC or until ${raiser} the limit.`;
+}
+
+/** The new design's one error for a limit it can't take (prototype 14388). */
+export const LIMIT_TOO_LOW = "Enter a limit of at least $1.00.";
+
 /** A limit as a card and a form read it: "$150 a month", or "No limit". */
 export function limitWords(limitUsd: number | null): string {
   return limitUsd === null ? "No limit" : `${usd(limitUsd)} a month`;

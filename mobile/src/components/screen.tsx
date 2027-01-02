@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  type Ref,
   useContext,
   useEffect,
   useState,
@@ -173,6 +174,8 @@ export function ScreenList<Item>({
 }: FlatListProps<Item> & {
   /** Keep a field being typed in one of its rows above the keyboard, as a `ScrollScreen` does. */
   keyboardAware?: boolean;
+  /** The list itself, for a screen that scrolls it to a row (Inbox, to the row a link names). */
+  ref?: Ref<FlatList<Item>>;
 }) {
   const room = useContext(ScreenRoom);
   // A list as wide as its screen keeps clear of the screen's side bars, in a column in the middle on a big screen

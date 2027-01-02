@@ -14,12 +14,15 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   type BotLooking,
   OFF_FOR_ALL_LABEL,
   PAUSED_LABEL,
 } from "@/lib/bot-proactivity/looking";
 import { botChecks, scheduleLine } from "@/lib/bot-proactivity/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 
@@ -28,7 +31,8 @@ import { proactiveSettingsQueryOptions } from "@/lib/proactive";
  * checks live on its Proactivity tab and Routines keeps a row pointing there.
  *
  * On a Bot's Routines page, one row to that Bot's tab, whether or not it is proactive, since the tab
- * is where it is turned on. On Routines, one row for each Bot that has proactive checks.
+ * is where it is turned on. On Routines, one row for each Bot that has proactive checks, less the
+ * coordinator's in the new design, which no list shows (lib/chief-of-staff/coordinator.ts).
  */
 export function ProactivityPointer({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
@@ -36,10 +40,15 @@ export function ProactivityPointer({ agentId }: { agentId?: string }) {
     ...agentListQueryOptions(),
     enabled: agentId === undefined,
   });
+  // Every Bot's rows are a list of Bots: the one rule drops the coordinator's in the new design.
+  const listed = useListedBot();
   if (settings.isPending || settings.error) return null;
+  if (agentId === undefined && !listed.ready) return null;
   const botIds = agentId
     ? [agentId]
-    : [...new Set(settings.data.map((setting) => setting.botId))];
+    : [...new Set(settings.data.map((setting) => setting.botId))].filter(
+        listed.shows,
+      );
   if (botIds.length === 0) return null;
   return (
     <PageRows>
@@ -72,6 +81,7 @@ function PointerRow({
   name: string | null;
 }) {
   const looking = useBotLooking(botId);
+  const words = useCoordinatorWords();
   return (
     <Item
       data-row="proactivity-pointer"
@@ -88,7 +98,7 @@ function PointerRow({
         <ItemDescription data-looking={looking?.state}>
           {hasChecks
             ? looking
-              ? pointerLine(looking)
+              ? pointerLine(looking, words)
               : ""
             : "To have it tell you when something needs you, turn it on from its Proactivity tab."}
         </ItemDescription>
@@ -102,7 +112,7 @@ function PointerRow({
 
 const ON_ITS_TAB = "Its checks are on its Proactivity tab.";
 
-function pointerLine(looking: BotLooking): string {
+function pointerLine(looking: BotLooking, words: ScheduleWords): string {
   switch (looking.state) {
     case "off":
       return `Off. ${ON_ITS_TAB}`;
@@ -113,6 +123,6 @@ function pointerLine(looking: BotLooking): string {
     case "read-only":
       return `${OFF_WHILE_READ_ONLY}. ${ON_ITS_TAB}`;
     case "on":
-      return `Proactive. ${scheduleLine(looking.checks)}. ${ON_ITS_TAB}`;
+      return `Proactive. ${scheduleLine(looking.checks, words)}. ${ON_ITS_TAB}`;
   }
 }

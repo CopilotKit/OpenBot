@@ -1,3 +1,4 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { notAvailableText } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -1324,7 +1325,7 @@ function AddAndConnectAction({
     );
     if (!entry)
       throw new Error(
-        `Couldn't find ${name} to add. Find it under Connectors in the sidebar.`,
+        `Couldn't find ${name} to add. Find it on ${CONNECTORS_PAGE}.`,
       );
     return entry.id;
   };

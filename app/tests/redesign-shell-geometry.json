@@ -1,0 +1,19 @@
+{
+  "why": "The new design's frame as the design measures it, in CSS pixels: the rails toggle, the side panel, its head and title, and its rows. redesign-shell.test.tsx holds the real frame to these in Chromium and WebKit. Desktop is 1440x900, phone 390x844.",
+  "desktop": {
+    "toggle": { "fromMainLeft": 16, "y": 12, "w": 32, "h": 32 },
+    "panel": { "x": 1036.8, "w": 403.2, "role": "complementary" },
+    "head": { "h": 56, "padLeft": 20, "padRight": 20 },
+    "title": { "size": 15, "weight": 610 },
+    "row": { "size": 13.5, "padTop": 11, "padLeft": 10, "gap": 12 }
+  },
+  "phone": {
+    "toggle": { "x": 8, "y": 5, "w": 44, "h": 44 },
+    "panel": { "x": 0, "w": 390, "role": "dialog" },
+    "head": { "h": 56, "padLeft": 8, "padRight": 8 },
+    "title": { "x": 20, "size": 18, "weight": 610 },
+    "row": { "size": 15, "padTop": 11, "padLeft": 10, "gap": 12 }
+  },
+  "compactPanel": { "below": 1120, "w": 430 },
+  "grip": { "min": 316, "pageRoom": 350, "wide": 0.48, "max": 0.55, "step": 32 }
+}

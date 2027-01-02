@@ -32,6 +32,10 @@ import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 type ChannelCache = InfiniteData<ChannelPage>;
 /**
@@ -981,6 +985,123 @@ test("a task's result said while this tab's own turn is still ending stays on sc
   });
 
   expect(view.queryByText(result.content)).not.toBeNull();
+  expect(currentAgent().messages.map((message) => message.id)).toEqual([
+    initial.id,
+    sent.id,
+    reply.id,
+    result.id,
+  ]);
+}, 10000);
+
+/*
+ * The same, with the store a beat behind: the roster tells of the task's result while this tab's
+ * own turn is still ending, and the first read once the turn is over doesn't hold it yet. The read
+ * the turn's end makes must wait for the line it was held back for, as any read for a Bot's line
+ * does, not read once and stop: that left the result, and the card of what the task made, off the
+ * screen until the chat was opened again (SEEN IN REAL USE).
+ */
+test("a task's result said while this tab's own turn is ending comes in once the turn is over, though the store is a beat behind", async () => {
+  const reply = {
+    id: "orchestrator-reply",
+    role: "assistant",
+    content: "I've started a task to write it.",
+  } satisfies Message;
+  const result = {
+    id: taskReportMessageId("result", "task-note", "once-note"),
+    role: "assistant",
+    content: "The launch note is ready.",
+  } satisfies Message;
+  const view = mounting(async () => stored([initial]), [initial]);
+  await view.findByText(initial.content);
+  let finish: () => void = () => {
+    throw new Error("The run never started");
+  };
+  const ended = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  runStream = (input) => {
+    const line = (event: unknown) =>
+      new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
+    return new NativeResponse(
+      new ReadableStream({
+        async start(controller) {
+          for (const event of [
+            {
+              type: "RUN_STARTED",
+              threadId: input.threadId,
+              runId: input.runId,
+            },
+            {
+              type: "TEXT_MESSAGE_START",
+              messageId: reply.id,
+              role: "assistant",
+            },
+            {
+              type: "TEXT_MESSAGE_CONTENT",
+              messageId: reply.id,
+              delta: reply.content,
+            },
+            { type: "TEXT_MESSAGE_END", messageId: reply.id },
+          ])
+            controller.enqueue(line(event));
+          await ended;
+          controller.enqueue(
+            line({
+              type: "MESSAGES_SNAPSHOT",
+              messages: [...input.messages, reply],
+            }),
+          );
+          controller.enqueue(
+            line({
+              type: "RUN_FINISHED",
+              threadId: input.threadId,
+              runId: input.runId,
+            }),
+          );
+          controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  };
+
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "Write the launch note.",
+  );
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await view.findByText(reply.content);
+  const sent = runRequests[0]?.input.messages.at(-1);
+  if (sent?.role !== "user") throw new Error("Missing the person's message");
+
+  // The store holds the result only from its second read after the turn is over.
+  let turnOver = false;
+  let readsAfterTurn = 0;
+  history = async () => {
+    if (turnOver) readsAfterTurn += 1;
+    return stored(
+      turnOver && readsAfterTurn > 1
+        ? [initial, sent, reply, result]
+        : [initial, sent, reply],
+    );
+  };
+  await announce(30, channel, { text: result.content });
+  // Long enough for the read the announcement asks for to have been held back for the turn.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  await act(async () => {
+    turnOver = true;
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  await waitFor(() => expect(currentAgent().isRunning).toBe(false));
+
+  await waitFor(() => expect(view.queryByText(result.content)).not.toBeNull(), {
+    timeout: 5000,
+  });
+  expect(readsAfterTurn).toBeGreaterThanOrEqual(2);
   expect(currentAgent().messages.map((message) => message.id)).toEqual([
     initial.id,
     sent.id,

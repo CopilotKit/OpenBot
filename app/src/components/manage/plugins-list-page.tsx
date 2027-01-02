@@ -3,8 +3,6 @@ import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
   IconApps,
-  IconBrandGoogleDrive,
-  IconBrandNotion,
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
@@ -30,6 +28,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { PageSearch } from "@/components/layout/page-search";
+import { RequestRows } from "@/components/plugins/access-request-page";
+import { appAccessInboxQueryOptions } from "@/lib/app-access/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
@@ -68,30 +70,6 @@ import { toolsListError } from "@/lib/plugins/tools-error";
  *
  * Drawn under Admin in the team edition and under Settings in the personal one: see `manage-paths`.
  */
-
-/**
- * A vendor's own mark where the icon set ships one. Everything else draws the server's logo, or its
- * initial: a server an administrator added by URL has no catalogue entry and so no mark of its own,
- * and a column of identical plugs would tell one vendor from another no better than no icon at all.
- */
-const MARKS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "google-drive": IconBrandGoogleDrive,
-  notion: IconBrandNotion,
-};
-
-function VendorMark({
-  id,
-  logo,
-  name,
-}: {
-  id: string;
-  logo?: string | null;
-  name: string;
-}) {
-  const Brand = MARKS[id];
-  if (Brand) return <Brand className="size-4" />;
-  return <PluginLogo logo={logo} name={name} />;
-}
 
 /**
  * What a connected row says on the right.
@@ -178,6 +156,35 @@ export function PluginsListPage({
   const authByKey = new Map(
     (catalogue.data ?? []).map((entry) => [entry.key, entry.auth]),
   );
+  /** The new design's Connectors, in Admin of the team edition: see `DrawnConnectorsPage`. */
+  const drawn = useRedesignDrawn() && edition !== "personal";
+
+  if (drawn)
+    return (
+      <DrawnConnectorsPage
+        authByKey={authByKey}
+        connected={connected}
+        edition={edition}
+        explore={explore}
+        failure={
+          plugins.error || catalogue.error
+            ? loadFailure(
+                [plugins.error, catalogue.error],
+                "Couldn't load connectors. Try again in a moment.",
+              )
+            : null
+        }
+        mayAddServer={mayAddServer}
+        moreApps={moreApps}
+        pending={plugins.isPending || catalogue.isPending}
+        plugins={plugins.data ?? []}
+        provider={provider}
+        request={request}
+        requestCounts={requestCounts?.byApp ?? {}}
+      >
+        {children}
+      </DrawnConnectorsPage>
+    );
 
   return (
     <PageShell
@@ -240,8 +247,8 @@ export function PluginsListPage({
                         size="sm"
                       >
                         <RowMark>
-                          <VendorMark
-                            id={server.id}
+                          <PluginLogo
+                            appId={server.id}
                             logo={server.logo}
                             name={server.title}
                           />
@@ -305,7 +312,11 @@ export function PluginsListPage({
                         size="sm"
                       >
                         <RowMark>
-                          <VendorMark id={entry.key} name={entry.title} />
+                          <PluginLogo
+                            appId={entry.key}
+                            logo={entry.logo}
+                            name={entry.title}
+                          />
                         </RowMark>
                         <ItemContent>
                           <ItemTitle>{entry.title}</ItemTitle>
@@ -384,6 +395,172 @@ export function PluginsListPage({
           </PageSection>
         </>
       )}
+      {children}
+    </PageShell>
+  );
+}
+
+/**
+ * THE NEW DESIGN'S CONNECTORS, in Admin of the team edition (scene "organization-connectors"): the
+ * requests waiting first, each a row opening its own page; then one searchable list of every
+ * connector, each saying whether it is offered ("Available to everyone") or Off, with today's tools
+ * and Bots count kept beside it; then "Other services", where Add custom MCP connector and the
+ * broker's directory are rows rather than a head button. The admin's own controls (`children`: open
+ * apps, approved connectors) stay below, restyled.
+ */
+function DrawnConnectorsPage({
+  authByKey,
+  children,
+  connected,
+  edition,
+  explore,
+  failure,
+  mayAddServer,
+  moreApps,
+  pending,
+  plugins,
+  provider,
+  request,
+  requestCounts,
+}: {
+  authByKey: Map<string, CatalogueItem["auth"]>;
+  children?: React.ReactNode;
+  connected: Set<string>;
+  edition: string | undefined;
+  explore: CatalogueItem[];
+  failure: React.ReactNode;
+  mayAddServer: boolean;
+  moreApps: ReturnType<typeof moreAppsRow>;
+  pending: boolean;
+  plugins: PluginServer[];
+  provider: ReturnType<typeof directoryProvider>;
+  request?: string;
+  requestCounts: Record<string, number>;
+}) {
+  const paths = useManagePaths();
+  const [search, setSearch] = React.useState("");
+  const inbox = useQuery(appAccessInboxQueryOptions(true));
+  const waiting = inbox.data?.requests ?? [];
+  const term = search.trim().toLowerCase();
+  const matches = (title: string) =>
+    term === "" || title.toLowerCase().includes(term);
+  const rows = [
+    ...plugins
+      .filter((server) => matches(server.title))
+      .map((server) => {
+        const note = toolsListError(server.lastError, {
+          title: server.title,
+          personal: edition === "personal",
+        });
+        return {
+          id: server.id,
+          title: server.title,
+          logo: server.logo,
+          error: note?.error === true,
+          said: note?.text
+            ? note.text
+            : `Available to everyone · ${summaryFor(server, authByKey.get(server.id), connected.has(server.id))}`,
+        };
+      }),
+    ...explore
+      .filter((entry) => matches(entry.title))
+      .map((entry) => ({
+        id: entry.key,
+        title: entry.title,
+        logo: null,
+        error: false,
+        said: "Off",
+      })),
+  ];
+  return (
+    <PageShell title="Connectors">
+      {waiting.length > 0 ? (
+        <RequestRows marked={request} requests={waiting} />
+      ) : null}
+      <PageSearch
+        label="Search connectors"
+        onChange={setSearch}
+        placeholder="Search connectors"
+        value={search}
+      />
+      {pending ? null : failure ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failure}
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {term ? "No connectors match." : "No connectors yet."}
+        </p>
+      ) : (
+        <PageSection>
+          <PageRows>
+            {rows.map((row) => (
+              <Item
+                data-testid={`plugin-${row.id}`}
+                key={row.id}
+                render={<Link {...paths.plugin(row.id)} />}
+                size="sm"
+              >
+                <RowMark>
+                  <PluginLogo appId={row.id} logo={row.logo} name={row.title} />
+                </RowMark>
+                <ItemContent>
+                  <ItemTitle>{row.title}</ItemTitle>
+                  <ItemDescription
+                    className={row.error ? "text-destructive" : undefined}
+                  >
+                    {row.said}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <PendingRequests count={requestCounts[row.id] ?? 0} />
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ))}
+          </PageRows>
+        </PageSection>
+      )}
+      <PageSection title="Other services">
+        <PageRows>
+          {mayAddServer ? (
+            <Item render={<Link to="/admin/plugins/new" />} size="sm">
+              <RowMark>
+                <IconPlug className="size-4" />
+              </RowMark>
+              <ItemContent>
+                <ItemTitle>Add custom MCP connector</ItemTitle>
+                <ItemDescription>Use a server address.</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          ) : null}
+          <Item
+            data-testid="plugin-directory"
+            size="sm"
+            {...(moreApps.linked
+              ? { render: <Link {...paths.brokerDirectory(provider)} /> }
+              : {})}
+          >
+            <RowMark>
+              <IconApps className="size-4" />
+            </RowMark>
+            <ItemContent>
+              <ItemTitle>{moreApps.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {moreApps.description}
+              </ItemDescription>
+            </ItemContent>
+            {moreApps.linked ? (
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            ) : null}
+          </Item>
+        </PageRows>
+      </PageSection>
       {children}
     </PageShell>
   );

@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { IconLifebuoy } from "@/components/icons";
 import { everyPageBar } from "@/components/layout/every-page-bar";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import { statusFill } from "@/components/ui/status-tint";
 import { failureSaid } from "@/lib/load-failure";
@@ -76,13 +77,14 @@ function SupportSessionBar() {
   if (!data) return null;
 
   return (
-    <aside
+    <TopBanner
       aria-label="Support session"
       className={cn(
         "flex shrink-0 flex-col border-b border-border px-4 py-1.5 text-sm",
         statusFill.warning,
       )}
       data-support-session=""
+      tone="warning"
     >
       {/*
        * One line, as tall as its button, like the other bars. Never cut short: who is in and when it
@@ -117,7 +119,7 @@ function SupportSessionBar() {
           {failureSaid(exit.error)}
         </p>
       ) : null}
-    </aside>
+    </TopBanner>
   );
 }
 

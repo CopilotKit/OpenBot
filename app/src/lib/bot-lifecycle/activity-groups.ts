@@ -1,4 +1,5 @@
-import type { ProactiveSetting } from "@/lib/proactive";
+import { INBOX_WORDS } from "@/lib/inbox/words";
+import { checkInPause, type ProactiveSetting } from "@/lib/proactive";
 import { STOPPED_STATUS } from "@/lib/run-stop";
 import { type ListedTask, onTheBoard } from "@/lib/tasks/groups";
 import { stoppedByYou } from "@/lib/tasks/queries";
@@ -30,7 +31,8 @@ export const ACTIVITY_GROUPS: readonly {
   id: ActivityGroupId;
   title: string;
 }[] = [
-  { id: "needs_you", title: "Needs you" },
+  // The page says it in the words of the design that is on (useListWords).
+  { id: "needs_you", title: INBOX_WORDS.review },
   { id: "working", title: "Working" },
   { id: "scheduled", title: "Scheduled" },
   { id: "done", title: "Done" },
@@ -73,7 +75,10 @@ const at = (entry: ActivityEntry) =>
     ? time(entry.listed.task.updatedAt)
     : entry.kind === "item"
       ? time(entry.item.at)
-      : time(entry.checkIn.nextRunAt);
+      : // A check-in whose Bot's Proactivity paused has no next time: its kept one is none it runs at.
+        checkInPause(entry.checkIn)
+        ? 0
+        : time(entry.checkIn.nextRunAt);
 
 /**
  * Where a task stands on this page. One whose Bot has replied is done, as its card says. One the

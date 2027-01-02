@@ -7,6 +7,7 @@ import {
   canSendDraft,
   enforceSingleAgent,
   toDraft,
+  wordsToSegments,
 } from "./draft";
 
 function agent(id: string, name: string) {
@@ -36,6 +37,54 @@ describe("toDraft", () => {
     expect(draft.text).toBe("@Knowledge what changed last week?");
     expect(draft.agentId).toBe("knowledge");
     expect(draft.isEmpty).toBe(false);
+  });
+
+  /*
+   * Seen on staging, 31 Dec: picking "@General Assistant" put a space after the chip, the person typed
+   * their own, and the group read "@General Assistant  plan the whole offsite".
+   */
+  test("one space after a picked name, however many the person typed, and none before punctuation", () => {
+    expect(
+      toDraft([
+        agent("general", "General Assistant"),
+        text("  plan the whole offsite, day by day"),
+      ]).text,
+    ).toBe("@General Assistant plan the whole offsite, day by day");
+    expect(
+      toDraft([agent("sales", "Sales"), text(" , can you check?")]).text,
+    ).toBe("@Sales, can you check?");
+    expect(
+      toDraft([
+        text("Ask "),
+        agent("sales", "Sales"),
+        text(" and "),
+        agent("ops", "Operations"),
+        text("   now.  Thanks"),
+      ]).text,
+    ).toBe("Ask @Sales and @Operations now.  Thanks");
+  });
+
+  test("in the new design a picked Bot goes by its id, a person by name, and both come back as chips", () => {
+    const segments = [
+      text("Ask "),
+      agent("bot-sales-mine", "Sales"),
+      text(" and "),
+      chip({ trigger: "@", value: "person:u1", displayText: "Ines" }),
+      text(" now"),
+    ];
+    const sent = toDraft(segments, [], { botTags: true }).text;
+    expect(sent).toBe(
+      "Ask [@Sales](openbot://bot/bot-sales-mine) and @Ines now",
+    );
+    // Today's design sends the name, as it always has.
+    expect(toDraft(segments).text).toBe("Ask @Sales and @Ines now");
+    // A failed send puts the Bot's chip back, still naming the Bot picked.
+    expect(wordsToSegments(sent)).toEqual([
+      text("Ask "),
+      agent("bot-sales-mine", "Sales"),
+      text(" and @Ines now"),
+    ]);
+    expect(wordsToSegments("plain words")).toEqual([text("plain words")]);
   });
 
   test("reports no agent when the message does not address one", () => {

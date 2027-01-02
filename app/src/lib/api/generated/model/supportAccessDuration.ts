@@ -3,7 +3,7 @@
  */
 
 /**
- * How long support access stays on: 4 hours, 24 hours or 7 days. 24 hours is what the app offers first.
+ * How long support access stays on: 4 hours, 24 hours or 7 days, as apps from before expiresAt send it.
  */
 export type SupportAccessDuration =
   (typeof SupportAccessDuration)[keyof typeof SupportAccessDuration];

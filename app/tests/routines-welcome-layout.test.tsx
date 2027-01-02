@@ -1,13 +1,12 @@
 import { afterAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, style } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * The Routines page with no routines, for a person whose Bot watches for them, in a real browser,
@@ -33,9 +32,9 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "chromium"
   | "webkit"
 )[];
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
+/** The moment the page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const THEMES = ["light", "dark"] as const;
 const WINDOWS = [
   { width: 1440, height: 900 },
@@ -76,60 +75,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** The directory of an installed package, from the app or the repository root. */
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Every class on the page now, once each. */
-async function classes(page: Page): Promise<string[]> {
-  const found = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  return [...new Set(found)];
-}
-
 let script: string;
 if (asked) script = await bundle();
 const browsers: Browser[] = [];
@@ -154,7 +99,11 @@ async function open(
     viewport: window,
     colorScheme: theme,
     reducedMotion: "reduce",
+    timezoneId: "UTC",
   });
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  await page.clock.setFixedTime(DRAWN_AT);
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
@@ -169,9 +118,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
   await page.getByText("Atlas's proactivity").waitFor();
-  await page.addStyleTag({ content: await stylesheet(await classes(page)) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+  await style(page, { settle: "still" });
   return page;
 }
 
@@ -221,8 +168,8 @@ describe.skipIf(!asked)(
               "/bots/atlas/proactivity",
             );
             // The welcome first, then the section that points to the Bot's tab.
-            const exampleBox = await example.boundingBox();
-            const pointerBox = await pointer.boundingBox();
+            const exampleBox = await drawnBox(example);
+            const pointerBox = await drawnBox(pointer);
             expect(
               exampleBox && pointerBox && exampleBox.y < pointerBox.y,
             ).toBe(true);
@@ -239,12 +186,8 @@ describe.skipIf(!asked)(
               hasText: before ? /couldn't read/i : "Scout",
             });
             await line.waitFor();
-            // The stylesheet was built for the classes on the page as it opened; the line brings
-            // its own (the orb's size among them).
-            await page.addStyleTag({
-              content: await stylesheet(await classes(page)),
-            });
-            await still(page);
+            // The line brings classes of its own (the orb's size among them).
+            await style(page, { settle: "still" });
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({

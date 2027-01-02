@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, styler } from "./page-style";
+import { test } from "./renderer-crash";
+
+const style = styler({ settle: "finish" });
 
 /**
  * The sites a person signed a Bot's browser in to, on the Bot's Computer page, in a real browser and
@@ -75,38 +77,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -126,25 +96,6 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
-
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() => {
-    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
-    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
-    for (const motion of document.getAnimations()) {
-      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
-        motion.finish();
-      else motion.cancel();
-    }
-  });
-}
 
 async function open(
   engine: string,
@@ -199,7 +150,11 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
         test(`the page before the section, to compare, in ${name}`, async () => {
           const page = await open(engine, theme, width, "before");
           try {
-            await page.getByText("Asleep").waitFor({ timeout: 15_000 });
+            // The computer's card, by the state it carries rather than its word: the word is the
+            // one list's (lib/computers/state-words.ts), and it changed from "Asleep" to "Off".
+            await page
+              .locator('[data-computer-state="absent"]')
+              .waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "before", name);
             await expectSettled(() => page.getByText("Signed in").count()).toBe(
@@ -224,11 +179,10 @@ describe.skipIf(!asked)("The sites a Bot's browser is signed in to", () => {
             const rows = page.locator("[data-site]");
             await expectSettled(() => rows.count()).toBe(3);
             for (let index = 0; index < 3; index += 1) {
-              const box = await rows.nth(index).boundingBox();
-              const button = await rows
-                .nth(index)
-                .getByRole("button")
-                .boundingBox();
+              const box = await drawnBox(rows.nth(index));
+              const button = await drawnBox(
+                rows.nth(index).getByRole("button"),
+              );
               if (!box || !button) throw new Error("row not drawn");
               expect(button.x + button.width).toBeLessThanOrEqual(
                 box.x + box.width + 1,

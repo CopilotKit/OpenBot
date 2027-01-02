@@ -2,13 +2,18 @@
  * Who is in a shared conversation, who may take whom out, who may be added, and what New chat sends to start one: the
  * web app's rules and words (app/src/components/channels/group-people.tsx, invite-field.tsx, to-field.tsx,
  * compose-state.ts, app/src/lib/groups.ts, app/src/routes/_authed/_app/channel/new.tsx), kept apart from the screens so
- * a test holds them without a phone. It imports types only.
+ * a test holds them without a phone. Who may do what to whom is the rule both apps share (shared/people-actions.ts),
+ * and New chat's words are shared/'s too (the phone's copies).
  */
 import type {
   ConversationMember,
   CreateConversationRequest,
   OrganizationMember,
 } from "../api/generated/model";
+import {
+  type PersonInConversation,
+  rowOffers,
+} from "../shared-copy/people-actions";
 
 /** The People sheet's title and the line under it, the web app's dialog's. */
 export const PEOPLE_TITLE = "People in this conversation";
@@ -22,9 +27,14 @@ export const NOT_SIGNED_IN = "Hasn't signed in yet";
 export const DEACTIVATED = "Deactivated";
 /** A person with neither a name nor an address, as the web app names them. */
 export const UNNAMED_PERSON = "Unnamed member";
-/** What New chat says once To: holds people, so the conversation is shared. */
-export const SHARED_NOTE =
-  "Bots here work for the conversation, so they can't use anyone's personal accounts or memory. To ask one, start a message with @ and its name.";
+/**
+ * What New chat says once To: holds people, and the line under To: for a conversation started from another: the
+ * web app's own, from shared/ (the phone's copy). The phone kept its own copy of the note, which went stale.
+ */
+export {
+  SHARED_NOTE,
+  startedFromLine,
+} from "../shared-copy/new-conversation-words";
 /**
  * People and no Bot in To:. The web app's words are "Add a Bot to To:, or start your message with @ and a Bot's name.":
  * its To: sits over a message box, and the Bots named in the first message start the conversation. The phone's sheet
@@ -47,8 +57,16 @@ export type PersonInIt = {
   /** Started it: the one who may take others out, and who can't leave while others are in it. */
   creator: boolean;
 };
-/** A Bot in the conversation. */
-export type BotInIt = { id: string; name: string };
+/**
+ * A Bot in the conversation, with what its orb is drawn from as the members list says it (the same for everyone in
+ * it, so a Bot somebody else brought in is drawn in its own finish); absent from a server before it.
+ */
+export type BotInIt = {
+  id: string;
+  name: string;
+  avatarSeed?: string;
+  finish?: string | null;
+};
 
 /** Its people, in the server's order. */
 export function peopleOf(members: readonly ConversationMember[]): PersonInIt[] {
@@ -66,7 +84,12 @@ export function peopleOf(members: readonly ConversationMember[]): PersonInIt[] {
 export function botsOf(members: readonly ConversationMember[]): BotInIt[] {
   return members
     .filter((member) => member.kind === "bot")
-    .map((member) => ({ id: member.id, name: member.name ?? "" }));
+    .map((member) => ({
+      id: member.id,
+      name: member.name ?? "",
+      ...(member.avatarSeed ? { avatarSeed: member.avatarSeed } : {}),
+      ...(member.finish ? { finish: member.finish } : {}),
+    }));
 }
 
 /** What a person is called: their name, else their address, else the web app's word for neither. */
@@ -94,17 +117,37 @@ export function iStarted(
   return people.some((person) => person.creator && person.userId === me);
 }
 
+/** A person as the shared people rule reads them (shared/people-actions.ts). */
+export function inConversation(
+  person: PersonInIt,
+  more: { pending?: boolean; access?: string } = {},
+): PersonInConversation {
+  return {
+    id: person.userId,
+    owner: person.creator,
+    pending: more.pending ?? false,
+    ...(more.access === undefined ? {} : { access: more.access }),
+  };
+}
+
 /**
- * What a person's row offers: Leave on the reader's own row, unless they started it (the server keeps the starter
- * while others are in it); Remove on anyone else's, for the starter only; nothing while they are still being added.
+ * What a person's row offers, decided by the rule both apps share (`rowOffers`, shared/people-actions.ts): Leave on
+ * the reader's own row, except the owner's while anybody else is in it; Remove on anyone else's, for the owner only.
+ * Nothing while they are still being added.
  */
 export function personAction(
   person: PersonInIt,
-  who: { me: string | undefined; iCreated: boolean; joining: boolean },
+  people: readonly PersonInIt[],
+  who: { me: string | undefined; joining: boolean },
 ): "Leave" | "Remove" | null {
   if (who.joining) return null;
-  if (person.userId === who.me) return person.creator ? null : "Leave";
-  return who.iCreated ? "Remove" : null;
+  const offers = rowOffers(
+    inConversation(person),
+    people.map((one) => inConversation(one)),
+    who.me,
+  );
+  if (offers.leave) return "Leave";
+  return offers.remove ? "Remove" : null;
 }
 
 /**
@@ -172,7 +215,12 @@ export function peopleSearchText(typed: string): string {
 }
 
 /** A Bot in New chat's To:. */
-export type ToBot = { id: string; name: string; seed: string };
+export type ToBot = {
+  id: string;
+  name: string;
+  seed: string | null;
+  finish: string | null | undefined;
+};
 /** A person in New chat's To:, by the address the server adds them by. */
 export type ToPerson = { email: string; name: string | null };
 
@@ -285,13 +333,27 @@ export type StartedFrom = {
 export function startedFromOf(
   source: { name: string; botIds: readonly string[]; shared?: boolean },
   members: readonly ConversationMember[] | undefined,
-  usable: readonly { id: string; name: string; avatarSeed?: string }[],
+  usable: readonly {
+    id: string;
+    name: string;
+    avatarSeed?: string;
+    finish?: string | null;
+  }[],
   me: string | undefined,
 ): StartedFrom {
   const group = source.shared === true || source.botIds.length > 1;
   const bots = source.botIds.flatMap((id) => {
     const bot = usable.find((one) => one.id === id);
-    return bot ? [{ id, name: bot.name, seed: bot.avatarSeed || id }] : [];
+    return bot
+      ? [
+          {
+            id,
+            name: bot.name,
+            seed: bot.avatarSeed ?? null,
+            finish: bot.finish,
+          },
+        ]
+      : [];
   });
   return {
     name: source.name,
@@ -305,13 +367,4 @@ export function startedFromOf(
           .map((person) => ({ email: person.email, name: person.name }))
       : [],
   };
-}
-
-/** The line under To: for a conversation started from another, the web app's. */
-export function startedFromLine(from: StartedFrom): string {
-  const leftOut =
-    from.leftOut > 0
-      ? ` ${from.leftOut === 1 ? "One of its Bots isn't" : `${from.leftOut} of its Bots aren't`} yours to share, so ${from.leftOut === 1 ? "it's" : "they're"} left out.`
-      : "";
-  return `A new shared conversation with the people and Bots from ${from.name}. ${from.group ? "That group" : "That conversation"} stays as it is, and nothing said there is copied.${leftOut}`;
 }

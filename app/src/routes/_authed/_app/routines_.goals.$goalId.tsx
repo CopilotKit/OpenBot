@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { OpensInNewDesign } from "@/components/bot-settings/bots-address";
 import { GoalRoutePage } from "@/components/responsibilities/goal-page";
 import { searchTextEntry } from "@/lib/search-text";
 
@@ -15,5 +16,10 @@ export const Route = createFileRoute("/_authed/_app/routines_/goals/$goalId")({
 function GoalRoute() {
   const { goalId } = Route.useParams();
   const { agentId } = Route.useSearch();
-  return <GoalRoutePage agentId={agentId} goalId={goalId} />;
+  // The new design: the goal's view in the side panel (bots-address.tsx).
+  return (
+    <OpensInNewDesign>
+      <GoalRoutePage agentId={agentId} goalId={goalId} />
+    </OpensInNewDesign>
+  );
 }

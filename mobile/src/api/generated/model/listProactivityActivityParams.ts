@@ -7,7 +7,7 @@ import type { ProactivityWakeSourceFilter } from "./proactivityWakeSourceFilter"
 
 export type ListProactivityActivityParams = {
   /**
-   * Only this Bot's looks.
+   * Only this Bot's looks, and the Chief of Staff's looks that weighed what it raised.
    * @minLength 1
    * @maxLength 128
    * @pattern \S

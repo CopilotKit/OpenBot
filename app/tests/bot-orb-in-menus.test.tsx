@@ -45,7 +45,9 @@ function shrinkingSelectors(): string[] {
 test("no menu row's svg rule catches a Bot's orb", () => {
   const selectors = shrinkingSelectors();
   expect(selectors.length).toBeGreaterThan(0);
-  const view = render(<BotOrb name="Tally" seed="tally" size={24} />);
+  const view = render(
+    <BotOrb finish={null} name="Tally" seed="tally" size={24} />,
+  );
   for (const selector of selectors)
     expect(view.container.querySelector(selector)).toBeNull();
 });

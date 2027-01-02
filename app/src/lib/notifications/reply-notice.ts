@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { usableBotRead } from "@/lib/agents/usable";
 import {
+  type AttentionBody,
   type BotAttention,
   type BotNotify,
   botAttentionBodyQueryOptions,
@@ -34,6 +36,25 @@ export function isBotReply(activity: ChannelActivityEvent): boolean {
 
 /** The tag is one per reply, so two open tabs show one notice; the path is the conversation. */
 export type ReplyNotice = Omit<Notice, "onClick">;
+
+/**
+ * Whether this reply may speak now, by the server's order (`speaksFirst`, `BotAttention.unreadIn`):
+ * never while a request speaks first (that one's notice is the moment's one, and the reply waits as
+ * its Bot's mark), and only in a conversation the person directs, where it earns its Bot a mark. A
+ * Bot's own subthread, a routine's conversation or a task it handed out never interrupts: the person
+ * reads those when they choose to. A server that says neither leaves it as it was.
+ */
+export function speaksNow(
+  body: AttentionBody | undefined,
+  activity: Pick<ChannelActivityEvent, "channelId" | "lastMessageAgentId">,
+): boolean {
+  if (body?.speaksFirst === undefined) return true;
+  if (body.speaksFirst?.mark === "needs_input") return false;
+  const bot = body.bots.find(
+    (each) => each.botId === activity.lastMessageAgentId,
+  );
+  return bot?.unreadIn?.includes(activity.channelId) === true;
+}
 
 /**
  * What one reply's notice says, or null when there is none to show: not a Bot's reply, or a Bot the
@@ -193,27 +214,28 @@ async function announce(
   remember(key);
 
   // Read fresh: whether this conversation now waits on the person decides which notice it is.
-  let bots: BotAttention[] | undefined;
+  let body: AttentionBody | undefined;
   try {
-    bots = (
-      await queryClient.fetchQuery({
-        ...botAttentionBodyQueryOptions(),
-        staleTime: 0,
-      })
-    ).bots;
+    body = await queryClient.fetchQuery({
+      ...botAttentionBodyQueryOptions(),
+      staleTime: 0,
+    });
   } catch {
-    bots = queryClient.getQueryData(
-      botAttentionBodyQueryOptions().queryKey,
-    )?.bots;
+    body = queryClient.getQueryData(botAttentionBodyQueryOptions().queryKey);
   }
+  const bots: BotAttention[] | undefined = body?.bots;
   if (bots?.some((bot) => bot.waitingIn === activity.channelId)) return;
+  if (!speaksNow(body, activity)) return;
   // The Bot's own setting, read fresh: it may have been changed in another tab.
   let notify: BotNotify | null = null;
-  if (activity.lastMessageAgentId)
+  // A colleague's Bot in a shared conversation has no setting of this person's to read, and the
+  // server refuses its state to them: no notice, and no read of it (lib/agents/usable.ts).
+  const speaker = activity.lastMessageAgentId;
+  if (speaker && (await usableBotRead(queryClient, speaker)))
     try {
       notify = (
         await queryClient.fetchQuery({
-          ...botLifecycleQueryOptions(activity.lastMessageAgentId),
+          ...botLifecycleQueryOptions(speaker),
           staleTime: 0,
         })
       ).notify;

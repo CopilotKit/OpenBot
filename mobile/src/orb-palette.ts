@@ -3,6 +3,7 @@
  * phone and on the desktop. These are the one set of color values outside the scheme: they are a
  * Bot's identity, not the screen's. mobile/tests/orb-palette.test.ts holds them to the web app's.
  */
+import { type Finish, finishNamed } from "./finishes";
 
 export type Rgb = readonly [r: number, g: number, b: number];
 
@@ -319,3 +320,107 @@ export function orbPalette(seed: string): OrbPalette {
 
 /** The light on every orb: its shine and its frosted rim, as the web app's orb draws them. */
 export const ORB_SHEEN = "#ffffff";
+
+/*
+ * THE NEW DESIGN: A BOT IN ITS FINISH, as the web app draws it (app/src/lib/finish.ts and
+ * app/src/components/agents/bot-orb.tsx), so a Bot keeps one colour on every device.
+ */
+
+/** The starters keep their folds as the designers drew them, untilted. */
+const UNTILTED = ["general-assistant", "personal-assistant"];
+
+/** The most a Bot's own folds turn, either way, in degrees. */
+const ORB_TILT = 7;
+
+/**
+ * How far a seed turns its orb's silk folds, in degrees: the web app's `orbLook(seed).tilt`
+ * (app/src/lib/orb-look.ts), the third draw of a small generator seeded by the seed's hash, so two
+ * Bots of one colour still differ, and each the same on every device.
+ */
+export function seedTilt(seed: string): number {
+  if (UNTILTED.includes(seed)) return 0;
+  let state = seedHash(seed) || 1;
+  const next = () => {
+    state = Math.imul(state ^ (state >>> 15), state | 1);
+    state ^= state + Math.imul(state ^ (state >>> 7), state | 61);
+    return ((state ^ (state >>> 14)) >>> 0) / 4294967296;
+  };
+  next();
+  next();
+  return Math.round((next() * 2 - 1) * ORB_TILT);
+}
+
+/** The finish a Bot is drawn in, how far its folds turn, and whether it is the one the Bot saved. */
+export type BotFinish = { finish: Finish; tilt: number; chosen: boolean };
+
+/**
+ * The finish a Bot is drawn in: the one it saved, else the one named like the palette its seed
+ * picks, so no Bot changes colour family. A saved name this app doesn't know is drawn as the seed's
+ * and never written back. The web app's `botFinish`, tilt and all: a chosen finish turns its folds
+ * by its own tilt, a seed's by the seed's.
+ *
+ * The saved finish is always passed, as on the web: `null` only where there is no Bot record.
+ */
+export function botFinish(
+  seed: string,
+  saved: string | null | undefined,
+): BotFinish {
+  const chosen = finishNamed(saved);
+  if (chosen) return { finish: chosen, tilt: chosen.tilt, chosen: true };
+  const name = orbPalette(seed).name;
+  const finish = finishNamed(name);
+  // Every palette a seed can pick has a finish of its name (mobile/tests/orb-palette.test.ts).
+  if (!finish) throw new Error(`no finish named ${name}`);
+  return { finish, tilt: seedTilt(seed), chosen: false };
+}
+
+/**
+ * The web orb's layers' places, as SVG `gradientTransform`s in its 100-unit box: shared/orb.ts's
+ * `ORB_GRADIENTS`, which mobile/tests/orb-palette.test.ts holds these to.
+ */
+export const ORB_GRADIENTS = {
+  sweep: "matrix(-0.19366 1.19014 -1.19014 -0.19366 1.28873 -0.09331)",
+  hot: "matrix(0.55634 0.98592 -0.98592 0.55634 0.52465 -0.54577)",
+  light: "matrix(-0.3662 0.55282 -0.66539 -0.44077 1.51579 0.27496)",
+  rim: "matrix(-0.32394 1.09507 -1.05292 -0.31147 1.22012 0.03778)",
+  foot: "matrix(0 1 -1.00687 0 1.00343 0)",
+} as const;
+
+/** The box the foot's light fills: shared/orb.ts's `ORB_FOOT_BOX`. */
+export const ORB_FOOT_BOX = {
+  width: 119.50506482805525,
+  height: 109.37715257917132,
+  transform: "matrix(0.55162 -0.8341 0.8341 0.55162 25.704 95.102)",
+} as const;
+
+/** The rim's stops: shared/orb.ts's `ORB_RIM_STOPS`. */
+export const ORB_RIM_STOPS = [
+  { offset: 0.6198, opacity: 0 },
+  { offset: 0.7969, opacity: 0 },
+  { offset: 1, opacity: 1 },
+] as const;
+
+/** A hex color, `#RRGGBB`, as `Rgb`. */
+export function hexRgb(hex: string): Rgb {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+/**
+ * Stops that fade a color out to transparent white, as Figma fades one: shared/orb.ts's
+ * `fadeToWhiteStops`.
+ */
+export function fadeToWhiteStops([r, g, b]: Rgb): {
+  offset: number;
+  color: string;
+  opacity: number;
+}[] {
+  return [0, 0.25, 0.5, 0.75, 1].map((at) => {
+    const whiter = (value: number) => Math.round(value + (255 - value) * at);
+    return {
+      offset: at,
+      color: `rgb(${whiter(r)},${whiter(g)},${whiter(b)})`,
+      opacity: 1 - at,
+    };
+  });
+}

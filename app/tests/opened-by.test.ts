@@ -5,10 +5,10 @@ import { helperSender, openedBy } from "@/lib/tasks/opened-by";
 /**
  * WHO SENT THE REQUEST THAT OPENS A SUBTHREAD, AND WHO DOES THE WORK (lib/tasks/opened-by.ts), on the
  * shapes the server keeps at the top of each kind of subthread. The Bot doing the work is always the
- * one the server's rule for who drives a thread says drives it: a
- * task's conversation is its Bot's, and so is a routine's; the person's own subthread is theirs.
+ * one the server's driver rule says drives it: a task's conversation is its Bot's, and so is a
+ * routine's; the person's own subthread is theirs.
  *
- * Found on staging (candidate 290, 2 Jan 2027): a helper's thread read "sent by General Assistant to
+ * Seen in real use (2 Jan 2027): a helper's thread read "sent by General Assistant to
  * OpenBot" under "General Assistant is driving". The task's agent (the engine its Bot picked, named
  * OpenBot) was named as if another Bot had been sent the work.
  */

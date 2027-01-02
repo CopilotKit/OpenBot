@@ -78,6 +78,8 @@ let offeredOnServer: boolean | undefined = true;
 let unavailable = new Set<string>();
 /** An add held until the test lets it answer, to look at the list while it is out. */
 let holdAdds: Promise<void> | null = null;
+/** Who the stand-in takes the signed-in person to be. */
+let actor = "ada";
 
 const problem = (status: number, code: string, detail: string) =>
   Response.json(
@@ -233,6 +235,44 @@ const server = Bun.serve({
       );
       return new Response(null, { status: 204 });
     }
+    // setConversationOwner, as the server decides it (shared-members `makeOwner`): only the owner, and only to somebody
+    // in it who has signed in and can post; naming the owner already changes nothing. The refusals are its own words.
+    const owner = /^\/conversations\/([^/]+)\/owner$/.exec(path);
+    if (owner && request.method === "PUT") {
+      const held = conversations.get(owner[1] as string);
+      if (!held?.some((each) => each.kind === "person" && each.id === actor))
+        return problem(404, "CONVERSATION_NOT_FOUND", "No such conversation.");
+      if (!offeredOnServer) return notOffered();
+      if (!held.some((each) => each.id === actor && each.creator))
+        return problem(
+          403,
+          "PERMISSION_DENIED",
+          "Only the owner of this conversation can make someone else the owner.",
+        );
+      const { personId } = body as { personId: string };
+      const next = held.find(
+        (each) => each.kind === "person" && each.id === personId,
+      );
+      if (
+        !next ||
+        next.status === "pending" ||
+        (next.access !== undefined && next.access !== "read_reply")
+      )
+        return problem(
+          400,
+          "VALIDATION_ERROR",
+          "Only somebody in this conversation, who can post in it, can be its owner.",
+        );
+      conversations.set(
+        owner[1] as string,
+        held.map((each) =>
+          each.kind === "person"
+            ? { ...each, creator: each.id === personId }
+            : each,
+        ),
+      );
+      return Response.json({ personId });
+    }
     const bots = /^\/conversations\/([^/]+)\/bots$/.exec(path);
     if (bots && request.method === "POST") {
       if (!offeredOnServer) return notOffered();
@@ -286,6 +326,7 @@ const rules = await import("../../src/shared-conversation/people-rules");
 const { sharedFailureSaid } = await import(
   "../../src/shared-conversation/words"
 );
+const words = await import("../../src/shared-conversation/people-words");
 
 /**
  * Wait for `check` to hold, the phone's cache and the stand-in each answering on their own time. No clock of its own:
@@ -323,6 +364,7 @@ beforeEach(() => {
   offeredOnServer = true;
   unavailable = new Set();
   holdAdds = null;
+  actor = "ada";
   setSignedInPerson("ada");
 });
 afterAll(() => {
@@ -455,6 +497,111 @@ test("taking somebody out keeps their row until the server has, then they're gon
   stopList();
 });
 
+describe("handing a conversation over (Make owner)", () => {
+  /** What People draws on each row now, from what the phone holds: the sheet's own reading (personRows). */
+  const rows = (channelId: string, me: string) =>
+    Object.fromEntries(
+      words
+        .personRows(held(channelId), { me, busy: new Set(), offered: true })
+        .map((row) => [
+          row.person.userId,
+          { line: row.line, action: row.action, makeOwner: row.makeOwner },
+        ]),
+    );
+
+  test("the new owner is marked from the server's answer, the conversation is read again, and the one before loses what only the owner has and may leave", async () => {
+    const stop = await openPeople("c1");
+    // Before: Ada owns it, so she can't leave; Grace's row offers Make owner and Remove.
+    expect(rows("c1", "ada")).toEqual({
+      ada: { line: "Owner", action: null, makeOwner: false },
+      grace: { line: undefined, action: "Remove", makeOwner: true },
+    });
+
+    await people.setOwner("c1", "grace");
+    const put = asked("PUT", "/conversations/c1/owner");
+    expect(put).toHaveLength(1);
+    expect(put[0]?.body).toEqual({ personId: "grace" });
+    expect(put[0]?.headers.get("idempotency-key")).toBeTruthy();
+    // Marked at once, from the answer, before anything is read again.
+    expect(rows("c1", "ada")).toEqual({
+      ada: { line: undefined, action: "Leave", makeOwner: false },
+      grace: { line: "Owner", action: null, makeOwner: false },
+    });
+    await until(
+      () => asked("GET", "/conversations/c1/members").length === 2,
+      "the members were read again",
+    );
+    // And the same once read again from the server; Grace, reading it, has the owner's actions now.
+    expect(rows("c1", "ada").grace?.line).toBe("Owner");
+    expect(rows("c1", "ada").ada?.action).toBe("Leave");
+    expect(rows("c1", "grace")).toEqual({
+      grace: { line: "Owner", action: null, makeOwner: false },
+      ada: { line: undefined, action: "Remove", makeOwner: true },
+    });
+    stop();
+  });
+
+  test("a refusal is said in the server's own words, as the web app says it, and the owner stays", async () => {
+    // Somebody who isn't the owner (the screen was out of date).
+    actor = "grace";
+    setSignedInPerson("grace");
+    const stop = await openPeople("c1");
+    const notOwner = await people
+      .setOwner("c1", "lin")
+      .catch((error: unknown) => error);
+    const refused = people.failureOf(notOwner, words.OWNER_NOT_CHANGED);
+    expect(refused.code).toBe("PERMISSION_DENIED");
+    expect(sharedFailureSaid(refused.code, refused.message)).toBe(
+      "Only the owner of this conversation can make someone else the owner.",
+    );
+    expect(held("c1").find((one) => one.id === "ada")?.creator).toBe(true);
+    stop();
+  });
+
+  test("a pending person isn't offered it, and named anyway, the server refuses in its words", async () => {
+    conversations.set("c3", [
+      ADA,
+      GRACE,
+      {
+        kind: "person",
+        id: "lin",
+        name: "Lin Chen",
+        email: "lin@example.com",
+        creator: false,
+        status: "pending",
+      },
+      {
+        ...GRACE,
+        id: "kai",
+        name: "Kai",
+        email: "kai@example.com",
+        access: "read",
+      },
+      RESEARCH,
+    ]);
+    const stop = await openPeople("c3");
+    const offers = rows("c3", "ada");
+    expect(offers.lin).toEqual({
+      line: rules.NOT_SIGNED_IN,
+      action: "Remove",
+      makeOwner: false,
+    });
+    // Read only: can't post, so can't own it.
+    expect(offers.kai?.makeOwner).toBe(false);
+    expect(offers.grace?.makeOwner).toBe(true);
+    const pending = await people
+      .setOwner("c3", "lin")
+      .catch((error: unknown) => error);
+    const refused = people.failureOf(pending, words.OWNER_NOT_CHANGED);
+    expect(refused.code).toBe("VALIDATION_ERROR");
+    expect(sharedFailureSaid(refused.code, refused.message)).toBe(
+      "Only somebody in this conversation, who can post in it, can be its owner.",
+    );
+    expect(held("c3").find((one) => one.id === "ada")?.creator).toBe(true);
+    stop();
+  });
+});
+
 test("a Bot is brought in and taken out by its own operations; the last one stays, and the server says so", async () => {
   conversations.set("c2", [ADA, RESEARCH]);
   const stop = await openPeople("c2");
@@ -479,8 +626,8 @@ describe("starting a shared conversation from New chat", () => {
   test("sends exactly what To: holds and where it was started from, and answers the new conversation", async () => {
     const plan = rules.startPlan({
       bots: [
-        { id: "research", name: "Research", seed: "research" },
-        { id: "writer", name: "Writer", seed: "writer" },
+        { id: "research", name: "Research", seed: "research", finish: null },
+        { id: "writer", name: "Writer", seed: "writer", finish: null },
       ],
       people: [{ email: "grace@example.com", name: "Grace" }],
       offered: true,
@@ -533,8 +680,13 @@ describe("somebody shared conversations aren't offered to", () => {
       expect(
         rules.startPlan({
           bots: [
-            { id: "research", name: "Research", seed: "research" },
-            { id: "writer", name: "Writer", seed: "writer" },
+            {
+              id: "research",
+              name: "Research",
+              seed: "research",
+              finish: null,
+            },
+            { id: "writer", name: "Writer", seed: "writer", finish: null },
           ],
           people: [{ email: "grace@example.com", name: "Grace" }],
           offered,

@@ -1,3 +1,4 @@
+import type { MembershipEvent } from "@openbot/shared/membership-words";
 import type {
   ConversationMessage,
   SendConversationMessageRequest,
@@ -13,24 +14,11 @@ import type {
  * the text it reads as.
  */
 
-/** What happened to the conversation, as a membership line says it. */
-export type MembershipEvent = {
-  /**
-   * `added`, `removed`, `left`, `bot_added`, `bot_removed` or `started_from`; the list can grow, and
-   * a line with an action the app doesn't know is drawn from the server's own sentence (`text`).
-   */
-  action: string;
-  /** Who did it: a person's id. */
-  actorId?: string;
-  /** The person it happened to. */
-  personId?: string;
-  /** The Bot it happened to. */
-  botId?: string;
-  /** For `started_from`: the conversation this one was started from. */
-  startedFrom?: string;
-  /** The server's sentence for the line, which an unknown action is drawn with. */
-  text: string;
-};
+/**
+ * What happened to the conversation, as a membership line says it: the shape the web app and OpenBot
+ * Mobile both say in one set of words (shared/membership-words.ts).
+ */
+export type { MembershipEvent };
 
 /** A transcript line's membership event, when it is a system line of a shared conversation. */
 export function membershipEventOf(

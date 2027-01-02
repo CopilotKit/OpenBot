@@ -1,3 +1,5 @@
+import { deferred } from "@/lib/older-browsers";
+
 /**
  * The conversations API as the server answers it, for a test that fakes `fetch` by hand.
  *
@@ -17,6 +19,38 @@
  * that needs it does at its top.
  */
 const NativeResponse = globalThis.Response;
+
+/**
+ * Delay the body until after the request has returned its headers. A cancelled fetch can race
+ * the last bytes of a reply, so a caller must still check the visit that asked for those bytes.
+ */
+export function delayedBody() {
+  const reading = deferred<AbortSignal | null | undefined>();
+  const release = deferred<void>();
+  return {
+    reading: reading.promise,
+    finish: () => release.resolve(),
+    async hold(response: Response, signal?: AbortSignal | null) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const body = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            reading.resolve(signal);
+            await release.promise;
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        },
+        // Wait until the client starts reading the body before reporting that it is in flight.
+        { highWaterMark: 0 },
+      );
+      return new NativeResponse(body, {
+        status: response.status,
+        headers: response.headers,
+      });
+    },
+  };
+}
 
 /** The one organization's address in the API: every operation here is under it. */
 export const ORGANIZATION_PATH = "/api/v2/organizations/default";
@@ -148,7 +182,15 @@ export function noContent(): Response {
 
 /** A group conversation in the names the app's screens use, as a test writes one. */
 export type GroupFixture = {
-  bots: readonly { id: string; name: string }[];
+  /** With what each orb is drawn from, as listConversationMembers says it for everyone in it. */
+  bots: readonly {
+    id: string;
+    name: string;
+    avatarSeed?: string;
+    finish?: string;
+  }[];
+  /** Who the lines name that is no longer in it, as a page's `formerMembers` says it. */
+  formerMembers?: readonly Record<string, unknown>[];
   people: readonly {
     userId: string;
     email: string;
@@ -156,6 +198,8 @@ export type GroupFixture = {
     creator: boolean;
     /** Bot Admin: `read` for someone who may only read it, as the server lists them. */
     access?: string;
+    /** A shared conversation's person: `pending` when added before they signed in. */
+    status?: string;
   }[];
   /** Oldest first, as the transcript reads. */
   messages: readonly {
@@ -170,6 +214,9 @@ export type GroupFixture = {
     answeredBy?: string;
     consent?: { botId: string; serverId: string };
     stoppedBy?: string;
+    /** A line the server writes itself ("Ada took over this conversation"), with what happened. */
+    role?: "system";
+    event?: { action: string; actorId?: string; personId?: string };
     [other: string]: unknown;
   }[];
   /** What a shared conversation's Bots wait for, as `GET /conversations/{id}/waits` answers it. */
@@ -179,7 +226,13 @@ export type GroupFixture = {
 /** A group's members as the API lists them: its Bots and its people in one list, by `kind`. */
 export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
   return [
-    ...group.bots.map((bot) => ({ kind: "bot", id: bot.id, name: bot.name })),
+    ...group.bots.map((bot) => ({
+      kind: "bot",
+      id: bot.id,
+      name: bot.name,
+      ...(bot.avatarSeed ? { avatarSeed: bot.avatarSeed } : {}),
+      ...(bot.finish ? { finish: bot.finish } : {}),
+    })),
     ...group.people.map((person) => ({
       kind: "person",
       id: person.userId,
@@ -187,6 +240,7 @@ export function membersOf(group: Pick<GroupFixture, "bots" | "people">) {
       email: person.email,
       creator: person.creator,
       ...(person.access === undefined ? {} : { access: person.access }),
+      ...(person.status === undefined ? {} : { status: person.status }),
     })),
   ];
 }
@@ -196,7 +250,15 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
   return group.messages
     .map((message) => ({
       id: message.id,
-      role: message.agentId === null ? "person" : "bot",
+      // A membership line is the server's system line carrying its event.
+      role:
+        message.role ??
+        (message.event !== undefined
+          ? "system"
+          : message.agentId === null
+            ? "person"
+            : "bot"),
+      ...(message.event === undefined ? {} : { event: message.event }),
       personId: message.ownerUserId || null,
       botId: message.agentId,
       text: message.text,
@@ -240,6 +302,9 @@ export function answerGroupRead(
     const limit = Number(url.searchParams.get("limit") ?? "50");
     return NativeResponse.json({
       messages: messagesOf(group).slice(0, limit),
+      ...(group.formerMembers?.length
+        ? { formerMembers: group.formerMembers }
+        : {}),
       nextCursor: null,
     });
   }

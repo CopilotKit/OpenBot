@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -27,8 +26,6 @@ import { test } from "./renderer-crash";
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/transcript-room.test.tsx
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
-
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 /** The transcript column's padding under its last row: the least room above the composer. */
 const COLUMN_END = 24;
@@ -73,44 +70,6 @@ async function bundle(): Promise<string> {
   return script.text();
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package for ${id}`);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 let browser: Browser;
 let script: string;
 /** Built once, from every class a turn draws, and served in the page so it lays out styled. */
@@ -122,22 +81,8 @@ beforeAll(async () => {
   const { chromium } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
   browser = await chromium.launch({ channel: "chromium" });
-  // A first pass through a whole turn, to know which classes the stylesheet needs.
-  const page = await open();
-  try {
-    const classes = new Set(await classesOn(page));
-    for (const [turn, busy] of [
-      [[QUESTION], true],
-      [[QUESTION, reply(LONG)], true],
-      [[QUESTION, reply(LONG)], false],
-    ] as const) {
-      await say(page, [...turn], busy);
-      for (const name of await classesOn(page)) classes.add(name);
-    }
-    css = await stylesheet([...classes]);
-  } finally {
-    await page.close();
-  }
+  // The app's whole stylesheet, what a whole turn draws included.
+  css = await appStylesheet();
 }, 60_000);
 
 afterAll(async () => {
@@ -165,16 +110,6 @@ async function open(theme: "light" | "dark" = "light"): Promise<Page> {
   await page.getByText("Question number 4").waitFor();
   await still(page);
   return page;
-}
-
-function classesOn(page: Page): Promise<string[]> {
-  return page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
 }
 
 /** Hand the transcript the turn so far, as a channel does, and wait for it to draw. */
@@ -237,8 +172,10 @@ function whereIsTheReply(page: Page) {
       ?.getBoundingClientRect();
     if (!viewport || !question || !answer) throw new Error("no reply drawn");
     return {
-      questionTop: Math.round(question.top - viewport.top),
-      top: Math.round(answer.top - viewport.top),
+      // Compare their exact separation. Rounding each edge first turns the same 99.86px
+      // interval into 99px or 100px when the scroller moves them both by a fraction.
+      questionTop: question.top - viewport.top,
+      top: answer.top - viewport.top,
       aboveBottom: Math.round(viewport.bottom - answer.bottom),
     };
   });

@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked, selectedEngines } from "./browser-engines";
 import { marksPlugin } from "./marks-plugin";
+import { style as styleApp } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -72,69 +72,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
-/** Every class these screens can draw, so what appears only after a press (the popover) is styled. */
-const COMPONENTS = join(APP, "src", "components");
-const PRIMITIVES = [
-  ...[
-    "button.tsx",
-    "badge.tsx",
-    "popover.tsx",
-    "item.tsx",
-    "tabs.tsx",
-    "table.tsx",
-    "card.tsx",
-    "radio-group.tsx",
-    "tooltip.tsx",
-    "separator.tsx",
-    "avatar.tsx",
-  ].map((file) => join(COMPONENTS, "ui", file)),
-  join(COMPONENTS, "layout", "page-shell.tsx"),
-  join(COMPONENTS, "layout", "page-parts.tsx"),
-  join(COMPONENTS, "bot-profile", "default-model.tsx"),
-  // Every component Bot admin's screens mount, folders included (sharing/, instructions-skills/).
-  ...["bot-admin", "bot-connectors", "bot-profile"].flatMap((folder) =>
-    readdirSync(join(COMPONENTS, folder), { recursive: true })
-      .map(String)
-      .filter((file) => file.endsWith(".tsx"))
-      .map((file) => join(COMPONENTS, folder, file)),
-  ),
-].flatMap((path) =>
-  existsSync(path) ? readFileSync(path, "utf8").split(/[\s"'`]+/) : [],
-);
-
 let script: string;
 const engines: { name: string; type: BrowserType; channel?: string }[] = [];
 
@@ -178,22 +115,9 @@ const settled = (page: Page) =>
 
 /** Styled for everything now on the page, and at rest. */
 async function style(page: Page) {
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await page.addStyleTag({
-    content: await stylesheet([
-      ...new Set([...classes, ...PRIMITIVES]),
-      "bg-background",
-      "text-foreground",
-      "dark",
-    ]),
+  await styleApp(page, {
+    classes: ["bg-background", "text-foreground", "dark"],
   });
-  await page.evaluate(() => document.fonts.ready);
   await settled(page);
 }
 

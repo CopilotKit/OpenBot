@@ -147,18 +147,21 @@ function actionOf(
   return said === "turn_on" || said === "turn_off" ? said : "read";
 }
 
-/** The length a call asked for: the API's default when it named none. */
-function askedDuration(args: Record<string, unknown>) {
-  return isSupportDuration(args.duration) ? args.duration : "24h";
-}
-
+/**
+ * What a call to turn it on asked for, in words: until the time it named, or an older call's length.
+ * A call that named neither is given 24 hours from now by the server, which the card's result says.
+ */
 function askedTitle(
   action: "turn_on" | "turn_off",
   args: Record<string, unknown>,
 ) {
-  return action === "turn_on"
-    ? `Turn on support access for ${durationWords(askedDuration(args))}`
-    : "Turn off support access";
+  if (action === "turn_off") return "Turn off support access";
+  const until = text(args.expiresAt);
+  if (until && !Number.isNaN(Date.parse(until)))
+    return `Turn on support access until ${whenWords(until)}`;
+  return isSupportDuration(args.duration)
+    ? `Turn on support access for ${durationWords(args.duration)}`
+    : "Turn on support access";
 }
 
 export function ManageSupportAccessCard({
@@ -300,7 +303,9 @@ function GrantRow({ grant }: { grant: Grant }) {
     <Item data-support-grant={grant.id} size="sm">
       <ItemContent className="min-w-0">
         <ItemTitle className="w-auto">
-          {length ? `${length} from` : "From"} {whenWords(grant.turnedOnAt)}
+          {length
+            ? `${length} from ${whenWords(grant.turnedOnAt)}`
+            : `From ${whenWords(grant.turnedOnAt)} until ${whenWords(grant.expiresAt)}`}
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
           {came.length === 0
@@ -366,7 +371,9 @@ export function ManageSupportAccessApproval({
           (after?.on
             ? length
               ? `Turn on support access for ${length}`
-              : "Turn on support access"
+              : after.expiresAt
+                ? `Turn on support access until ${whenWords(after.expiresAt)}`
+                : "Turn on support access"
             : "Turn off support access")}
       </p>
       {before && after ? (

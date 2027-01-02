@@ -11,6 +11,7 @@ import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { dateTimeFormat } from "@openbot/shared/time-text";
 import { connectorName, humanise, inFolder } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
@@ -882,10 +883,10 @@ function notConnectedLine(prompt: ConnectPrompt, storedNames: boolean): string {
       ? `The Bot needed more of ${prompt.title} to ${prompt.need.replace(/^to\s+/i, "").replace(/[\s.]+$/, "")}.`
       : `The Bot needed more of ${prompt.title} than it was given.`;
   if (prompt.reason === "reconnect")
-    return `${prompt.title} is no longer connected. Reconnect it in Connectors in the sidebar.`;
+    return `${prompt.title} is no longer connected. Reconnect it on ${CONNECTORS_PAGE}.`;
   if (prompt.reason === "shared")
     return `${prompt.title} uses a shared account nobody has connected yet. Ask an admin to connect it.`;
-  return `${prompt.title} isn't connected. Connect it in Connectors in the sidebar.`;
+  return `${prompt.title} isn't connected. Connect it on ${CONNECTORS_PAGE}.`;
 }
 
 /**
@@ -1847,6 +1848,7 @@ const DECISIONS: Record<string, string> = {
   "approval.not_carried_out": "Not done",
   "agent.question_answered": "Answered",
   "agent.question_dismissed": "Put down without an answer",
+  "agent.paused_run_answered": "Answered",
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
   "approval.rules_translated": "Drafted, not saved",
   "plugin.grants_translated": "Drafted, not saved",

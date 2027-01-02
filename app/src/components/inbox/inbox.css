@@ -1,0 +1,933 @@
+/*
+ * INBOX, in the new design only (`data-redesign`): the design's Inbox page, its values as the design
+ * sets them, in the design system's tokens. A sheet 794px wide (676px for a finding) centred in the
+ * page, its rows 12px in from the sheet's edge.
+ */
+
+[data-redesign] .inbox-page {
+  --sheet: 794px;
+  --row-inset: 12px;
+  --task-indent: 54px;
+  --pad: max(32px, calc((100% - var(--sheet)) / 2));
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--background);
+  color: var(--foreground);
+
+  /* A finding uses the same heading as Inbox on a narrower sheet. */
+  &[data-finding] {
+    --sheet: 676px;
+  }
+
+  /* The bar above the title: 56px, where the shell's controls sit over it, or the page's own Back. */
+  & .inbox-bar {
+    display: flex;
+    align-items: center;
+    flex: none;
+    height: 56px;
+    padding: 0 20px 0 16px;
+  }
+
+  & .inbox-heading {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-height: 46px;
+    margin: clamp(5px, 2.6vh, 42px) calc(var(--pad) - 6px) 14px var(--pad);
+  }
+  & .inbox-heading h1 {
+    min-width: 0;
+    font-size: 28px;
+    line-height: 1.18;
+    letter-spacing: -0.044em;
+    font-weight: 615;
+    outline: none;
+  }
+  & .inbox-heading-space {
+    flex: 1;
+  }
+  /* Search OpenBot at the bar's end (the design's `panelSearch`), with no spacer to catch a press
+     meant for the heading under the phone's bar. */
+  & .inbox-bar .head-search {
+    margin-left: auto;
+  }
+
+  & .inbox-glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    color: var(--muted-foreground);
+  }
+  & .inbox-glyph svg {
+    width: 18px;
+    height: 18px;
+  }
+  & .inbox-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 calc(var(--pad) - var(--row-inset))
+      max(32px, env(safe-area-inset-bottom));
+    scroll-padding-block: 64px 44px;
+    scrollbar-width: thin;
+  }
+
+  & .inbox-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin: 0 var(--row-inset) 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+    box-shadow: 0 -4px 0 0 var(--background);
+  }
+  & .inbox-tabs button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 44px;
+    font-size: 14px;
+    letter-spacing: -0.015em;
+    font-weight: 510;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  & .inbox-tabs button[aria-pressed="true"] {
+    color: var(--foreground);
+    font-weight: 610;
+  }
+  & .inbox-tabs button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    height: 2px;
+    background: currentColor;
+  }
+  & .inbox-count {
+    display: inline-block;
+    min-width: calc(2ch + 10px);
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 19px;
+    font-weight: 555;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  & .inbox-subhead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 22px var(--row-inset) 7px;
+    padding: 5px 0;
+    font-size: 13px;
+    /* The page's own leading, as the design's subhead takes it from its list. */
+    line-height: 1.5;
+    font-weight: 540;
+    letter-spacing: -0.01em;
+    color: var(--muted-foreground);
+  }
+  & .inbox-subhead[data-now]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--alert);
+  }
+  & .inbox-subhead span {
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+  }
+  & .inbox-later {
+    margin-top: 28px;
+  }
+
+  & .inbox-note,
+  & .inbox-empty {
+    margin: 8px var(--row-inset) 14px;
+    font-size: 14px;
+    color: var(--muted-foreground);
+  }
+  & .inbox-note[role="alert"] {
+    color: var(--alert);
+  }
+  /* Bots the person can no longer use: one note each, the Bot's line first. */
+  & .inbox-lost {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & .inbox-lost strong {
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  & .inbox-window {
+    position: relative;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    overflow-anchor: none;
+  }
+  & .inbox-window > li {
+    position: absolute;
+    inset: 0 0 auto;
+    /* A row's normal vertical margins collapse with its neighbour's. Keep that gap here too. */
+    --row-gap: 1px;
+  }
+  /* A row. */
+  & .inbox-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    margin: var(--row-gap, 2px) 0;
+    border-radius: var(--radius-md);
+    line-height: 1.5;
+  }
+  /* Dismiss gets its own hit area, between the title and the action lane. */
+  & .inbox-row[data-dismissable] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 4px;
+  }
+  & .inbox-row[data-expanded] {
+    background: color-mix(in srgb, var(--accent) 62%, transparent);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    & .inbox-row:not([data-expanded]):hover {
+      background: color-mix(in srgb, var(--accent) 64%, transparent);
+    }
+    & .inbox-row:hover .inbox-review-toggle {
+      color: var(--foreground);
+    }
+  }
+  /* Where each part sits on the row's grid: title, dismiss, action; then what opens, across it. */
+  & .inbox-row-main {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    min-height: 70px;
+    padding: 10px var(--row-inset);
+    border-radius: var(--radius-md);
+    font-size: 13.5px;
+    line-height: 1.5;
+    text-align: start;
+    color: inherit;
+    outline-offset: -2px;
+  }
+  & .inbox-orb {
+    display: inline-flex;
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  & .inbox-row-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  & .inbox-row-words b {
+    font-size: 15px;
+    line-height: 1.45;
+    letter-spacing: -0.019em;
+    font-weight: 545;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .inbox-row-words em {
+    margin-top: 2px;
+    font-style: normal;
+    font-size: 13px;
+    line-height: 1.45;
+    font-weight: 420;
+    color: var(--muted-foreground);
+  }
+
+  & .inbox-dismiss {
+    grid-column: 2;
+    grid-row: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    color: var(--muted-foreground);
+  }
+  & .inbox-dismiss svg {
+    width: 15px;
+    height: 15px;
+  }
+  & .inbox-dismiss span {
+    display: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    & .inbox-dismiss {
+      opacity: 0;
+    }
+    & .inbox-dismiss:hover {
+      color: var(--foreground);
+    }
+    & .inbox-row:is(:hover, :has(:focus-visible)) .inbox-dismiss {
+      opacity: 1;
+    }
+  }
+
+  & .inbox-row-actions {
+    grid-column: -2;
+    grid-row: 1;
+    display: flex;
+    justify-content: flex-end;
+    padding-inline-end: var(--row-inset);
+  }
+  & .inbox-review-toggle {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: center;
+    gap: 7px;
+    width: 92px;
+    min-inline-size: 68px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    line-height: 1.5;
+    font-weight: 525;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  & .inbox-review-toggle[aria-expanded="true"] {
+    color: var(--foreground);
+  }
+  & .inbox-review-toggle svg {
+    width: 16px;
+    height: 16px;
+  }
+  & .inbox-toggle-chevron {
+    display: none;
+  }
+  /* Open, the mark gives way to a chevron pointing up, beside Close. */
+  & .inbox-review-toggle[aria-expanded="true"] .inbox-toggle-mark {
+    display: none;
+  }
+  & .inbox-review-toggle[aria-expanded="true"] .inbox-toggle-chevron {
+    display: block;
+    grid-column: 1;
+    grid-row: 1;
+    rotate: 180deg;
+  }
+
+  /* How a closed row closed (`RequestReceipt`), under its title, in line with its words. */
+  & .inbox-receipt {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: -8px var(--row-inset) 12px var(--task-indent);
+  }
+  & .inbox-answer .inbox-receipt {
+    margin: 4px 0 0;
+  }
+
+  /* What opens under a row. */
+  & .inbox-answer {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 3px var(--row-inset) 18px var(--task-indent);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  & .inbox-answer-heading {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 550;
+  }
+  & .inbox-answer-focus {
+    outline: none;
+  }
+  & .inbox-answer-focus:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  /* A question, said once under its row's title (the design's `pNext`), then its chips and the box. */
+  & .inbox-answer-asked {
+    margin: 0 0 10px;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  & .inbox-answer-file {
+    display: flex;
+    margin: 0 0 10px;
+  }
+  & .inbox-answer-summary {
+    margin: 0 0 10px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  & .inbox-answer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  & .inbox-answer-error {
+    color: var(--alert);
+    font-size: 13px;
+  }
+  /* Reconnect starts the row's actions, where the person reads, not at the far edge the app's own
+     button takes in a Bot's Apps row. */
+  & .inbox-reconnect > div {
+    justify-content: flex-start;
+  }
+
+  & .inbox-act {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    padding: 6px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    font-weight: 510;
+    color: var(--muted-foreground);
+  }
+  & .inbox-act:hover {
+    color: var(--foreground);
+  }
+  & .inbox-act[data-primary] {
+    border-color: transparent;
+    background: var(--foreground);
+    color: var(--background);
+  }
+  & .inbox-act[data-quiet] {
+    border-color: transparent;
+  }
+  & .inbox-act:disabled {
+    opacity: 0.55;
+  }
+  & .inbox-act svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  & .inbox-later-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  /* The Dismissed bar, at the foot, beside the rail. */
+  & .inbox-undo {
+    position: fixed;
+    z-index: 4;
+    inset-inline-start: calc(66px + 16px);
+    bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 5px 4px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--background) 93%, transparent);
+    box-shadow: 0 6px 24px var(--border);
+    backdrop-filter: blur(18px);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  & .inbox-undo .inbox-act {
+    min-height: 32px;
+    padding: 0 8px;
+    border: 0;
+    font-weight: 565;
+    color: var(--foreground);
+  }
+  & .inbox-undo-close {
+    width: 32px;
+    height: 32px;
+  }
+  & .inbox-undo-said {
+    margin: 0;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    & .inbox-undo {
+      background: var(--background);
+      backdrop-filter: none;
+    }
+  }
+
+  /* A finding. */
+  & .inbox-finding {
+    padding: 9px 11px 14px;
+    line-height: 1.55;
+  }
+  & .inbox-finding-lead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+  & .inbox-finding-who {
+    display: flex;
+    flex-direction: column;
+  }
+  & .inbox-finding-who b {
+    font-size: 13px;
+    font-weight: 550;
+  }
+  & .inbox-finding-who em {
+    font-style: normal;
+    margin-top: 1px;
+    font-size: 12px;
+    font-weight: 430;
+    color: var(--muted-foreground);
+  }
+  & .inbox-finding h3 {
+    margin: 20px 0 9px;
+    /* The design's headings keep their own inset; the finding's title takes it too. */
+    padding: 10px 12px 6px;
+    font-size: 19px;
+    line-height: 1.3;
+    letter-spacing: -0.028em;
+    font-weight: 600;
+    outline: none;
+  }
+  & .inbox-finding-body {
+    margin-top: 11px;
+    font-size: 14.5px;
+    line-height: 1.55;
+  }
+  & .inbox-finding-app {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+  }
+  & .inbox-finding-app :is(svg, img) {
+    width: 19px;
+    height: 19px;
+  }
+  & .inbox-send {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: var(--foreground);
+    color: var(--background);
+  }
+  & .inbox-send:disabled {
+    opacity: 0.35;
+  }
+  & .inbox-send svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The source: a filled box round a row, as the design's source sits in its box. */
+  & .inbox-finding-source-box {
+    margin: 16px 0 25px;
+    border-radius: var(--radius-md);
+    background: var(--accent);
+  }
+  & .inbox-finding-source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  & .inbox-finding-where {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  & .inbox-finding-source em {
+    font-style: normal;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  & .inbox-finding-source svg {
+    width: 16px;
+    height: 16px;
+    color: var(--muted-foreground);
+  }
+  & .inbox-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 16px 0 10px;
+  }
+  & .inbox-suggestions button {
+    min-height: 36px;
+    padding: 7px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    text-align: start;
+  }
+  /*
+   * Under a question's row, the same chips sit close under the question, muted (the design's `.act`).
+   * `:where` keeps these at the finding's weight, so they win by coming after it, not by outweighing
+   * every later button rule.
+   */
+  & :where(.inbox-answer) .inbox-suggestions {
+    margin: 0 0 10px;
+  }
+  & :where(.inbox-answer) .inbox-suggestions button {
+    min-height: 34px;
+    height: auto;
+    padding-block: 6px;
+    color: var(--muted-foreground);
+    font-weight: 510;
+    white-space: normal;
+  }
+  & :where(.inbox-answer) .inbox-suggestions button:where(:hover) {
+    color: var(--foreground);
+  }
+  & .inbox-reply {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--draft-edge, var(--border));
+    border-radius: var(--radius-lg);
+    background: var(--composer-face, var(--background));
+  }
+  & .inbox-reply:focus-within {
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--bot, var(--ring)) 35%, transparent);
+  }
+  & .inbox-reply textarea {
+    flex: 1;
+    min-height: 44px;
+    resize: none;
+    background: transparent;
+    font-size: 16px;
+    outline: none;
+  }
+  & .inbox-finding-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0;
+  }
+  & .inbox-finding-feedback {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 20px;
+  }
+  /* A started finding: its task's state (an alert where it couldn't finish), then the way there. */
+  & .inbox-finding-work {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  & .inbox-finding-work .inbox-finding-buttons,
+  & .inbox-finding-work .inbox-note {
+    margin: 0;
+  }
+  & .inbox-finding-feedback button {
+    gap: 6px;
+    min-height: 34px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 450;
+    color: var(--muted-foreground);
+  }
+  /* Said once, it stays marked: the Bot's own colour as a dot, as the design marks it. */
+  & .inbox-finding-feedback button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  & .inbox-finding-feedback button[aria-pressed="true"]::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bot-ready, var(--foreground));
+  }
+
+  /* The phone layout. */
+  @variant phone {
+    --pad: max(18px, calc((100% - 620px) / 2));
+    --task-indent: 44px;
+    padding-top: env(safe-area-inset-top);
+
+    & .inbox-bar {
+      position: absolute;
+      top: env(safe-area-inset-top);
+      left: max(4px, env(safe-area-inset-left));
+      right: max(8px, env(safe-area-inset-right));
+      z-index: 2;
+      height: 54px;
+      padding: 0;
+      pointer-events: none;
+    }
+    & .inbox-bar > * {
+      pointer-events: auto;
+    }
+    & .inbox-heading {
+      gap: 0;
+      height: 54px;
+      min-height: 54px;
+      margin: 0 calc(44px + max(8px, env(safe-area-inset-right))) 0
+        calc(49px + max(4px, env(safe-area-inset-left)));
+    }
+    & .inbox-heading h1 {
+      font-size: 20px;
+      letter-spacing: -0.034em;
+    }
+    & .inbox-glyph {
+      width: 44px;
+      height: 44px;
+    }
+    & .inbox-body {
+      padding-bottom: 44px;
+      scroll-padding-block: 50px 16px;
+    }
+    /* On a phone the three tabs share the width equally, each word centred, as the design's do. */
+    & .inbox-tabs {
+      gap: 0;
+      margin: 0 var(--row-inset) 10px;
+    }
+    & .inbox-tabs button {
+      flex: 1 1 0;
+      justify-content: center;
+      gap: 5px;
+      font-size: 13px;
+    }
+    & .inbox-finding-source {
+      font-size: 14.5px;
+    }
+    & .inbox-finding-feedback button {
+      min-height: 44px;
+    }
+    /* Answers under a row are thumb-sized. */
+    & .inbox-answer .inbox-act {
+      min-height: 44px;
+    }
+    & :where(.inbox-answer) .inbox-suggestions button {
+      min-height: 44px;
+    }
+    & .inbox-count {
+      min-width: 17px;
+      padding: 0 4px;
+      font-size: 11px;
+      line-height: 17px;
+    }
+    & .inbox-subhead {
+      margin-block: 16px 2px;
+    }
+    /* A swipe row slides over what's under it, so a row is painted the page's colour. */
+    & .inbox-row:not([data-expanded]) {
+      background: var(--background);
+    }
+    & .inbox-row[data-dismissable] {
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 0;
+    }
+    & .inbox-row > .inbox-dismiss {
+      display: none;
+    }
+    /* Under an open row, dismiss stands on its own line, in words. */
+    & .inbox-row[data-expanded] > .inbox-dismiss {
+      display: flex;
+      grid-column: 1 / -1;
+      grid-row: 3;
+      gap: 6px;
+      width: fit-content;
+      min-width: 44px;
+      height: auto;
+      min-height: 44px;
+      margin: 0 var(--row-inset) 6px;
+      padding: 0 6px;
+      font-size: 13px;
+      opacity: 1;
+    }
+    & .inbox-row[data-expanded] > .inbox-dismiss span {
+      display: inline;
+    }
+    & .inbox-row-main {
+      gap: 10px;
+      min-height: 66px;
+      padding: 8px 6px 8px var(--row-inset);
+      font-size: 14.5px;
+    }
+    & .inbox-orb {
+      width: 22px;
+      height: 22px;
+    }
+    & .inbox-row-words em {
+      font-size: 13px;
+    }
+    & .inbox-review-toggle {
+      gap: 5px;
+      width: 86px;
+      min-inline-size: 64px;
+      height: 44px;
+      padding: 0 8px;
+    }
+    & .inbox-answer {
+      margin-left: var(--row-inset);
+    }
+    & .inbox-row[data-expanded][data-dismissable] > .inbox-answer {
+      margin-bottom: 4px;
+    }
+    & .inbox-undo {
+      inset-inline-start: 50%;
+      translate: -50% 0;
+      bottom: calc(env(safe-area-inset-bottom) + 72px);
+      width: max-content;
+    }
+    & .inbox-undo :is(button) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
+  /* States, after the phone layout so they hold on every size. */
+  & .inbox-glyph:hover {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  /* Check now while its check runs: the arrows turn, still where motion is reduced. */
+  & .inbox-glyph[data-checking] svg {
+    animation: inbox-turn 1.1s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & .inbox-glyph[data-checking] svg {
+      animation: none;
+    }
+  }
+  &[data-undo] .inbox-body {
+    padding-bottom: 80px;
+    scroll-padding-bottom: 80px;
+  }
+  & .inbox-count:empty {
+    visibility: hidden;
+  }
+  /* The first section's heading sits right under the tabs. */
+  & .inbox-tabs ~ section:first-of-type > .inbox-subhead {
+    margin-top: 0;
+  }
+
+  /* The inbox slice's parts: history, a row's own answer, what else a row says, empty states. */
+  & .inbox-note a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  /* An empty tab's line, then its one way on (New Bot, Check now), under it. */
+  & div.inbox-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  & div.inbox-empty p {
+    margin: 0;
+  }
+
+  /* The history, under Done today: each part a subhead that folds it open, then its days. */
+  & .inbox-history {
+    margin-top: 18px;
+  }
+  & .inbox-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    border-radius: var(--radius-md);
+    font: inherit;
+    color: inherit;
+  }
+  & .inbox-history-toggle:hover {
+    color: var(--foreground);
+  }
+  & .inbox-history-mark {
+    width: 14px;
+    height: 14px;
+    rotate: -90deg;
+  }
+  & [aria-expanded="true"] > .inbox-history-mark {
+    rotate: 0deg;
+  }
+  & .inbox-day-head {
+    margin-block: 10px 2px;
+    font-size: 12px;
+  }
+  & .inbox-history-more {
+    margin: 10px var(--row-inset);
+  }
+  /* A row's own answer on its line, in words wider than the button's lane (Bring back to review). */
+  & .inbox-row-actions .inbox-act {
+    white-space: nowrap;
+  }
+  & .inbox-row-actions {
+    align-items: center;
+    gap: 8px;
+  }
+  & .inbox-act-error {
+    max-width: 24ch;
+    color: var(--alert);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  /* What else the list says of an entry, under what opened: its ask, its app, its Bots, its page. */
+  & .inbox-answer-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+  }
+  & .inbox-answer-facts a {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--foreground);
+  }
+  & .inbox-facts-mark {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+@keyframes inbox-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

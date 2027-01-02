@@ -4,8 +4,8 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { sendOnOpen } from "@/components/channels/composer/send-on-open";
 import type { AgentChannel } from "@/lib/channels/queries";
 import { forgetAgents } from "@/lib/copilot/kept-agents";
 import { queryClient } from "@/query-client";
@@ -16,20 +16,23 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+signedInForEachTest();
 
 /**
  * A MESSAGE SENT INTO A CONVERSATION WITH A HISTORY LEAVES AT ONCE, NOT AFTER THE JOIN.
  *
- * A message sent as a long conversation opens, measured (1 Jan 2027): the run left 1.8 s after
+ * Home's Send into a Bot's main chat, measured in browsers (1 Jan 2027): the run left 1.8 s after
  * Send in Chromium and 2 s in WebKit. The message waited, one after another, for the conversation's
  * join to replay a long thread until its 1.5 s deadline, then for the store to be read, then (with
- * a call left unanswered) for the store to be read again. Claude and ChatGPT send the moment Send is
- * pressed and let the page catch up beside it.
+ * a call left unanswered in the dock) for the store to be read again. Claude and ChatGPT send the
+ * moment Send is pressed and let the page catch up beside it.
  *
- * Here the join's replay never ends on its own, as a long conversation's doesn't, and its deadline
- * is a stand-in that never comes: a send that waits for the join's end never leaves. The store
- * answers at once, and so do the voice chats. Everything else is real: the conversation screen, its
- * box, the person typing and sending as it opens, the join, the reads and the run request.
+ * Here the join's replay never ends on its own, as a long main chat's doesn't, and its deadline is a
+ * stand-in that never comes: a send that waits for the join's end never leaves. The store answers at
+ * once, and so do the voice chats. Everything else is real: the conversation screen, its box, the
+ * message asked to send as it opens (Home's `sendOnOpen`), the join, the reads and the run request.
  *
  * And the run carries exactly what it carried when the join ended at its deadline: the same
  * messages, in the same order, the voice chats and the repair of a call nothing answered.
@@ -104,7 +107,6 @@ const voiceCall = {
 /** The run requests that left, as sent, and how many store reads had been asked for by then. */
 let runs: { body: string; readsBefore: number }[] = [];
 let storeReads = 0;
-let joins = 0;
 let originalFetch: typeof fetch;
 
 function sse(events: unknown[]) {
@@ -162,7 +164,6 @@ beforeAll(() => {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) {
-        joins += 1;
         return replayStillComing(signal);
       }
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname)) {
@@ -212,7 +213,6 @@ afterEach(() => {
   forgetAgents();
   runs = [];
   storeReads = 0;
-  joins = 0;
   deadline = "never";
 });
 
@@ -222,8 +222,9 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/** The conversation opened, and the message typed and sent as it opens. */
+/** Home's Send into this conversation: the message goes as its screen opens. */
 async function sendAsItOpens(): Promise<{ body: string; readsBefore: number }> {
+  sendOnOpen(channel.id, QUESTION);
   const view = render(
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
@@ -231,14 +232,6 @@ async function sendAsItOpens(): Promise<{ body: string; readsBefore: number }> {
       </CopilotKitProvider>
     </QueryClientProvider>,
   );
-  const user = userEvent.setup({ document });
-  const editor = await view.findByRole("textbox", { name: "Message" });
-  await waitFor(() =>
-    expect(editor.getAttribute("aria-disabled")).not.toBe("true"),
-  );
-  await user.click(editor);
-  await user.keyboard(QUESTION);
-  await user.keyboard("{Enter}");
   await waitFor(() => expect(runs.length).toBeGreaterThan(0), {
     timeout: 8000,
   });
@@ -246,7 +239,12 @@ async function sendAsItOpens(): Promise<{ body: string; readsBefore: number }> {
   await waitFor(() =>
     expect(view.getAllByText(QUESTION, { exact: true })).toHaveLength(1),
   );
-  expect(joins).toBeGreaterThan(0);
+  /*
+   * The history came from the store, read once with the join: a join the send ends before its
+   * request has gone (Home's Send, as the conversation opens) asks nothing of the server, as one
+   * ended at its deadline asks nothing more.
+   */
+  expect(storeReads).toBeGreaterThan(0);
   const [run] = runs;
   if (!run) throw new Error("No run left");
   return run;

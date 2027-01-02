@@ -6,6 +6,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { toolNameFile } from "../../scripts/generate-mobile-shared";
 import { readToolName as original } from "../../shared/tool-name";
 import { readToolName as copy } from "../src/shared-copy/tool-name";
 
@@ -40,6 +41,21 @@ const others = [
   "",
   "___",
 ];
+
+/*
+ * The copy is what the script writes now, byte for byte, so nothing added to shared/ is left out of it: the checks
+ * below cover only the tool table, and a settings tool's approval words were added to shared/ with no copy written,
+ * so the phone's card read "arrange my bots on OpenBot settings" where the web's read "arrange your Bots" (FOUND
+ * FUSING 1.5).
+ */
+test("the copy is what `bun run mobile:shared` writes from shared/ now", async () => {
+  expect(
+    readFileSync(
+      join(import.meta.dir, "..", "src", "shared-copy", "tool-name.js"),
+      "utf8",
+    ),
+  ).toBe(await toolNameFile());
+}, 60_000);
 
 test("the table of OpenBot's own tools was found, so the copy is held to all of it", () => {
   expect(ownTools.length).toBeGreaterThan(20);

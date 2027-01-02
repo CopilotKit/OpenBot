@@ -10,8 +10,17 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  conversationDraftKey,
+  readSavedDraft,
+  savedDraftKey,
+} from "@/components/channels/composer/saved-draft";
 import { GroupChat } from "@/components/channels/group-chat";
+import { authKeys } from "@/lib/auth/queries";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import type { GroupMessage } from "@/lib/groups";
+import { deferred } from "@/lib/older-browsers";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -19,6 +28,7 @@ import { answerBotsList } from "./bots-api";
 import {
   answerGroupRead,
   conversationPath,
+  noContent,
   problem,
 } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
@@ -26,11 +36,11 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * A MESSAGE TO A GROUP THAT WASN'T SENT IS SAID AS A CONVERSATION WITH ONE BOT SAYS IT.
  *
- * FOUND ON STAGING E2E (build 317): once a subthread was a group, its sends went to the group's
+ * SEEN IN REAL USE: once a subthread was a group, its sends went to the group's
  * messages, and a send that failed said "Couldn't reach OpenBot. Check your connection and try
  * again." as red text over the box, with no notice and no Try again, on both engines. A conversation
  * with one Bot says it as the app's notice ("How the turn ended"), with Try again sending the same
- * message once under its first id, and a refusal for good (`retryable: false`) said with no Try again.
+ * message once under its first id, and a refusal for good said by its code with no Try again.
  *
  * The group's requests are answered at the HTTP boundary as the server answers them; everything above
  * it is the real GroupChat and its real send.
@@ -63,9 +73,11 @@ let answers: Answer[] = [];
 let posts: Array<{ id: string; text: string }> = [];
 let messages: GroupMessage[] = [];
 let originalFetch: typeof fetch;
+let adding: (() => Promise<Response>) | undefined;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  Range.prototype.getBoundingClientRect = () => new DOMRect(8, 8, 1, 16);
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
     input: Parameters<typeof fetch>[0],
@@ -88,9 +100,16 @@ beforeAll(() => {
       visible: [
         { id: ERRANDS, name: "Errand Helper", avatarSeed: "personal" },
         { id: BUDGET, name: "Budget Buddy", avatarSeed: BUDGET },
+        { id: "writer", name: "Writer", avatarSeed: "writer" },
       ],
     });
     if (bots) return bots;
+    if (
+      adding &&
+      method === "POST" &&
+      url.pathname === conversationPath(CHANNEL, "/bots")
+    )
+      return adding();
     if (
       url.pathname === conversationPath(CHANNEL, "/messages") &&
       method === "POST"
@@ -149,7 +168,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  adding = undefined;
+  localStorage.clear();
   queryClient.clear();
+  setCurrentOrganization("default");
 });
 afterAll(async () => {
   await settleReactWork();
@@ -173,6 +195,63 @@ async function sendFromTheBox() {
 
 const notice = (view: ReturnType<typeof render>) =>
   view.findByRole("group", { name: "How the turn ended" });
+
+test("a group left while adding a tagged Bot restores just that person's unsent chip and words in the original organization", async () => {
+  const started = deferred<void>();
+  const release = deferred<void>();
+  adding = async () => {
+    started.resolve();
+    await release.promise;
+    return noContent();
+  };
+  const draw = () => {
+    queryClient.setQueryData(authKeys.currentUser(), {
+      id: "me",
+      role: "user",
+      email: "me@example.test",
+    });
+    queryClient.setQueryData(deploymentKeys.redesign("default"), true);
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <GroupChat channelId={CHANNEL} />
+      </QueryClientProvider>,
+    );
+  };
+  const view = draw();
+  const user = userEvent.setup({ document });
+  const box = await view.findByRole("textbox", { name: "Message the group" });
+  await user.click(box);
+  await user.keyboard("@Wri");
+  await user.click(await view.findByRole("option", { name: /Writer/ }));
+  await user.keyboard(WORDS);
+  const name = conversationDraftKey(CHANNEL);
+  const original = savedDraftKey(name);
+  if (!original) throw new Error("No signed-in person");
+  const typed = readSavedDraft(original);
+  expect(typed?.segments.some((segment) => segment.type === "chip")).toBe(true);
+  await user.click(view.getByLabelText("Send message"));
+  await started.promise;
+  await user.keyboard("And tomorrow?");
+  expect(box.textContent).toContain("And tomorrow?");
+  view.unmount();
+  setCurrentOrganization("elsewhere");
+  const other = savedDraftKey(name);
+  if (!other) throw new Error("No signed-in person");
+  expect(readSavedDraft(other)).toBeUndefined();
+  setCurrentOrganization("default");
+  release.resolve();
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  await settleReactWork();
+  const reopened = await draw().findByRole("textbox", {
+    name: "Message the group",
+  });
+  expect({ posts, draft: reopened.textContent }).toEqual({
+    posts: [],
+    draft: expect.stringContaining(WORDS),
+  });
+  expect(reopened.textContent).toContain("And tomorrow?");
+  expect(readSavedDraft(original)?.segments[0]).toEqual(typed?.segments[0]);
+});
 
 test("a message to the group that wasn't sent says so in the notice, keeps the words, and Try again sends it once under its first id", async () => {
   answers = ["unavailable"];
@@ -222,7 +301,7 @@ test("a message the server took, whose answer was lost, is sent: no notice, the 
   expect(posts).toHaveLength(1);
 });
 
-test("a message the server refused for good is said, with no Try again, and the words stay in the box", async () => {
+test("a message the server refused for good is said by its code, with no Try again, and the words stay in the box", async () => {
   answers = ["read-only"];
   const { view, box } = await sendFromTheBox();
 

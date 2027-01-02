@@ -1,8 +1,7 @@
-import { WorkRow } from "@/components/licence/work-button";
 import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   IconChevronRight,
   IconCircleCheck,
@@ -13,11 +12,11 @@ import {
 } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
-  PageCard,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { WorkRow } from "@/components/licence/work-button";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { GoalSchedules } from "@/components/routines/goal-schedules";
 import { routinesOf } from "@/components/routines/new-routine-page";
@@ -37,13 +36,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import {
   Item,
   ItemActions,
   ItemContent,
@@ -53,11 +45,9 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { useGoalEventSources } from "@/lib/deployment/queries";
 import { stopIfReadOnly, useReadOnly } from "@/lib/licence/read-only";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
-import { useDraft } from "@/lib/use-draft";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
@@ -67,7 +57,6 @@ import {
   responsibilitiesQueryOptions,
   responsibilityActionMutationOptions,
   type TriggerRecord,
-  updateResponsibilityMutationOptions,
 } from "@/lib/responsibilities";
 import {
   describeEvent,
@@ -83,6 +72,7 @@ import {
 import { type RunTone, runStatusWords } from "@/lib/routines/words";
 import { STOPPED_STATUS, withoutStopNote } from "@/lib/run-stop";
 import { queryClient } from "@/query-client";
+import { GoalDetailsForm } from "./goal-details-form";
 import { KIND_LABEL, Triggers } from "./triggers";
 import { useGoalRuns, useGoalTriggers } from "./use-goal-reads";
 
@@ -244,15 +234,6 @@ export function GoalPage({
   /** The Routines list it came from. */
   back: LinkProps;
 }) {
-  const formId = useId();
-  // Only what the person changed is saved; what they left alone follows the goal (use-draft.ts).
-  const draft = useDraft({
-    title: goal.title,
-    instruction: goal.instruction,
-    successCriteria: goal.successCriteria,
-  });
-  const { title, instruction, successCriteria } = draft.values;
-  const [criteriaMissing, setCriteriaMissing] = useState(false);
   const triggers = useGoalTriggers(goal.id);
   const matched = useGoalEventSources();
   const readOnly = useReadOnly();
@@ -264,11 +245,9 @@ export function GoalPage({
   // Run now, pressed and on its way; then taken by the server, said under the actions.
   const running = action.isPending && action.variables.action === "run";
   const started = action.isSuccess && action.variables.action === "run";
-  const edit = useMutation(updateResponsibilityMutationOptions(queryClient));
   const remove = useMutation(deleteResponsibilityMutationOptions(queryClient));
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const navigate = useNavigate();
-  const changed = draft.changed;
   // Not known: the sentence that leaves no schedule out.
   const starters =
     routines === undefined || routines.some((routine) => routine.enabled)
@@ -442,104 +421,8 @@ export function GoalPage({
       </PageSection>
 
       <PageSection title="Details">
-        <form
-          id={formId}
-          onSubmit={(event) => {
-            event.preventDefault();
-            // A goal that ends when met has nothing to meet without an outcome. Other goals may
-            // have none, so the field is only required for this one.
-            if (goal.endsWhenMet && !successCriteria.trim()) {
-              setCriteriaMissing(true);
-              return;
-            }
-            edit.mutate({
-              id: goal.id,
-              patch: draft.changes,
-            });
-          }}
-        >
-          <PageCard
-            className="mt-4"
-            footer={
-              <>
-                <Button
-                  disabled={!changed || edit.isPending}
-                  onClick={() => {
-                    draft.discard();
-                    setCriteriaMissing(false);
-                    edit.reset();
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  disabled={!changed || edit.isPending}
-                  size="sm"
-                  type="submit"
-                >
-                  {edit.isPending ? "Saving…" : "Save"}
-                </Button>
-              </>
-            }
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-title`}>Name</FieldLabel>
-                <Input
-                  id={`${formId}-title`}
-                  maxLength={160}
-                  onChange={(event) => draft.set("title", event.target.value)}
-                  required
-                  value={title}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${formId}-instruction`}>
-                  What to do
-                </FieldLabel>
-                <Textarea
-                  id={`${formId}-instruction`}
-                  maxLength={6000}
-                  onChange={(event) =>
-                    draft.set("instruction", event.target.value)
-                  }
-                  required
-                  value={instruction}
-                />
-              </Field>
-              <Field data-invalid={criteriaMissing ? true : undefined}>
-                {/* As New routine asks it. A goal that ends when met can't leave it empty. */}
-                <FieldLabel htmlFor={`${formId}-criteria`}>
-                  {goal.endsWhenMet ? "Done when" : "Done when (optional)"}
-                </FieldLabel>
-                <Textarea
-                  aria-invalid={criteriaMissing ? true : undefined}
-                  aria-required={goal.endsWhenMet ? true : undefined}
-                  id={`${formId}-criteria`}
-                  maxLength={3000}
-                  onChange={(event) => {
-                    draft.set("successCriteria", event.target.value);
-                    setCriteriaMissing(false);
-                  }}
-                  value={successCriteria}
-                />
-                {criteriaMissing ? (
-                  <FieldError>
-                    It ends when this is met, so say what done looks like.
-                  </FieldError>
-                ) : null}
-              </Field>
-            </FieldGroup>
-            {edit.error ? (
-              <p className="mt-4 text-destructive text-sm" role="alert">
-                {failureSaid(edit.error)}
-              </p>
-            ) : null}
-          </PageCard>
-        </form>
+        {/* Its wording, a draft saved by its own button; Edit goal in the plan panel draws the same. */}
+        <GoalDetailsForm goal={goal} />
       </PageSection>
 
       {standing.length ? (

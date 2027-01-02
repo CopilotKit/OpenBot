@@ -6,6 +6,7 @@ import { BotComputerState } from "@/components/bot-profile/computer-state";
 import { ComputersPage } from "@/components/manage/computers-page";
 import { WindowsComputerChoice } from "@/components/windows-computer/windows-computer-choice";
 import { hostAccessQueryOptions } from "@/lib/computers/host-access";
+import { toBotSettings } from "./-bot-settings-address";
 
 /**
  * This Bot's Computer: what is this Bot's own of where it works. Its folders on this computer
@@ -14,6 +15,9 @@ import { hostAccessQueryOptions } from "@/lib/computers/host-access";
  * one of those exists (`settings-rows.tsx`).
  */
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/computer")({
+  // In the new design: Computer settings, in Bot settings beside the Bot's chat.
+  beforeLoad: ({ context, params }) =>
+    toBotSettings(context.queryClient, params.agentId, "/computer"),
   component: ComputerPage,
 });
 

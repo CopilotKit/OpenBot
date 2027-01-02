@@ -9,6 +9,7 @@
  */
 
 import type { ChangeLine } from "./admin-tool-results";
+import { type CardBot, cardBotOf } from "./card-bot";
 
 export type GovernanceScreen = { label: string; path: string };
 
@@ -131,6 +132,8 @@ export type ConversationAllowRow = {
     here: boolean;
   };
   botName: string | null;
+  /** The Bot it lets act, with its seed and saved finish where the server sends them. */
+  bot: CardBot | null;
   allowedAt: string | null;
 };
 
@@ -586,6 +589,7 @@ function conversationAllowOf(row: Loose): ConversationAllowRow | null {
       here: conversation.here === true,
     },
     botName: bot ? text(bot.name) : null,
+    bot: (bot && text(bot.name) ? cardBotOf(bot) : undefined) ?? null,
     allowedAt: text(row.allowedAt),
   };
 }

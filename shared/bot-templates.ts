@@ -38,6 +38,11 @@ export type BotTemplate = {
   category: BotTemplateCategory;
   /** A name exported from the app's `components/icons`, such as "IconCalendarEvent". */
   icon: string;
+  /**
+   * The orb colour a Bot made from it starts in, in the new design: one of the colour finishes
+   * (tokens/src/finishes.ts), never Marble or a metal. The person may choose another before Create.
+   */
+  finish: BotTemplateFinish;
   /** What the person still has to give it, such as "Give it your calendar and email apps." */
   needs: string;
   /** Three or four things a person would ask it, on its details page. */
@@ -47,6 +52,23 @@ export type BotTemplate = {
   /** Skills it brings, each saved as the person's own and offered on the new Bot. At least one. */
   skills: readonly BotTemplateSkill[];
 };
+
+/**
+ * The colour finishes a template may start a Bot in, by their names in tokens/src/finishes.ts
+ * (app/tests/bot-maker-logic.test.ts holds the two to each other).
+ */
+export type BotTemplateFinish =
+  | "ruby"
+  | "red"
+  | "orange"
+  | "yellow"
+  | "citron"
+  | "mint"
+  | "teal"
+  | "sky"
+  | "cobalt"
+  | "lilac"
+  | "pink";
 
 /** What a template is for, as the Templates tab filters by it. */
 export type BotTemplateCategory =
@@ -89,12 +111,13 @@ export type BotTemplateSkill = {
 
 export { BUSINESS_INTELLIGENCE_INSTRUCTIONS } from "./bot-templates/business-intelligence";
 
+/** In the order the design lists them, everywhere a list of templates is shown. */
 export const BOT_TEMPLATES: readonly BotTemplate[] = [
-  BUSINESS_INTELLIGENCE_TEMPLATE,
-  PLAN_MY_DAY_TEMPLATE,
   MEETING_BRIEFING_TEMPLATE,
-  STATUS_UPDATE_TEMPLATE,
+  PLAN_MY_DAY_TEMPLATE,
   DEEP_RESEARCH_TEMPLATE,
+  STATUS_UPDATE_TEMPLATE,
+  BUSINESS_INTELLIGENCE_TEMPLATE,
 ];
 
 /** The template with this id, or undefined. */

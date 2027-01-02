@@ -21,6 +21,22 @@ export const LINK_TOOL = "link_to_thread";
 export const FOLLOW_UP_TOOL = "follow_up";
 /** Stop a task this conversation started, as Stop on its card does. */
 export const STOP_TOOL = "stop";
+/**
+ * Ask the person which of this conversation's jobs they mean, when their words fit more than one
+ * ("Include draft PRs too" with a signup and a billing review open), or name a different job from
+ * the one they were replying to. Their words are kept by the server and reach the job they choose;
+ * nothing changes for any job until they do.
+ */
+export const WHICH_JOB_TOOL = "openbot_ask_which_job";
+/** Render a task choice saved by an early 1.5 build. Never offer this name to a Bot. */
+export const EARLY_WHICH_JOB_TOOL = "ask_which_job";
+/**
+ * The AG-UI `forwardedProps` field an app sends a message with when the person wrote it in a reply
+ * box aimed at one job ("Replying to Signup review"): `{ taskId }`. The server reads it, never the
+ * model: passing the words on to, or stopping, any other job is refused, and the Bot asks the person
+ * which they meant (`openbot_ask_which_job`, reason `reply_target`), so neither job changes on a guess.
+ */
+export const REPLY_TO_PROP = "openbotReplyTo";
 
 /** The reactions a Bot could leave, which a transcript still draws from before. */
 export const REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "🙏", "😂"] as const;
@@ -123,6 +139,23 @@ export type DelegateResult = {
   /** The task's own conversation, where the work runs. */
   channelId: string;
   title: string;
+  /**
+   * Another of the person's Bots the task asked, when the person asked the Bot to work with it
+   * ("Work with @Knowledge to ..."): the task is still this Bot's, and that Bot's answer is its
+   * result. Absent for work the Bot does itself, and from a server that doesn't hand work on so.
+   */
+  with?: { id: string; name: string };
+  /**
+   * The person's message had already started this job: the same message sent again (a double click,
+   * a retry after a lost receipt) starts nothing new, and this is the job it started. Absent on a
+   * job this call started, and from a server before 1.5.
+   */
+  alreadyStarted?: true;
+  /**
+   * The earlier job this one checks again ("Check again with today's data"): a new job, linked to
+   * the old result. Absent when it follows none.
+   */
+  follows?: { taskId: string; channelId: string; title: string };
   /** For the model: what happens next, so it neither waits nor does the work itself. */
   next: string;
 };
@@ -156,9 +189,135 @@ export type TaskActionResult = {
   title: string;
   /** For `follow_up`: the message the task was sent, as its thread shows it. */
   message?: string;
+  /**
+   * For `follow_up`: when the job reads it. `next_step`: a turn of the job is under way and reads it
+   * before its next step. `after_answer`: the job waits on the person's answer to a request
+   * (`waitsOn`), which the message never answers or closes; the job reads it once they answer in the
+   * dock. `new_turn`: nothing is under way, so it starts the job's next turn. Absent from a server
+   * before 1.5, which always waited for the turn under way to end.
+   */
+  delivery?: FollowUpDelivery;
+  /**
+   * For `after_answer`: the request the job waits on, which stays open for the person: its record's
+   * kind and id, as a request's `source` names them (`BotRequest.source`), and what it asks.
+   */
+  waitsOn?: { kind: string; id: string; asks: string };
+  /**
+   * For `next_step`: whether the job had read it by the time this answered (`true`), or still will
+   * at its next step (`false`). Absent for any other delivery.
+   */
+  tookEffect?: boolean;
+  /**
+   * For `follow_up`: the job's approvals the change withdrew, as a correction replaces what it was
+   * asked to approve before (each closes withdrawn, with reason `changed`). Absent when none.
+   */
+  withdrawn?: number;
+  /**
+   * For `follow_up`: the same message already passed this on (a retried turn): nothing was sent
+   * again. Absent otherwise.
+   */
+  alreadySent?: true;
   /** For the model: what happens next, so it neither waits nor does the work itself. */
   next: string;
 };
+
+/** When a job reads what `follow_up` passed on. See {@link TaskActionResult.delivery}. */
+export type FollowUpDelivery = "next_step" | "after_answer" | "new_turn";
+
+/** What the person chooses a job for, in `openbot_ask_which_job`. */
+export type WhichJobAction = "pass_on" | "stop";
+
+/** One job the person may choose, in `openbot_ask_which_job`. */
+export type WhichJobCandidate = {
+  taskId: string;
+  channelId: string;
+  title: string;
+  /** The label the person picks it by: its title, numbered where two jobs share one. */
+  label: string;
+};
+
+/**
+ * What `openbot_ask_which_job` answers, and what its card is drawn from: the question, the person's own
+ * words the server keeps until they choose, what happens to the job they choose, and the jobs.
+ * `questionId` is the request's source id (`BotRequest.source.id`, kind `question`): the card reads
+ * where it stands, and answers it, through the requests the dock reads.
+ */
+export type WhichJobResult = {
+  questionId: string;
+  question: string;
+  action: WhichJobAction;
+  /** The person's words, as they sent them, read by the server from their message. */
+  words: string;
+  /**
+   * Why the Bot asks: the words fit several jobs (`several`), or they name a job other than the one
+   * the person was replying to (`reply_target`).
+   */
+  reason: "several" | "reply_target";
+  candidates: WhichJobCandidate[];
+  /** For the model: what happens next. */
+  next: string;
+};
+
+/** The choice, read back from an `openbot_ask_which_job` result, or null for a refusal or anything else. */
+export function readWhichJobResult(text: unknown): WhichJobResult | null {
+  const result = parsedObject(text);
+  if (
+    !result ||
+    typeof result.questionId !== "string" ||
+    typeof result.question !== "string" ||
+    (result.action !== "pass_on" && result.action !== "stop") ||
+    typeof result.words !== "string" ||
+    !Array.isArray(result.candidates)
+  )
+    return null;
+  const candidates = result.candidates.filter(
+    (candidate): candidate is WhichJobCandidate =>
+      typeof candidate === "object" &&
+      candidate !== null &&
+      typeof (candidate as WhichJobCandidate).taskId === "string" &&
+      typeof (candidate as WhichJobCandidate).channelId === "string" &&
+      typeof (candidate as WhichJobCandidate).title === "string" &&
+      typeof (candidate as WhichJobCandidate).label === "string",
+  );
+  return {
+    ...(result as WhichJobResult),
+    reason: result.reason === "reply_target" ? "reply_target" : "several",
+    candidates,
+  };
+}
+
+/** The longest label a question's option may be, as the server takes it. */
+export const WHICH_JOB_LABEL_MAX = 120;
+
+/** `text` cut to at most `max` UTF-16 units, whole characters only, ending "…" where it was cut. */
+function clipLabel(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let out = "";
+  for (const char of text) {
+    if (out.length + char.length > max - 1) break;
+    out += char;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/**
+ * The labels the person picks jobs by: each job's title, numbered after the first where two share
+ * one ("Review (2)"), so every label names one job. Each is at most {@link WHICH_JOB_LABEL_MAX}
+ * characters: a long title is cut, and two titles that only differ past the cut are numbered too.
+ */
+export function whichJobLabels(titles: readonly string[]): string[] {
+  const used = new Set<string>();
+  return titles.map((raw) => {
+    const title = raw.trim() || "Task";
+    let label = clipLabel(title, WHICH_JOB_LABEL_MAX);
+    for (let count = 2; used.has(label.toLowerCase()); count++) {
+      const suffix = ` (${count})`;
+      label = `${clipLabel(title, WHICH_JOB_LABEL_MAX - suffix.length)}${suffix}`;
+    }
+    used.add(label.toLowerCase());
+    return label;
+  });
+}
 
 /** The task, read back from a `follow_up` or `stop` result, or null for a refusal or anything else. */
 export function readTaskActionResult(text: unknown): TaskActionResult | null {
@@ -198,7 +357,17 @@ export function readDelegateResult(text: unknown): DelegateResult | null {
     typeof result.title !== "string"
   )
     return null;
-  return result as DelegateResult;
+  const partner = result.with as { id?: unknown; name?: unknown } | undefined;
+  const { with: _dropped, ...rest } = result;
+  // Another Bot only when it is named whole; anything else reads as work the Bot does itself.
+  return (
+    partner &&
+    typeof partner === "object" &&
+    typeof partner.id === "string" &&
+    typeof partner.name === "string"
+      ? { ...rest, with: { id: partner.id, name: partner.name } }
+      : rest
+  ) as DelegateResult;
 }
 
 /** The threads, read back from a `link_to_thread` result, or null for anything else. */
@@ -303,6 +472,115 @@ export function readTaskReport(
   if (!taskId) return null;
   return { kind, taskId };
 }
+
+/*
+ * WHAT KIND OF REPORT A JOB'S MESSAGE IS, beyond its kind: the two moments of a Stop, and a result
+ * that came back only in part. Kept in the report id's last part (its `once`, after the kind and the
+ * task), the one field every reader keeps, so a reader that predates this reads the message as the
+ * failed or finished report it also is, and draws it as before.
+ *
+ * - `stop-received`: the job's Stop reached OpenBot. Said at once, before anything about what the job
+ *   had done; the outcome follows in its own message, which takes its place on screen
+ *   (`supersededAcknowledgements`).
+ * - `stop`: what stopped and what already happened, with the changes that went out before it.
+ * - `partial`: a result with part of the work held back: a step waiting on the person's approval, or
+ *   an app the Bot can't reach yet.
+ * - `held`: the person took the job over, and it waits for them to hand it back. Never an ending, so
+ *   never drawn as a Stop (no Stop mark): the job carries on once they hand it back.
+ */
+export type TaskReportShape = "stop-received" | "stop" | "partial" | "held";
+
+const REPORT_SHAPES: readonly TaskReportShape[] = [
+  // Longest first: "stop-received-" also starts with "stop-".
+  "stop-received",
+  "stop",
+  "partial",
+  "held",
+];
+
+/** The `once` of a report of this shape, from what makes it unique (`key`). */
+export function shapedReportOnce(shape: TaskReportShape, key: string): string {
+  return `${shape}-${key}`;
+}
+
+/** The shape a report's message id says, or null for any other message or report. */
+export function readReportShape(messageId: string): TaskReportShape | null {
+  if (!readTaskReport(messageId)) return null;
+  const once = messageId.slice(TASK_REPORT_PREFIX.length).split(":")[2] ?? "";
+  return REPORT_SHAPES.find((shape) => once.startsWith(`${shape}-`)) ?? null;
+}
+
+/**
+ * Each acknowledgement a job's report can be, with the report that answers it: a Stop's receipt and
+ * what stopped. A new ending said in two moments adds its pair here, and every screen follows.
+ */
+const ACKNOWLEDGED_BY: ReadonlyArray<
+  readonly [ack: TaskReportShape, outcome: TaskReportShape]
+> = [["stop-received", "stop"]];
+
+/**
+ * A JOB'S ACKNOWLEDGEMENT AND ITS OUTCOME ARE ONE MESSAGE. A Stop's receipt ("I got your Stop…") is
+ * said at once and its outcome a moment later, each as a message of its own, so the conversation
+ * stays as it was said, in order, for the Bot to read back (a delivered message's words can't be
+ * replaced, and the model's cache needs the history append-only). The person sees one: the
+ * acknowledgement is drawn until its job's outcome lands, and from then on only the outcome, where it
+ * was said. The design's R12 and R88, on every screen that draws a conversation (the web app, OpenBot
+ * Mobile) and on a reload, from the ids alone, so a conversation said before this draws the same.
+ *
+ * Drawn where the outcome was said, not where the acknowledgement was: the server says the two back
+ * to back, so the places are the same, and it is how a main chat already treats a job's progress line
+ * a newer mention replaced (app/src/lib/main-chat/shown-work.ts). When something came between, the
+ * outcome is news, so it arrives at the end like any reply, and nothing is rewritten above what the
+ * person is reading.
+ *
+ * Given a conversation's message ids in the order they were said: the acknowledgements whose own job
+ * has its outcome after them. Another job's outcome never answers one, so two jobs stopped at once stay
+ * two messages.
+ */
+export function supersededAcknowledgements(
+  messageIds: readonly string[],
+): Set<string> {
+  const superseded = new Set<string>();
+  // Each job's acknowledgements said so far and not yet answered, by job and outcome shape.
+  const waiting = new Map<string, string[]>();
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (!report) continue;
+    const shape = readReportShape(id);
+    for (const [ack, outcome] of ACKNOWLEDGED_BY) {
+      const key = `${outcome}:${report.taskId}`;
+      if (shape === ack) {
+        waiting.set(key, [...(waiting.get(key) ?? []), id]);
+      } else if (shape === outcome) {
+        for (const said of waiting.get(key) ?? []) superseded.add(said);
+        waiting.delete(key);
+      }
+    }
+  }
+  return superseded;
+}
+
+/**
+ * WHERE "YOU TOLD IT" IS DRAWN, on the web and the phone: at each task's latest steer, in a
+ * conversation's message ids in order. A steer is the message the server says in the conversation
+ * that asked at the moment the person told the task something in its thread, so the line sits where
+ * it happened among the task's other lines (a take-over's notice, its result), as every other line
+ * there does, live and after a reload. One line per task, moved down to the next thing they tell it.
+ *
+ * FOUND ON STAGING (1.5): drawn under the task's card, the line sat above the take-over notice it
+ * came after; the phone drew the person's words as the Bot's.
+ */
+export function latestSteers(messageIds: readonly string[]): Set<string> {
+  const latest = new Map<string, string>();
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer") latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+
+/** The words before what the person told a task, on its steer's line. */
+export const TOLD_IT = "You told it:";
 
 /**
  * The words in front of the brief, in the task thread's first message.

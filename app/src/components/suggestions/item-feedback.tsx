@@ -42,7 +42,10 @@ export function ItemFeedback({
   suggestion,
   give,
   disabled = false,
+  inWords = false,
 }: {
+  /** Say Useful and Not useful in words rather than thumbs, as a page of its own does (Inbox). */
+  inWords?: boolean;
   /** The item: its id, the Bot whose note the answer goes into, and what the person said before. */
   suggestion: Pick<ProactiveSuggestion, "id" | "botId" | "feedback">;
   /** The row's request for this item's feedback, so the row can say when Useful fails. */
@@ -97,20 +100,27 @@ export function ItemFeedback({
             feedback: { verdict: "useful" },
           })
         }
-        size="icon-sm"
+        size={inWords ? "sm" : "icon-sm"}
         title={useful ? "You said this was useful" : "Useful"}
         variant="ghost"
       >
-        {/* Said once, the thumb stays filled, so the row shows what the person told the Bot. */}
-        {useful ? <IconThumbUpFilled /> : <IconThumbUp />}
+        {/* Said once, the thumb stays filled, so the row shows what the person told the Bot. In
+            words, the pressed state (aria-pressed) carries it, and the page's style shows it. */}
+        {inWords ? "Useful" : useful ? <IconThumbUpFilled /> : <IconThumbUp />}
       </Button>
       <Popover onOpenChange={setOpen} open={open}>
         <PopoverTrigger
           aria-label="Not useful"
           disabled={busy}
-          render={<Button size="icon-sm" title="Not useful" variant="ghost" />}
+          render={
+            <Button
+              size={inWords ? "sm" : "icon-sm"}
+              title="Not useful"
+              variant="ghost"
+            />
+          }
         >
-          <IconThumbDown />
+          {inWords ? "Not useful" : <IconThumbDown />}
         </PopoverTrigger>
         <PopoverContent
           align="end"

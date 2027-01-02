@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ORGANIZATION_ID } from "./api";
 import { createConversation } from "./api/generated/conversations/conversations";
+import { mainChatsOffered, openMainChat } from "./main-chat/api";
 
 /**
  * The pane beside the Chats list while there is one (iPhone Duo open, src/wide.ts): what shows a
@@ -26,6 +27,11 @@ export async function openConversationWith(
 ) {
   const botIds = typeof bot === "string" ? [bot] : bot;
   const botId = botIds[0] ?? "";
+  // In the new design a Bot has one main chat per person: opening the Bot opens it, the same one on every device.
+  if (botIds.length === 1 && mainChatsOffered()) {
+    const main = await openMainChat(botId);
+    return openMade(main.id, botId, fromSheet);
+  }
   // The API hands back the conversation the person already has with this Bot, or starts one; two or more Bots
   // start a group, every Bot on one transcript.
   const { conversation } = await createConversation(ORGANIZATION_ID, {

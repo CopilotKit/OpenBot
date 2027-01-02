@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -411,6 +412,11 @@ export function PluginPage({
   // One person: adding and connecting are one step, and nothing here is about other people.
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions()).data;
   const personal = capabilities?.edition === "personal";
+  /*
+   * The new design's "Offer {app}" switch, in Admin of the team edition: off opens the turn-off page
+   * (admin/plugins/$key_.turn-off.tsx) rather than today's dialog.
+   */
+  const offerPage = useRedesignDrawn() && !personal;
   // Whether this person may add apps, for the offer of an app's key version below.
   const role = useQuery(currentUserQueryOptions()).data?.role;
   // Whose vault a secret saved here goes into: each organization has its own.
@@ -1110,12 +1116,18 @@ export function PluginPage({
             <Item size="sm">
               <ItemContent>
                 <ItemTitle>
-                  {personal ? "On" : ORGANIZATION_SWITCH.title}
+                  {personal
+                    ? "On"
+                    : offerPage
+                      ? `Offer ${title}`
+                      : ORGANIZATION_SWITCH.title}
                 </ItemTitle>
                 <ItemDescription>
                   {personal
                     ? "Your Bots can use its tools. Turning this off removes it and every Bot's access to its tools."
-                    : ORGANIZATION_SWITCH.on}
+                    : offerPage
+                      ? "Each person connects their own account."
+                      : ORGANIZATION_SWITCH.on}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -1123,13 +1135,22 @@ export function PluginPage({
                   aria-label={
                     personal
                       ? `${title} on for your Bots`
-                      : ORGANIZATION_SWITCH.label(title)
+                      : offerPage
+                        ? `Offer ${title}`
+                        : ORGANIZATION_SWITCH.label(title)
                   }
                   checked={server !== undefined && !remove.isPending}
                   onCheckedChange={(next) => {
                     setError(null);
                     if (next) void add();
-                    // Off asks first: on again doesn't bring back the connections and tools it ends.
+                    /*
+                     * Off asks first: on again doesn't bring back the connections and tools it ends.
+                     * The new design asks on a page of its own, today's in a dialog.
+                     */ else if (offerPage)
+                      void navigate({
+                        to: "/admin/plugins/$key/turn-off",
+                        params: { key },
+                      });
                     else setTurningOff(true);
                   }}
                 />

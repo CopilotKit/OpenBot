@@ -56,8 +56,10 @@ import {
   type BotsConversationSearch,
   useBotsConversationSearch,
 } from "@/lib/bots/conversation-search";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
 import {
   deploymentCapabilitiesQueryOptions,
+  redesignQueryOptions,
   useConversationSearchWords,
 } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
@@ -120,9 +122,11 @@ export function BotRoster() {
   const attention = useQuery(botAttentionQueryOptions());
   const list = useNeedsYou();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.botId, bot]));
+  const listed = useListedBot();
   const all = Object.values(sections);
 
-  if (all.some((section) => section.isPending))
+  // Until it is known which Bot the list leaves out, as the sections' own loading.
+  if (!listed.ready || all.some((section) => section.isPending))
     return (
       <PageSection>
         <LoadingRows label="Loading your Bots" media="avatar" />
@@ -141,24 +145,27 @@ export function BotRoster() {
     );
   }
   // Every Bot stays in its own section; what it waits on is on the board above, by name.
-  const pinned = botsOf(sections.pinned);
-  const yours = botsOf(sections.yours);
+  const pinned = botsOf(listed.shows, sections.pinned);
+  const yours = botsOf(listed.shows, sections.yours);
   /*
    * A Bot OpenBot provides is included with OpenBot, never "shared with you": nobody shared it, and
    * on OpenBot Cloud, where each person has an organization of their own, "shared" read as their
    * conversations being out in the open. The personal edition has nobody to share with, so every
    * Bot that isn't the person's comes with OpenBot.
    */
-  const shared = personal ? [] : botsOf(sections.shared);
+  const shared = personal ? [] : botsOf(listed.shows, sections.shared);
   const included = personal
-    ? [...botsOf(sections.included), ...botsOf(sections.shared)]
-    : botsOf(sections.included);
+    ? [
+        ...botsOf(listed.shows, sections.included),
+        ...botsOf(listed.shows, sections.shared),
+      ]
+    : botsOf(listed.shows, sections.included);
   const includedPages = personal
     ? [sections.included, sections.shared]
     : [sections.included];
   const available =
     pinned.length + yours.length + shared.length + included.length;
-  const hiddenBots = botsOf(hidden);
+  const hiddenBots = botsOf(listed.shows, hidden);
   const hiddenCount = hiddenBots.length;
   const newBot = (
     <Button
@@ -284,9 +291,17 @@ export function BotRoster() {
 
 type BotPages = UseInfiniteQueryResult<InfiniteData<BotPage>>;
 
-/** Every Bot the pages read so far, in the server's order. */
-function botsOf(pages: BotPages): AgentProfile[] {
-  return pages.data?.pages.flatMap((page) => page.bots) ?? [];
+/**
+ * Every Bot the pages read so far, in the server's order, that a list shows (`useListedBot`, the one
+ * rule every list of Bots reads).
+ */
+function botsOf(
+  listed: (botId: string) => boolean,
+  pages: BotPages,
+): AgentProfile[] {
+  return (pages.data?.pages.flatMap((page) => page.bots) ?? []).filter((bot) =>
+    listed(bot.id),
+  );
 }
 
 /**
@@ -332,6 +347,7 @@ function SearchResults({
   query: string;
   conversations: BotsConversationSearch;
 }) {
+  const listed = useListedBot();
   if (found.isPending || foundHidden.isPending) return null;
   const conversationMatches = conversations.searching ? (
     <ConversationMatches search={conversations} />
@@ -345,8 +361,8 @@ function SearchResults({
         {conversationMatches}
       </>
     );
-  const shown = botsOf(found);
-  const hiddenOnes = botsOf(foundHidden);
+  const shown = botsOf(listed.shows, found);
+  const hiddenOnes = botsOf(listed.shows, foundHidden);
   if (shown.length === 0 && hiddenOnes.length === 0) {
     const noBots = (
       <PageEmpty icon={IconSearch} title="No matches">
@@ -497,9 +513,15 @@ function RosterRow({
   /*
    * THE CHIEF OF STAFF IS ONE PLACE. Its row opens its conversation, as its row in Conversations does.
    * No count: what it raised is under Needs you, with every other Bot's.
+   *
+   * Today's design only. The new design lists no Chief of Staff (`useListedBot`), and this read would
+   * make one for a person who has none, on merely opening the page: so it waits for the server to
+   * say this is today's design.
    */
+  const todays = useQuery(redesignQueryOptions()).data === false;
   const chief = useQuery({
     ...chiefOfStaffQueryOptions(),
+    enabled: todays,
     select: (answer) =>
       answer.chiefOfStaff?.botId === agent.id
         ? answer.chiefOfStaff.conversationId
@@ -513,7 +535,12 @@ function RosterRow({
         size="sm"
       >
         <ItemMedia>
-          <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+          <AbstractAvatar
+            finish={agent.finish}
+            name={agent.name}
+            seed={agent.avatarSeed}
+            size={28}
+          />
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{agent.name}</ItemTitle>
@@ -531,7 +558,12 @@ function RosterRow({
       size="sm"
     >
       <ItemMedia>
-        <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
+        <AbstractAvatar
+          finish={agent.finish}
+          name={agent.name}
+          seed={agent.avatarSeed}
+          size={28}
+        />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{agent.name}</ItemTitle>

@@ -1,0 +1,920 @@
+# Personal order: how each person arranges their own sidebar. The order of their Bots, the Bot
+# groups they make, and the order of the conversations they pinned.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# Everything here is the caller's own, in one organization, and moves nothing for anybody else. A
+# group never shares a Bot and never changes who can see or use one. The arrangement is kept on the
+# server, so every app the person signs in to (the web app, OpenBot Desktop, OpenBot Mobile) reads
+# the same one.
+#
+# HOW THE ORDER IS KEPT. Each placed Bot, each group and each pinned conversation carries a sort key
+# of its own, a string compared as bytes. Moving one item writes one new key between its new
+# neighbours' keys, so a move changes one record, and two devices moving different items never
+# undo each other. The first move in a list that still has unplaced items places them too, where
+# they stood, so nothing jumps.
+#
+# A BOT NOBODY PLACED YET (a Bot just made, or just shared with the person) sits after the placed
+# ones of its section, by its newest activity: the latest of when it was made and its newest
+# conversation, newest first. It keeps that place until the person moves something in its section.
+# Newest first so that a Bot just made or just shared shows where the person will see it: found in
+# dogfooding (14 Dec 2026), when oldest first left a new Bot at the bottom. To put it elsewhere, the
+# person drags it.
+#
+# Offered only where getDeployment says personalOrder.
+paths:
+  /api/v2/organizations/{organizationId}/bot-order:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Personal order]
+      operationId: getBotOrder
+      summary: Read the caller's Bot order
+      description: >-
+        Return the caller's own sidebar order of the Bots they can see, top to
+        bottom: the Bots and groups at the top level, and inside each group its
+        Bots. It holds every Bot listBots lists for the caller (their own, the
+        ones shared with them, the ones assigned to them and the ones that come
+        with OpenBot), and none they hid. Within the top level and within each
+        group, pinned Bots come first (a Bot an administrator assigned to the
+        caller counts as pinned), then the placed Bots and the groups by the
+        place the caller gave them, then the Bots they haven't placed yet by
+        newest activity. A group with no Bot the caller can see is left out.
+        One answer, never paged.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The caller's Bot order.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-order/bots/{botId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    put:
+      tags: [Personal order]
+      operationId: placeBotInOrder
+      summary: Move a Bot in the caller's order
+      description: >-
+        Put one Bot the caller can see in a new place in their own order:
+        right after or right before another Bot or group, into a group or out
+        of one, at the top or the bottom of its section. Only this Bot gets a
+        new sort key, apart from Bots of the same section nobody had placed
+        yet, which are placed where they stood. Pinning is kept per Bot, as
+        pinBot keeps it: a Bot moved among pinned Bots is pinned, one moved
+        among unpinned Bots is unpinned, and one dropped on the seam between
+        them keeps its pin, unless pinned says. A Bot an administrator
+        assigned to the caller stays pinned. A hidden Bot can be placed and
+        keeps its place until it is shown again. Putting a Bot where it
+        already is changes nothing. A retry with the same Idempotency-Key and
+        body returns the first answer. The answer is the whole order, as
+        getBotOrder reads it now.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceBotInOrderRequest'
+            examples:
+              after:
+                summary: Right after another Bot.
+                value:
+                  after:
+                    kind: bot
+                    id: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              intoGroup:
+                summary: Into a group, at its end.
+                value:
+                  groupId: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+                  before: null
+              outOfGroup:
+                summary: Out of its group, right after the group.
+                value:
+                  groupId: null
+                  after:
+                    kind: group
+                    id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+      responses:
+        '200':
+          description: The caller's Bot order, with the Bot in its new place.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotOrderMove'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-groups:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Personal order]
+      operationId: createBotGroup
+      summary: Make a Bot group
+      description: >-
+        Make a named group of Bots in the caller's own order, only visible to
+        them, with the Bots named, in that order. A Bot already in another
+        group moves out of it. Without after or before, the group goes where
+        the first Bot named stood. A person has at most 50 groups in an
+        organization (409 BOT_GROUP_LIMIT), and no two with the same name,
+        compared without regard to case or repeated spaces (409
+        BOT_GROUP_NAME_TAKEN). A retry with the same Idempotency-Key and body
+        returns the first answer.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBotGroupRequest'
+            examples:
+              paired:
+                summary: Two Bots dropped on each other.
+                value:
+                  name: Sales
+                  botIds:
+                    - agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+      responses:
+        '201':
+          description: The group, and the caller's order with it.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Location:
+              description: The new group.
+              schema:
+                type: string
+              example: /api/v2/organizations/default/bot-groups/bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGroupChange'
+              examples:
+                created:
+                  $ref: '#/components/examples/BotGroupChangeExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotGroup'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: '#/components/responses/BotGroupConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-groups/{botGroupId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotGroupId'
+    patch:
+      tags: [Personal order]
+      operationId: updateBotGroup
+      summary: Rename, fold or move a Bot group
+      description: >-
+        Rename one of the caller's groups, fold or unfold it, or move it right
+        after or right before a Bot or another group at the top level. A field
+        that is absent stays as it is. Only the group moves: its Bots keep
+        their order inside it. Folding is the caller's, on every app they use.
+        Another person's group is not found. A retry with the same
+        Idempotency-Key and body returns the first answer.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotGroupRequest'
+            examples:
+              renamed:
+                value:
+                  name: Sales EMEA
+              folded:
+                value:
+                  folded: true
+              moved:
+                value:
+                  before:
+                    kind: bot
+                    id: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+      responses:
+        '200':
+          description: The group as it now is, and the caller's order with it.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotGroupChange'
+              examples:
+                changed:
+                  $ref: '#/components/examples/BotGroupChangeExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotGroup'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotOrGroupNotFound'
+        '409':
+          $ref: '#/components/responses/BotGroupConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Personal order]
+      operationId: deleteBotGroup
+      summary: Remove a Bot group
+      description: >-
+        Remove one of the caller's groups. No Bot and no conversation is
+        removed: its Bots go back to the top level where the group stood, in
+        the group's order, and keep their pins. Removing a group that is not
+        there changes nothing and answers the same. The answer is the whole
+        order, as getBotOrder reads it now.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The caller's order without the group.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotOrder'
+              examples:
+                arranged:
+                  $ref: '#/components/examples/BotOrderExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/pin-position:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    put:
+      tags: [Personal order]
+      operationId: placePinnedConversation
+      summary: Move a pinned conversation
+      description: >-
+        Move one of the caller's pinned conversations right after or right
+        before another of their pinned conversations, or to the top or the
+        bottom of their pins. Pins are one list per person in an organization,
+        across every Bot, so a list that shows one Bot's pins keeps the other
+        Bots' pins where they are. Only this conversation gets a new pinRank,
+        apart from pins that had none yet, which are placed where they stood.
+        Future activity never moves a pin. Putting a pin where it already is
+        changes nothing. A conversation that isn't pinned is refused 409
+        CONVERSATION_NOT_PINNED: pin it first with updateConversation, which
+        puts a new pin at the end. A retry with the same Idempotency-Key and
+        body returns the first answer.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlacePinnedConversationRequest'
+            examples:
+              up:
+                summary: Up one place, before the pin above it.
+                value:
+                  before: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+              top:
+                summary: To the top of the pins.
+                value:
+                  after: null
+      responses:
+        '200':
+          description: Every pin of the caller's, in order.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedConversationOrder'
+              examples:
+                pins:
+                  $ref: '#/components/examples/PinnedConversationOrderExample'
+        '400':
+          $ref: '#/components/responses/InvalidPinMove'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/PinMoveConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotGroupId:
+      name: botGroupId
+      in: path
+      required: true
+      description: The group's id. Opaque.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: ^[A-Za-z0-9_-]+$
+      example: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+  schemas:
+    BotOrderEntryKind:
+      type: string
+      x-extensible-enum: [bot, group]
+      description: >-
+        What an entry of the order is: one Bot, or a group of Bots. A client
+        that doesn't know a kind skips the entry.
+    BotOrderBot:
+      type: object
+      description: One Bot in the caller's order.
+      required: [botId, pinned, placed]
+      properties:
+        botId:
+          type: string
+          description: The Bot's id, as listBots gives it.
+        pinned:
+          type: boolean
+          description: >-
+            Whether it heads its section: the caller pinned it (pinBot), or an
+            administrator assigned it to them.
+        placed:
+          type: boolean
+          description: >-
+            Whether the caller gave it a place. False for a Bot nobody placed
+            yet, which sits after the placed ones by its newest activity, so a
+            Bot just made or just shared shows where the caller will see it.
+    BotGroup:
+      type: object
+      description: One of the caller's own Bot groups.
+      required: [id, name, folded, bots, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          description: The group's id. Opaque.
+        name:
+          type: string
+          description: What the caller called it.
+        folded:
+          type: boolean
+          description: Whether the caller folded it, so only its name shows.
+        bots:
+          type: array
+          description: Its Bots the caller can see, in order. Never empty in getBotOrder.
+          items:
+            $ref: '#/components/schemas/BotOrderBot'
+        createdAt:
+          type: string
+          format: date-time
+          description: When it was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When it was last renamed, folded, moved or given a Bot.
+    BotOrderEntry:
+      type: object
+      description: One entry at the top level of the caller's order.
+      required: [kind]
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotOrderEntryKind'
+        bot:
+          $ref: '#/components/schemas/BotOrderBot'
+          description: The Bot, for a bot entry.
+        group:
+          $ref: '#/components/schemas/BotGroup'
+          description: The group and its Bots, for a group entry.
+    BotOrder:
+      type: object
+      description: The caller's own order of the Bots they can see, top to bottom.
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          description: The top level, in order.
+          items:
+            $ref: '#/components/schemas/BotOrderEntry'
+    BotOrderAnchorKind:
+      type: string
+      enum: [bot, group]
+      description: Whether the neighbour is a Bot or a group.
+    BotOrderAnchor:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      description: A Bot or a group to put something next to.
+      properties:
+        kind:
+          $ref: '#/components/schemas/BotOrderAnchorKind'
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The Bot's id or the group's id.
+    PlaceBotInOrderRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        Where the Bot goes. Send after or before, not both; with neither it
+        goes to the end of the section groupId names. A neighbour must be in
+        the section the Bot goes to: a Bot of that group, or at the top level a
+        Bot with no group or a group.
+      properties:
+        groupId:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            The group it goes in. Null takes it out of its group to the top
+            level. Absent keeps it in the section it is in.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right after. Null puts it first in its section.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before. Null puts it last in its section.
+        pinned:
+          type: boolean
+          description: >-
+            Pin or unpin it as it moves. Absent, its new place decides, as the
+            operation says.
+    BotGroupName:
+      type: string
+      minLength: 1
+      maxLength: 48
+      pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+      description: >-
+        What it is called, at most 48 characters. Leading and trailing spaces
+        are dropped and inner runs of spaces kept as one.
+    CreateBotGroupRequest:
+      type: object
+      additionalProperties: false
+      required: [name, botIds]
+      properties:
+        name:
+          $ref: '#/components/schemas/BotGroupName'
+        botIds:
+          type: array
+          description: The Bots it holds, in order, each one the caller can see.
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: \S
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: >-
+            What it goes right after at the top level. Null puts it first.
+            Absent, with before absent too, it goes where the first Bot named
+            stood.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before at the top level. Null puts it last.
+    UpdateBotGroupRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Send after or before, not both.
+      properties:
+        name:
+          $ref: '#/components/schemas/BotGroupName'
+        folded:
+          type: boolean
+          description: Whether only its name shows.
+        after:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right after at the top level. Null puts it first.
+        before:
+          oneOf:
+            - $ref: '#/components/schemas/BotOrderAnchor'
+            - type: 'null'
+          description: What it goes right before at the top level. Null puts it last.
+    BotGroupChange:
+      type: object
+      required: [group, order]
+      properties:
+        group:
+          $ref: '#/components/schemas/BotGroup'
+        order:
+          $ref: '#/components/schemas/BotOrder'
+    PlacePinnedConversationRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      description: Where the pin goes. Send after or before, not both.
+      properties:
+        after:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: The pinned conversation it goes right after. Null puts it first.
+        before:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 256
+          pattern: \S
+          description: The pinned conversation it goes right before. Null puts it last.
+    PinnedConversation:
+      type: object
+      required: [conversationId, pinRank]
+      properties:
+        conversationId:
+          type: string
+          description: The conversation's id.
+        pinRank:
+          type: string
+          description: >-
+            Its sort key among the caller's pins, compared as bytes, as
+            listConversations gives it.
+    PinnedConversationOrder:
+      type: object
+      required: [pins]
+      properties:
+        pins:
+          type: array
+          description: >-
+            Every conversation the caller pinned in the organization, in
+            order, archived ones included.
+          items:
+            $ref: '#/components/schemas/PinnedConversation'
+  responses:
+    InvalidBotOrderMove:
+      description: >-
+        The neighbour isn't in the section the Bot goes to, both after and
+        before were sent, or the Bot was named as its own neighbour. Or the
+        Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            neighbour:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: That neighbour isn't in the list the Bot goes to.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotGroup:
+      description: >-
+        The name is missing, blank or longer than 48 characters, both after
+        and before were sent, a neighbour isn't at the top level, or no Bot
+        was named. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            name:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: A group name of 1 to 48 characters is required.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidPinMove:
+      description: >-
+        Both after and before were sent, or the conversation was named as its
+        own neighbour. Or the Idempotency-Key is malformed.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            both:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Send after or before, not both.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotOrGroupNotFound:
+      description: >-
+        The organization, the Bot, a Bot named or the group does not exist or
+        is not visible to the caller. Another person's group is not found.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: Couldn't find that Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            group:
+              value:
+                type: https://open.bot/errors/bot-group-not-found
+                title: Group not found.
+                status: 404
+                detail: Couldn't find that group.
+                code: BOT_GROUP_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotGroupConflict:
+      description: >-
+        The caller already has a group with that name (BOT_GROUP_NAME_TAKEN),
+        or already has 50 groups in the organization (BOT_GROUP_LIMIT). Or the
+        Idempotency-Key was used for a different request
+        (IDEMPOTENCY_KEY_CONFLICT) or is still being answered
+        (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            nameTaken:
+              value:
+                type: https://open.bot/errors/bot-group-name-taken
+                title: You already have a group with this name.
+                status: 409
+                detail: You already have a group with this name.
+                code: BOT_GROUP_NAME_TAKEN
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/bot-group-limit
+                title: You have as many groups as you can make.
+                status: 409
+                detail: You can have up to 50 groups. Remove one to make another.
+                code: BOT_GROUP_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    PinMoveConflict:
+      description: >-
+        The conversation, or the neighbour named, isn't pinned
+        (CONVERSATION_NOT_PINNED). Or the Idempotency-Key was used for a
+        different request (IDEMPOTENCY_KEY_CONFLICT) or is still being
+        answered (IDEMPOTENCY_IN_PROGRESS), as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notPinned:
+              value:
+                type: https://open.bot/errors/conversation-not-pinned
+                title: That conversation isn't pinned.
+                status: 409
+                detail: Pin the conversation before you move it among your pins.
+                code: CONVERSATION_NOT_PINNED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotOrderExample:
+      summary: A pinned Bot, a group of two, and a Bot nobody placed yet.
+      value:
+        entries:
+          - kind: bot
+            bot:
+              botId: general-assistant
+              pinned: true
+              placed: true
+          - kind: group
+            group:
+              id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+              name: Sales
+              folded: false
+              bots:
+                - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                  pinned: false
+                  placed: true
+                - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                  pinned: false
+                  placed: true
+              createdAt: '2026-12-31T10:01:15.000Z'
+              updatedAt: '2026-12-31T10:01:15.000Z'
+          - kind: bot
+            bot:
+              botId: agent_5e1f0a7c-3b2d-4c9e-8f6a-1d2c3b4a5e6f
+              pinned: false
+              placed: false
+    BotGroupChangeExample:
+      summary: A group just made from two Bots.
+      value:
+        group:
+          id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+          name: Sales
+          folded: false
+          bots:
+            - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+              pinned: false
+              placed: true
+            - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+              pinned: false
+              placed: true
+          createdAt: '2026-12-31T10:01:15.000Z'
+          updatedAt: '2026-12-31T10:01:15.000Z'
+        order:
+          entries:
+            - kind: group
+              group:
+                id: bgr_6Ys2Kd9Vb4Np1Xc7Lm3Qt8Wr
+                name: Sales
+                folded: false
+                bots:
+                  - botId: agent_2c7d1e4f-8a9b-4c3d-9e1f-5a6b7c8d9e0f
+                    pinned: false
+                    placed: true
+                  - botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+                    pinned: false
+                    placed: true
+                createdAt: '2026-12-31T10:01:15.000Z'
+                updatedAt: '2026-12-31T10:01:15.000Z'
+    PinnedConversationOrderExample:
+      summary: Two pins, in order.
+      value:
+        pins:
+          - conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+            pinRank: a0
+          - conversationId: 7a1e2d3c-4b5a-4f6e-8d7c-9b0a1f2e3d4c
+            pinRank: a1

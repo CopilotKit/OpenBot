@@ -41,7 +41,7 @@ export const BOT_ANSWER = {
   screens: [
     {
       label: "Activity",
-      path: `/bot-admin/bots/${BOT.botId}/activity?days=${BOT.days}`,
+      path: `/bot-admin/${BOT.botId}/activity?days=${BOT.days}`,
     },
   ],
 };

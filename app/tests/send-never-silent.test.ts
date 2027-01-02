@@ -2,7 +2,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
-// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+// It reads every file under three folders of the app: past bun's 5 s on a loaded machine.
 setDefaultTimeout(15_000);
 
 /**
@@ -16,7 +16,8 @@ setDefaultTimeout(15_000);
  * `.catch(() => {})`, `.catch(() => null)`). A catch there hands the failure to `sayUnsaid`, or throws
  * it on to the box, which puts the words back (composer.tsx).
  *
- * The browser half, a send whose run or join fails, is message-kept-until-sent-browser.test.tsx.
+ * The browser half, each step failing in turn, is send-fails-out-loud-browser.test.tsx and
+ * message-kept-until-sent-browser.test.tsx.
  */
 const ROOT = join(import.meta.dir, "..", "src");
 const PLACES = ["components/channels", "components/main-chat", "routes"];

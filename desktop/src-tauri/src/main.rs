@@ -95,6 +95,7 @@ mod native_vnext;
 mod notice;
 mod outside_links;
 mod page_menu;
+mod reduce_transparency;
 mod window_size;
 mod zoom;
 
@@ -12459,7 +12460,7 @@ mod app_page_tests {
 
     /**
     Found in dogfooding (Jordan, #openbot-dogfooding, 2026-12-14): Command-N did nothing. The menu
-    bar now has File → New Conversation with Command-N and OpenBot → Settings… with Command-, (the
+    bar now has File → New Subthread with Command-N and OpenBot → Settings… with Command-, (the
     keys Claude's and ChatGPT's desktop apps give File → New Chat and Settings…), and on a Mac the
     standard Close Window, Hide and Minimize keys. Chosen, the two open OpenBot's page there, on this
     computer and through the relay, as a route change the page handles or loaded at the address
@@ -12526,7 +12527,8 @@ mod app_page_tests {
         assert!(script.contains("new CustomEvent(\"openbot:open\""));
         assert!(script.contains("window.location.assign("));
 
-        assert_eq!(page_menu::NEW_CONVERSATION_LABEL, "New Conversation");
+        // Named as the new design names it (OpenBot 1.5): the subthread list's New Subthread.
+        assert_eq!(page_menu::NEW_CONVERSATION_LABEL, "New Subthread");
         assert_eq!(page_menu::NEW_CONVERSATION_ACCELERATOR, "CmdOrCtrl+N");
         assert_eq!(page_menu::SETTINGS_LABEL, "Settings…");
         assert_eq!(page_menu::SETTINGS_ACCELERATOR, "CmdOrCtrl+,");
@@ -12535,12 +12537,12 @@ mod app_page_tests {
         let at = |pieces: &[&str]| main.find(&pieces.concat()).unwrap();
         let menus = &main[at(&["\nfn install", "_menus"])..];
         let menus = &menus[..menus.find("app.set_menu(").unwrap()];
-        // File, after the OpenBot menu, New Conversation first with Command-N.
+        // File, after the OpenBot menu, New Subthread first with Command-N.
         let file = &menus[menus.find("let mut file_entries = ").expect("a File menu")..];
         let file = &file[..file.find("\"File\", true").expect("a File menu")];
         let new = &file[file
             .find("page_menu::NEW_CONVERSATION_ID,")
-            .expect("New Conversation")..];
+            .expect("New Subthread")..];
         let new = &new[..new.find(")?").unwrap()];
         assert!(
             new.contains("page_menu::NEW_CONVERSATION_LABEL")
@@ -19485,7 +19487,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
     /*
      * A FILE MENU, FOR COMMAND-N.
      *
-     * Found in dogfooding: Command-N did nothing. File → New Conversation, with the key Claude's and
+     * Found in dogfooding: Command-N did nothing. File → New Subthread, with the key Claude's and
      * ChatGPT's desktop apps give File → New Chat (`page_menu`). The page answers the key itself,
      * from the same registry Settings lists; this is where a Mac shows it, and the way for a page
      * from before. Then Close Window with Command-W, which hides the window as its close button
@@ -20396,6 +20398,9 @@ fn main() {
             // The title bar row moves the window from the moment OpenBot's page starts, not once it
             // finished loading: until its scripts arrive the page is blank under the overlay title
             // bar, and nothing else there moves the window (`OVERLAY_TITLE_BAR_PAGE`).
+            // The Mac's Reduce transparency, which WKWebView never tells the page, as the page
+            // starts and again once it has loaded (`reduce_transparency`).
+            reduce_transparency::page_loaded(window, page);
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
                 allow_app_page(window.app_handle(), payload.url());
                 if cfg!(target_os = "macos") && page == WindowPage::OwnedApp {
@@ -20577,6 +20582,8 @@ fn main() {
             app.on_menu_event(|app, event| chose(app, event.id().as_ref()));
             #[cfg(target_os = "macos")]
             macos_quit::install(app.handle());
+            #[cfg(target_os = "macos")]
+            reduce_transparency::watch(app.handle());
             if let Some(address) = desktop_test_app_url() {
                 show_test_app(app.handle(), &address);
             }
@@ -22104,7 +22111,9 @@ mod tests {
         assert!(!save.contains(&call), "{save}");
         assert!(main.contains("\"logs\" => save_troubleshooting_logs_from_menu(app.clone()),"));
 
-        // And no other source file in the shell reveals a file or reaches NSWorkspace.
+        // And no other source file in the shell reveals a file or reaches NSWorkspace. One reads
+        // the Mac's Reduce transparency from it, and watches its notification center for changes
+        // (`reduce_transparency`): that file, for those two only, and never to reveal or open.
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![dir];
         while let Some(path) = files.pop() {
@@ -22114,7 +22123,31 @@ mod tests {
                 && path.file_name().is_some_and(|name| name != "main.rs")
             {
                 let source = std::fs::read_to_string(&path).unwrap();
-                for found in ["reveal_item", "reveal_items", "NSWorkspace"] {
+                let mut forbidden = vec!["reveal_item", "reveal_items"];
+                if path
+                    .file_name()
+                    .is_some_and(|name| name == "reduce_transparency.rs")
+                {
+                    let workspace = "NSWorkspace::sharedWorkspace()";
+                    assert_eq!(source.matches(workspace).count(), 2, "{}", path.display());
+                    assert_eq!(
+                        source
+                            .matches(&format!("{workspace}.notificationCenter()"))
+                            .count()
+                            + source
+                                .matches(&format!(
+                                    "{workspace}.accessibilityDisplayShouldReduceTransparency()"
+                                ))
+                                .count(),
+                        2,
+                        "{}",
+                        path.display()
+                    );
+                    forbidden.extend(["openURL", "selectFile", "activateFileViewer", "openApp"]);
+                } else {
+                    forbidden.push("NSWorkspace");
+                }
+                for found in forbidden {
                     assert!(!source.contains(found), "{found} in {}", path.display());
                 }
             }

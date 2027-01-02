@@ -16,8 +16,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { act } from "react";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
-import { drawBotPageWithoutProvider } from "./bot-route-default-agent.fixture";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
+import {
+  botAgent,
+  drawBotPageWithoutProvider,
+} from "./bot-route-default-agent.fixture";
 import { botPath } from "./bots-api";
 
 await drawBotPageWithoutProvider();
@@ -405,6 +410,61 @@ test("/bot opens a live Computer sidebar with ownership controls and preserves t
   expect(view.getByTestId("copilot-chat").dataset.agentId).toBe(
     "general-assistant",
   );
+});
+
+/*
+ * THE BOT PAGE'S BAR SAYS A FAILED TURN BY THE RULE A CONVERSATION DOES (`failedTurnWords`). Only a
+ * run known to have done nothing may tell the person to send their message again; one that did work,
+ * or whose start this page never heard, says to check first. SEEN IN REAL USE: the conversation
+ * said to check, and this bar still said the Bot's "Send your message again to try again." for the
+ * same kind of run.
+ */
+const BOT_FAILED =
+  "Proof Bot ran into a problem on its side and couldn't finish. Send your message again to try again.";
+const CHECK_FIRST = FAILURE_WORDS.mayHaveStarted.words;
+const failed = { type: "RUN_ERROR", message: BOT_FAILED, code: "agent_error" };
+const started = { type: "RUN_STARTED", threadId: "t", runId: "r" };
+
+test.each([
+  [
+    "did work first",
+    () =>
+      botAgent.play([
+        started,
+        { type: "TOOL_CALL_START", toolCallId: "c", toolCallName: "look_up" },
+        { type: "TOOL_CALL_ARGS", toolCallId: "c", delta: "{}" },
+        { type: "TOOL_CALL_END", toolCallId: "c" },
+        failed,
+      ]),
+  ],
+  // Its start was never heard here: what it did before it ended isn't known.
+  ["this page heard only its end", () => botAgent.playEnd(failed)],
+])(
+  "/bot says a failed turn that %s as one to check, never to send again",
+  async (_how, run) => {
+    const view = renderBot(
+      queryClientWithAgents([GENERAL_ASSISTANT]),
+      "/bot?agent=general-assistant",
+    );
+    await view.findByRole("heading", { name: "General Assistant" });
+    act(run);
+    const bar = await view.findByTestId("bot-chat-stopped");
+    expect(bar.textContent).toBe(
+      "Proof Bot ran into a problem on its side and couldn't finish. " +
+        CHECK_FIRST,
+    );
+  },
+);
+
+test("/bot keeps the Bot's own words for a failed turn heard from its start that did nothing", async () => {
+  const view = renderBot(
+    queryClientWithAgents([GENERAL_ASSISTANT]),
+    "/bot?agent=general-assistant",
+  );
+  await view.findByRole("heading", { name: "General Assistant" });
+  act(() => botAgent.play([started, failed]));
+  const bar = await view.findByTestId("bot-chat-stopped");
+  expect(bar.textContent).toBe(BOT_FAILED);
 });
 
 test("/bot?watch=true restores the live Computer panel on reload", async () => {

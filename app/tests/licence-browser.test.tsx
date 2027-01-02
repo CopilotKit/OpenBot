@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { SHARED_FOR_THE_BILL } from "@/lib/management/sharing";
 import { expectSettled } from "../../tests/support/settled-read";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
@@ -13,8 +12,9 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { licenceApprovals, MESSAGE, TODAY } from "./licence.calls";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
-import { addStyle } from "./page-style";
+import { drawnBox, style } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
 
 // Starts a browser; a test that gives no time of its own gets this, not bun's 5 seconds.
@@ -34,7 +34,6 @@ setDefaultTimeout(30_000);
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
 
@@ -156,6 +155,12 @@ function answer(
   billing?: Billing,
 ): unknown {
   const role = billing && !billing.canPay ? "member" : "admin";
+  // Priya's one organization, as the server lists it (organizations-served.ts).
+  const listed = new OrganizationsServed(
+    [{ id: "default", slug: "default", name: "Northwind", role }],
+    { canCreate: true },
+  ).answer(path);
+  if (listed) return listed;
   switch (path) {
     case AUDIT_PATH:
       return auditPageBody(TRAIL);
@@ -183,21 +188,6 @@ function answer(
       };
     case `${ORGANIZATION}/people/me/terms`:
       return { current: null, accepted: null, acceptanceNeeded: false };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Northwind",
-            role,
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
-      };
     case `${ORGANIZATION}/licence`:
       return licence ?? undefined;
     case `${ORGANIZATION}/licence/extension-requests`:
@@ -234,49 +224,6 @@ async function bundle(): Promise<string> {
   const entry = built.outputs.find((output) => output.kind === "entry-point");
   if (!entry) throw new Error("bundle has no entry point");
   return entry.text();
-}
-
-function packageDir(name: string): string {
-  const dir = [
-    join(APP, "node_modules", name),
-    join(APP, "..", "node_modules", name),
-  ].find(existsSync);
-  if (!dir) throw new Error(`no package ${name}`);
-  return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name =
-    (id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]) ?? id;
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const entry = pkg.exports?.[`.${id.slice(name.length)}`];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 let script: string;
@@ -382,16 +329,6 @@ async function open(
   return page;
 }
 
-/** Style what is on the page now, as the app's build styles it. */
-async function style(page: Page): Promise<void> {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await addStyle(page, await stylesheet([...new Set(classes)]));
-}
-
 /** The same, once the page has stopped moving and its reads are back. */
 async function dress(page: Page): Promise<void> {
   await style(page);
@@ -416,7 +353,7 @@ async function pressesInside(
   const links = await which(page).getByRole("link").all();
   expect(presses.length + links.length).toBe(count);
   for (const press of [...presses, ...links]) {
-    const box = await press.boundingBox();
+    const box = await drawnBox(press);
     if (!box) throw new Error("a press in the bar has no box");
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);

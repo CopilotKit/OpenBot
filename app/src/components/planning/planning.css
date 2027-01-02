@@ -1,0 +1,905 @@
+/*
+ * A Bot's plan in the side panel: its Tasks, Routines and Goals tabs, a routine's or a goal's view,
+ * Routines for all Bots and Proactivity. Drawn only under <html data-redesign>, where the side panel
+ * is.
+ *
+ * Sizes, paddings and gaps are the design's measured ones (its work panel: `.wTabs`, `.wRow`,
+ * `.pTask`, `.pPage`); colours, corners and type come only from the new design's tokens
+ * (redesign.css). Outside any layer, as the panel's own rules are, so they win over the primitives'
+ * utility classes on the buttons and switches inside.
+ */
+
+/* The design's alert colour (a warning line, Delete, a field's error), in this one place. */
+:root[data-redesign] {
+  --plan-alert: var(--alert);
+}
+
+/* ---------- The conversation heading's Tasks, Routines and Goals (#botWork, .quiet) ---------- */
+
+:root[data-redesign] .plan-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+:root[data-redesign] .plan-heading-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  min-width: 32px;
+  padding-inline: 9px;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+:root[data-redesign] .plan-heading-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+:root[data-redesign] .plan-heading-button[aria-expanded="true"] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+:root[data-redesign] .plan-heading-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-redesign] .plan-heading-button:hover {
+    color: var(--foreground);
+    background: var(--accent);
+  }
+}
+
+/* Work stands in for the three where the heading is narrow (`#showPlan`), then its icon alone. */
+:root[data-redesign] .plan-heading-button[data-work] {
+  display: none;
+}
+
+@container conversation-header (max-width: 805px) {
+  :root[data-redesign] .plan-heading-button[data-tab] {
+    display: none;
+  }
+  :root[data-redesign] .plan-heading-button[data-work] {
+    display: inline-flex;
+  }
+}
+
+@container conversation-header (max-width: 490px) {
+  :root[data-redesign] .plan-heading-button[data-work] {
+    min-width: 30px;
+    padding: 0 4px;
+  }
+  :root[data-redesign] .plan-heading-button[data-work] > span {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root[data-redesign] .plan-heading-button {
+    padding: 0 5px;
+  }
+}
+
+/* ---------- Tabs (.wTabs) ---------- */
+
+:root[data-redesign] .plan-tabs {
+  display: flex;
+  gap: 16px;
+  margin: 0 10px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-redesign] .plan-tab {
+  position: relative;
+  height: 36px;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 510;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+:root[data-redesign] .plan-tab:hover {
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-tab[aria-selected="true"] {
+  font-weight: 610;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--foreground);
+}
+
+:root[data-redesign] .plan-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+/* ---------- Rows (.wRow, in the panel: .pPage/.pTask) ---------- */
+
+:root[data-redesign] .plan-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 20.25px;
+  text-align: left;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+:root[data-redesign] :is(a, button).plan-row {
+  cursor: pointer;
+}
+
+:root[data-redesign] .plan-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] :is(a, button).plan-row:hover {
+  background: var(--accent);
+}
+
+:root[data-redesign] .plan-row-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1.6px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-row-end {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 3px 0 0 auto;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-row-words {
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-redesign] .plan-row-words > b,
+:root[data-redesign] .plan-row-words > em {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .plan-row-words > b {
+  font-weight: 510;
+  line-height: 1.5;
+}
+
+:root[data-redesign] .plan-row-words > em {
+  margin-top: 2px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 420;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* An action that opens somewhere, drawn as the view's buttons are (.act). */
+:root[data-redesign] .plan-act-link {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+:root[data-redesign] .plan-act-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* A deleted conversation, or a last run that couldn't finish: the line to stop for. */
+:root[data-redesign] .plan-record[data-plan-warning] .plan-row-words > em {
+  color: var(--plan-alert);
+}
+
+/* ---------- Group headings (.subhead, and .pLine with an action) ---------- */
+
+:root[data-redesign] .plan-subhead {
+  margin: 14px 10px 4px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 530;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+  margin: 14px 5px 2px 10px;
+}
+
+:root[data-redesign] .plan-line > .plan-subhead {
+  margin: 0;
+  padding: 5px 0;
+  font-size: 12.5px;
+}
+
+/* New routine, Set a goal (.pLine .act): an act with no border, in ink. */
+:root[data-redesign] .plan-add {
+  flex: none;
+  height: auto;
+  gap: 7px;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 510;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-add:hover {
+  background: var(--accent);
+}
+
+:root[data-redesign] .plan-add svg {
+  width: 15px;
+  height: 15px;
+}
+
+:root[data-redesign] .plan-empty {
+  margin: 14px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* ---------- After a list (.afterList) ---------- */
+
+:root[data-redesign] .plan-after {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- A task (.pTask) ---------- */
+
+:root[data-redesign] .plan-task {
+  padding-block: 2px 9px;
+}
+
+:root[data-redesign] .plan-task + .plan-task {
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+
+/* What it found, or what is kept (.pNext). */
+:root[data-redesign] .plan-next {
+  display: -webkit-box;
+  margin: -3px 10px 10px 39px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+:root[data-redesign] .plan-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 8px 0 39px;
+}
+
+/* An act (.act): a quiet, bordered press. */
+:root[data-redesign] .plan-act {
+  height: auto;
+  gap: 7px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 13px;
+  font-weight: 510;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-act:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-task-actions .plan-act {
+  font-size: 12.5px;
+}
+
+/* The first answer is the one expected. */
+:root[data-redesign] .plan-task-actions > .plan-act:first-child {
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-act-error,
+:root[data-redesign] .plan-reason {
+  margin: 6px 10px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-act-error,
+:root[data-redesign] .plan-reason[role="alert"] {
+  color: var(--plan-alert);
+}
+
+/* What opens under a row (.pTaskAnswer). */
+:root[data-redesign] .plan-task-answer {
+  margin: 9px 8px 2px 10px;
+}
+
+/* One answer: the row and its button on one line (.pShort). */
+:root[data-redesign] .plan-task[data-short] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-actions {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 10px 0 0;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-actions .plan-act {
+  padding-inline: 9px;
+  border: 0;
+}
+
+:root[data-redesign] .plan-task[data-short] > .plan-task-answer {
+  grid-column: 1 / -1;
+}
+
+:root[data-redesign] .plan-decision {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+:root[data-redesign] .plan-decision-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* The box to answer in (.pReplyBox). */
+:root[data-redesign] .plan-reply {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  padding: 5px;
+  border: 1px solid var(--draft-edge);
+  border-radius: var(--radius-md);
+  background: var(--composer-face);
+}
+
+:root[data-redesign] .plan-reply:focus-within {
+  outline: 2px solid var(--ring);
+}
+
+:root[data-redesign] .plan-reply textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 5px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--foreground);
+  resize: none;
+  outline: 0;
+}
+
+:root[data-redesign] .plan-reply-send {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+}
+
+/* Done, folded (.pPast). */
+:root[data-redesign] .plan-past {
+  margin-top: 6px;
+}
+
+:root[data-redesign] .plan-past > summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 36px;
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  list-style: none;
+}
+
+:root[data-redesign] .plan-past > summary::-webkit-details-marker {
+  display: none;
+}
+
+:root[data-redesign] .plan-past > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  border-radius: var(--radius-md);
+}
+
+:root[data-redesign] .plan-past-mark {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms ease-out;
+}
+
+:root[data-redesign] .plan-past[open] .plan-past-mark {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign] .plan-past-mark {
+    transition: none;
+  }
+}
+
+/* ---------- A routine's or a goal's own view (.pPage) ---------- */
+
+:root[data-redesign] .plan-title {
+  margin: 8px 10px 4px;
+  font-size: 18px;
+  font-weight: 610;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+/* A Bot's page in the panel, headed by the Bot: its orb beside its name (the design's `pIdentity`). */
+:root[data-redesign] .plan-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 16px;
+}
+
+:root[data-redesign] .plan-identity > .plan-title {
+  margin: 0;
+}
+
+:root[data-redesign] .plan-intro {
+  margin: 4px 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-instruction {
+  margin: 14px 10px 15px;
+  font-size: 14px;
+  line-height: 1.58;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Routine on, Goal on: a row with its switch at the end. */
+:root[data-redesign] .plan-switch {
+  align-items: center;
+}
+
+:root[data-redesign] .plan-switch label {
+  cursor: pointer;
+}
+
+:root[data-redesign] .plan-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 10px 14px;
+}
+
+:root[data-redesign] .plan-act svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- The head's buttons, and what they open (.planHelp, Give a task) ---------- */
+
+/* The panel's head lays its buttons out; this wrapper only groups them. */
+:root[data-redesign] .plan-head-actions {
+  display: contents;
+}
+
+:root[data-redesign] .plan-about [data-slot="dialog-description"] {
+  font-size: 14px;
+  line-height: 1.58;
+  color: var(--foreground);
+}
+
+:root[data-redesign] .plan-about blockquote {
+  margin: 16px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-about .plan-add {
+  min-height: 38px;
+  margin: 0;
+  padding-inline: 12px;
+}
+
+:root[data-redesign] .plan-about-docs {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root[data-redesign] .plan-about-docs > svg {
+  width: 14px;
+  height: 14px;
+}
+
+:root[data-redesign] .plan-give-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 510;
+}
+
+:root[data-redesign] .plan-give-field {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+:root[data-redesign] .plan-give-field:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+}
+
+:root[data-redesign] .plan-give [data-slot="dialog-footer"] {
+  margin-top: 14px;
+}
+
+/* A goal's progress strip (.pProgressStrip): 3px under its line, the rule's colour, its corner 2px,
+   filled in the design's hero colour. */
+:root[data-redesign] .plan-meter {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 9px 0 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+:root[data-redesign] .plan-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hero);
+}
+
+:root[data-redesign] .plan-progress {
+  margin: 0 10px;
+}
+
+:root[data-redesign] .plan-progress > .plan-intro {
+  margin-inline: 0;
+}
+
+/* Delete, after the list: an act with no border, in the colour of what can't be undone. */
+:root[data-redesign] .plan-delete {
+  padding-inline: 10px;
+  border: 0;
+  color: var(--plan-alert);
+}
+
+:root[data-redesign] .plan-delete:hover {
+  color: var(--plan-alert);
+}
+
+/* ---------- Routines for all Bots ---------- */
+
+/*
+ * The sentence box (.pRoutineBox): 5px around the words and Send, one row 46px high, its example on
+ * one line that ends in an ellipsis (message-box.css, for every one-line box). The words' line is
+ * 34px (.pPage .pRoutineBox textarea: 6px above, 21px of 14px type), less the 2px above and below
+ * the Composer's own wrapper; PromptArea holds its line at 24px at least, so 4px below.
+ */
+:root[data-redesign] .plan-routine-box {
+  margin: 4px 10px 20px;
+}
+
+/* The empty box's examples, stacked one under another in the narrow panel, each a full-width row. */
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="routine-examples"] > * {
+  justify-content: flex-start;
+  max-width: none;
+  /* A long example wraps as a line of text does, from its start. */
+  text-align: start;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"] {
+  border: 1px solid var(--draft-edge);
+  border-radius: var(--radius-md);
+  background: var(--composer-face);
+  box-shadow: var(--elevation-draft);
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"]:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer"] > div {
+  padding: 5px;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer-input"] {
+  padding: 4px 2px 2px;
+}
+
+:root[data-redesign] .plan-routine-box .prompt-area-container {
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+:root[data-redesign] .plan-routine-box [data-slot="composer-send"] {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--foreground);
+  color: var(--background);
+}
+
+:root[data-redesign] .plan-group {
+  margin-top: 16px;
+}
+
+/* A Bot's row over its routines (.pGroup b): its orb, its name, its count. */
+:root[data-redesign] .plan-group-head {
+  align-items: center;
+}
+
+:root[data-redesign] .plan-group-orb {
+  display: flex;
+  flex: none;
+}
+
+:root[data-redesign] .plan-group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-redesign] .plan-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-group-head .plan-row-end {
+  margin: 0;
+}
+
+/* "2 active" beside Set a goal (.pLine > span). */
+:root[data-redesign] .plan-line > .plan-tally {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .plan-group + .plan-group {
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- New routine and Edit routine over the panel (#desk.formDesk:has(.pForm)) ----------
+   490px wide (94% of a narrow window), at most 790px or 90% tall, 21px at the sides, its head 56px.
+   The fields scroll between the head and the buttons. */
+
+:root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+  width: min(490px, 94vw);
+  max-width: none;
+  max-height: min(90dvh, 790px);
+  gap: 0;
+  padding: 0 21px 20px;
+  border-radius: var(--radius);
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-header"] {
+  flex: none;
+  justify-content: center;
+  min-height: 56px;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-title"] {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.028em;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-close"] {
+  top: 12px;
+  right: 14px;
+}
+
+:root[data-redesign] .routine-dialog-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-body"] {
+  padding-block: 4px 10px;
+}
+
+:root[data-redesign] .routine-dialog [data-slot="dialog-footer"] {
+  flex: none;
+  margin-top: 8px;
+}
+
+/* A phone or a finger: 18px at the sides, the buttons on a bar under a rule, the body scrolling
+   between. */
+@media (max-width: 650px), (pointer: coarse) {
+  :root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+    max-height: calc(100dvh - 20px);
+    padding: 0 18px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-header"] {
+    min-height: 52px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-title"] {
+    font-size: 18px;
+  }
+
+  /* A 44px Close, centred on the 52px head's line. */
+  :root[data-redesign] .routine-dialog [data-slot="dialog-close"] {
+    top: 4px;
+    right: 6px;
+    min-width: 44px;
+  }
+
+  :root[data-redesign] .routine-dialog [data-slot="dialog-footer"] {
+    margin: 0 -18px;
+    padding: 12px 18px max(16px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+  }
+
+  :root[data-redesign] .routine-dialog :is(input, textarea) {
+    font-size: 16px;
+  }
+
+  :root[data-redesign] .routine-dialog button {
+    min-height: 44px;
+  }
+}
+
+/* A phone: a sheet from the bottom, the height of the screen but 20px. */
+@media (max-width: 490px) {
+  :root[data-redesign] [data-slot="dialog-content"].routine-dialog {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: calc(100dvh - 20px);
+    translate: none;
+    border-bottom-width: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  /* With the keyboard up, the sheet sits on it and fits what is left of the screen. */
+  :root[data-redesign][data-keyboard-open]
+    [data-slot="dialog-content"].routine-dialog {
+    top: auto;
+    bottom: calc(100% - var(--visible-top) - var(--visible-height));
+    height: auto;
+    max-height: var(--visible-height);
+  }
+}
+
+/* ---------- A phone or a finger (the tokens' `tap:`): 44px targets and bigger type ---------- */
+
+@media (max-width: 820px), (pointer: coarse) {
+  :root[data-redesign] .plan-tab {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
+  :root[data-redesign] .plan-row {
+    min-height: 48px;
+    font-size: 14.5px;
+  }
+
+  :root[data-redesign] .plan-row-words > em {
+    font-size: 13.5px;
+  }
+
+  :root[data-redesign] :is(.plan-act, .plan-add) {
+    min-height: 44px;
+  }
+
+  /* The sentence box, 56px high: 16px type on a 24px line, 10px above and below, Send 44px. */
+  :root[data-redesign] .plan-routine-box [data-slot="composer-input"] {
+    padding: 8px 2px;
+  }
+
+  :root[data-redesign] .plan-routine-box .prompt-area-container {
+    font-size: 16px;
+  }
+
+  :root[data-redesign] .plan-routine-box [data-slot="composer-send"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  :root[data-redesign] .plan-reply textarea {
+    font-size: 16px;
+  }
+}

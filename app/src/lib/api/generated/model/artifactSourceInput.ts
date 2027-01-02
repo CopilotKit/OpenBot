@@ -17,4 +17,18 @@ export interface ArtifactSourceInput {
    * @pattern ^[^\x00]*[^\s\x00][^\x00]*$
    */
   turnId?: string;
+  /**
+   * The message in that conversation it was made from, such as the reply a person made an artifact of, as the conversation's messages name it. Kept as sent, for Show in conversation. A client sends it only where getDeployment says listFilters: a server older than it refuses it with 400.
+   * @minLength 1
+   * @maxLength 500
+   * @pattern ^[^\x00]*[^\s\x00][^\x00]*$
+   */
+  messageId?: string;
+  /**
+   * The drawing in that conversation it was made from: the surface a Bot drew, by the id it drew it under. Kept as sent, so the canvas showing it opens this artifact. A client sends it only where getDeployment says artifactsFromDrawings: a server older than it refuses it with 400.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern ^[^\x00]*[^\s\x00][^\x00]*$
+   */
+  surfaceId?: string;
 }

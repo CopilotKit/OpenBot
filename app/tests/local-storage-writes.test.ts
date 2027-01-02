@@ -172,6 +172,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person dismisses a notice",
   },
+  "app/src/lib/deployment/remembered-design.ts": {
+    calls: 1,
+    when: "the server's answer on the new design differs from the one kept for the person in the organization, or they work in another organization than last time: a few bytes",
+  },
   "app/src/lib/hidden-allowances.ts": {
     calls: 1,
     when: "a person hides an allowance",
@@ -214,6 +218,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "once per announcement",
   },
   "app/src/lib/plan/heads-up.ts": { calls: 1, when: "once per heads-up" },
+  "app/src/lib/planning/work-panels.ts": {
+    calls: 1,
+    when: "once per press that shows or hides the work panels",
+  },
   "app/src/lib/plugins/connect-return.ts": {
     calls: 1,
     when: "once, before connecting an app (sessionStorage)",
@@ -222,6 +230,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "once per consent hand-off",
   },
+  "app/src/lib/requests/dock-memory.ts": {
+    calls: 1,
+    when: "once each time the decision dock's selected request changes",
+  },
   "app/src/lib/sections.tsx": {
     calls: 1,
     when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
@@ -229,6 +241,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,
     when: "a person picks a conversation view",
+  },
+  "app/src/lib/sidebar-layout/device.ts": {
+    calls: 1,
+    when: "a person shows or hides Bot names, folds a section, picks a list's filter, or lets go of the list's edge after resizing it in the new design",
   },
   "app/src/lib/support-access/session-memory.ts": {
     calls: 1,

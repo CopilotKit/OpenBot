@@ -29,6 +29,7 @@ import { CommandMenu } from "@/components/navigation/command-menu";
 import { authKeys } from "@/lib/auth/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { answerBotsList } from "./bots-api";
 import {
   CONVERSATIONS_PATH,
@@ -146,18 +147,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   global.fetch = originalFetch;
+  setCurrentOrganization(undefined);
 });
 
 async function draw({
   role = "user",
   edition = "team",
+  redesign = false,
 }: {
   role?: "user" | "admin";
   edition?: "team" | "personal";
+  /** Whether the server offers this person the new design. */
+  redesign?: boolean;
 } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (redesign) {
+    setCurrentOrganization("default");
+    client.setQueryData(deploymentKeys.redesign("default"), true);
+    // The new design's search loads on its own, once the page has drawn (command-menu.tsx): in
+    // before the press here too, or a cold run's first press waits on the whole chunk.
+    await import("@/components/navigation/search-menu");
+  }
   client.setQueryData(authKeys.currentUser(), {
     id: "me",
     role,
@@ -212,10 +224,16 @@ async function pressShortcut(target: Element | Window = window) {
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-  fireEvent.keyDown(target, { key: "k", code: "KeyK", ctrlKey: true });
+  // Each press an awaited async act: the new design's search loads on its own (command-menu.tsx), and
+  // a plain press's act would drop the render that waits on it (./dropped-suspense.ts).
+  await act(async () => {
+    fireEvent.keyDown(target, { key: "k", code: "KeyK", ctrlKey: true });
+  });
   await settle();
   if (within(document.body).queryByRole("dialog")) return;
-  fireEvent.keyDown(target, { key: "k", code: "KeyK", metaKey: true });
+  await act(async () => {
+    fireEvent.keyDown(target, { key: "k", code: "KeyK", metaKey: true });
+  });
   await settle();
 }
 
@@ -266,6 +284,23 @@ test("Cmd/Ctrl+K opens it, and empty it lists pages, the first Bots by name and 
   expect(options("Bots")).toEqual(["Budget Buddy", "Helper"]);
   expect(options("Conversations")[0]).toContain("Recent talk 1");
   expect(document.activeElement).toBe(box());
+});
+
+/*
+ * The new design calls a new conversation with a Bot a subthread, so ⌘K opens the new design's search
+ * there (search-menu.test.tsx), whose actions read New Subthread, as the Help page's shortcuts and
+ * OpenBot Desktop's File menu do; today's design keeps New conversation (above).
+ */
+test("in the new design ⌘K opens the new search, with New Subthread", async () => {
+  await draw({ redesign: true });
+  await pressShortcut();
+  await within(document.body).findByRole("dialog", { name: "Search" });
+  expect(
+    await within(document.body).findByRole("option", { name: /New Subthread/ }),
+  ).toBeTruthy();
+  expect(
+    within(document.body).queryByRole("option", { name: /New conversation/ }),
+  ).toBeNull();
 });
 
 test.each(["app", "apps", "connector", "connectors", "connections"])(

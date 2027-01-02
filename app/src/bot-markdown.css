@@ -58,6 +58,25 @@
 }
 
 /*
+ * A reply in the new design's incoming bubble (`REPLY_BUBBLE`, message-tools.tsx), as the design sets
+ * its words (`.replyBubble`): on the bubble's leading, paragraphs 0.58em apart; on a phone, 16px on
+ * 1.49.
+ */
+@layer components {
+  [data-reply-bubble] .typeset-reply {
+    --typeset-leading: var(--text-bubble--line-height);
+    --typeset-flow: 0.58em;
+  }
+
+  @media (max-width: 820px), (max-width: 950px) and (max-height: 500px) {
+    [data-reply-bubble] .typeset-reply {
+      --typeset-size: var(--text-16);
+      --typeset-leading: 1.49;
+    }
+  }
+}
+
+/*
  * A document artifact, set by the same rules as a reply (`.typeset-reply`), as a page rather than a
  * message: headings on a page's scale.
  */
@@ -97,6 +116,33 @@
 @layer utilities {
   .typeset-reply > * {
     margin-block: revert-layer;
+  }
+}
+
+/*
+ * A Bot's words in a card (`card-words`): a question, an approval's words, Keep going?'s summary, a
+ * request for a file. Drawn by the reply's renderer (`GalleryMarkdown`) in the card's own type and
+ * colour, so a line break, a short list and bold read as they do in the chat. Its blocks sit close, as
+ * a card's lines do, and a list keeps its markers in the margin, as the reply's list does. These
+ * outrank Streamdown's own spacing utilities (`space-y-4`, a list's `list-inside`, an item's `py-1`).
+ */
+@layer utilities {
+  .card-words > * {
+    margin-block: 0;
+  }
+
+  .card-words > * + * {
+    margin-block-start: 0.45em;
+  }
+
+  .card-words ul,
+  .card-words ol {
+    list-style-position: outside;
+    padding-inline-start: 1.25em;
+  }
+
+  .card-words li {
+    padding-block: 0.1em;
   }
 }
 

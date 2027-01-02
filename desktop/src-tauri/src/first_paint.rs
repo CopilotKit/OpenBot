@@ -51,37 +51,34 @@ pub const HEADING: &str = "Getting OpenBot ready";
 pub const LINE: &str = "This can take a minute.";
 
 /// The setup screens' colours, as RGB, from `desktop/src/styles.css`: the ground (`--surface-main`,
-/// which is `--sidebar`), the card (`--card`) and its edge (`--border`), the heading's ink
-/// (`--foreground`) and the line's (`--muted-foreground`).
+/// which is `--sidebar`), the page (`--background`, the new design's canvas, which draws no edge),
+/// the heading's ink (`--foreground`) and the line's (`--muted-foreground`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub ground: (u8, u8, u8),
     pub card: (u8, u8, u8),
-    pub border: (u8, u8, u8),
     pub ink: (u8, u8, u8),
     pub soft: (u8, u8, u8),
 }
 
-/// Light: the scheme's sidebar, card, border, foreground and muted-foreground, in sRGB.
+/// Light: the new design's sidebar, canvas, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
-    // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0xf1, 0xf2, 0xf4),
+    // tokens/src/redesign.ts, light: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)
+    ground: (0xef, 0xf0, 0xf3),
     card: (0xff, 0xff, 0xff),
-    border: (0xe7, 0xe7, 0xe8),
     ink: (0x10, 0x11, 0x16),
     soft: (0x56, 0x58, 0x5d),
-    // end of tokens/src/scheme.ts
+    // end of tokens/src/redesign.ts
 };
 
-/// Dark: the same five, in sRGB.
+/// Dark: the same four, in sRGB.
 pub const DARK: Palette = Palette {
-    // tokens/src/scheme.ts, dark: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0x09, 0x09, 0x0a),
-    card: (0x16, 0x16, 0x18),
-    border: (0x30, 0x30, 0x32),
+    // tokens/src/redesign.ts, dark: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)
+    ground: (0x0b, 0x0b, 0x0e),
+    card: (0x17, 0x17, 0x19),
     ink: (0xf2, 0xf2, 0xf4),
-    soft: (0xa4, 0xa4, 0xa5),
-    // end of tokens/src/scheme.ts
+    soft: (0xb7, 0xb7, 0xbc),
+    // end of tokens/src/redesign.ts
 };
 
 /**
@@ -90,7 +87,8 @@ Where the setup page puts its page and the page's first two lines, in a client a
 sidebar on the ground with the step as an inset page beside it (`main > .rail + .sheet` in
 styles.css): the sidebar 320px wide (`--rail-width`), 248px in a window 860px wide or less; the
 page 10px in from the window's top, right and bottom edges (`margin: 10px 10px 10px 0`) inside a
-1px edge, with corners of 14px (`calc(var(--radius) * 1.4)`). Its column is 36rem at most
+1px edge (clear in the new design, which sets the page apart by its colour alone), with the
+design's 3px corners (`--radius: 3px`, `var(--r-sheet)`). Its column is 36rem at most
 (`--measure`), centred in the page with at least 48px each side (`--sheet-pad`, 32px in the narrow
 window). Its heading shares a line with the sidebar's title: under Windows' own title bar the
 sidebar starts 24px down (`--rail-top`), then the 32px lockup and the 20px gap under it, so 76px
@@ -138,7 +136,7 @@ pub fn sheet(width: i32, height: i32, scale: f64) -> Sheet {
     let line_bottom = line_top + px(22.0);
     Sheet {
         card: [left, top, right, bottom],
-        radius: px(14.0),
+        radius: px(3.0),
         heading: [text_left, heading_top, text_right, heading_bottom],
         heading_px: px(22.5),
         line: [text_left, line_top, text_right, line_bottom],
@@ -511,7 +509,8 @@ mod native {
                     let scale = f64::from(GetDpiForWindow(window).max(96)) / 96.0;
                     let at = super::sheet(area.right - area.left, area.bottom - area.top, scale);
                     let card = CreateSolidBrush(colorref(palette.card));
-                    let edge = CreatePen(PS_SOLID, 1, colorref(palette.border));
+                    // The page's 1px edge is clear in the new design: drawn in the page's own colour.
+                    let edge = CreatePen(PS_SOLID, 1, colorref(palette.card));
                     let old_brush = SelectObject(canvas, card.into());
                     let old_pen = SelectObject(canvas, edge.into());
                     let [left, top, right, bottom] = at.card;
@@ -840,52 +839,29 @@ mod native {
 mod tests {
     use super::*;
 
-    /// `name`'s value in `mode` (`light` or `dark`) in `tokens/src/scheme.ts`.
-    fn scheme_value(mode: &str, name: &str) -> String {
-        let scheme = include_str!("../../../tokens/src/scheme.ts");
-        let start = scheme
-            .find(&format!("const {mode}: Palette = {{"))
-            .unwrap_or_else(|| panic!("scheme.ts has no {mode} palette"));
-        let block = &scheme[start..];
-        let block = &block[..block.find("\n};").unwrap()];
-        let key = if name.contains('-') {
-            format!("\n  \"{name}\": \"")
-        } else {
-            format!("\n  {name}: \"")
-        };
-        let at = block
-            .find(&key)
-            .unwrap_or_else(|| panic!("scheme.ts has no {mode} {name}"))
-            + key.len();
-        block[at..][..block[at..].find('"').unwrap()].to_string()
-    }
-
-    /// The cover is drawn as the setup page draws its first card: its colours, its words, and its
-    /// card where the page puts it, as `desktop/src/styles.css` has them.
+    /// The cover is drawn as the setup page draws its first page: its colours, its words, and its
+    /// page where the window puts it, as `desktop/src/styles.css` has them.
     #[test]
     fn the_cover_is_the_setup_pages_own_card_in_its_own_colours_and_words() {
         let styles = include_str!("../../src/styles.css");
-        // The five colours the palette mirrors are the scheme's, light and dark, as styles.css
-        // declares them. The palette's sRGB values are held to the scheme by tokens' own test.
-        for mode in ["light", "dark"] {
-            for name in [
-                "sidebar",
-                "card",
-                "border",
-                "foreground",
-                "muted-foreground",
-            ] {
-                let token = format!("--{name}: {};", scheme_value(mode, name));
-                assert!(
-                    styles.contains(&token),
-                    "styles.css no longer has {mode} {token}"
-                );
-            }
-        }
+        // The four colours the palette mirrors come from the same place as styles.css's, light and
+        // dark: the new design's tokens, each written into both files by `bun run tokens:generate`
+        // (tokens' own test holds the values to tokens/src/redesign.ts).
         let own = include_str!("first_paint.rs");
         for mode in ["light", "dark"] {
+            let region = format!("/* tokens/src/redesign.ts, {mode}: ");
+            let line = styles
+                .lines()
+                .find(|line| line.contains(&region))
+                .unwrap_or_else(|| panic!("styles.css has no {mode} region of the new design"));
+            for name in ["sidebar", "background", "foreground", "muted-foreground"] {
+                assert!(
+                    line.split_whitespace().any(|word| word == name),
+                    "styles.css's {mode} region no longer writes {name}"
+                );
+            }
             assert!(own.contains(&format!(
-                "// tokens/src/scheme.ts, {mode}: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)"
+                "// tokens/src/redesign.ts, {mode}: ground=sidebar card=background ink=foreground soft=muted-foreground (bun run tokens:generate)"
             )));
         }
         for token in [
@@ -897,7 +873,7 @@ mod tests {
             "margin: 10px 10px 10px 0;",
             "--sheet-pad: 48px;",
             "--sheet-pad: 32px;",
-            "--sheet-ground: var(--card);",
+            "--sheet-ground: var(--background);",
             "--measure: 36rem;",
             "calc((100% - 12px - var(--measure)) / 2)",
             "padding: calc(var(--head-top) - 11px) var(--page-inline) var(--sheet-pad);",
@@ -907,8 +883,9 @@ mod tests {
             "@media (max-height: 640px) {",
             "--rail-top: 20px;",
             "--lockup-gap: 12px;",
-            "--radius: 0.625rem;",
-            "border-radius: calc(var(--radius) * 1.4);",
+            "--radius: 3px;",
+            "--radius-xl: var(--radius);",
+            "border-radius: var(--r-sheet);",
             "--text-2xl: 1.40625rem; /* 22.5px */",
             "--text-base: 0.9375rem; /* 15px */",
         ] {
@@ -936,7 +913,7 @@ mod tests {
         assert_eq!(at.card, [320, 10, 990, 828]);
         assert_eq!(at.heading[..2], [369, 76]);
         assert_eq!(at.heading[2], 990 - 49);
-        assert_eq!((at.heading_px, at.line_px, at.radius), (23, 15, 14));
+        assert_eq!((at.heading_px, at.line_px, at.radius), (23, 15, 3));
         // A wide window: the 36rem column centred in the page.
         let wide = sheet(1600, 1000, 1.0);
         assert_eq!(wide.heading[0], 320 + 1 + (1280 - 12 - 576) / 2);

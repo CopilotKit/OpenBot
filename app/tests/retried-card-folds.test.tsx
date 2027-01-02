@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -65,7 +65,11 @@ afterAll(async () => {
 
 type Path = "live" | "reload";
 
-function draw(stored: unknown[], path: Path, busy = false) {
+/*
+ * Drawn inside an awaited async act: the transcript draws each card once the settings cards have
+ * loaded (lazy-cards.tsx), and a plain render's act would drop that render (./dropped-suspense.ts).
+ */
+async function draw(stored: unknown[], path: Path, busy = false) {
   let messages = stored as Message[];
   if (path === "reload") {
     const read = readableTurns(stored);
@@ -86,10 +90,12 @@ function draw(stored: unknown[], path: Path, busy = false) {
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return render(
-    <QueryClientProvider client={client}>
-      <RouterProvider router={router as never} />
-    </QueryClientProvider>,
+  return act(async () =>
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    ),
   );
 }
 
@@ -105,9 +111,10 @@ const FAILURE_KINDS = Object.keys(FAILURES) as Failure[];
 for (const path of ["live", "reload"] as const)
   for (const failure of FAILURE_KINDS) {
     test(`(${path}, ${failure}) a call the Bot got wrong and then made again: one card, the one that worked, and the miss is a step of the work`, async () => {
-      const view = draw(retriedTurn({ failure }), path);
+      const view = await draw(retriedTurn({ failure }), path);
       expect(await view.findByText(ANSWER)).toBeTruthy();
-      expect(view.getByText(CARD_TITLE)).toBeTruthy();
+      // The cards load a moment after the conversation (settings-tools/lazy-cards.tsx).
+      expect(await view.findByText(CARD_TITLE)).toBeTruthy();
       // Only the card that worked is in view: no failed card, and nothing said as an alert.
       expect(cardStates(view.container)).toEqual(["done"]);
       expect(view.queryAllByRole("alert")).toHaveLength(0);
@@ -122,7 +129,11 @@ for (const path of ["live", "reload"] as const)
     });
 
     test(`(${path}, ${failure}) while the turn still runs, the retry that worked makes the miss a step at once`, async () => {
-      const view = draw(retriedTurn({ failure, upTo: "retried" }), path, true);
+      const view = await draw(
+        retriedTurn({ failure, upTo: "retried" }),
+        path,
+        true,
+      );
       expect(await view.findByText(CARD_TITLE)).toBeTruthy();
       expect(cardStates(view.container)).toEqual(["done"]);
       expect(view.queryAllByRole("alert")).toHaveLength(0);
@@ -130,14 +141,14 @@ for (const path of ["live", "reload"] as const)
   }
 
 test("a miss the Bot has not retried yet, while its turn runs, is still its failed card", async () => {
-  const view = draw(retriedTurn({ upTo: "failed" }), "live", true);
+  const view = await draw(retriedTurn({ upTo: "failed" }), "live", true);
   await view.findByRole("alert");
   expect(cardStates(view.container)).toEqual(["failed"]);
 });
 
 test("a miss the Bot stopped at stays in view as its failed card, after the turn and after a reload", async () => {
   for (const path of ["live", "reload"] as const) {
-    const view = draw(retriedTurn({ retried: false }), path);
+    const view = await draw(retriedTurn({ retried: false }), path);
     await view.findByRole("alert");
     expect(cardStates(view.container)).toEqual(["failed"]);
     cleanup();

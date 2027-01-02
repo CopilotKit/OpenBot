@@ -353,6 +353,7 @@
     "app/tests/windows-left-behind-layout.test.tsx": 3377,
     "app/tests/work-folded-layout.test.tsx": 7623,
     "app/tests/workspace-snapshots-layout.test.tsx": 17272,
-    "app/tests/writes-answer-at-once-browser.test.tsx": 7278
+    "app/tests/writes-answer-at-once-browser.test.tsx": 7278,
+    "app/tests/composer-popups-inside-browser.test.tsx": 79950
   }
 }

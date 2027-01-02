@@ -16,6 +16,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { revalidated } from "@/lib/api/revalidated";
 import { ClientError } from "@/lib/client";
 import { hinted } from "@/lib/live/hinted";
+import { afterFirstContent, askedIn } from "@/lib/request-lanes";
 
 /** The kind the API gives a component an admin wrote in Playground. */
 export const PLAYGROUND_KIND = "playground";
@@ -140,6 +141,7 @@ function componentRecord(component: Component): ComponentRecord {
  * unchanged comes back 304, with no body, and the page already held stands.
  */
 async function everyComponent(
+  signal: AbortSignal,
   options: { kind?: string; view?: ComponentListViewParameter } = {},
 ): Promise<Component[]> {
   return everyPage(async (cursor) => {
@@ -154,6 +156,7 @@ async function everyComponent(
       JSON.stringify(["components", organization, params]),
       (kept) =>
         listComponents(organization, params, {
+          signal,
           fallback: "The components could not be loaded.",
           ...kept,
         }),
@@ -164,15 +167,20 @@ async function everyComponent(
 
 /**
  * Every component, as the components screens list them: no source and no draft, which none of them
- * draws (`summary`). Read again when the server says the components changed.
+ * draws (`summary`). Read again when the server says the components changed. After what a screen
+ * shows (lib/request-lanes.ts): what one Bot may draw is its own read, `agentComponentsQueryOptions`.
  */
 export function componentListQueryOptions() {
-  return queryOptions({
-    queryKey: componentKeys.list(),
-    queryFn: async (): Promise<ComponentRecord[]> =>
-      (await everyComponent({ view: "summary" })).map(componentRecord),
-    ...hinted("components"),
-  });
+  return queryOptions(
+    afterFirstContent({
+      queryKey: componentKeys.list(),
+      queryFn: async ({ signal }): Promise<ComponentRecord[]> =>
+        (await everyComponent(signal, { view: "summary" })).map(
+          componentRecord,
+        ),
+      ...hinted("components"),
+    }),
+  );
 }
 
 /**
@@ -190,7 +198,7 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
     // Refetched when the tab is looked at again, so a grant changed on another screen shows even from a
     // server that sends no hint. Answered 304 while nothing changed.
     refetchOnWindowFocus: true,
-    queryFn: async (): Promise<GrantedComponent[]> =>
+    queryFn: async ({ signal }): Promise<GrantedComponent[]> =>
       everyPage(async (cursor) => {
         const organization = organizationId();
         const params = {
@@ -201,6 +209,7 @@ export function agentComponentsQueryOptions(agentId: string | undefined) {
           JSON.stringify(["bot-components", organization, agentId, params]),
           (kept) =>
             listBotComponents(organization, agentId ?? "", params, {
+              signal,
               fallback: "This Bot's components could not be loaded.",
               ...kept,
             }),
@@ -220,10 +229,13 @@ export async function announceGallery(
   }[],
 ): Promise<string[]> {
   try {
-    const { added } = await announceComponents(
-      organizationId(),
-      { components },
-      { "Idempotency-Key": idempotencyKey() },
+    // After what a screen shows: nothing on it waits for this (lib/request-lanes.ts).
+    const { added } = await askedIn("later", () =>
+      announceComponents(
+        organizationId(),
+        { components },
+        { "Idempotency-Key": idempotencyKey() },
+      ),
     );
     return added;
   } catch {
@@ -244,13 +256,13 @@ export type DataFunctionSummary = {
 export function componentFunctionsQueryOptions(name: string) {
   return queryOptions({
     queryKey: componentKeys.functions(name),
-    queryFn: async (): Promise<DataFunctionSummary[]> =>
+    queryFn: async ({ signal }): Promise<DataFunctionSummary[]> =>
       everyPage(async (cursor) => {
         const page = await listComponentFunctions(
           organizationId(),
           name,
           { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-          { fallback: "The data functions could not be loaded." },
+          { signal, fallback: "The data functions could not be loaded." },
         );
         return { items: page.functions, nextCursor: page.nextCursor };
       }),
@@ -261,28 +273,30 @@ export function componentFunctionsQueryOptions(name: string) {
 export function playgroundListQueryOptions() {
   return queryOptions({
     queryKey: componentKeys.playground(),
-    queryFn: async (): Promise<PlaygroundRecord[]> =>
-      (await everyComponent({ kind: PLAYGROUND_KIND })).map((component) => {
-        const draft = component.draft?.source;
-        return {
-          name: component.name,
-          title: component.title,
-          draftDescription: component.draft?.description ?? "",
-          draftHtml: draft?.html ?? "",
-          draftCss: draft?.css ?? "",
-          draftJsFunctions: draft?.jsFunctions ?? "",
-          draftArgumentSchema: draft?.argumentSchema ?? {},
-          publishedHtml: component.source?.html ?? null,
-          publishedCss: component.source?.css ?? null,
-          publishedJsFunctions: component.source?.jsFunctions ?? null,
-          publishedArgumentSchema: component.source?.argumentSchema ?? null,
-          sampleArguments: draft?.sampleArguments ?? {},
-          revision: component.source?.revision ?? 0,
-          published: component.published,
-          publishedAt: component.publishedAt,
-          hasUnpublishedChanges: component.hasUnpublishedChanges ?? false,
-        };
-      }),
+    queryFn: async ({ signal }): Promise<PlaygroundRecord[]> =>
+      (await everyComponent(signal, { kind: PLAYGROUND_KIND })).map(
+        (component) => {
+          const draft = component.draft?.source;
+          return {
+            name: component.name,
+            title: component.title,
+            draftDescription: component.draft?.description ?? "",
+            draftHtml: draft?.html ?? "",
+            draftCss: draft?.css ?? "",
+            draftJsFunctions: draft?.jsFunctions ?? "",
+            draftArgumentSchema: draft?.argumentSchema ?? {},
+            publishedHtml: component.source?.html ?? null,
+            publishedCss: component.source?.css ?? null,
+            publishedJsFunctions: component.source?.jsFunctions ?? null,
+            publishedArgumentSchema: component.source?.argumentSchema ?? null,
+            sampleArguments: draft?.sampleArguments ?? {},
+            revision: component.source?.revision ?? 0,
+            published: component.published,
+            publishedAt: component.publishedAt,
+            hasUnpublishedChanges: component.hasUnpublishedChanges ?? false,
+          };
+        },
+      ),
   });
 }
 
@@ -298,9 +312,12 @@ export function publishedPlaygroundQueryOptions() {
   return queryOptions({
     queryKey: componentKeys.published(),
     ...hinted("components"),
-    queryFn: async (): Promise<PublishedPlayground[]> =>
+    queryFn: async ({ signal }): Promise<PublishedPlayground[]> =>
       (
-        await everyComponent({ kind: PLAYGROUND_KIND, view: "published" })
+        await everyComponent(signal, {
+          kind: PLAYGROUND_KIND,
+          view: "published",
+        })
       ).flatMap((component) =>
         component.source
           ? [

@@ -26,8 +26,7 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useSeesAudit } from "@/lib/bot-admin/access";
 import { botLearnedQueryOptions } from "@/lib/bot-admin/learned/queries";
 import {
   connectorsNote,
@@ -39,10 +38,12 @@ import {
   skillsValue,
 } from "@/lib/bot-admin/overview-words";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { useRedesign } from "@/lib/deployment/queries";
 import { botAccessQueryOptions } from "@/lib/bot-access/queries";
 import { whoCanUseIt } from "@/lib/bot-access/who-can-use";
 import { botAuditLogQueryOptions } from "@/lib/bot-audit/queries";
 import { botConnectorsQueryOptions } from "@/lib/bot-connectors/queries";
+import { useBotInstructionsText } from "@/lib/bot-determined/instructions-text";
 import { botDeterminedQueryOptions } from "@/lib/bot-determined/queries";
 import { botRoutinesQueryOptions } from "@/lib/bot-routines/queries";
 import { teamBotsQueryOptions } from "@/lib/team-bots";
@@ -115,29 +116,21 @@ export function BotAdminOverview({ agent }: { agent: AgentProfile }) {
  * `supported` false) opens the field that changes them, as before.
  */
 function Instructions({ agent }: { agent: AgentProfile }) {
-  const determined = useQuery(botDeterminedQueryOptions(agent.id));
-  const file = determined.data?.instructions;
-  const own = typeof agent.instructions === "string";
-  const text = (
-    file?.supported
-      ? file.text
-      : own
-        ? agent.instructions
-        : agent.roleDescription
-  )?.trim();
-  const link: LinkProps = file?.supported
-    ? ({
-        to: "/bot-admin/$botId/skills",
-        params: { botId: agent.id },
-        search: { file: INSTRUCTIONS },
-      } as LinkProps)
-    : ({
-        to: "/bots/$agentId/setup/$field",
-        params: {
-          agentId: agent.id,
-          field: own ? "instructions" : "what-it-does",
-        },
-      } as LinkProps);
+  const { text, home } = useBotInstructionsText(agent);
+  const link: LinkProps =
+    home === "file"
+      ? ({
+          to: "/bot-admin/$botId/skills",
+          params: { botId: agent.id },
+          search: { file: INSTRUCTIONS },
+        } as LinkProps)
+      : ({
+          to: "/bots/$agentId/setup/$field",
+          params: {
+            agentId: agent.id,
+            field: home === "own" ? "instructions" : "what-it-does",
+          },
+        } as LinkProps);
   return (
     <PageSection title="Instructions">
       <PageRows>
@@ -176,9 +169,7 @@ function Groups({
 }) {
   const botId = agent.id;
   const offered = useBotAdmin();
-  const me = useQuery(currentUserQueryOptions()).data;
-  const seesAudit =
-    agent.viewerAccess?.canSeeAudit ?? isOrganizationAdmin(me?.role);
+  const auditSeen = useSeesAudit(agent);
 
   const determined = useQuery(botDeterminedQueryOptions(botId));
   const learned = useQuery(botLearnedQueryOptions(botId));
@@ -193,7 +184,7 @@ function Groups({
   // The audit log's first page, the one its own section reads first: its retention is the row's.
   const audit = useInfiniteQuery({
     ...botAuditLogQueryOptions(botId, "all"),
-    enabled: offered && seesAudit,
+    enabled: offered && auditSeen,
   });
 
   const of = (id: BotSettingsRow["id"]) => rows.find((row) => row.id === id);
@@ -278,7 +269,7 @@ function Groups({
       link: tab("/bot-admin/$botId/sharing"),
     },
   ];
-  const governance: OverviewRow[] = seesAudit
+  const governance: OverviewRow[] = auditSeen
     ? [
         {
           key: "audit",
@@ -340,8 +331,16 @@ function Groups({
  * Spend this month, opening the limit's form beside it for an admin, as the Model row opens its
  * own: one amount and Save, a short choice beside the row it changes.
  */
-function SpendRow({ botId }: { botId: string }) {
+export function SpendRow({ botId }: { botId: string }) {
   const [open, setOpen] = useState(false);
+  // The new design sets a Bot's limit in Admin settings, Monthly spend: the row opens its page there.
+  if (useRedesign())
+    return (
+      <BotSpendRow
+        botId={botId}
+        render={<Link params={{ botId }} to="/admin/spend/$botId" />}
+      />
+    );
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <BotSpendRow botId={botId} render={<PopoverTrigger />} />

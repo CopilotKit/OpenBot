@@ -1,4 +1,6 @@
 import { describe, expect } from "bun:test";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { ownBrowsersAsked } from "./browser-engines";
 import {
   ADD_CARD,
@@ -17,8 +19,6 @@ import {
   withPlanBrowser,
 } from "./plan-notices-layout.harness";
 import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Where an organization's plan shows, drawn by a real Chromium with the app's stylesheet: the bar
@@ -36,9 +36,14 @@ import { expectSettled } from "../../tests/support/settled-read";
  */
 // Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
 const asked = ownBrowsersAsked();
+/** The moment each page is drawn at, on its own clock (browser-clock-pinned.test.ts says why). */
+const DRAWN_AT = "2026-12-10T12:00:00Z";
 const { open, restyle } = await withPlanBrowser(
   asked,
   "plan-notices-layout.fixture.tsx",
+  // The fixture's times are made off the page's clock, so the page's Date says one stated moment
+  // (a weekday's midday), never the real one; its timers run as usual.
+  (page) => page.clock.setFixedTime(DRAWN_AT),
 );
 
 // Side by side: each test opens and closes its own page (renderer-crash.ts, `test`).
@@ -61,7 +66,7 @@ describe.concurrent.skipIf(!asked)(
             await page.getByRole("button", { name: /^Invite/ }).click();
             const cost = page.locator("[data-slot=invite-seat-cost]");
             await expectSettled(() => cost.textContent()).toContain("$12.50");
-            await restyle(page, `invite:${state.name}`);
+            await restyle(page);
             await shot(page, `billing-invite-${state.name}-${width}`);
             expect(await sideways(page)).toBe(false);
           } finally {

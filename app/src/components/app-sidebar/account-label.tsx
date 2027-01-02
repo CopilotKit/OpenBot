@@ -98,6 +98,29 @@ function useAccountNames() {
 }
 
 /**
+ * What the account row says, for any menu that draws it: the person's name, and under it their
+ * email, or that OpenBot runs on this computer, where nobody signed in. Its initials too.
+ */
+export function useAccountRowWords(): {
+  person: string | undefined;
+  under: string | undefined;
+  initials: string | undefined;
+} {
+  const { person, email } = useAccountNames();
+  const { data: currentUser } = useQuery(currentUserQueryOptions());
+  const onThisComputer = useOnThisComputer();
+  return {
+    person,
+    under: onThisComputer ? ON_THIS_COMPUTER_LINE : email,
+    initials: onThisComputer
+      ? person && initialsOf(person)
+      : currentUser?.name != null
+        ? initialsOf(currentUser.name)
+        : currentUser?.email.slice(0, 2).toUpperCase(),
+  };
+}
+
+/**
  * The account row at the top of the account menu: avatar, the person's name and, under it, their
  * email. Not a menu item: it says whose menu this is. The organization they work in is the row
  * right under it, which is where they change it, and the release the server runs is under Help.
@@ -106,9 +129,7 @@ function useAccountNames() {
  * place of an email (`useOnThisComputer`).
  */
 export function AccountRow() {
-  const { person, email } = useAccountNames();
-  const onThisComputer = useOnThisComputer();
-  const under = onThisComputer ? ON_THIS_COMPUTER_LINE : email;
+  const { person, under } = useAccountRowWords();
   return (
     <div
       className="flex min-w-0 items-center gap-2 px-2 py-1.5"

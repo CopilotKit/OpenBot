@@ -121,7 +121,7 @@ test("an item's line leaves out a kind the phone doesn't know", () => {
     "Delegated task · running · Yesterday · Grace",
   );
   expect(itemLine(item({ kind: "meeting" as never, needsYou: true }), "")).toBe(
-    "needs you",
+    "for review",
   );
   expect(routineIdOf(item({ id: "routine:r9", kind: "routine" }))).toBe("r9");
   expect(routineIdOf(item({ id: "h1" }))).toBeUndefined();

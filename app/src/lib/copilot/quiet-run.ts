@@ -1,3 +1,4 @@
+import { TURN_STOPPED } from "@openbot/shared/turn-stopped";
 import {
   createConversationJoinToken,
   getConversationRun,
@@ -5,6 +6,7 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { FAILURE_WORDS } from "./failure-words";
 import type { RealtimeTrouble } from "./realtime-trouble";
 import { onServerSaysNoRun, runUnheard } from "./run-truth";
 import type { TurnEnding } from "./stopped-turn";
@@ -86,23 +88,19 @@ export const SILENT_AFTER_ASKS = 1;
 
 /**
  * Said under a turn that was stopped before the Bot finished: by the person's Stop, or on the
- * server. A stop is not a failure, so it is said quietly, as AI Studio says "You stopped this
- * response" and Claude Code "Interrupted by user". Its work stands, and the person carries on by
- * typing.
+ * server. A stop is not a failure, so it is said quietly. Its words live once, for the web app and
+ * the phone alike (shared/turn-stopped.ts).
  */
-export const TURN_STOPPED =
-  "The Bot was stopped before it finished. What it saved is shown here.";
+export { TURN_STOPPED };
 
 /** Said under a turn whose run ended without telling this browser. */
-export const RUN_ENDED_UNHEARD =
-  "The Bot stopped before it finished. What it saved is shown here.";
+export const RUN_ENDED_UNHEARD = FAILURE_WORDS.endedUnheard.words;
 
 /**
  * Said under a turn whose run could not be asked about. It does not say the message was sent: a
  * run that never started goes quiet the same way, and nothing here can tell the two apart.
  */
-export const RUN_UNREACHABLE =
-  "OpenBot lost touch with the Bot before it finished. Continue once OpenBot is back.";
+export const RUN_UNREACHABLE = FAILURE_WORDS.unreachable.words;
 
 /**
  * What a join token says about the conversation it is for: the run in progress, or none, and the
@@ -461,6 +459,43 @@ export async function askRunEnding(
 const REFUSED_WITH_RUN_MS = 120_000;
 
 /**
+ * WHETHER A CONVERSATION JUST OPENED ASKS THE SERVER HOW ITS LAST RUN ENDED (`lastRunFailure`), so
+ * the note under the last turn comes from what the server keeps, never from the page's memory of a
+ * live run. Asked whenever the join isn't the record of that ending:
+ * - the join didn't connect, or broke part way (a reload the browser turned away);
+ * - it heard the last run start and never end (the events' carrier stalled, and the end was never
+ *   written);
+ * - IT BROUGHT NO RUN AT ALL. Found by dogfooding: a conversation said "The Bot was stopped" while
+ *   open, and opened again it said nothing. Its agent was kept from before, so the join was sent
+ *   only what was new, which was nothing, and the stop had been said from the live run's memory.
+ * Not where the join's replay, or the kept agent's own end, already said how it ended.
+ */
+export function asksHowLastRunEnded({
+  joined,
+  broke,
+  running,
+  heardRun,
+  saidFromReplay,
+  saidFromKept,
+}: {
+  /** The join connected (it may still have broken part way: `broke`). */
+  joined: boolean;
+  broke: boolean;
+  /** The last run the join heard started and has not ended. */
+  running: boolean;
+  /** The last run the join heard start, or null when it heard none. */
+  heardRun: string | null;
+  /** The replay said how the last run ended (a failure, a decline, a stop). */
+  saidFromReplay: boolean;
+  /** The kept agent's own watch said how its turn ended. */
+  saidFromKept: boolean;
+}): boolean {
+  if (!joined || broke) return true;
+  if (saidFromReplay || saidFromKept) return false;
+  return running || heardRun === null;
+}
+
+/**
  * Why the thread's last run ended without finishing, for a conversation opened without hearing its
  * end: the join that would have replayed it ran past its deadline (a reload on a slow link, a phone
  * coming back to a conversation). Null when the last run finished, stopped to ask somebody, or is
@@ -671,7 +706,7 @@ export function watchQuietRun(options: {
             unanswered = 0;
             /*
              * SAID AS RECONNECTING ONLY WHEN THE STREAM HAS DROPPED. A run going with nothing heard
-             * is most often a Bot thinking, or a long call to its model: found on candidate 5 (12 Dec
+             * is most often a Bot thinking, or a long call to its model: seen in real use (12 Dec
              * 2026), "Reconnecting…" stood on the turn's line through every model call over 45
              * seconds, on a socket that answered every ping. Claude Code says it is retrying only
              * while it gets a dropped call through again (code.claude.com/docs/en/errors). The join

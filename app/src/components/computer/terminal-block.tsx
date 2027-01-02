@@ -1,4 +1,11 @@
 import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
+import { type ReactNode, useState } from "react";
+import {
+  cutOffStatus,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
+import { ToolLine } from "@/components/channels/tool-line";
+import { Badge, type Tone } from "@/components/gallery/frame";
 import {
   IconArrowUpRight,
   IconCheck,
@@ -6,9 +13,6 @@ import {
   IconChevronUp,
   IconTerminal2,
 } from "@/components/icons";
-import { type ReactNode, useState } from "react";
-import { ToolLine } from "@/components/channels/tool-line";
-import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
 import { outputOf, readOutcome } from "@/lib/computers/activity";
 import type { ToolOutcome } from "@/lib/computers/call";
@@ -43,16 +47,28 @@ function linesOf(text: string): string[] {
   return trimmed ? trimmed.split("\n") : [];
 }
 
-/** How it ended, in the header: clear at a glance, and in words a person reads. */
+/**
+ * How it ended, in the header: clear at a glance, and in words a person reads. A command cut off under
+ * way says the word its line says (`useCutOffWord`): "Stopped" where the person's Stop cut it, "Held"
+ * where their take over did, and else "Not completed", as a Claude Code command left by a stopped
+ * turn says (`OutcomeStatus`). SEEN IN REAL USE: the header read "Ran a command ·
+ * Not completed" over a line that said the step was stopped.
+ */
 function StatusBadge({ status }: { status: TerminalBlockStatus }) {
+  const cutOffWord = useCutOffWord();
   const [tone, label, icon]: [Tone, string, ReactNode] =
     status.state === "running"
       ? ["neutral", "Running", null]
       : status.state === "starting"
         ? ["caution", "Computer starting", null]
-        : // What a Claude Code command left by a stopped turn says (`OutcomeStatus`).
-          status.state === "stopped"
-          ? ["neutral", "Not completed", null]
+        : status.state === "stopped"
+          ? [
+              "neutral",
+              cutOffWord === "interrupted"
+                ? "Not completed"
+                : cutOffStatus(cutOffWord),
+              null,
+            ]
           : status.state === "exited"
             ? status.timedOut
               ? ["caution", "Stopped: too long", null]
@@ -76,6 +92,9 @@ function StatusBadge({ status }: { status: TerminalBlockStatus }) {
         "shrink-0",
         status.state === "running" ? "tool-line-running" : undefined,
       )}
+      data-cut-off={status.state === "stopped" ? cutOffWord : undefined}
+      data-slot="terminal-status"
+      data-state={status.state}
     >
       <Badge tone={tone}>
         <span className="inline-flex items-center gap-1">
@@ -93,7 +112,7 @@ export function TerminalBlock({
   output,
   status,
   truncated,
-  label = "Ran a command",
+  label = terminalHeaderLabel(status),
   aside,
 }: {
   /** Whose terminal clicking opens. Absent, the block is only a record. */
@@ -104,7 +123,7 @@ export function TerminalBlock({
   status: TerminalBlockStatus;
   /** The far side cut the output short; this is the end of it. */
   truncated?: boolean;
-  /** The header's words: "Ran a command", or a time in the Activity pane. */
+  /** The header's words: what the command's line says of it (`terminalHeaderLabel`), or a time in the Activity pane. */
   label?: ReactNode;
   /** Beside the status: a time, in the Activity pane. */
   aside?: ReactNode;
@@ -322,6 +341,17 @@ function terminalStepWords(status: TerminalBlockStatus): {
         saysWhy: true,
       };
   }
+}
+
+/**
+ * The block's header, in the words the command's line uses (`terminalStepWords`): "Running a command"
+ * while it runs, "Ran a command" once it ran, and "Run a command" for one that didn't run or was cut
+ * off under way, never "Ran" over a command nobody knows the end of.
+ */
+export function terminalHeaderLabel(status: TerminalBlockStatus): string {
+  const words = terminalStepWords(status);
+  if (words.running) return words.label;
+  return words.attempted ?? (words.saysWhy ? "Run a command" : words.label);
 }
 
 /** What a step says about a call that waited on a computer still starting. */

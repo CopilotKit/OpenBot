@@ -1,5 +1,5 @@
-import { IconMail, IconPlus } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
+import { IconMail, IconPlus } from "@/components/icons";
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -17,36 +17,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAnythingCut } from "@/hooks/use-anything-cut";
+import { useRedesign } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
+import { organizationLabel } from "@/lib/organizations/label";
 import type {
   OrganizationSummary,
   OwnOrganizations,
 } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OrganizationAvatar } from "./organization-avatar";
+import { useSwitchRefusal } from "./switch-guard";
 
-/**
- * The names a person's own organization is given before anybody names it: OpenBot's ("Ada’s
- * organization", "Ada Lovelace's organization", "My organization", server organizations/own.ts),
- * and the sign-up's and Clerk's person-named defaults, which read the same.
- */
-const GIVEN_OWN_NAME = /^(?:my organization|.+['’]s organization)$/i;
-
-/**
- * What OpenBot calls an organization wherever it lists one. The person's own one is "Personal": it
- * is their own space, and a given name ("Ada's organization") read like a second company next to
- * the one they work for. One that carries another name keeps it beside the word, "Personal ·
- * CopilotKit", so it reads the same here as on the CopilotKit dashboard and in its sign-in. The sign-up
- * can name somebody's own organization after their address's domain, which is their company's
- * name, and hiding it made one organization look like two.
- */
-export function organizationLabel(
-  organization: Pick<OrganizationSummary, "personal" | "name">,
-): string {
-  if (!organization.personal) return organization.name;
-  const name = organization.name.trim();
-  return !name || GIVEN_OWN_NAME.test(name) ? "Personal" : `Personal · ${name}`;
-}
+// The one name every screen shows an organization by (lib/organizations/label.ts).
+export { organizationLabel };
 
 /**
  * The organization row in the account menu, under the label "Current organization" and set apart
@@ -83,11 +66,23 @@ export function OrganizationMenuItems({
    * `useSwitchOrganization()` from whatever draws the menu. The menu closes on a choice and takes
    * these rows with it, so the switch is held by something that is still there when it ends.
    */
-  switching: { pending: boolean; run: (organizationId: string) => void };
+  switching: {
+    pending: boolean;
+    run: (organizationId: string) => void;
+    /**
+     * Why the last switch was refused (switch-guard.ts), said under the list as the design's
+     * account panel says it, with the menu left open. Only a switcher made with `saysRefusal` has it.
+     */
+    refused?: string;
+  };
 }) {
   const current = choices.organizations.find(
     (organization) => organization.id === choices.currentId,
   );
+  // A switch that would be refused keeps the menu open, so its words are read where it was pressed.
+  const redesign = useRedesign();
+  const refusal = useSwitchRefusal();
+  const refusing = redesign && refusal !== undefined;
   const showInvitations = invitationsWaiting === null || invitationsWaiting > 0;
   const embedded = embedConfig() !== undefined;
   return (
@@ -136,12 +131,22 @@ export function OrganizationMenuItems({
                 {choices.organizations.map((organization) => (
                   <OrganizationRow
                     className={itemClassName}
+                    closeOnClick={!refusing}
                     disabled={switching.pending}
                     key={organization.id}
                     organization={organization}
                   />
                 ))}
               </DropdownMenuRadioGroup>
+              {/* The design's switch warning (`railSwitchWarning`): a settings hint, read at once. */}
+              <p
+                className="max-w-64 px-2 pt-1.5 pb-1 text-13 text-muted-foreground leading-[1.55] tracking-[-0.011em]"
+                data-slot="organization-switch-refused"
+                hidden={!switching.refused || !refusing}
+                role="alert"
+              >
+                {switching.refused}
+              </p>
               {showInvitations || choices.canCreate ? (
                 <DropdownMenuSeparator />
               ) : null}
@@ -203,10 +208,12 @@ function InvitationsCount({ count, said }: { count: number; said: string }) {
  */
 function OrganizationRow({
   className,
+  closeOnClick,
   disabled,
   organization,
 }: {
   className: string;
+  closeOnClick: boolean;
   disabled: boolean;
   organization: OrganizationSummary;
 }) {
@@ -220,7 +227,7 @@ function OrganizationRow({
           <DropdownMenuRadioItem
             // Room on the right for the check, which the menu's item spacing would take back.
             className={cn(className, "pr-8")}
-            closeOnClick
+            closeOnClick={closeOnClick}
             // Which organization the row is, whatever it is called on screen: the person's own one
             // reads "Personal", not its name (organizationLabel), so a row is found by its id.
             data-organization-id={organization.id}

@@ -63,6 +63,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   attachmentUploadsInParts: true,
   attachmentsReadWhole: true,
   attachmentsSentWithMessage: true,
+  sharedConversationAttachments: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,

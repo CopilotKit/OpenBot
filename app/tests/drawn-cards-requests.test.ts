@@ -8,13 +8,8 @@
  * an OpenBot on another origin, whose CORS may not list the header.
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
-import {
-  DRAWN_CARDS_HEADER,
-  DRAWN_CARDS_PROP,
-} from "@openbot/shared/drawn-cards";
+import { DRAWN_CARDS_HEADER } from "@openbot/shared/drawn-cards";
 import { QueryClient } from "@tanstack/react-query";
 import { carryOnInConversation } from "../src/lib/channels/mutations";
 import { drawnCards } from "../src/lib/copilot/drawn-cards";
@@ -25,6 +20,7 @@ import {
 } from "../src/lib/deployment/queries";
 import { configureEmbed, resetEmbedForTests } from "../src/lib/embed/config";
 import { sendGroupMessageMutationOptions } from "../src/lib/groups";
+import { cardsWhereNothingMoreIsOffered } from "./drawn-cards-everywhere";
 
 const realFetch = globalThis.fetch;
 let sent: { url: string; headers: Headers }[];
@@ -89,13 +85,13 @@ test.each([
   expect(request).toBeDefined();
   expect(
     JSON.parse(request?.headers.get(DRAWN_CARDS_HEADER) ?? "null"),
-  ).toEqual(drawnCards({ botAdmin: false, licence: false }));
+  ).toEqual(drawnCards({ botAdmin: false, licence: false, redesign: false }));
 });
 
 /**
  * Bot Admin's cards only where it is offered, as on a run (`drawn-cards.ts`): where it is off, the
- * header is main's, byte for byte (the fixture recorded from main's code); where the server said it
- * offers Bot Admin, its cards are named too.
+ * header names only the cards of tools offered to everyone, byte for byte (`drawn-cards-everywhere.ts`);
+ * where the server said it offers Bot Admin, its cards are named too.
  */
 test.each([
   ["a message in a group conversation", sendToGroup, "/messages"],
@@ -103,16 +99,10 @@ test.each([
 ])(
   "%s names Bot Admin's cards only where Bot Admin is offered",
   async (_, ask, path) => {
-    const main = JSON.parse(
-      readFileSync(
-        join(import.meta.dir, "fixtures", "run-properties-main.json"),
-        "utf8",
-      ),
-    ) as Record<string, unknown>;
     await ask();
     const off = sent.find(({ url }) => url.includes(path));
     expect(off?.headers.get(DRAWN_CARDS_HEADER)).toBe(
-      JSON.stringify(main[DRAWN_CARDS_PROP]),
+      JSON.stringify(cardsWhereNothingMoreIsOffered()),
     );
     sent = [];
     offered = true;
@@ -133,12 +123,6 @@ test.each([
 ])(
   "%s names the license's cards only where OpenBot has a license of its own",
   async (_, ask, path) => {
-    const main = JSON.parse(
-      readFileSync(
-        join(import.meta.dir, "fixtures", "run-properties-main.json"),
-        "utf8",
-      ),
-    ) as Record<string, unknown>;
     const named = async () => {
       sent = [];
       await ask();
@@ -147,7 +131,9 @@ test.each([
         ?.headers.get(DRAWN_CARDS_HEADER);
     };
     for (ownLicence of [undefined, false])
-      expect(await named()).toBe(JSON.stringify(main[DRAWN_CARDS_PROP]));
+      expect(await named()).toBe(
+        JSON.stringify(cardsWhereNothingMoreIsOffered()),
+      );
     ownLicence = true;
     const { tools } = JSON.parse((await named()) ?? "null") as {
       tools: string[];

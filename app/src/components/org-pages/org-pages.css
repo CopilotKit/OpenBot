@@ -1,0 +1,1052 @@
+/*
+ * The organization's pages in the new design: Organization, a member's page, Invite a member, Your
+ * invitations, Teams, Billing, Usage, Monthly spend, and the "Keep going?" card in a conversation.
+ * Drawn only under <html data-redesign>.
+ *
+ * Sizes are the design's measured ones (`.initials`, `.miniState`, `.inviteReceipt`, `.setForm`,
+ * `.setActions`, `.billHero`, `.planOptions`, `.paymentRows`, `.usageTop`, `.daysGraph`, `.useRow`,
+ * `.runOptions`). Colours are the new design's page tokens (redesign.css): --page-active for
+ * `--setActive`, --page-pale for `--setPale`, --page-line for `--setLine`, --muted-foreground for
+ * `--muted`, --soft. The few the design gives no token for are written here, each with the design's
+ * line: Billing's violet and blue (`.billHero`, the run gauge's rays, `--meterEmpty`), the usage bars'
+ * gradient, and the link colour `--setAccent`.
+ *
+ * Order: rules that end on the same kind of element (a span, an svg, a div, a button) run from the
+ * least specific to the most, so a later rule never has to lose to an earlier one. That is why the
+ * sections run Keep going?, Estimate, Usage, Billing, and why the few most specific rules of Usage,
+ * Billing and Keep going? sit together at the end.
+ */
+
+/*
+ * Billing and Usage step down with the settings pane's width, as the design's `@container
+ * preferences` does (prototype 1906-1944): the page itself is the container.
+ */
+:root[data-redesign] .redesign-page:has(.org-sized) {
+  container: org-page / inline-size;
+}
+
+/* ---------- People ---------- */
+
+/* `.initials`: 32 round, on the active wash, 11.5px at 585. */
+:root[data-redesign] .org-initials {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--page-active);
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 585;
+  letter-spacing: -0.035em;
+}
+
+:root[data-redesign] .org-initials [data-slot="avatar"],
+:root[data-redesign] .org-initials[data-slot="avatar"] {
+  width: 32px;
+  height: 32px;
+}
+
+/* `.initials.large`: 40, 14px. */
+:root[data-redesign] .org-initials-large {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+
+/* `.miniState`: the role beside a person, 12px at 510 in a pale pill. */
+:root[data-redesign] .org-pill {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--page-pale);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 510;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* A member's address, under the title. */
+:root[data-redesign] .org-member-address {
+  overflow-wrap: anywhere;
+}
+
+/* `.setForm`: 485 wide at most, its fields 17 apart. */
+:root[data-redesign] .org-form {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  max-width: 485px;
+}
+
+/* `.setActions`: 7 apart, wrapping 10 apart; 4 under the form's last field. */
+:root[data-redesign] .org-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 7px;
+  margin: 22px 0 4px;
+}
+
+:root[data-redesign] .org-form .org-actions {
+  margin-top: 4px;
+}
+
+:root[data-redesign] .org-danger {
+  color: var(--page-danger);
+}
+
+/* ---------- An invitation to you (`.inviteReceipt`) ---------- */
+
+:root[data-redesign] .org-invite [data-slot="item"] {
+  align-items: flex-start;
+}
+
+:root[data-redesign] .org-invite [data-slot="item-title"] {
+  font-size: 16px;
+  font-weight: 590;
+}
+
+:root[data-redesign] .org-invite [data-slot="item-description"] {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+:root[data-redesign] .org-invite .org-actions {
+  margin-top: 12px;
+}
+
+:root[data-redesign] .org-invite + .org-invite {
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--page-line);
+}
+
+@media (min-width: 721px) {
+  /* Under the words, past the 40px mark and its 13px gap. */
+  :root[data-redesign] .org-invite .org-actions {
+    padding-left: 53px;
+  }
+}
+
+@media (max-width: 720px) {
+  :root[data-redesign] .org-invite .org-actions > * {
+    flex: 1;
+  }
+}
+
+/* ---------- Keep going? (`.decisionBox.limitReview`) ---------- */
+
+:root[data-redesign] .run-limit {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border: 1px solid var(--page-line);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+/* `.wMeta`: the steps and why it stopped, the pause in the Bot's colour. */
+:root[data-redesign] .run-limit-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 470;
+  line-height: 18px;
+}
+
+:root[data-redesign] .run-limit-meta svg {
+  width: 15px;
+  height: 15px;
+  color: var(--bot-accent, var(--foreground));
+}
+
+:root[data-redesign] .run-limit h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 605;
+  letter-spacing: -0.019em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+:root[data-redesign] .run-limit-said {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+:root[data-redesign] .run-limit-found {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--page-pale);
+  font-size: 14px;
+}
+
+/* `.runOptions`: each answer a row that says what it does, the picked one washed in the Bot's colour. */
+:root[data-redesign] .run-limit-options {
+  display: grid;
+  gap: 3px;
+  margin: 12px 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+:root[data-redesign] .run-limit-options > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 11px 12px;
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+:root[data-redesign] .run-limit-options > label:hover {
+  background: var(--page-active);
+}
+
+:root[data-redesign] .run-limit-options > label:has(input:checked) {
+  background: color-mix(
+    in srgb,
+    var(--bot-accent, var(--foreground)) 11%,
+    transparent
+  );
+}
+
+:root[data-redesign] .run-limit-options > label:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root[data-redesign] .run-limit-options b {
+  font-weight: 565;
+}
+
+:root[data-redesign] .run-limit-options small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+:root[data-redesign] .run-limit-options svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted-foreground);
+}
+
+:root[data-redesign] .run-limit-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:root[data-redesign] .run-limit-choices [data-slot="button"] {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+:root[data-redesign] .run-limit-answer {
+  margin: 10px 0 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+:root[data-redesign] .run-limit-answer > b {
+  color: var(--foreground);
+  font-weight: 565;
+}
+
+:root[data-redesign] .run-limit [role="alert"] {
+  margin: 8px 0 0;
+  color: var(--page-danger);
+  font-size: 14px;
+}
+
+/* ---------- Estimate your bill ---------- */
+
+:is(:root[data-redesign], [data-org-card]) .org-estimate-lead,
+:is(:root[data-redesign], [data-org-card]) .org-estimate-note {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* `.priceBreakdown` and `.moneyLine` (prototype 1880-1883). */
+:is(:root[data-redesign], [data-org-card]) .org-price {
+  /* 21 above and below, in place of the 24 the page's body puts between its parts. */
+  margin-block: 21px;
+  padding: 15px 21px;
+  border-radius: var(--radius);
+  background: var(--page-pale);
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-price > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-price dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 505;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-price > div[data-total] {
+  margin-top: 9px;
+  padding-top: 14px;
+  border-top: 1px solid var(--page-line);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 535;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-estimate-note {
+  margin-bottom: 12px;
+}
+
+/* The note starts at the breakdown's own 21 below, not 24 more. */
+:is(:root[data-redesign], [data-org-card]) .org-price + .org-estimate-note,
+:root[data-redesign] .org-estimate-live + .org-estimate-note {
+  margin-top: 0;
+}
+
+/*
+ * `.formPair.estimateInput` (prototype 1796, 1885, 1926): the fields two to a row, 14 apart, 18
+ * under the words; one to a row on a phone, 10 apart. `.setField` (1790): the label 13px at 515,
+ * 6 above its field.
+ */
+:root[data-redesign] .org-estimate-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+:root[data-redesign] .org-estimate-lead + .org-estimate-fields {
+  margin-top: 18px;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="field"] {
+  gap: 6px;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="field-label"] {
+  font-size: 13px;
+  font-weight: 515;
+  letter-spacing: -0.014em;
+}
+
+:root[data-redesign] .org-estimate-fields [data-slot="input"] {
+  min-height: 44px;
+}
+
+/* The breakdown's own 21 above and below, whether or not an amount is drawn in it yet. */
+:root[data-redesign] .org-estimate-live {
+  margin-block: 21px;
+}
+
+:root[data-redesign] .org-estimate-live > .org-price {
+  margin-block: 0;
+}
+
+/* Straight under the breakdown, the bar starts at the breakdown's own 21 below. */
+:root[data-redesign] .org-price + .org-actions {
+  margin-top: 0;
+}
+
+/* `.setActions+.setHint` (prototype 1749): 24 under the action bar. */
+:root[data-redesign] .org-actions + .org-estimate-note {
+  margin-top: 24px;
+}
+
+@container org-page (max-width: 540px) {
+  :root[data-redesign] .org-estimate-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  :root[data-redesign] .org-estimate-fields [data-slot="field-label"] {
+    font-size: 12.5px;
+  }
+}
+
+/* ---------- Usage ---------- */
+
+/*
+ * The Usage and Estimate your bill pages' parts reach the chat cards a Bot draws from them
+ * (`[data-org-card]`: get_run_usage's and get_plan_price's, settings-tools/), in either design, so a
+ * card reads as the page itself. `:is()` weighs as its heaviest argument, so nothing here reorders.
+ */
+
+/* `.usageTop`: the total and its days, and the range beside them. */
+:is(:root[data-redesign], [data-org-card]) .org-usage-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-usage-top > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-usage-top strong {
+  font-size: 24px;
+  font-weight: 605;
+  letter-spacing: -0.043em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Whose runs Usage counts, above its total. */
+:root[data-redesign] .org-usage-who {
+  margin-bottom: 18px;
+}
+
+/* `.hint` in Runs by Bot: no Bot ran in the range. */
+:is(:root[data-redesign], [data-org-card]) .org-use-none {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* A range keeps to one line ("12 months"), as the design's `.rangeTabs` do at a phone's width. */
+:is(:root[data-redesign], [data-org-card])
+  .org-usage-top
+  [data-slot="segmented-option"] {
+  white-space: nowrap;
+}
+
+/* The interval on the left, the day being read on the right. */
+:is(:root[data-redesign], [data-org-card]) .org-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* `.chartRead`: 12px at 485, tabular. */
+:is(:root[data-redesign], [data-org-card]) .org-chart-read {
+  margin-block: 4px 10px;
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 485;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* `.daysGraph`: 116 tall, thirds ruled in the page's line. */
+:is(:root[data-redesign], [data-org-card]) .org-days {
+  display: flex;
+  height: 116px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--page-line) 0 1px,
+    transparent 1px 33.33%
+  );
+  box-shadow: 0 1px var(--page-line);
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-day {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-day:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* A bar: 72% of its column, 36 at most; the design's violet (prototype 1898-1899). The picked
+   day's bar is at the end of this file. */
+:is(:root[data-redesign], [data-org-card]) .org-day > span {
+  width: 72%;
+  max-width: 36px;
+  height: var(--height);
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(163deg, var(--day-column), var(--day-column-end));
+  opacity: 0.72;
+}
+
+/* `.rangeEnds`. */
+:is(:root[data-redesign], [data-org-card]) .org-range-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 9px 0 23px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* `.useRow`: a mark, the name, a small bar and the count. */
+:is(:root[data-redesign], [data-org-card]) .org-use-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 0;
+  font-size: 13px;
+  font-weight: 510;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-use-row > b {
+  /* The design's 35px holds a count of runs; a compact count of tokens ("237.2K") needs 6 figures,
+     so every bar starts at one place. */
+  min-width: 6ch;
+  font-weight: 535;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-use-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-use-mark > i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* `.tinyBar`: 5 tall, 36% wide, the group's colour at .7. */
+:is(:root[data-redesign], [data-org-card]) .org-tiny-bar {
+  flex: none;
+  width: 36%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--page-pale);
+}
+
+:is(:root[data-redesign], [data-org-card]) .org-tiny-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 10px;
+  opacity: 0.7;
+}
+
+/* `.bandList`: a question that opens its answer. */
+:root[data-redesign] .org-more {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+/* `#globalSettings .bandList summary` (prototype 3187): a 44 target. */
+:root[data-redesign] .org-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-inline: -6px;
+  padding: 6px;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-weight: 515;
+  list-style: none;
+  cursor: pointer;
+}
+
+:root[data-redesign] .org-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+:root[data-redesign] .org-more > p {
+  margin-block: 6px;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+
+/* Usage steps down with the pane, after the rules above so it wins (prototype 1931-1934). */
+@container org-page (max-width: 540px) {
+  :root[data-redesign] .org-tiny-bar {
+    width: 25%;
+  }
+  :root[data-redesign] .org-usage-top strong {
+    font-size: 20px;
+  }
+  :root[data-redesign] .org-usage-top [data-slot="segmented-option"] {
+    padding-inline: 7px;
+  }
+  :root[data-redesign] .org-chart-read {
+    margin-top: 13px;
+  }
+}
+
+/* prototype 1947-1949. */
+@container org-page (max-width: 385px) {
+  :root[data-redesign] .org-tiny-bar {
+    width: 19%;
+  }
+  :root[data-redesign] .org-day > span {
+    width: 66%;
+  }
+  :root[data-redesign] .org-usage-top strong {
+    font-size: 18px;
+  }
+}
+
+/* ---------- Billing ---------- */
+
+/* `.billHero`: the plan, its figure and the run gauge, on the violet and blue of the OpenBot mark. */
+:root[data-redesign] .org-bill-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 169px;
+  padding: 24px 31px 24px 26px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  /* prototype 1835-1840: the `bill-hero-*` tokens, light and dark. */
+  background:
+    radial-gradient(
+      ellipse 56% 150% at 105% -6%,
+      var(--bill-hero-cyan),
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 63% 122% at 69% 105%,
+      var(--bill-hero-violet),
+      transparent 80%
+    ),
+    linear-gradient(
+      105deg,
+      var(--bill-hero-from),
+      var(--bill-hero-mid) 75%,
+      var(--bill-hero-to)
+    );
+}
+
+/* The dot texture, fading in to the right (prototype 1842). */
+:root[data-redesign] .org-bill-hero::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background:
+    radial-gradient(var(--foreground) 0.55px, transparent 0.85px) 0 0 / 7px 7px;
+  mask-image: linear-gradient(97deg, transparent 22%, black 82%);
+  opacity: 0.065;
+}
+
+:root[data-redesign] .org-bill-hero > div:first-child {
+  min-width: 0;
+}
+
+/* `.runGauge`: 80 rays round the mark. */
+:root[data-redesign] .org-gauge {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 121px;
+  aspect-ratio: 1;
+}
+
+:root[data-redesign] .org-gauge > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* A ray not reached yet: `--meterEmpty` (prototype 1721, 1725). */
+:root[data-redesign] .org-gauge [data-lit="false"] {
+  stroke: var(--meter-empty);
+}
+
+:root[data-redesign] .org-gauge > span {
+  display: block;
+  width: 48%;
+  /* prototype 1851. */
+  filter: drop-shadow(0 4px 12px var(--run-gauge-glow));
+}
+
+:root[data-redesign] .org-gauge > span svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* `.planCap`: the plan, a dot, where it runs. */
+:root[data-redesign] .org-plan-cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 595;
+  line-height: 1.4;
+}
+
+:root[data-redesign] .org-plan-cap > span {
+  color: var(--muted-foreground);
+  font-weight: 465;
+}
+
+:root[data-redesign] .org-plan-cap > i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+
+/* `.bigMetric`: 40px at 590, its unit 20px at 455. */
+:root[data-redesign] .org-big-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  margin-block: 11px 7px;
+  font-size: 40px;
+  font-weight: 590;
+  letter-spacing: -0.063em;
+  line-height: 1.16;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .org-big-metric > span + span {
+  color: var(--muted-foreground);
+  font-size: 20px;
+  font-weight: 455;
+  letter-spacing: -0.044em;
+}
+
+/* `.billSub`. */
+:root[data-redesign] .org-bill-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 23px;
+}
+
+/* `.asLink`: the design's link colour (prototype 1720, 1725), 12.8px at 540. */
+:root[data-redesign] .org-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--page-accent);
+  font-size: 12.8px;
+  font-weight: 540;
+  text-decoration: none;
+}
+
+:root[data-redesign] .org-link:hover {
+  text-decoration: underline;
+}
+
+/* `.planOptions`: the plan's line and its one button. */
+:root[data-redesign] .org-plan-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 27px 0 24px;
+}
+
+:root[data-redesign] .org-plan-options > div:first-child {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+:root[data-redesign] .org-plan-options > div:first-child > strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 610;
+  letter-spacing: -0.033em;
+}
+
+:root[data-redesign] .org-plan-options > .org-plan-action {
+  grid-area: 1 / 2 / 3;
+  align-self: center;
+}
+
+:root[data-redesign] .org-plan-options > .org-plan-action [data-slot="button"],
+:root[data-redesign] .org-plan-options > .org-plan-action a {
+  min-height: 39px;
+  gap: 10px;
+  padding-inline: 16px;
+}
+
+:root[data-redesign] .org-plan-options > .org-link {
+  grid-area: 2 / 1;
+  justify-self: start;
+}
+
+/* `.paymentRows`: a line above, rows 70 tall. */
+:root[data-redesign] .org-payment {
+  padding-top: 23px;
+  border-top: 1px solid var(--page-line);
+}
+
+:root[data-redesign] .org-payment [data-slot="page-section-title"] {
+  margin-bottom: 3px;
+}
+
+:root[data-redesign] .org-payment [data-slot="item"] {
+  min-height: 70px;
+}
+
+@container org-page (max-width: 825px) {
+  :root[data-redesign] .org-big-metric {
+    font-size: 35px;
+  }
+  :root[data-redesign] .org-bill-hero {
+    padding: 21px;
+  }
+  :root[data-redesign] .org-gauge {
+    width: 105px;
+  }
+  :root[data-redesign]
+    .org-plan-options
+    > .org-plan-action
+    [data-slot="button"],
+  :root[data-redesign] .org-plan-options > .org-plan-action a {
+    padding-inline: 12px;
+  }
+}
+
+@container org-page (max-width: 540px) {
+  :root[data-redesign] .org-gauge {
+    width: 87px;
+  }
+  :root[data-redesign] .org-bill-hero {
+    gap: 5px;
+    min-height: 0;
+    padding: 19px;
+  }
+  :root[data-redesign] .org-big-metric {
+    gap: 7px;
+    font-size: 32px;
+  }
+  :root[data-redesign] .org-big-metric > span + span {
+    font-size: 17px;
+  }
+  :root[data-redesign] .org-bill-sub {
+    gap: 0 12px;
+    font-size: 12.5px;
+  }
+  :root[data-redesign] .org-bill-sub .org-link {
+    font-size: 12px;
+  }
+  :root[data-redesign] .org-plan-cap {
+    gap: 6px;
+    font-size: 12px;
+  }
+  :root[data-redesign] .org-plan-options {
+    grid-template-columns: auto 1fr;
+    gap: 13px 18px;
+    margin: 22px 0;
+  }
+  :root[data-redesign] .org-plan-options > div:first-child {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  :root[data-redesign] .org-plan-options > .org-plan-action {
+    grid-area: 2 / 1;
+  }
+  :root[data-redesign] .org-plan-options:has(> .org-plan-action) > .org-link {
+    grid-area: 2 / 2;
+  }
+  :root[data-redesign] .org-payment {
+    padding-top: 17px;
+  }
+  :root[data-redesign] .org-payment [data-slot="item"] {
+    min-height: 61px;
+    padding-block: 10px;
+  }
+}
+
+@container org-page (max-width: 385px) {
+  :root[data-redesign] .org-bill-hero {
+    padding: 14px;
+  }
+  :root[data-redesign] .org-gauge {
+    width: 70px;
+  }
+  :root[data-redesign] .org-plan-cap {
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  :root[data-redesign] .org-big-metric {
+    margin-block: 9px 3px;
+    font-size: 30px;
+  }
+  :root[data-redesign] .org-big-metric > span + span {
+    font-size: 15px;
+  }
+  :root[data-redesign] .org-payment [data-slot="button"],
+  :root[data-redesign]
+    .org-plan-options
+    > .org-plan-action
+    [data-slot="button"],
+  :root[data-redesign] .org-plan-options > .org-plan-action a {
+    padding-inline: 10px;
+  }
+}
+
+/* ---------- Monthly spend ---------- */
+
+/* `scopeTag('At limit')`: a Bot that can start nothing new, in the page's danger colour. */
+:root[data-redesign] .org-pill[data-spend-state="reached"] {
+  color: var(--page-danger);
+}
+
+/* ---------- The most specific rules, last ---------- */
+
+/* Usage: the unit after the total ("runs", "tokens"). */
+:is(:root[data-redesign], [data-org-card]) .org-usage-top strong > span {
+  color: var(--muted-foreground);
+  font-weight: 455;
+}
+
+/* Usage: the picked day's bar, and the one under the pointer. */
+:is(:root[data-redesign], [data-org-card]) .org-day[data-picked] > span,
+:is(:root[data-redesign], [data-org-card]) .org-day:hover > span {
+  background: linear-gradient(
+    170deg,
+    var(--day-column-picked),
+    var(--day-column-picked-end)
+  );
+  opacity: 1;
+}
+
+/* Usage: a row's name. */
+:is(:root[data-redesign], [data-org-card]) .org-use-row > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Billing: what the plan gives, under its name. */
+:root[data-redesign] .org-plan-options > div:first-child > span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Usage: the days the total covers. */
+:is(:root[data-redesign], [data-org-card])
+  .org-usage-top
+  > div:first-child
+  > span {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* Usage: the question's chevron, turned when its answer is open. */
+:root[data-redesign] .org-more > summary svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Billing: a payment row's icon. */
+:root[data-redesign] .org-payment [data-slot="item-media"] svg {
+  width: 21px;
+  height: 21px;
+}
+
+:root[data-redesign] .org-more[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+/* Keep going?: the picked answer's icon in the Bot's colour. */
+:root[data-redesign] .run-limit-options > label:has(input:checked) svg {
+  color: var(--bot-accent, var(--foreground));
+}
+
+/* Estimate your bill: All seat rates, a band to a line (`.bandList` with `line()`, prototype 1273). */
+:root[data-redesign] .org-more dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 505;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-redesign] .org-more > dl > [data-rate] {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+}
+
+/* `.bandList summary:hover` (prototype 1738), and every control's solid ring for the keyboard. */
+:root[data-redesign] .org-more > summary:hover {
+  background: var(--page-active);
+  color: var(--foreground);
+}
+
+:root[data-redesign] .org-more > summary:focus-visible {
+  outline: 4px solid var(--ring);
+  outline-offset: 0;
+}
+
+/* `#estimateOutput .moneyLine` (prototype 1886): an amount never wraps. */
+:root[data-redesign] .org-price[data-estimate] dd {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* `.moneyLine.total>span+span` (prototype 1884): the total 17px at 610. */
+:root[data-redesign] .org-price[data-estimate] > div[data-total] dd {
+  font-size: 17px;
+  font-weight: 610;
+  letter-spacing: -0.038em;
+}

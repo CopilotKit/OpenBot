@@ -3,6 +3,7 @@ import { everyPage } from "@/lib/api/every-page";
 import type { Skill as ApiSkill, SkillFile } from "@/lib/api/generated/model";
 import { listSkills } from "@/lib/api/generated/skills/skills";
 import { organizationId } from "@/lib/api/request";
+import { afterFirstContent } from "@/lib/request-lanes";
 
 /**
  * A skill as the screens read it: a named instruction a person runs with `/`.
@@ -34,6 +35,13 @@ export type Skill = {
    * are in. The server's answer, so a Bot's Skills page offers exactly what the grant would allow.
    */
   usableOnYourBots: boolean;
+  /**
+   * For the caller's own skill, the Bots of theirs it was switched off for: not offered there, in
+   * their own conversations either. Every other Bot of theirs offers it to them, in `grantedTo` or
+   * not, where the server says `skillsReachEveryBot`. Empty for any other skill and from an older
+   * server.
+   */
+  switchedOffOn?: string[];
   /**
    * The files that came with an uploaded or imported skill, SKILL.md first. A Bot that offers the
    * skill finds them on its computer under `skills/<slug>/`. Empty for a skill written here.
@@ -88,25 +96,31 @@ export function skillRecord(skill: ApiSkill): Skill {
     grantedTo: skill.botIds,
     tools: skill.tools,
     usableOnYourBots: skill.usableOnYourBots,
+    switchedOffOn: skill.switchedOffOn ?? [],
     files: skill.files ?? [],
     importedFrom: skill.importedFrom ?? null,
   };
 }
 
-/** Every skill the caller may see, every page read, by title and then slug. */
+/**
+ * Every skill the caller may see, every page read, by title and then slug. After what a screen shows:
+ * a chat reads it for its composer's menu (lib/request-lanes.ts).
+ */
 export function skillListQueryOptions() {
-  return queryOptions({
-    queryKey: skillKeys.list(),
-    queryFn: async (): Promise<Skill[]> =>
-      (
-        await everyPage(async (cursor) => {
-          const page = await listSkills(
-            organizationId(),
-            { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            { fallback: "Couldn't load the skills." },
-          );
-          return { items: page.skills, nextCursor: page.nextCursor };
-        })
-      ).map(skillRecord),
-  });
+  return queryOptions(
+    afterFirstContent({
+      queryKey: skillKeys.list(),
+      queryFn: async ({ signal }): Promise<Skill[]> =>
+        (
+          await everyPage(async (cursor) => {
+            const page = await listSkills(
+              organizationId(),
+              { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+              { signal, fallback: "Couldn't load the skills." },
+            );
+            return { items: page.skills, nextCursor: page.nextCursor };
+          })
+        ).map(skillRecord),
+    }),
+  );
 }

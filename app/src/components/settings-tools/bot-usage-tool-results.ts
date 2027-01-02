@@ -1,4 +1,5 @@
 import type { BotNumbers, OrganizationNumbers } from "@/lib/bot-usage/words";
+import { type BotLook, botLookOf } from "./card-bot";
 
 /**
  * What `get_bot_usage` answers, as its card reads it: how one Bot is used, as its Activity tab shows
@@ -13,7 +14,7 @@ export type BotUsagePerson = {
   name: string;
   conversations: number;
 };
-export type BotUsageBotRow = {
+export type BotUsageBotRow = BotLook & {
   botId: string;
   name: string;
   conversations: number;
@@ -31,12 +32,13 @@ export type BotUsageResult = {
   from: string;
   to: string;
   bot:
-    | (BotNumbers & {
-        botId: string;
-        name: string;
-        perDay: BotUsageDay[];
-        mostActive: BotUsagePerson[];
-      })
+    | (BotNumbers &
+        BotLook & {
+          botId: string;
+          name: string;
+          perDay: BotUsageDay[];
+          mostActive: BotUsagePerson[];
+        })
     | null;
   organization: (OrganizationNumbers & { byBot: BotUsageBotRow[] }) | null;
   notes: string[];
@@ -90,6 +92,7 @@ function botOf(value: unknown): BotUsageResult["bot"] {
   return {
     botId,
     name: text(value.name) || botId,
+    ...botLookOf(value),
     conversations: counted(value.conversations),
     people: { ...counted(people), withAccess: orNull(people.withAccess) },
     runs: { ...counted(runs), failed: number(runs.failed) },
@@ -127,6 +130,7 @@ function organizationOf(value: unknown): BotUsageResult["organization"] {
         ? {
             botId,
             name: text(row.name) || botId,
+            ...botLookOf(row),
             conversations: number(row.conversations),
             people: number(row.people),
             estimatedUsd: number(row.estimatedUsd),

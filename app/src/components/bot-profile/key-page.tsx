@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions, type LinkProps } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   hasConnection,
   setupLink,
@@ -35,6 +35,7 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -80,7 +81,13 @@ export function BotKeyPage({ agentId }: { agentId: string }) {
       }
       title={agent ? (agent.hasAuth ? "Replace key" : "Add key") : "Key"}
     >
-      {bot.isPending ? null : bot.error ? (
+      {bot.isPending ? (
+        <NotReadYet
+          loading="Opening this Bot"
+          read={bot}
+          said="Couldn't open this Bot. Try again in a moment."
+        />
+      ) : bot.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             bot.error,
@@ -105,9 +112,51 @@ export function BotKeyPage({ agentId }: { agentId: string }) {
   );
 }
 
+/** What removing the key does, said beside Remove and in the question before it. */
+export const REMOVE_KEY_SAID =
+  "OpenBot stops sending it to the agent right away. If the agent needs a key, this Bot stops working until you add one again.";
+
 function KeyForm({ agent }: { agent: AgentProfile }) {
   // Back to Setup, or to the conversation whose notice opened this ("Add a key").
   const out = useWayOut(setupLink(agent.id) as LinkOptions);
+  return (
+    <BotKeyForm
+      agent={agent}
+      cancel={
+        <Button
+          render={(props) => (
+            <Link
+              {...props}
+              {...(out.link as LinkProps)}
+              onClick={(event) => {
+                out.onClick?.(event);
+                props.onClick?.(event);
+              }}
+            />
+          )}
+          variant="outline"
+        >
+          Cancel
+        </Button>
+      }
+      onDone={() => out.leave()}
+    />
+  );
+}
+
+/**
+ * The Key field and its Save: the Key screen draws it, and so does Bot settings' Key page, so there
+ * is one check and one write. `onDone` is where a save goes; `cancel` is the screen's way back.
+ */
+export function BotKeyForm({
+  agent,
+  onDone,
+  cancel,
+}: {
+  agent: AgentProfile;
+  onDone: () => unknown;
+  cancel: ReactNode;
+}) {
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<Failure | null>(null);
@@ -130,7 +179,7 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
         // The key alone: every other field stays as the server has it.
         input: botChange({ authValue: value }),
       });
-      await out.leave();
+      await onDone();
     } catch (failure) {
       refuse(failureOf(failure, "Couldn't save the key. Try again."));
     }
@@ -146,21 +195,7 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
       <PageCard
         footer={
           <>
-            <Button
-              render={(props) => (
-                <Link
-                  {...props}
-                  {...(out.link as LinkProps)}
-                  onClick={(event) => {
-                    out.onClick?.(event);
-                    props.onClick?.(event);
-                  }}
-                />
-              )}
-              variant="outline"
-            >
-              Cancel
-            </Button>
+            {cancel}
             <Button disabled={update.isPending} type="submit">
               {update.isPending ? "Saving…" : "Save"}
             </Button>
@@ -212,8 +247,7 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
           <ItemContent>
             <ItemTitle>Remove the key</ItemTitle>
             <ItemDescription className="line-clamp-none">
-              OpenBot stops sending it to the agent right away. If the agent
-              needs a key, this Bot stops working until you add one again.
+              {REMOVE_KEY_SAID}
             </ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -250,10 +284,7 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
         pendingAction="Removing…"
         title="Remove this Bot's key?"
       >
-        <p>
-          OpenBot stops sending it to the agent right away. If the agent needs a
-          key, this Bot stops working until you add one again.
-        </p>
+        <p>{REMOVE_KEY_SAID}</p>
       </ConfirmDialog>
       {!asking && remove.error ? (
         <p className="mt-3 text-destructive text-sm" role="alert">

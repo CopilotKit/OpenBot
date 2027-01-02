@@ -1,12 +1,9 @@
-import { ReadOnlyNotice } from "@/components/licence/read-only";
-import { useReadOnly } from "@/lib/licence/read-only";
 import type {
   BotTemplate,
   BotTemplateSkill,
 } from "@openbot/shared/bot-templates";
 import {
   DEFAULT_BOT_ENGINE,
-  OPENBOT_HARNESS_NAME,
   reachedThroughMastra,
   summaryFor,
   WEB_HARNESSES,
@@ -22,7 +19,14 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CustomAgentCta } from "@/components/agents/custom-agent-cta";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { OpenBotOrb } from "@/components/agents/openbot-orb";
+import {
+  commandList,
+  moved,
+  movedWords,
+} from "@/components/agents/template-skill-words";
+import { BotMaker } from "@/components/bots/bot-maker";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
 import {
   IconCheck,
@@ -32,7 +36,8 @@ import {
   IconPlugConnected,
   IconUsers,
 } from "@/components/icons";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { ReadOnlyNotice } from "@/components/licence/read-only";
+import { ConnectorTile } from "@/components/plugins/connector-tile";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -74,17 +79,25 @@ import {
   agentInputFrom,
 } from "@/lib/agents/form";
 import {
+  TRUSTED_GUIDANCE_SETUP,
+  TRUSTED_GUIDANCE_WORDS,
+} from "@/lib/agents/framework-docs";
+import {
   ISOLATION_NOT_ALLOWED,
   isolatedExplained,
   isolationUnavailable,
 } from "@/lib/agents/isolation";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
+import {
+  CONNECTION_OPTIONS,
+  declaredFramework,
+  defaultInstructions,
+  giveNewBotApps,
+  poweredBy,
+  type Runtime,
+} from "@/lib/agents/new-bot";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import { testAgentConnection } from "@/lib/agents/queries";
-import { CreateBotRequestHarness } from "@/lib/api/generated/model";
-import { idempotencyKey } from "@/lib/api/request";
-import { sendRetrying } from "@/lib/api/retrying";
-import { giveBotApp, takeBackBotAppFor } from "@/lib/app-access/mutations";
 import {
   type GiveableApp,
   giveableAppsQueryOptions,
@@ -93,8 +106,12 @@ import { appsQueryOptions } from "@/lib/apps/queries";
 import { templateIcon } from "@/lib/bot-templates/library";
 import { isComposing } from "@/lib/composing";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { useReadOnly } from "@/lib/licence/read-only";
 import {
   type Failure,
   failureOf,
@@ -146,6 +163,18 @@ export function NewBotSheet({
    */
   agentAddress?: string;
 }) {
+  const readOnly = useReadOnly();
+  // The new design's dialog, where the server offers it; today's sheet everywhere else.
+  if (useRedesign())
+    return (
+      <BotMaker
+        agentAddress={agentAddress}
+        onClose={onClose}
+        onCreated={onCreated}
+        open={open}
+        template={template}
+      />
+    );
   return (
     <Sheet
       onOpenChange={(next) => {
@@ -160,7 +189,7 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        {useReadOnly() ? (
+        {readOnly ? (
           <NewBotOff />
         ) : (
           <NewBotFlow
@@ -198,74 +227,9 @@ function NewBotOff() {
  * Advancing from the endpoint also tests it, so there is no separate Test action to forget.
  */
 const STEPS = ["about", "runtime", "endpoint"] as const;
-const CONNECTION_OPTIONS = [
-  ...WEB_HARNESSES.filter((harness) => harness.id === "byo-url"),
-  ...WEB_HARNESSES.filter((harness) => harness.id !== "byo-url"),
-];
 type Step = (typeof STEPS)[number];
 
-/**
- * Where the Bot runs: on this deployment, or behind a framework somebody hosts.
- *
- * The framework is kept for its connection instructions and default role description, and sent with
- * the create. Every framework but Mastra is reached the same way, at an AG-UI address. A Mastra
- * server is reached through Mastra's own API, which the server picks from the framework sent.
- */
-export type Runtime =
-  | { kind: "builtin" }
-  | { kind: "managed"; harness: string };
-
-/**
- * The framework as the API names it, or undefined for "An agent you already run" (`byo-url`), which
- * names none. The API lists the same ids as the harness catalogue, and api/openapi-harnesses.test.ts
- * fails if the two drift apart.
- */
-export function declaredFramework(
-  id: string,
-): CreateBotRequestHarness | undefined {
-  const known: readonly string[] = Object.values(CreateBotRequestHarness);
-  return id !== "" && known.includes(id)
-    ? (id as CreateBotRequestHarness)
-    : undefined;
-}
-
-/** Framework name used in default custom-agent instructions. */
-function frameworkName(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return "Assistant";
-  if (runtime.harness === "byo-url") return "AG-UI agent";
-  const harness = WEB_HARNESSES.find(
-    (harness) => harness.id === runtime.harness,
-  );
-  return harness ? harness.name : "AG-UI agent";
-}
-
-/**
- * The subtitle under a new Bot's name: what runs it. OpenBot itself for a Bot that runs here, the
- * framework for one picked from the list. Nothing for an agent somebody already runs, since OpenBot
- * cannot know what is behind its address.
- */
-function poweredBy(runtime: Runtime): string {
-  if (runtime.kind === "builtin") return `Powered by ${OPENBOT_HARNESS_NAME}`;
-  if (runtime.harness === "byo-url") return "";
-  const framework = WEB_HARNESSES.find(
-    (harness) => harness.id === runtime.harness,
-  );
-  return framework ? `Powered by ${framework.name}` : "";
-}
-
-/**
- * The role description sent when the person wrote no custom instructions.
- *
- * The server requires one, and for a Bot that runs here it is more than a description: it is the
- * system prompt the Bot runs on. So that one gets a sentence it can actually act on. A Bot somebody
- * else runs takes its instructions from wherever it runs, and gets a plain line saying where.
- */
-function defaultInstructions(name: string, runtime: Runtime): string {
-  if (runtime.kind === "builtin") {
-    return `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`;
-  }
-  return `Connected from ${frameworkName(runtime)}.`;
-}
+export { declaredFramework, type Runtime };
 
 /**
  * The steps and everything answered in them, held above all three so going Back loses nothing.
@@ -516,6 +480,8 @@ function NewBotFlow({
       // that runs here is made on. None for an agent somebody already runs, since nobody said what
       // is behind its address.
       ...(framework ? { harness: framework } : {}),
+      // None of the person's apps until the ones left on are given once it exists.
+      connectedApps: "none",
       // Only a Bot that runs here takes OpenBot's model; an agent somebody runs picks its own.
       ...(!managed && defaultPick
         ? { defaultModel: botDefaultFor(defaultPick, catalogue) }
@@ -549,20 +515,10 @@ function NewBotFlow({
       skillsToTell(brought.length, places),
     );
     giving.current = Promise.allSettled([
-      ...giveable.map((app) => {
-        const variables = {
-          agentId: agent.id,
-          app: app.key,
-          key: idempotencyKey(),
-        };
-        return sendRetrying<unknown>(
-          () =>
-            leftOut.has(app.key)
-              ? takeBackBotAppFor(variables)
-              : giveBotApp(variables),
-          { tries: APP_CHOICE_TRIES },
-        );
-      }),
+      giveNewBotApps(
+        agent.id,
+        giveable.filter((app) => !leftOut.has(app.key)),
+      ),
       offering,
     ]).then(() => queryClient.invalidateQueries({ queryKey: pluginKeys.all }));
     setCreatedId(agent.id);
@@ -921,12 +877,6 @@ export const MASTRA_UNREACHABLE =
 const CREATED_BEAT_MS = 1600;
 /** Shorter with reduced motion: nothing is moving, so the pause is only long enough to read. */
 const CREATED_BEAT_REDUCED_MS = 900;
-/**
- * Tries for each app's give or no once the Bot exists, with backoff between (`sendRetrying`): enough
- * for a dropped request or a busy moment to pass, few enough that the hand-over, which waits for
- * them, is never held for long.
- */
-const APP_CHOICE_TRIES = 3;
 const ORB_LAYOUT_ID = "new-bot-orb";
 
 /**
@@ -1001,40 +951,6 @@ function CreatedView({
       </motion.div>
     </div>
   );
-}
-
-/** A template skill that went on under another slug than the template's own. */
-function moved(place: TemplateSkillPlace): boolean {
-  return place.slug !== place.wanted;
-}
-
-/**
- * A skill's command as a person types it, on one line: a narrow column broke `/whats-changed` at
- * its hyphen, and half a command reads as two words.
- */
-function Command({ slug }: { slug: string }) {
-  return <span className="whitespace-nowrap">/{slug}</span>;
-}
-
-/** `/a`, `/a, /b` or, with `and`, `/a and /b`, `/a, /b and /c`. */
-function commandList(slugs: readonly string[], last: ", " | " and ") {
-  return slugs.map((slug, index) => (
-    <Fragment key={slug}>
-      {index === 0 ? null : index === slugs.length - 1 ? last : ", "}
-      <Command slug={slug} />
-    </Fragment>
-  ));
-}
-
-/** What the skills that took another slug are called on this Bot, one sentence each. */
-function movedWords(places: readonly TemplateSkillPlace[]) {
-  return places.filter(moved).map((place) => (
-    <Fragment key={place.wanted}>
-      {" "}
-      <Command slug={place.wanted} /> is taken, so this Bot's is{" "}
-      <Command slug={place.slug} />.
-    </Fragment>
-  ));
 }
 
 /**
@@ -1255,7 +1171,12 @@ function AboutStep({
                       onApp(app.key, checked === true)
                     }
                   />
-                  <PluginLogo logo={app.logo} />
+                  <ConnectorTile
+                    appId={app.key}
+                    logo={app.logo}
+                    look="glyph"
+                    name={app.displayName}
+                  />
                   <span className="min-w-0 truncate font-medium">
                     {app.displayName}
                   </span>
@@ -1383,8 +1304,8 @@ function EveryAppList({
     <FieldSet>
       <FieldLegend variant="label">Connectors it can use</FieldLegend>
       <FieldDescription>
-        Enabled connectors are available to every Bot. Manage them in Connectors
-        in the sidebar.
+        Enabled connectors are available to every Bot. Manage them on{" "}
+        <ConnectorsPageLink />.
       </FieldDescription>
       {turnedOn.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -1408,7 +1329,12 @@ function EveryAppList({
               )}
               key={server.id}
             >
-              <PluginLogo logo={server.logo} />
+              <ConnectorTile
+                appId={server.id}
+                logo={server.logo}
+                look="glyph"
+                name={server.title}
+              />
               {/* The app's name keeps its room; Routines' example gives way first on a phone. */}
               <span
                 className={cn(
@@ -1582,33 +1508,6 @@ export function RuntimeStep({
   );
 }
 
-/** Where docs/agent-frameworks.md is read, each framework's setup a section of it. */
-export const AGENT_FRAMEWORKS_DOCS =
-  "https://github.com/CopilotKit/OpenBot/blob/main/docs/agent-frameworks.md";
-
-/**
- * The frameworks whose AG-UI receivers take the Bot's role and tool guidance at full strength only
- * from a caller they trust, by harness id, with the docs section that sets each one up. LangChain is
- * the Python LangGraph receiver, Mastra the Mastra one. "An agent you already run" may be either, so
- * it links both. Every other framework passes the role through as it ships, and gets no hint.
- *
- * Nothing here says what an endpoint declared: the address step can't know that. It says what such a
- * receiver needs, and where to read how to give it.
- */
-const TRUSTED_GUIDANCE_SETUP: Record<
-  string,
-  readonly { name: string; href: string }[]
-> = {
-  langgraph: [
-    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
-  ],
-  mastra: [{ name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` }],
-  "byo-url": [
-    { name: "LangGraph", href: `${AGENT_FRAMEWORKS_DOCS}#langgraph` },
-    { name: "Mastra", href: `${AGENT_FRAMEWORKS_DOCS}#mastra` },
-  ],
-};
-
 /**
  * What a framework's receiver needs to give the Bot its full role and tool guidance, under the
  * address. Nothing for a framework that needs nothing.
@@ -1622,10 +1521,7 @@ function TrustedGuidanceHint({ harness }: { harness: string | null }) {
   if (!setup) return null;
   return (
     <FieldDescription className="text-pretty">
-      For the Bot to get its full role and tool guidance, your agent has to
-      trust OpenBot. Add your agent's key below, or give the address of a
-      listener only OpenBot can reach, with trusted ingress turned on. Set it up
-      for{" "}
+      {TRUSTED_GUIDANCE_WORDS}{" "}
       {setup.map((entry, index) => (
         // A fragment, not a span: the description underlines only the links that are its children.
         <Fragment key={entry.name}>

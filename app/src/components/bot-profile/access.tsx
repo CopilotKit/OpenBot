@@ -2,6 +2,7 @@ import { appName } from "@openbot/shared/app-name";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
+import { ConnectorsPageLink } from "@/components/connections/connectors-page-link";
 import {
   IconApps,
   IconBox,
@@ -47,7 +48,10 @@ import {
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useRedesign,
+} from "@/lib/deployment/queries";
 import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { withAdmins } from "@/lib/organizations/admin-names";
@@ -58,7 +62,8 @@ import {
   type GrantedPlugins,
 } from "@/lib/plugins/queries";
 import { toolName } from "@/lib/plugins/tool-words";
-import { skillListQueryOptions } from "@/lib/skills/queries";
+import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /**
@@ -131,11 +136,7 @@ export function AppsSections({ agent }: { agent: AgentProfile }) {
    * Every Bot has every connected app in the personal edition, so there is no switch per app here.
    * Nothing until the edition is known, so the personal edition never draws Your connectors for a moment.
    */
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const yourApps =
-    agent.mine &&
-    !capabilities.isPending &&
-    capabilities.data?.edition !== "personal";
+  const yourApps = useYourConnectorSwitches(agent) === true;
   return (
     <>
       {yourApps ? <YourApps agent={agent} /> : null}
@@ -166,6 +167,10 @@ export function SkillsSections({ agent }: { agent: AgentProfile }) {
  * AN APP AN ADMIN GAVE THIS BOT is drawn switched on and locked. Taking it away is the admin's, and
  * the server would refuse it.
  */
+const CONNECTORS_UNREAD =
+  "Couldn't load your connectors. Try again in a moment.";
+const SKILLS_UNREAD = "Couldn't load your skills. Try again in a moment.";
+
 function YourApps({ agent }: { agent: AgentProfile }) {
   const giveable = useQuery(giveableAppsQueryOptions());
   const held = useQuery(botAppsQueryOptions(agent.id));
@@ -173,31 +178,35 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   const whole = useQuery(agentPluginsQueryOptions(agent.id));
   // The last switch the server refused, said once for the section. Each switch writes on its own.
   const [error, setError] = useState<Error | null>(null);
-  if (giveable.isPending || held.isPending) return null;
+  if (giveable.isPending || held.isPending)
+    return (
+      <PageSection title="Your connectors">
+        {giveable.isPending ? (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading your connectors"
+            read={giveable}
+            rows={2}
+            said={CONNECTORS_UNREAD}
+          />
+        ) : (
+          <NotReadYet
+            className="mt-4"
+            loading="Loading your connectors"
+            read={held}
+            rows={2}
+            said={CONNECTORS_UNREAD}
+          />
+        )}
+      </PageSection>
+    );
   if (
     isHeld([giveable.error, held.error]) &&
     whole.data === undefined &&
     isHeld(whole.error)
   )
     return null;
-  const states = new Map((held.data ?? []).map((app) => [app.key, app]));
-  /*
-   * What you could give, and then anything you already gave that no longer is — an account you
-   * disconnected since, an app an admin closed to owners — so it can still be switched off here.
-   */
-  const rows: (GiveableApp & { access?: AppAccess })[] = [
-    ...(giveable.data ?? []).map((app) => ({
-      ...app,
-      access: states.get(app.key),
-    })),
-    ...(held.data ?? [])
-      .filter(
-        (app) =>
-          app.givenByOwner &&
-          !(giveable.data ?? []).some((given) => given.key === app.key),
-      )
-      .map((app) => ({ ...app, access: app })),
-  ];
+  const rows = yourConnectorRows(giveable.data ?? [], held.data ?? []);
   return (
     <PageSection
       description={`Choose which of your connectors ${agent.name} can use. It always uses the account of whoever is asking.`}
@@ -211,10 +220,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
       {/* Without what it holds, every switch would be drawn off: said as a failure instead. */}
       {giveable.error || held.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            [giveable.error, held.error],
-            "Couldn't load your connectors. Try again in a moment.",
-          )}
+          {loadFailure([giveable.error, held.error], CONNECTORS_UNREAD)}
         </p>
       ) : rows.length === 0 ? (
         <PageEmpty
@@ -236,18 +242,18 @@ function YourApps({ agent }: { agent: AgentProfile }) {
       ) : (
         <PageRows>
           {rows.map((app, index) => {
-            const granted = app.access?.granted ?? false;
-            const locked = granted && !app.access?.givenByOwner;
-            const yours =
-              app.account === "personal"
-                ? `your ${app.displayName}`
-                : app.displayName;
+            const { granted, locked } = app;
+            const yours = yoursSaid(app);
             return (
               <Fragment key={app.key}>
                 {index > 0 ? <Separator /> : null}
                 <Item data-app={app.key} size="sm">
                   <ItemMedia variant="icon">
-                    <PluginLogo logo={app.logo} />
+                    <PluginLogo
+                      appId={app.key}
+                      logo={app.logo}
+                      name={app.displayName}
+                    />
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{app.displayName}</ItemTitle>
@@ -260,7 +266,7 @@ function YourApps({ agent }: { agent: AgentProfile }) {
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <AppSwitch
+                    <BotAppSwitch
                       agentId={agent.id}
                       app={app.key}
                       granted={granted}
@@ -280,13 +286,75 @@ function YourApps({ agent }: { agent: AgentProfile }) {
   );
 }
 
+/** One of your connectors on your own Bot, as its switch draws it. */
+export type YourConnectorRow = GiveableApp & {
+  /** What the Bot's apps read says of it, where it lists it. */
+  access?: AppAccess;
+  /** Whether the Bot may use it now, as the server last said. */
+  granted: boolean;
+  /** Given by an admin: drawn on and locked, since taking it away is the admin's. */
+  locked: boolean;
+};
+
 /**
- * One app's switch on Your connectors, with its own write: pressing it leaves every other app's switch as
- * it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed place
- * dimmed while the server has not answered, and solid only once the server has said so; a refusal
- * puts it back, and the section says why.
+ * Your connectors on your own Bot, one switch each: what you could give it (`listGiveableApps`), and
+ * then anything you already gave it that no longer is (an account you disconnected since, a
+ * connector an admin closed to owners), so it can still be switched off. The one list for every
+ * place that draws these switches: the Bot's Connectors page here and Bot settings' Plugins page
+ * (`bot-settings/bot-plugins.tsx`).
  */
-function AppSwitch({
+export function yourConnectorRows(
+  giveable: readonly GiveableApp[],
+  held: readonly AppAccess[],
+): YourConnectorRow[] {
+  const states = new Map(held.map((app) => [app.key, app]));
+  const giveableKeys = new Set(giveable.map((app) => app.key));
+  const row = (app: GiveableApp, access?: AppAccess): YourConnectorRow => {
+    const granted = access?.granted ?? false;
+    return {
+      ...app,
+      access,
+      granted,
+      locked: granted && !access?.givenByOwner,
+    };
+  };
+  return [
+    ...giveable.map((app) => row(app, states.get(app.key))),
+    ...held
+      .filter((app) => app.givenByOwner && !giveableKeys.has(app.key))
+      .map((app) => row(app, app)),
+  ];
+}
+
+/**
+ * Whether a Bot draws a switch for each of your connectors: only your own Bot, and never in the
+ * personal edition, where every Bot has every connector you connect. Undefined until the edition is
+ * known, so the personal edition never draws a switch for a moment.
+ */
+export function useYourConnectorSwitches(
+  agent: Pick<AgentProfile, "mine">,
+): boolean | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (!agent.mine) return false;
+  if (capabilities.isPending) return undefined;
+  return capabilities.data?.edition !== "personal";
+}
+
+/** "your Gmail" for a connector on your own account, or its bare name for a shared one. */
+export function yoursSaid(app: Pick<GiveableApp, "account" | "displayName">) {
+  return app.account === "personal"
+    ? `your ${app.displayName}`
+    : app.displayName;
+}
+
+/**
+ * One connector's switch on your own Bot, with its own write: pressing it leaves every other app's
+ * switch as it was. Giving a Bot an app changes what it can reach, so the switch shows the pressed
+ * place while the server has not answered, and the server's answer once it has; a refusal puts it
+ * back, and the section says why. The same give and take back as a connector's Bot access page
+ * (`connections/connector-pages.tsx`), and the chat card's Allow.
+ */
+export function BotAppSwitch({
   agentId,
   app,
   granted,
@@ -336,16 +404,35 @@ function AppSwitch({
 function YourSkills({ agentId }: { agentId: string }) {
   const page = useQuery(skillListQueryOptions());
   const held = useQuery(agentPluginsQueryOptions(agentId));
+  const me = useQuery(currentUserQueryOptions()).data;
+  /*
+   * THE NEW DESIGN, ON A SERVER WHERE YOUR SKILLS REACH YOUR BOTS (`skillsReachEveryBot`): a skill of
+   * your own is on for this Bot unless it was switched off here, granted or not, since your own
+   * conversations with it offer it either way (the server's run, `switchedOffOn`). Switching it off is
+   * a real off, for you too. Today's design, and an older server, draw the Bot's grants as before.
+   */
+  const redesign = useRedesign();
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const reach = redesign && capabilities.data?.skillsReachEveryBot === true;
   // The last switch the server refused, said once for the section. Each switch writes on its own.
   const [error, setError] = useState<Error | null>(null);
   const skills = (page.data ?? []).filter((skill) => skill.usableOnYourBots);
   const carried = new Set((held.data?.skills ?? []).map((skill) => skill.slug));
+  const reaches = (skill: Skill) =>
+    reach &&
+    me !== undefined &&
+    skill.ownerUserId === me?.id &&
+    !(skill.switchedOffOn ?? []).includes(agentId);
   // The section below reads what it holds too, and says once that OpenBot is holding off.
   if (held.data === undefined && isHeld(held.error)) return null;
   return (
     <PageSection
       count={page.data && held.data ? skills.length : undefined}
-      description="Turn on a skill to use it with this Bot. Type / in a conversation to run it."
+      description={
+        reach
+          ? "Your skills reach every Bot of yours. Switch one off to keep it off this Bot, in your own conversations too. Type / in a conversation to run one."
+          : "Turn on a skill to use it with this Bot. Type / in a conversation to run it."
+      }
       title="Your skills"
     >
       {error ? (
@@ -353,12 +440,25 @@ function YourSkills({ agentId }: { agentId: string }) {
           {failureSaid(error)}
         </p>
       ) : null}
-      {page.isPending || held.isPending ? null : page.error || held.error ? (
+      {page.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your skills"
+          read={page}
+          rows={2}
+          said={SKILLS_UNREAD}
+        />
+      ) : held.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading your skills"
+          read={held}
+          rows={2}
+          said={SKILLS_UNREAD}
+        />
+      ) : page.error || held.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {loadFailure(
-            [page.error, held.error],
-            "Couldn't load your skills. Try again in a moment.",
-          )}
+          {loadFailure([page.error, held.error], SKILLS_UNREAD)}
         </p>
       ) : skills.length === 0 ? (
         <PageEmpty
@@ -391,7 +491,7 @@ function YourSkills({ agentId }: { agentId: string }) {
                 <ItemActions>
                   <SkillSwitch
                     agentId={agentId}
-                    carried={carried.has(skill.slug)}
+                    carried={carried.has(skill.slug) || reaches(skill)}
                     label={skill.title}
                     onPress={() => setError(null)}
                     onRefused={setError}
@@ -486,6 +586,9 @@ function Granted({
   const me = useQuery(currentUserQueryOptions()).data;
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const edition = capabilities.data?.edition ?? "team";
+  // Your own skills reach your Bots (YourSkills above): said so beside what the Bot has.
+  const reach =
+    useRedesign() && capabilities.data?.skillsReachEveryBot === true;
   const plugins = useQuery(agentPluginsQueryOptions(agentId));
   // Only on the Apps page: the Skills page draws no app, and this read can wait on the app
   // directory, so the skills waited for it for nothing. A query that is not enabled stays pending.
@@ -563,7 +666,9 @@ function Granted({
     <PageSection
       description={
         kind !== "apps"
-          ? "These are the skills this Bot can use. It can't use skills outside this list."
+          ? reach && mine
+            ? "These are the skills it has for everyone who uses it. In your own conversations it also has your skills above that are on."
+            : "These are the skills this Bot can use. It can't use skills outside this list."
           : saysShared
             ? /*
                * A Bot nobody owns, to a member: whose it is and why only an admin gives it apps,
@@ -599,12 +704,11 @@ function Granted({
         <PageEmpty icon={IconApps} title="No connectors yet">
           {/*
            * The personal edition has no Your connectors and no admin: every Bot gets every app you
-           * connect, so the one way in is Apps in the sidebar.
+           * connect, so the one way in is the Connectors page.
            */}
           {edition === "personal" ? (
             <>
-              Connect an account under <Link to="/connections">Connectors</Link>{" "}
-              in the sidebar.
+              Connect an account on <ConnectorsPageLink />.
             </>
           ) : ownerless ? (
             /*
@@ -631,7 +735,11 @@ function Granted({
                 {index > 0 ? <Separator /> : null}
                 <Item data-app={app.key} data-state={app.state} size="sm">
                   <ItemMedia variant="icon">
-                    <PluginLogo logo={app.logo} />
+                    <PluginLogo
+                      appId={app.key}
+                      logo={app.logo}
+                      name={app.displayName}
+                    />
                   </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{app.displayName}</ItemTitle>

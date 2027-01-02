@@ -29,6 +29,8 @@ export interface Skill {
   botIds: string[];
   /** Whether the caller may put it on a Bot they own: it is their own, or it is granted to a team they are in. A Bot's Skills page offers these. */
   usableOnYourBots: boolean;
+  /** For the caller's own skill, the Bots of theirs it was switched off for (deleteBotGrant), by id: it is not offered there, in their own conversations either, and is never given back by itself. Their own skill reaches every other Bot of theirs in their own conversations, in botIds or not. Empty for any other skill, and absent from a server older than skillsReachEveryBot in getDeployment. */
+  switchedOffOn?: string[];
   /** The files that came with a skill in the Agent Skills format, SKILL.md first, by path inside the skill's folder. A Bot that offers the skill finds them on its computer under skills/<slug>/. Empty for a skill written here. */
   files?: SkillFile[];
   /**

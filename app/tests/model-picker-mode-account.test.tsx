@@ -146,6 +146,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   globalThis.fetch = originalFetch;
+  document.documentElement.removeAttribute("data-redesign");
 });
 afterAll(async () => {
   await settleReactWork();
@@ -257,6 +258,63 @@ test("an account with no choice and a browser with none stays on Simplified, and
   const { view } = load();
   await settled();
   view.getByRole("button", SIMPLIFIED);
+  expect(sent).toEqual([]);
+});
+
+/*
+ * THE NEW DESIGN STARTS ON AUTO. A person who never chose starts on OpenBot's pick, as the design
+ * does (its `preferences()`: Auto unless the Bot has a model of its own). The default is not a
+ * choice: it is never kept, on the account or in the browser, so switching designs never costs a
+ * person the choice they made, and turning Auto off still opens Simplified.
+ */
+const AUTO = { name: "Model: Auto" };
+/** The new design, as its frame draws it (components/redesign-shell/frame.tsx). */
+const drawNewDesign = () =>
+  document.documentElement.setAttribute("data-redesign", "");
+
+test("in the new design, a person who never chose starts on Auto, and nothing is kept as a choice", async () => {
+  drawNewDesign();
+  const { view, user } = load();
+  await settled();
+  await waitFor(() => view.getByRole("button", AUTO));
+  expect(sent).toEqual([]);
+  expect(account.modelPicker).toBeNull();
+  expect(window.localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBeNull();
+
+  // Auto off goes to Simplified, the way to choose where none was used before.
+  await user.click(view.getByRole("button", AUTO));
+  const popup = await view.findByRole("dialog");
+  await user.click(within(popup).getByRole("switch", { name: "Auto" }));
+  await waitFor(() => view.getByRole("button", SIMPLIFIED));
+});
+
+test("in the new design, a choice this browser kept is kept: All models or Simplified", async () => {
+  drawNewDesign();
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all");
+  window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, "all");
+  const all = load();
+  await waitFor(() => all.view.getByRole("combobox", ALL_MODELS));
+  await settled();
+
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "simplified");
+  window.localStorage.setItem(PICKER_MANUAL_STORAGE_KEY, "simplified");
+  account = { ...BEFORE, modelPicker: null };
+  const simplified = load();
+  await settled();
+  await waitFor(() => simplified.view.getByRole("button", SIMPLIFIED));
+  expect(simplified.view.queryByRole("button", AUTO)).toBeNull();
+});
+
+test("in the new design, a choice kept on the account is drawn over the default, with nothing in this browser", async () => {
+  drawNewDesign();
+  account = {
+    ...BEFORE,
+    modelPicker: { mode: "simplified", manualMode: "simplified" },
+  };
+  const { view } = load();
+  await settled();
+  await waitFor(() => view.getByRole("button", SIMPLIFIED));
+  expect(view.queryByRole("button", AUTO)).toBeNull();
   expect(sent).toEqual([]);
 });
 

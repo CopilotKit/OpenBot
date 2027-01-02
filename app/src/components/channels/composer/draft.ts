@@ -1,5 +1,6 @@
 import type { Attachment } from "@copilotkit/react-core/v2";
 import {
+  chip,
   getChipsByTrigger,
   isSegmentsEmpty,
   mergeAdjacentTextSegments,
@@ -7,6 +8,11 @@ import {
   segmentsToPlainText,
   text,
 } from "prompt-area/helpers";
+import {
+  botLinkRuns,
+  botsTagged,
+  botTag,
+} from "@/lib/shared-conversations/mention-parts";
 
 /**
  * Pure boundary between prompt-area segments and OpenBot's message draft model.
@@ -47,9 +53,59 @@ export type ComposerDraft = {
   attachments: Attachment[];
 };
 
+/**
+ * A Bot's chip as the words carry it where a message is sent with `botTags`: `[@Sales](openbot://bot/<id>)`
+ * (shared/mention-words.ts `botTag`), so the Bot picked is the one the server reaches, whatever its name
+ * and however many Bots share it. A person's chip stays `@Name`: whom it names travels in `personIds`.
+ */
+function taggedById(segments: Segment[]): Segment[] {
+  return segments.map((segment) =>
+    segment.type === "chip" &&
+    segment.trigger === AGENT_TRIGGER &&
+    !segment.value.startsWith(PERSON_MENTION)
+      ? text(botTag({ id: segment.value, name: segment.displayText }))
+      : segment,
+  );
+}
+
+/**
+ * EVERY BOT THE WORDS TAG, AS THE SERVER AND THE DESIGN READ A TAG: each chip picked from the @ list,
+ * in the order written, then each `@Name` typed by hand that exactly one of the Bots `@` offers here is
+ * called (`botsTagged`, shared/mention-words.ts, the rule the server reads a sent message by). A name
+ * two of them share tags nobody: which one was meant is the person's to say, never a guess.
+ *
+ * FOUND IN THE DESIGN (prototype `tagsIn`, `mentionParts`): "@Knowledge" typed in a subthread brings
+ * Knowledge in, as picked from the list does. Read from chips alone, a typed name was an ordinary
+ * message to the subthread's own Bot: Knowledge was never added and never answered.
+ */
+export function taggedBotIds(
+  draft: Pick<ComposerDraft, "text" | "agentIds">,
+  bots: readonly { id: string; name: string }[],
+): string[] {
+  const picked = draft.agentIds ?? [];
+  const typed = botsTagged(
+    draft.text,
+    bots.filter((bot) => !bot.id.startsWith(PERSON_MENTION)),
+  ).ids;
+  return [...new Set([...picked, ...typed])];
+}
+
+/**
+ * Words going back into the box (a failed send, a kept first message): every Bot link is the chip it
+ * was written from again, so the message that goes next still names that Bot by its id.
+ */
+export function wordsToSegments(words: string): Segment[] {
+  return botLinkRuns(words).map((run) =>
+    "words" in run
+      ? text(run.words)
+      : chip({ trigger: AGENT_TRIGGER, value: run.id, displayText: run.name }),
+  );
+}
+
 export function toDraft(
   segments: Segment[],
   attachments: Attachment[] = [],
+  { botTags = false }: { botTags?: boolean } = {},
 ): ComposerDraft {
   const mentionChips = getChipsByTrigger(segments, AGENT_TRIGGER);
   const agentChips = mentionChips.filter(
@@ -66,14 +122,15 @@ export function toDraft(
   ];
   const commandChips = getChipsByTrigger(segments, COMMAND_TRIGGER);
 
+  const spaced = spacedAfterChips(
+    segments.map((segment) =>
+      segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
+        ? { ...segment, displayText: segment.value }
+        : segment,
+    ),
+  );
   return {
-    text: segmentsToPlainText(
-      segments.map((segment) =>
-        segment.type === "chip" && segment.trigger === COMMAND_TRIGGER
-          ? { ...segment, displayText: segment.value }
-          : segment,
-      ),
-    ).trim(),
+    text: segmentsToPlainText(botTags ? taggedById(spaced) : spaced).trim(),
     agentId: agentChips.at(-1)?.value ?? null,
     agentIds: [...new Set(agentChips.map((chip) => chip.value))],
     ...(personIds.length > 0 ? { personIds } : {}),
@@ -81,6 +138,25 @@ export function toDraft(
     isEmpty: isSegmentsEmpty(segments),
     attachments,
   };
+}
+
+/**
+ * ONE SPACE AFTER A CHIP, NONE BEFORE PUNCTUATION. Picking a name or a skill puts a space after its
+ * chip so the person can type on, as Slack and Element do; a person who types their own space as
+ * well sent "@Sales  plan" with two, and one who types a comma sent "@Sales , plan". So the words
+ * right after a chip start with one space at most, and with none before punctuation (the design's
+ * `mentionHTML`: "The picker adds a separating space for typing. Punctuation sits against the
+ * chip."). Only the words right after a chip: every other space is the person's own.
+ */
+export function spacedAfterChips(segments: Segment[]): Segment[] {
+  return segments.map((segment, index) => {
+    const before = segments[index - 1];
+    if (segment.type !== "text" || before?.type !== "chip") return segment;
+    const spaced = segment.text
+      .replace(/^ {2,}/, " ")
+      .replace(/^ +(?=[.,!?;:)\]}’])/, "");
+    return spaced === segment.text ? segment : { ...segment, text: spaced };
+  });
 }
 
 /**

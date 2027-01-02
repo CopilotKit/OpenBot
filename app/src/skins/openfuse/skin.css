@@ -6,7 +6,7 @@
  * value set only for light would leak into dark.
  */
 
-:root[data-skin="openfuse"] {
+:root[data-skin="openfuse"]:not([data-redesign]) {
   color-scheme: light;
   --openfuse-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
@@ -17,7 +17,7 @@
   --openfuse-composer-shadow: rgba(24, 56, 75, 0.06);
 }
 
-:root[data-skin="openfuse"].dark {
+:root[data-skin="openfuse"]:not([data-redesign]).dark {
   color-scheme: dark;
   --openfuse-font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
@@ -33,8 +33,8 @@
  * OpenBot's colors, so each role is the scheme's color that means the same, and follows light,
  * dark and a customer's theme as OpenBot's own screens do.
  */
-:root[data-skin="openfuse"],
-:root[data-skin="openfuse"].dark {
+:root[data-skin="openfuse"]:not([data-redesign]),
+:root[data-skin="openfuse"]:not([data-redesign]).dark {
   --openfuse-accent: var(--primary);
   --openfuse-sky: var(--muted);
   --openfuse-green: var(--muted);
@@ -86,7 +86,7 @@
  * OpenFuse is set in the device's own system font. `--font-sans` above is the token OpenBot's
  * headings read; the page itself takes it here, because OpenBot names Inter on `html` directly.
  */
-:root[data-skin="openfuse"] {
+:root[data-skin="openfuse"]:not([data-redesign]) {
   font-family: var(--font-sans);
 }
 
@@ -97,19 +97,23 @@
  */
 
 /* OpenFuse's buttons are pills. */
-:root[data-skin="openfuse"] [data-slot="button"] {
+:root[data-skin="openfuse"]:not([data-redesign]) [data-slot="button"] {
   border-radius: 9999px;
 }
 
 /* Page titles at OpenFuse's 25px, semibold and tight. */
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="page-title"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="page-title"] {
   font-size: 25px;
   font-weight: 600;
   letter-spacing: -0.7px;
 }
 
 /* OpenBot's "a Bot needs you" badge, drawn as OpenFuse's small blue dot on the menu button. */
-:root[data-skin="openfuse"] .openfuse-menu-badge [role="img"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-menu-badge
+  [role="img"] {
   position: absolute;
   top: 7px;
   right: 9px;
@@ -126,21 +130,21 @@
 }
 
 /* Chat sits in OpenFuse's padded column: 17px on a phone, 42px on a desktop. */
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-frame[data-openfuse-tab="chat"]
   .openfuse-stage {
   padding-inline: 17px;
 }
 
 @media (min-width: 900px) {
-  :root[data-skin="openfuse"]
+  :root[data-skin="openfuse"]:not([data-redesign])
     .openfuse-frame[data-openfuse-tab="chat"]
     .openfuse-stage {
     padding-inline: 42px;
   }
 }
 
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-stage
   [data-slot="message-scroller-content"] {
   padding-inline: 0;
@@ -148,20 +152,22 @@
 }
 
 /* A conversation's own header row carries no rule beneath it; the frame above already separates. */
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="conversation-header"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="conversation-header"] {
   border-bottom-color: transparent;
   padding-inline: 0;
 }
 
 /* With the computer or settings beside it on a wide screen, the conversation takes OpenBot's own layout. */
 @media (min-width: 1100px) {
-  :root[data-skin="openfuse"]
+  :root[data-skin="openfuse"]:not([data-redesign])
     .openfuse-frame[data-openfuse-tab="chat"]
     .openfuse-stage[data-openfuse-width="page"] {
     padding-inline: 0;
   }
 
-  :root[data-skin="openfuse"]
+  :root[data-skin="openfuse"]:not([data-redesign])
     .openfuse-stage[data-openfuse-width="page"]
     [data-slot="conversation-header"] {
     padding-inline: 12px;
@@ -169,7 +175,7 @@
 }
 
 /* The person's words, with OpenFuse's tucked corner. */
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-stage
   [data-slot="bubble"][data-align="end"]
   > [data-slot="bubble-content"] {
@@ -182,7 +188,7 @@
 }
 
 /* The Bot's words, on a card with a hairline, tucked on the other side. */
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-stage
   [data-slot="bubble"][data-variant="ghost"][data-align="start"]
   > [data-slot="bubble-content"] {
@@ -195,7 +201,9 @@
 }
 
 /* The composer: OpenFuse's white pill with a soft shadow, a "+" on the left and a round send. */
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer"] {
   min-height: 62px;
   padding: 8px;
   border: 1px solid var(--openfuse-composer-border);
@@ -204,40 +212,56 @@
   box-shadow: 0 4px 20px var(--openfuse-composer-shadow);
 }
 
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-stage
   [data-slot="composer"]:focus-within {
   border-color: var(--openfuse-focus);
   box-shadow: 0 4px 20px var(--openfuse-composer-shadow);
 }
 
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-input"] > * {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-input"]
+  > * {
   font-size: 17px;
   line-height: 24px;
 }
 
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-attach"],
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-send"],
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-stop"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-attach"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-stop"] {
   width: 44px;
   height: 44px;
   border-radius: 9999px;
   align-self: flex-end;
 }
 
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-attach"] svg {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-attach"]
+  svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.5;
 }
 
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-send"],
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-stop"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"],
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-stop"] {
   background: var(--primary);
   color: var(--primary-foreground);
 }
 
-:root[data-skin="openfuse"]
+:root[data-skin="openfuse"]:not([data-redesign])
   .openfuse-stage
   [data-slot="composer-send"]:disabled {
   background: var(--openfuse-send-idle);
@@ -245,13 +269,18 @@
   opacity: 1;
 }
 
-:root[data-skin="openfuse"] .openfuse-stage [data-slot="composer-send"] svg {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  [data-slot="composer-send"]
+  svg {
   width: 22px;
   height: 22px;
 }
 
 /* A row that opens something reads from its start, as every other row does. */
-:root[data-skin="openfuse"] .openfuse-stage button[data-slot="item"] {
+:root[data-skin="openfuse"]:not([data-redesign])
+  .openfuse-stage
+  button[data-slot="item"] {
   text-align: start;
 }
 
@@ -266,7 +295,9 @@
  * leaves the button where it was. An update notice drawn across the top starts past the buttons
  * too. Outside the desktop nothing changes.
  */
-:root[data-skin="openfuse"][data-desktop-titlebar="overlay"]
+:root[data-skin="openfuse"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   .openfuse-frame
   [data-openfuse-menu] {
   left: max(0px, calc(68px - (100vw - 100% - 40px) / 2));
@@ -277,7 +308,9 @@
    */
   top: calc(16px - clamp(0px, 68px - (100vw - 800px) / 2, 6px));
 }
-:root[data-skin="openfuse"][data-desktop-titlebar="overlay"]
+:root[data-skin="openfuse"]:not(
+    [data-redesign]
+  )[data-desktop-titlebar="overlay"]
   .openfuse-frame
   > aside {
   padding-left: 88px;

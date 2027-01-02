@@ -18,9 +18,15 @@ import {
   botLooksQueryOptions,
   type ProactivityLook,
 } from "@/lib/bot-proactivity/queries";
+import {
+  COORDINATOR_WORDS,
+  type CoordinatorWords,
+  useCoordinatorWords,
+} from "@/lib/inbox/design-words";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { activityLookRun, lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
+import { NotReadYet, valueUnknown } from "@/lib/value-unknown";
 
 /**
  * Recent looks: this Bot's slice of the proactivity activity log, newest first, as Notion lists an
@@ -35,15 +41,28 @@ export function RecentLooks({
   checks: readonly ProactiveSetting[];
 }) {
   const looks = useQuery(botLooksQueryOptions(agent.id));
-  if (looks.isPending) return null;
-  const rows = looks.error
-    ? lastLooks(checks)
-    : looks.data.map((look) => ({
-        id: look.id,
-        title: lookTitle(look),
-        description: lookDescription(look),
-        waiting: lookWaitsOnYou(activityLookRun(look)),
-      }));
+  const words = useCoordinatorWords();
+  // On its way: loading. Offline or asked again, as when it can't be read: each focus's last look.
+  if (looks.isPending && !valueUnknown(looks))
+    return (
+      <PageSection title="Recent looks">
+        <NotReadYet
+          loading="Loading its recent looks"
+          read={looks}
+          rows={3}
+          said="Couldn't load its recent looks. Try again in a moment."
+        />
+      </PageSection>
+    );
+  const rows =
+    looks.error || looks.data === undefined
+      ? lastLooks(checks)
+      : looks.data.map((look) => ({
+          id: look.id,
+          title: lookTitle(look),
+          description: lookDescription(look, words),
+          waiting: lookWaitsOnYou(activityLookRun(look)),
+        }));
   return (
     <PageSection title="Recent looks">
       {rows.length === 0 ? (
@@ -93,7 +112,10 @@ export function lookTitle(look: ProactivityLook): string {
 }
 
 /** What woke it, how it ended and what it read, each a whole sentence (shared/proactivity-look-words.ts). */
-export function lookDescription(look: ProactivityLook): string {
+export function lookDescription(
+  look: ProactivityLook,
+  words: Pick<CoordinatorWords, "heldLook"> = COORDINATOR_WORDS,
+): string {
   const { outcome } = look;
   const read = lookReadSentence(look);
   const ended = (() => {
@@ -110,7 +132,7 @@ export function lookDescription(look: ProactivityLook): string {
           ? "Raised 1 thing."
           : `Raised ${outcome.raised} things.`;
       case "held_back":
-        return "Your Chief of Staff held back what it found.";
+        return words.heldLook;
       case "skipped":
         return outcome.why ?? "Skipped.";
       case "failed":

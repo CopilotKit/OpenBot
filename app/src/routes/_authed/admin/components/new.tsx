@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { PageBackLink, usePageBack } from "@/components/layout/page-shell";
+import {
+  PageBackLink,
+  PageShell,
+  usePageBack,
+} from "@/components/layout/page-shell";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,14 +32,16 @@ import {
   type PlaygroundRecord,
   playgroundListQueryOptions,
 } from "@/lib/components/queries";
+import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import {
   type Failure,
   failureSaid,
   isHeld,
   loadFailure,
 } from "@/lib/load-failure";
-import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /**
  * New UI component, opened by the add button on UI components. Browser-authored components are
@@ -148,7 +154,7 @@ function draftOf(component: PlaygroundRecord): Draft {
 }
 
 function NewComponentPage() {
-  const back = usePageBack(BACK);
+  const redesign = useRedesignDrawn();
   const [deleting, setDeleting] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const saved = useQuery(playgroundListQueryOptions());
@@ -264,53 +270,33 @@ function NewComponentPage() {
     setDraft(loaded);
   };
 
-  return (
-    /*
-     * THE ONE PAGE THAT KEEPS ITS OWN GEOMETRY. Everything else in admin is a column you scroll;
-     * this is an editor beside a live preview, and the preview is the entire point — put it in the
-     * standard prose column and it lands below the fold, so you would be typing at something you
-     * cannot see. It takes the header and the controls, and keeps the two panes.
-     */
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-start justify-between gap-4 border-border border-b px-6 py-4">
-        {/* Inline rather than in a band of its own: this screen is an editor beside a live preview
-            and every 48px of height is taken from the thing being previewed. */}
-        <div className="min-w-0">
-          <div className="-ml-2 flex items-center gap-1">
-            <SidebarToggle className="shrink-0" />
-            {back ? <PageBackLink back={back} /> : null}
-          </div>
-          {/* A saved component opened from the list below is edited here too, so the title says which. */}
-          <h1 className="mt-2 font-semibold text-2xl tracking-tight">
-            {stored ? "Edit UI component" : "New UI component"}
-          </h1>
-          <p className="mt-1 max-w-prose text-pretty text-muted-foreground text-sm leading-relaxed">
-            Write a component and publish it without redeploying. Your edits are
-            a draft. Conversations only show what is published.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            disabled={!canWrite}
-            onClick={save}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            Save draft
-          </Button>
-          <Button
-            /* `publish` saves first, since publishing acts on the stored draft, not the editors. */
-            disabled={!canWrite}
-            onClick={publish}
-            size="sm"
-            type="button"
-          >
-            Publish
-          </Button>
-        </div>
-      </header>
-
+  const title = stored ? "Edit UI component" : "New UI component";
+  const description =
+    "Write a component and publish it without redeploying. Your edits are a draft. Conversations only show what is published.";
+  const action = (
+    <div className="flex gap-2">
+      <Button
+        disabled={!canWrite}
+        onClick={save}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        Save draft
+      </Button>
+      <Button
+        /* `publish` saves first, since publishing acts on the stored draft, not the editors. */
+        disabled={!canWrite}
+        onClick={publish}
+        size="sm"
+        type="button"
+      >
+        Publish
+      </Button>
+    </div>
+  );
+  const editor = (
+    <>
       {error ? (
         <div
           className={cn(
@@ -334,7 +320,12 @@ function NewComponentPage() {
         </div>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-auto px-6 py-4 lg:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-4 lg:grid-cols-2",
+          !redesign && "min-h-0 flex-1 overflow-auto px-6 py-4",
+        )}
+      >
         <div className="space-y-3">
           <div className="grid gap-2 md:grid-cols-2">
             <TextField
@@ -413,7 +404,14 @@ function NewComponentPage() {
               Saved here
             </div>
             {/* "Nothing saved yet" only once the list has said so: a list that couldn't be read says why. */}
-            {saved.isPending ? null : saved.error ? (
+            {saved.isPending ? (
+              <NotReadYet
+                className="px-4 py-3"
+                loading="Loading the saved components"
+                read={saved}
+                said="Couldn't load the saved components. Try again in a moment."
+              />
+            ) : saved.error ? (
               <p className="px-4 py-3 text-destructive text-sm" role="alert">
                 {loadFailure(
                   saved.error,
@@ -511,8 +509,49 @@ function NewComponentPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  );
+
+  // Share Settings’ Back, title and focus while keeping the editor and live
+  // preview side by side. The full width keeps the preview above the fold.
+  if (redesign)
+    return (
+      <PageShell
+        action={action}
+        backButton={BACK}
+        description={description}
+        title={title}
+        width="full"
+      >
+        {editor}
+      </PageShell>
+    );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-start justify-between gap-4 border-border border-b px-6 py-4">
+        <div className="min-w-0">
+          <div className="-ml-2 flex items-center gap-1">
+            <SidebarToggle className="shrink-0" />
+            <EditorBack />
+          </div>
+          <h1 className="mt-2 font-semibold text-2xl tracking-tight">
+            {title}
+          </h1>
+          <p className="mt-1 max-w-prose text-pretty text-muted-foreground text-sm leading-relaxed">
+            {description}
+          </p>
+        </div>
+        {action}
+      </header>
+      {editor}
     </div>
   );
+}
+
+function EditorBack() {
+  const back = usePageBack(BACK);
+  return back ? <PageBackLink back={back} /> : null;
 }
 
 function TextField({

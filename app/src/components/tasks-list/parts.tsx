@@ -3,6 +3,8 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import type { TaskListBot } from "@/lib/api/generated/model";
+import { useListedBot } from "@/lib/chief-of-staff/coordinator";
+import { useRedesign } from "@/lib/deployment/queries";
 
 /**
  * Where the Tasks list lives: the Chief of Staff page's Tasks tab (Proactivity 2, slice S1). Its
@@ -11,7 +13,10 @@ import type { TaskListBot } from "@/lib/api/generated/model";
  */
 export const TASKS_TAB = "/chief-of-staff/tasks";
 
-/** Open Tasks, as a button: the strip's action and the brief's footer. */
+/**
+ * Open Tasks, as a button: the strip's action and the brief's and a look's footer. In the new design the
+ * list is the Inbox, so it says Open Inbox and goes there.
+ */
 export function OpenTasksButton({
   size = "sm",
   variant = "outline",
@@ -19,13 +24,16 @@ export function OpenTasksButton({
   size?: "sm" | "default";
   variant?: "outline" | "ghost";
 }) {
+  const redesign = useRedesign();
   return (
     <Button
-      render={(props) => <Link to={TASKS_TAB as never} {...props} />}
+      render={(props) => (
+        <Link to={(redesign ? "/inbox" : TASKS_TAB) as never} {...props} />
+      )}
       size={size}
       variant={variant}
     >
-      Open Tasks
+      {redesign ? "Open Inbox" : "Open Tasks"}
       <IconChevronRight aria-hidden />
     </Button>
   );
@@ -33,9 +41,21 @@ export function OpenTasksButton({
 
 /**
  * The Bots an entry belongs to, as orbs and names: the Bot that holds it first, then any it came
- * from ("Chief of Staff, from Sales and Support").
+ * from ("Scout, from Sales and Support"). In the new design the coordinator's Bot reads "Checks
+ * across Bots" with the neutral orb, never the server's name for it.
  */
-export function EntryBots({ bots }: { bots: TaskListBot[] }) {
+export function EntryBots({ bots: given }: { bots: TaskListBot[] }) {
+  // Each Bot the server names, said by the one rule: the coordinator's is the checks across Bots.
+  const listed = useListedBot();
+  const bots = given.map((bot) => {
+    const said = listed.shown({
+      id: bot.id,
+      name: bot.name,
+      seed: bot.avatarSeed || null,
+      finish: bot.finish ?? null,
+    });
+    return { ...bot, name: said.name, seed: said.seed, finish: said.finish };
+  });
   if (bots.length === 0) return null;
   const holder = bots.find((bot) => bot.role !== "origin") ?? bots[0];
   const from = bots.filter((bot) => bot !== holder);
@@ -45,9 +65,10 @@ export function EntryBots({ bots }: { bots: TaskListBot[] }) {
       <span aria-hidden className="flex shrink-0 -space-x-1.5">
         {shown.map((bot) => (
           <BotOrb
+            finish={bot.finish}
             key={bot.id}
             name={bot.name}
-            seed={bot.avatarSeed || bot.id}
+            seed={bot.seed}
             size={18}
           />
         ))}

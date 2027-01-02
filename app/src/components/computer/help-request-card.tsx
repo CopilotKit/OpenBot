@@ -1,5 +1,8 @@
-import type { HandoffStatus } from "@openbot/shared/computer-control";
-import { createContext, useContext } from "react";
+import type {
+  HandoffRequest,
+  HandoffStatus,
+} from "@openbot/shared/computer-control";
+import { createContext, useContext, useId } from "react";
 import { CHAT_CARD } from "@/components/gallery/fold";
 import { Badge } from "@/components/gallery/frame";
 import {
@@ -18,13 +21,20 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
-import { requestOpen } from "@/lib/computers/browser-wait";
+import {
+  currentRequestId,
+  requestOpen,
+  WAITS_FOR_HAND_BACK,
+} from "@/lib/computers/browser-wait";
 import { waitingReason } from "@/lib/computers/control";
+import { WHEEL_CHANGING_WORDS } from "@/lib/computers/state-words";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { isWaitingForPerson } from "@/lib/copilot/approval-context";
 import { useConversation } from "@/lib/copilot/conversation";
 import { useToolPlace } from "@/lib/copilot/tool-place";
+import { useRedesign } from "@/lib/deployment/queries";
 import { ComputerView } from "./computer-view";
+import { ComputerRequestCard } from "./redesign-computer";
 
 /**
  * A BOT ASKING THE PERSON TO TAKE OVER ITS BROWSER, drawn where it happened in the conversation: asked by the Bot
@@ -47,8 +57,49 @@ type HelpOutcome = {
   ok?: boolean;
   stopped?: boolean;
   handoffStatus?: HandoffStatus;
+  /** Another conversation's request took the computer while this one waited (with `interrupted`). */
+  replaced?: boolean;
   reason?: string;
 };
+
+/** How a request ended, as the ended card marks it (`data-ended`). */
+type Ending =
+  | "completed"
+  | "stopped"
+  | "replaced"
+  | "cancelled"
+  | "expired"
+  | "interrupted"
+  | "failed";
+
+/**
+ * THE LAST STATE THIS TAB SAW EACH CARD'S OWN REQUEST IN, by its call. The computer keeps one request:
+ * once another conversation's request replaces this one, the computer no longer says anything about
+ * this one, and the card was left saying "needs you" with its buttons greyed and no word of what had
+ * happened (found on staging). A card that saw its own request open and then sees another call's
+ * request knows its own was replaced, before the call's answer reaches the conversation.
+ */
+const lastSeenStatus = new Map<string, HandoffStatus>();
+
+/**
+ * How this card's request ended, read from the computer, while the conversation has no answer for
+ * the call yet. Nothing while it is still open, or when the computer says nothing about it.
+ */
+function endedOnComputer(
+  request: HandoffRequest | undefined,
+  toolCallId: string | undefined,
+): HelpOutcome | undefined {
+  if (!toolCallId || !request) return undefined;
+  if (request.toolCallId === toolCallId) {
+    lastSeenStatus.set(toolCallId, request.status);
+    return requestOpen(request) ? undefined : { handoffStatus: request.status };
+  }
+  const seen = lastSeenStatus.get(toolCallId);
+  if (!seen || !request.toolCallId) return undefined;
+  return seen === "waiting" || seen === "taken"
+    ? { handoffStatus: "interrupted", replaced: true }
+    : { handoffStatus: seen };
+}
 
 function outcomeOf(result: string | undefined): HelpOutcome | undefined {
   if (result === undefined) return undefined;
@@ -68,29 +119,45 @@ function outcomeOf(result: string | undefined): HelpOutcome | undefined {
   }
 }
 
+/** How a request ended, for the card that says so. */
+type Ended = { title: string; done: boolean; ending: Ending; detail?: string };
+
 /** What happened to the request, in a few words, for each way it can end. */
-function endedAs(outcome: HelpOutcome): {
-  title: string;
-  done: boolean;
-  detail?: string;
-} {
+function endedAs(outcome: HelpOutcome): Ended {
   if (outcome.handoffStatus === "completed")
-    return { title: "Taken over and handed back", done: true };
-  if (outcome.stopped) return { title: "Stopped waiting for you", done: false };
+    return {
+      title: "Taken over and handed back",
+      done: true,
+      ending: "completed",
+    };
+  if (outcome.stopped)
+    return { title: "Stopped waiting for you", done: false, ending: "stopped" };
   switch (outcome.handoffStatus) {
     case "cancelled":
-      return { title: "Nobody took over", done: false };
+      return { title: "Request cancelled", done: false, ending: "cancelled" };
     case "expired":
-      return { title: "Nobody took over in time", done: false };
-    case "interrupted":
       return {
-        title: "The computer stopped before this was done",
+        title: "Nobody took over in time",
         done: false,
+        ending: "expired",
       };
+    case "interrupted":
+      return outcome.replaced
+        ? {
+            title: "Replaced by another conversation's request",
+            done: false,
+            ending: "replaced",
+          }
+        : {
+            title: "The computer stopped before this was done",
+            done: false,
+            ending: "interrupted",
+          };
     default:
       return {
         title: "Couldn't wait for you",
         done: false,
+        ending: "failed",
         ...(outcome.reason ? { detail: outcome.reason } : {}),
       };
   }
@@ -110,13 +177,24 @@ export function BrowserWaitCard({
   /** What the step or the Bot said it needs, for before the computer's own words have been read. */
   reason: string | undefined;
 }) {
-  const { control, busy, change, someoneElse, problem } =
+  const { control, busy, changing, change, someoneElse, problem } =
     useComputerControl(botId);
   const botName = useBotNames();
+  const redesign = useRedesign();
   const named = botName(botId);
   const who = named && named !== GONE_BOT ? named : "The Bot";
   const holding = control?.holder === "human" && !someoneElse;
   const asked = waitingReason(control) ?? reason?.trim();
+  // The request this card was drawn for, if it is still the open one: Cancel answers that one and no other.
+  const requestId = currentRequestId(control?.request, toolCallId);
+  if (redesign)
+    return (
+      <ComputerRequestCard
+        botId={botId}
+        reason={reason}
+        toolCallId={toolCallId}
+      />
+    );
   return (
     <Card
       {...CHAT_CARD}
@@ -134,8 +212,13 @@ export function BrowserWaitCard({
         </div>
         {/* The title's line height, centred, so the badge sits level with the title, as on an approval. */}
         <span className="flex h-5 shrink-0 items-center">
+          {/* While a press of the wheel is going, what is under way, as its button says. */}
           <Badge tone={holding ? "neutral" : "caution"}>
-            {holding ? "You have control" : "Waiting on you"}
+            {changing
+              ? WHEEL_CHANGING_WORDS[changing]
+              : holding
+                ? "You have control"
+                : "Waiting on you"}
           </Badge>
         </span>
       </header>
@@ -158,8 +241,8 @@ export function BrowserWaitCard({
             </span>
           ) : null}
           <Button
-            disabled={busy || control.transitioning}
-            onClick={() => void change?.("cancel")}
+            disabled={busy || control.transitioning || !requestId}
+            onClick={() => void change?.("cancel", requestId)}
             size="sm"
             variant="outline"
           >
@@ -181,20 +264,23 @@ function HelpEnded({
   onContinue,
 }: {
   toolCallId: string | undefined;
-  ended: { title: string; done: boolean; detail?: string };
+  ended: Ended;
   asked: string | undefined;
   handedBackHere?: boolean;
   silent?: boolean;
   onContinue?: () => void;
 }) {
+  const titleId = useId();
   return (
     <Item
       size="sm"
       variant="outline"
       // Framed in both themes, as every card in a conversation is: a row's outline drops its border in dark.
       className="my-2 w-full max-w-2xl rounded-xl dark:border-border"
+      aria-labelledby={titleId}
+      data-ended={ended.ending}
       data-help-request={toolCallId}
-      role={silent ? "status" : undefined}
+      role={silent ? "status" : "group"}
     >
       <ItemMedia variant="icon">
         {ended.done ? (
@@ -204,7 +290,9 @@ function HelpEnded({
         )}
       </ItemMedia>
       <ItemContent>
-        <ItemTitle className="line-clamp-none">{ended.title}</ItemTitle>
+        <ItemTitle className="line-clamp-none" id={titleId}>
+          {ended.title}
+        </ItemTitle>
         <ItemDescription className="line-clamp-none">
           {asked ? (
             <>
@@ -255,21 +343,23 @@ export function HelpRequestCard({
    * Answered on the computer, and not here yet: the person handed back in a conversation they had left and come back
    * to, and the turn that took the answer is carrying on elsewhere in this tab. Said as done rather than drawn as a
    * screen still asking for them.
+   *
+   * Ended any other way on the computer (cancelled, out of time, the computer restarted, or replaced
+   * by another conversation's request), with the call's answer not here yet: said as ended, with no
+   * "needs you" and no buttons left on it. The answer, once it arrives, says the same.
    */
-  const handedBackHere =
-    outcome === undefined &&
-    toolCallId !== undefined &&
-    control?.request?.toolCallId === toolCallId &&
-    control.request.status === "completed";
+  const onComputer =
+    outcome === undefined
+      ? endedOnComputer(control?.request, toolCallId)
+      : undefined;
+  const handedBackHere = onComputer?.handoffStatus === "completed";
 
-  if (outcome === undefined && !handedBackHere)
+  if (outcome === undefined && onComputer === undefined)
     return (
       <BrowserWaitCard botId={botId} reason={reason} toolCallId={toolCallId} />
     );
 
-  const ended = handedBackHere
-    ? { title: "Taken over and handed back", done: true }
-    : endedAs(outcome ?? {});
+  const ended = endedAs(outcome ?? onComputer ?? {});
   /*
    * The Bot's turn ended on the hand-back without a word. Its tool result asks it to say what it does next, and it
    * usually does; when it does not, the conversation says so and offers the nudge, rather than showing a turn with
@@ -334,7 +424,10 @@ function BrowserWaitStep({
     return (
       <BrowserWaitCard
         botId={botId}
-        reason={request.reason}
+        // A person's own take carries the app's words for asking, not the Bot's (`botsReason`).
+        reason={
+          request.source === "manual" ? WAITS_FOR_HAND_BACK : request.reason
+        }
         toolCallId={toolCallId}
       />
     );

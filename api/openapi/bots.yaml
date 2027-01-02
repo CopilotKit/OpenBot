@@ -125,8 +125,10 @@ paths:
         which the server checks before saving. A key, when
         given, is stored encrypted and never returned. Asking for isolated
         needs the caller's Isolated Bots switch and a deployment that can give
-        a Bot a computer of its own. A repeated request with the same
-        Idempotency-Key and body returns the first result.
+        a Bot a computer of its own. With connectedApps none, it starts with
+        none of the caller's connected apps (see BotConnectedApps). A repeated
+        request with the same Idempotency-Key and body returns the first
+        result.
       security:
         - webSession: []
         - appOAuth: [bots:write]
@@ -255,7 +257,8 @@ paths:
         says partialBotChanges in getDeployment once it doesn't. Only whoever
         may manage the Bot may change it, and a Bot that comes with OpenBot
         cannot be changed. Making a Bot public reports what that means for the
-        shared app accounts it uses.
+        shared app accounts it uses. A change to ownInstructions changes what
+        any Bot the caller may change is told, apart from what it does.
       security:
         - webSession: []
         - appOAuth: [bots:write]
@@ -273,6 +276,10 @@ paths:
                 summary: Only the name changes
                 value:
                   name: Expense Review Desk
+              ownInstructions:
+                summary: Only what the Bot is told changes
+                value:
+                  ownInstructions: Answer only from the receipts you are given. Say what is missing.
               everything:
                 summary: Every field, as apps sent before
                 value:
@@ -306,7 +313,7 @@ paths:
         '404':
           $ref: '#/components/responses/BotNotFound'
         '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/BotChangeConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -496,6 +503,9 @@ paths:
         hasCallbackToken are false. Its runs send no key until the caller
         sets one with updateBot's auth. The copy keeps a computer of its own
         only when the caller may give it one. Needs the caller's Bots switch.
+        With connectedApps none, the copy starts with none of the caller's
+        connected apps (see BotConnectedApps). Sent with no body, it is
+        copied as before.
         The copy carries the original's instructions only for a caller who
         may manage the original; anybody else's copy gets its name, picture
         and the description they can read, or a plain one, and runs on that.
@@ -505,6 +515,17 @@ paths:
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateBotRequest'
+            examples:
+              noConnectedApps:
+                summary: A copy that starts with none of the caller's connected apps.
+                value:
+                  connectedApps: none
       responses:
         '201':
           description: The copy.
@@ -1990,6 +2011,8 @@ components:
         avatarSeed:
           type: string
           description: The seed its avatar is drawn from.
+        finish:
+          $ref: '#/components/schemas/BotFinish'
         visibility:
           $ref: '#/components/schemas/BotVisibility'
         hidden:
@@ -2073,6 +2096,29 @@ components:
             What the starter Bot is told, kept apart from its role description.
             Only the starter Bot has instructions, even when they are empty, so
             a client recognises the personal edition's everyday Bot by them.
+        ownInstructions:
+          type: string
+          readOnly: true
+          description: >-
+            What the Bot is told, kept apart from what it does
+            (roleDescription). Present only to a caller who may change the Bot
+            (canManage), and only for a Bot that keeps instructions of its own:
+            a Bot that runs inside OpenBot whose instructions differ from what
+            it does, such as a copy of the starter Bot, or a connected Bot
+            OpenBot sends standing instructions to. On the starter Bot they are
+            its instructions. Absent where the Bot runs on what it does, as New
+            Bot makes one, for a Bot that keeps its instructions elsewhere (the
+            Chief of Staff), and from a server older than this field. Change
+            them with updateBot's ownInstructions. Unlike instructions, they
+            never mark the starter Bot.
+        ownInstructionsInUse:
+          type: boolean
+          readOnly: true
+          description: >-
+            Sent with ownInstructions. False where the Bot's INSTRUCTIONS.md
+            (Bot Admin, getBotDetermined) has taken over, so the Bot runs on
+            that file and not on ownInstructions until it is gone; true
+            everywhere else.
         framework:
           type: string
           description: >-
@@ -2111,7 +2157,7 @@ components:
             screens (listBots with scope=organization) and nothing more. Such
             a Bot carries its id, name, avatar, owner and the caller's own
             state with it only: title and roleDescription are empty, endpoint is null,
-            instructions and framework are absent, hasAuth, hasCallbackToken,
+            instructions, ownInstructions and framework are absent, hasAuth, hasCallbackToken,
             isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage
             are false. Absent or false on every other Bot.
         assignedToMe:
@@ -2306,6 +2352,42 @@ components:
           type: string
           writeOnly: true
           description: The header's value.
+    BotFinish:
+      type: string
+      description: >-
+        The finish the Bot is drawn in, by its name, as somebody who may change
+        the Bot chose it: one of BotFinishName's names, or a name a newer
+        release added. Absent when nobody chose one, and from a server older
+        than this field: the Bot is then drawn from its avatarSeed, as before.
+        A client draws a name it doesn't know as if none were chosen, and
+        never sends it back or writes another over it unless a person picks
+        one. Never part of avatarSeed, which stays the same.
+      example: cobalt
+    BotFinishName:
+      type: string
+      enum:
+        - ruby
+        - red
+        - orange
+        - yellow
+        - citron
+        - mint
+        - teal
+        - sky
+        - cobalt
+        - lilac
+        - pink
+        - white
+        - silver
+        - gold
+        - bronze
+        - black
+      description: >-
+        A finish to draw the Bot in, by its name. The names a person reads are,
+        in this order: Ruby, Coral, Tangerine, Sun, Citron, Jade, Lagoon,
+        Azure, Cobalt, Violet, Orchid, Marble, Silver, Gold, Bronze and Onyx.
+        Choosing one changes this Bot only. Absent leaves the finish as it
+        is. A later release may add names.
     BotName:
       type: string
       minLength: 1
@@ -2356,6 +2438,22 @@ components:
       description: >-
         New instructions for the starter Bot, 1 to 5000 characters once
         trimmed. Absent leaves them as they are; every other Bot ignores them.
+    BotOwnInstructionsInput:
+      type: [string, 'null']
+      minLength: 1
+      maxLength: 5000
+      description: >-
+        What the Bot is told from now on, kept apart from what it does, 1 to
+        5000 characters once trimmed, for any Bot the caller may change. A
+        string replaces the Bot's own instructions (Bot's ownInstructions), and
+        from then on a change to roleDescription never carries into them. Null
+        clears them, so the Bot runs on what it does again, as New Bot makes
+        one. Absent leaves them as they are. On the starter Bot a string does
+        what instructions does. A Bot that keeps its instructions elsewhere,
+        such as the Chief of Staff, refuses (409 BOT_INSTRUCTIONS_UNSUPPORTED).
+        Where the Bot's INSTRUCTIONS.md has taken over (Bot's
+        ownInstructionsInUse false), the change is kept but the Bot follows
+        the file.
     BotDefaultModelInput:
       type: [object, 'null']
       additionalProperties: false
@@ -2423,6 +2521,10 @@ components:
           description: >-
             The Bot's default model and thinking level, checked as updateBot
             checks it. Omit, or send null, for the deployment default.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in. Omit to draw it from its avatarSeed.
         harness:
           type: string
           description: >-
@@ -2456,6 +2558,30 @@ components:
             - ag2
             - langroid
             - mastra
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
+    DuplicateBotRequest:
+      description: How the copy starts. Every field may be left out.
+      type: object
+      additionalProperties: false
+      properties:
+        connectedApps:
+          $ref: '#/components/schemas/BotConnectedApps'
+    BotConnectedApps:
+      type: string
+      enum: [given, none]
+      default: given
+      description: >-
+        Whether the new Bot starts with the caller's connected apps. none: it
+        starts with none of them. Each app the caller could give it is taken
+        back on it as takeBackBotApp does, on the trail and kept as their
+        decision, so it holds an app only once they give it one (giveBotApp).
+        given, or left out as apps before this sent it: where the
+        organization's apps are open, it is given each app the caller
+        connected the first time its apps are read. Either way it changes
+        nothing in OpenBot Personal, where every Bot can use every app turned
+        on, and an app connected later reaches it as it reaches any of the
+        caller's Bots.
     UpdateBotRequest:
       description: >-
         What changes about a Bot: only the fields to change. A field left out
@@ -2486,11 +2612,19 @@ components:
           $ref: '#/components/schemas/BotComputer'
         instructions:
           $ref: '#/components/schemas/BotInstructions'
+        ownInstructions:
+          $ref: '#/components/schemas/BotOwnInstructionsInput'
         defaultModel:
           $ref: '#/components/schemas/BotDefaultModelInput'
           description: >-
             A model from the connected provider and its thinking level. Null resets
             to the deployment default. Omit to keep the current setting.
+        finish:
+          $ref: '#/components/schemas/BotFinishName'
+          description: >-
+            The finish it is drawn in from now on, for everybody who sees it.
+            Only somebody who may change the Bot may set it, as with its name.
+            Omit to keep the current finish.
     BotConnectionTestRequest:
       type: object
       additionalProperties: false
@@ -2922,10 +3056,78 @@ components:
             The conversation of the newest thing it waits on the person for,
             where a notice about it opens. Null when it waits on nothing in a
             conversation.
+        mark:
+          $ref: '#/components/schemas/BotMark'
+        needsInput:
+          type: integer
+          minimum: 0
+          description: >-
+            How many of its requests and stalled handoffs wait on the person,
+            leaving out a request they put off for Later. Each request is
+            counted once, whether or not a task waits on it. The count every
+            app shows for what this Bot needs from the person.
+        markSince:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the cause of its mark began: the oldest request behind
+            needs_input, or the oldest unread message behind unread. Null with
+            no mark.
+        unreadIn:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+          description: >-
+            The conversations the person directs with a message from it they
+            haven't read, oldest first, at most 50: what an unread mark stands
+            for, so an app drops the mark once it has them all on screen or
+            read. Empty with none.
+    BotMark:
+      type: string
+      enum: [needs_input, unread, none]
+      description: >-
+        What earns a mark on a Bot, by one fixed order. needs_input while a
+        request the person hasn't put off for Later, or a stalled handoff,
+        waits on them. Otherwise unread while a Bot message they haven't read
+        waits in a conversation they direct: their chat with the Bot, a
+        conversation they started, or a subthread they drive. Otherwise none.
+        A request put off for Later, a routine's own conversation and work in
+        a subthread the Bot drives add no mark.
+    BotSpeaksFirst:
+      type: object
+      description: >-
+        The one Bot that speaks first when several want the person at once.
+      required: [botId, mark, since, conversationId]
+      properties:
+        botId:
+          type: string
+        mark:
+          type: string
+          enum: [needs_input, unread]
+          description: Why it speaks, as its mark says.
+        since:
+          type: string
+          format: date-time
+          description: When that began, as the Bot's markSince.
+        conversationId:
+          type: [string, 'null']
+          description: >-
+            Where its notice opens: the conversation it waits in, or the
+            unread one. Null when there is none to open.
     BotAttentionPage:
       type: object
       required: [attention, lastPingId, nextCursor]
       properties:
+        speaksFirst:
+          oneOf:
+            - $ref: '#/components/schemas/BotSpeaksFirst'
+            - type: 'null'
+          description: >-
+            Across every page, the Bot that speaks first: needs_input before
+            unread, then whichever began first, then the Bot's id. A client
+            announces only this one; the others wait as marks until it is dealt
+            with. Null when no Bot has a mark.
         attention:
           type: array
           items:
@@ -3164,6 +3366,47 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: isolatedComputers
+    BotChangeConflict:
+      description: >-
+        The Bot keeps its instructions elsewhere, such as the Chief of Staff,
+        so ownInstructions can't change them (BOT_INSTRUCTIONS_UNSUPPORTED), or
+        the Idempotency-Key was used with another request or is still being
+        answered, as IdempotencyConflict says.
+      headers:
+        Retry-After:
+          description: With IDEMPOTENCY_IN_PROGRESS, whole seconds to wait before sending it again.
+          schema:
+            type: integer
+            minimum: 0
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            instructionsElsewhere:
+              value:
+                type: https://open.bot/errors/bot-instructions-unsupported
+                title: This Bot keeps its instructions elsewhere.
+                status: 409
+                detail: This Bot keeps its instructions on its own screen. Change them there.
+                code: BOT_INSTRUCTIONS_UNSUPPORTED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     BotNotFound:
       description: >-
         The Bot does not exist, was deleted, or is not visible to the caller,

@@ -58,23 +58,24 @@ import {
   type TeamSummary,
   teamPickerPagesQueryOptions,
 } from "@/lib/teams/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 /** The two roles a person or team is given, as a person reads them. */
-const ROLES: Record<BotGrantRole, string> = {
+export const ROLES: Record<BotGrantRole, string> = {
   user: "User",
   bot_admin: "Bot admin",
 };
 
 /** Any role, the owner's included, as a person reads it. */
-function roleWords(role: string | null | undefined): string {
+export function roleWords(role: string | null | undefined): string {
   if (role === "owner") return "Owner";
   if (role === "bot_admin") return "Bot admin";
   return "User";
 }
 
 /** A grant's role as one of the two a grant can have; anything else reads as User. */
-function grantRole(role: string): BotGrantRole {
+export function grantRole(role: string): BotGrantRole {
   return role === "bot_admin" ? "bot_admin" : "user";
 }
 
@@ -113,7 +114,15 @@ export function SharedWithSection({
       }
       title="Shared with"
     >
-      {access.isPending ? null : access.error ? (
+      {access.isPending ? (
+        <NotReadYet
+          className="mt-2"
+          loading="Loading who this Bot is shared with"
+          read={access}
+          rows={2}
+          said="Couldn't load who this Bot is shared with. Try again in a moment."
+        />
+      ) : access.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
           {failureSaid(access.error)}
         </p>
@@ -149,7 +158,7 @@ export function SharedWithSection({
   );
 }
 
-function alreadyShared(access: BotAccess) {
+export function alreadyShared(access: BotAccess) {
   return {
     people: new Set(
       access.grants
@@ -382,7 +391,7 @@ function SharedWithRows({
         return (
           <Fragment key={`${grant.principal.type}:${grant.principal.id}`}>
             <Separator />
-            <Item size="sm">
+            <Item data-row="grant" size="sm">
               <ItemMedia variant={team ? "icon" : "default"}>
                 {team ? (
                   <IconUsersGroup />
@@ -480,7 +489,7 @@ function OwnerRow({
   );
   const name = personLabel(owner);
   return (
-    <Item size="sm">
+    <Item data-row="owner" size="sm">
       <ItemMedia>
         <PersonAvatar person={owner} />
       </ItemMedia>
@@ -560,7 +569,7 @@ function OwnerRow({
 }
 
 /** Where one way of reaching a Bot comes from, as a person reads it. */
-function viaWords(via: BotAccessVia, personName: string) {
+export function viaWords(via: BotAccessVia, personName: string) {
   switch (via.source) {
     case "owner":
       return { who: personName, how: "Owner" };
@@ -611,7 +620,15 @@ function AccessCheck({
   person: { id: string; name: string };
 }) {
   const check = useQuery(checkBotAccessQueryOptions(botId, person.id));
-  if (check.isPending) return null;
+  if (check.isPending)
+    return (
+      <NotReadYet
+        loading="Checking their access"
+        read={check}
+        rows={2}
+        said="Couldn't check their access. Try again in a moment."
+      />
+    );
   if (check.error)
     return (
       <p className="text-destructive text-sm" role="alert">

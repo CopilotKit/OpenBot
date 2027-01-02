@@ -16,6 +16,15 @@ export type ListAppDirectoryParams = {
   source?: AppDirectorySource;
   /** Also list the directory's apps this OpenBot can't connect, after every other entry, each with cannotConnect saying why, so a screen can show them as not available here with no way to add them. Left out, they aren't listed, as before. */
   unavailable?: boolean;
+  /** Also match search against each entry's categories and the names of its actions, in lowercase letters and digits only, and name the action that matched (matchedAction). Left out, search matches name or description, as before. */
+  matchActions?: boolean;
+  /**
+   * Only the entries in this category, as categories names it, matched without regard to case.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  category?: string;
   /**
    * Most items in one page.
    * @minimum 1

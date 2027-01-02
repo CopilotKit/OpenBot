@@ -38,6 +38,7 @@ import {
   LINK_TOOL,
   REACT_TOOL,
   STOP_TOOL,
+  WHICH_JOB_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_ATTACHMENT_TOOL } from "./read-attachment";
@@ -99,6 +100,22 @@ export function wholeToolName(name: string): string {
   return wholeNames.get(name) ?? name;
 }
 
+/**
+ * APP ACTIONS' OWN NAMES FOR PEOPLE, BY WHOLE TOOL NAME (`mcp__e2e-chat__open_issue` is "Open new
+ * issue"). A call's step carries only the tool's name, whichever Bot made it, built in or connected
+ * (the server reads a connected Bot's names back to these before anything is stored). Its approval
+ * carries the title the app listed (`toolTitle`). So the server says the titles beside the shortened
+ * names ({@link knowToolTitles}), and a step says "Open new issue", as its approval card does, and
+ * never "Create issue" beside it.
+ */
+const toolTitles = new Map<string, string>();
+
+/** Learn app actions' titles, by whole tool name. Adds to what is known, and replaces a changed one. */
+export function knowToolTitles(titles: Readonly<Record<string, string>>): void {
+  for (const [name, title] of Object.entries(titles))
+    if (typeof title === "string" && title.trim()) toolTitles.set(name, title);
+}
+
 export function readToolName(given: string, running = false): ToolName {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -149,7 +166,7 @@ export function readToolName(given: string, running = false): ToolName {
         : undefined;
     if (words) return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 
 /**
@@ -219,6 +236,11 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
   run_check_in: { running: "Starting a look", done: "Started a look" },
   // Triggers on a goal's page, and Repositories on GitHub's page in Apps.
   update_trigger: { running: "Changing a trigger", done: "Changed a trigger" },
+  // Run sample in a trigger's options, in the new design's plan panel.
+  run_trigger_sample: {
+    running: "Running a trigger's sample",
+    done: "Ran a trigger's sample",
+  },
   list_github_event_sources: {
     running: "Checking GitHub repositories",
     done: "Checked GitHub repositories",
@@ -231,9 +253,24 @@ const ROUTINES_SCREEN_TOOLS: Readonly<
 
 /**
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
- * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
+ * `mcp__server__tool` name, and what an approval is asked about as `server/tool`. The one source
+ * that names an app's tool, so the step line, the approval card, the dock and the Inbox say the same.
+ *
+ * `title`: the tool's own name for people, where its app listed one (`toolTitleOf`, kept by the
+ * server on an approval as `toolTitle`). Said as the app wrote it, beside the app unless it names it.
  */
-export function appToolName(server: string, tool: string): ToolName {
+export function appToolName(
+  server: string,
+  tool: string,
+  title?: string,
+): ToolName {
+  const given = shownToolTitle(title, tool);
+  if (given) {
+    const app = connectorName(server);
+    return namesApp(given, app)
+      ? { label: given }
+      : { label: given, detail: app };
+  }
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -382,6 +419,10 @@ export function approvalWords(
     account?: string;
     /** What it would send, which names who a share goes to. */
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it. */
+    appTitle?: string;
   },
   titleOf?: AppTitleOf,
 ): {
@@ -406,6 +447,10 @@ export function approvalPhrase(
     account?: string;
     /** What it would send, which names who a share goes to. */
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it. */
+    appTitle?: string;
   },
   /**
    * The Bot by name, for a phrase with no subject (a card's heading), so a command on its computer
@@ -426,6 +471,32 @@ export function approvalPhrase(
 
 /** OpenBot's own settings app (`SETTINGS_APP` on the server). */
 const SETTINGS_APP = "openbot-settings";
+
+/**
+ * How many jobs a "stop everything" (`stop_jobs`) stops, from what the server wrote for it (an
+ * approval's target, `{ change }`, or the change itself): its one count (`change.count`), the jobs
+ * still going, each once; else the jobs its preview lists (`change.before`, keyed by job). Undefined
+ * when neither is there, so nothing claims a number.
+ *
+ * NEVER THE JOBS THE BOT NAMED. A job it named that had already ended is stopped by nobody. FOUND IN
+ * THE END-TO-END TEST (1 Jan 2027): the title said "Stop 11 jobs" over a card that stopped 4, and
+ * later the chat's step line said "Stop 3 jobs" over a card, rows and receipt that said 2, and
+ * "Stop 3 jobs" again when nothing was running at all. Every surface that gives the number reads it
+ * here: the approval's title, the server's request and receipt, and the chat card.
+ */
+export function stopJobsCount(said: unknown): number | undefined {
+  if (!said || typeof said !== "object") return undefined;
+  const held = said as { change?: unknown };
+  const change = (
+    held.change && typeof held.change === "object" ? held.change : said
+  ) as { count?: unknown; before?: unknown };
+  const { count, before } = change;
+  if (typeof count === "number" && Number.isInteger(count) && count >= 0)
+    return count;
+  if (before && typeof before === "object" && !Array.isArray(before))
+    return Object.keys(before).length;
+  return undefined;
+}
 
 /**
  * What a change to OpenBot's settings asks to do, said whole: "change your settings", "change
@@ -764,11 +835,13 @@ export function settingsAsk(
     case "manage_chief_of_staff":
       return (
         {
-          set_up: "set up your Chief of Staff",
-          change_coverage: "change which Bots your Chief of Staff hears from",
-          change_instructions: "change your Chief of Staff's instructions",
-          reset_instructions: "reset your Chief of Staff's instructions",
-        }[String(asked)] ?? "change your Chief of Staff"
+          set_up: "set up your checks across Bots",
+          change_coverage: "change which Bots your checks across Bots include",
+          change_instructions:
+            "change what matters to you in your checks across Bots",
+          reset_instructions:
+            "reset what matters to you in your checks across Bots",
+        }[String(asked)] ?? "change your checks across Bots"
       );
     case "manage_tasks_list":
       return (
@@ -778,13 +851,27 @@ export function settingsAsk(
           reopen: "reopen a task",
           retry: "try a task again",
           stop: "stop a task",
-        }[String(asked)] ?? "change your Tasks list"
+          // The Inbox's own actions, as its buttons and the tool's card say them.
+          dismiss: "dismiss something from review",
+          restore: "bring something back to review",
+          put_off_request: "save a request for Later",
+          bring_back_request: "bring a request back from Later",
+        }[String(asked)] ?? "change your Inbox"
       );
+    // "Stop everything": the jobs of this conversation the Bot names, asked about once as a set.
+    case "stop_jobs": {
+      // How many it stops, by the server's one count (`stopJobsCount`); none said, no number.
+      const count = stopJobsCount(target) ?? 0;
+      if (count === 1) return "stop a job in this conversation";
+      return count > 1
+        ? `stop ${count} jobs in this conversation`
+        : "stop jobs in this conversation";
+    }
     case "manage_morning_brief":
       return "change your morning brief";
     // The Proactivity Activity tab's Raise, as its card says it.
     case "raise_held_back_item":
-      return "raise what your Chief of Staff held back";
+      return "raise what your checks across Bots held back";
     // A proactive check's Wakes when, as the Bot's Proactivity tab and its card say it.
     case "manage_event_wake_ups":
       return (
@@ -851,6 +938,18 @@ export function settingsAsk(
           remove_person: "take someone out of a group conversation",
           leave: "leave a group conversation",
         }[String(asked)] ?? "change your conversations"
+      );
+    // The new design's Bot rail, as its own menus say each change.
+    case "arrange_my_bots":
+      return (
+        {
+          move: "move a Bot in your Bots",
+          create_group: "make a group of your Bots",
+          rename_group: "rename a group of your Bots",
+          fold_group: "fold or unfold a group of your Bots",
+          move_group: "move a group of your Bots",
+          remove_group: "remove a group of your Bots",
+        }[String(asked)] ?? "arrange your Bots"
       );
     // A shared conversation's jobs, as its People list and its Bot lines say them.
     case "manage_shared_conversation":
@@ -930,6 +1029,10 @@ export function routinesAsk(tool: string, target: unknown): string | undefined {
       return name
         ? `change a trigger on the goal ${name}`
         : "change a goal's trigger";
+    case "run_trigger_sample":
+      return name
+        ? `start the goal ${name} with a sample event`
+        : "start a goal with a sample event";
     // Named by the repository, owner/name, as its row under Repositories is.
     case "disconnect_github_events":
       return name
@@ -1017,7 +1120,7 @@ function determinedFileAsk(
 /**
  * What `manage_agents` asks to do, naming the agent by its preview's name (`change.before.name`)
  * and the Bot whose agents change by `change.bot`: "remove the agent Researcher", "change which
- * agents Scout works with".
+ * agents Scout works with", "put Scout back to how it works by default".
  */
 function manageAgentsAsk(
   asked: unknown,
@@ -1031,10 +1134,10 @@ function manageAgentsAsk(
   const name =
     typeof change?.before?.name === "string" ? change.before.name.trim() : "";
   const agent = name ? `the agent ${name}` : "an agent";
-  const visibility =
+  const { visibility, mode } =
     args && typeof args === "object"
-      ? (args as { visibility?: unknown }).visibility
-      : undefined;
+      ? (args as { visibility?: unknown; mode?: unknown })
+      : { visibility: undefined, mode: undefined };
   switch (asked) {
     case "change":
       return visibility === "public"
@@ -1043,8 +1146,10 @@ function manageAgentsAsk(
     case "delete":
       return `remove ${agent}`;
     case "set_delegation": {
-      const bot = botNamed(target);
-      return `change which agents ${bot || "a Bot"} works with`;
+      const bot = botNamed(target) || "a Bot";
+      return mode === "default"
+        ? `put ${bot} back to how it works by default`
+        : `change which agents ${bot} works with`;
     }
     default:
       return "change your agents";
@@ -1113,6 +1218,11 @@ function manageBotAsk(action: unknown, name: string, template = ""): string {
       return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
     case "restore_computer":
       return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    // Computer settings' Pause computer and Resume computer, for the person alone.
+    case "pause_computer":
+      return `pause ${name ? `${name}'s` : "a Bot's"} computer for you`;
+    case "resume_computer":
+      return `resume ${name ? `${name}'s` : "a Bot's"} computer for you`;
     // The Computer beside a conversation, as its Turn on says it.
     case "turn_on_computer":
       return `turn on ${name ? `${name}'s` : "a Bot's"} computer`;
@@ -1242,6 +1352,84 @@ function modelGatewayAsk(action: unknown, name: string): string {
   }
 }
 
+/**
+ * A TOOL'S OWN NAME FOR PEOPLE, where its listing gives one, or undefined where it gives none and the
+ * caller says its name in words instead (`appToolName`).
+ *
+ * MCP gives a tool a `name` for programs and an optional `title` for people, and an older
+ * `annotations.title`; a client shows `title`, then `annotations.title`, then the name (the
+ * specification's Tool type, and `getDisplayName` in the official TypeScript and Python SDKs). A
+ * broker's listing gives its display name the same way. What a server sends is its own words, so it
+ * is kept to one line, cut at a word past {@link TOOL_TITLE_MAX} characters, and not taken where it
+ * is only the name again (`post_message`, `GMAIL_SEND_EMAIL`): that reads no better than the name.
+ */
+export function toolTitleOf(tool: {
+  name?: string;
+  title?: unknown;
+  annotations?: unknown;
+}): string | undefined {
+  const annotated =
+    tool.annotations && typeof tool.annotations === "object"
+      ? (tool.annotations as { title?: unknown }).title
+      : undefined;
+  return (
+    shownToolTitle(tool.title, tool.name) ??
+    shownToolTitle(annotated, tool.name)
+  );
+}
+
+/** The longest tool title a card says; a longer one is cut at a word. */
+export const TOOL_TITLE_MAX = 80;
+
+/** Whether a tool's title names its app as a word of its own: "Create Linear issue" on Linear. */
+function namesApp(title: string, app: string): boolean {
+  const words = app
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(escaped)
+    .join("\\s+");
+  return (
+    words !== "" && new RegExp(`(?:^|\\s)${words}(?=\\s|$)`, "i").test(title)
+  );
+}
+
+function shownToolTitle(
+  value: unknown,
+  name: string | undefined,
+): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let said = value.replace(/\s+/g, " ").trim();
+  if (!said) return undefined;
+  // Only the name again, or a name's spelling (no space, words joined by _ . or -): not for people.
+  if (name && said.toLowerCase() === name.toLowerCase()) return undefined;
+  if (!/\s/.test(said) && /[_.]|[a-z]-[a-z]/i.test(said)) return undefined;
+  if (said.length > TOOL_TITLE_MAX) {
+    const cut = said.slice(0, TOOL_TITLE_MAX);
+    const space = cut.lastIndexOf(" ");
+    said = `${(space > TOOL_TITLE_MAX / 2 ? cut.slice(0, space) : cut).trim()}…`;
+  }
+  return said;
+}
+
+/**
+ * What an approval's card, its place in the decision dock and its Inbox row are headed by: its phrase
+ * (`approvalPhrase`), capitalised, so an action has one name everywhere. An app's tool is named by
+ * `appToolName`, the one source the conversation's step line reads too, with the app by the name it
+ * was added under: "Post message on E2E Chat", as the step line reads.
+ *
+ * FOUND IN THE END-TO-END RUN (1 Jan 2027): the dock's heading read "post message on e2e chat", the
+ * tool's name and the app's key, because the server named it without the app's title and the card
+ * capitalised it on its own, while the step line above it read "Post message on E2E Chat".
+ */
+export function approvalTitle(
+  action: Parameters<typeof approvalPhrase>[0],
+  whose?: string,
+  titleOf?: AppTitleOf,
+): string {
+  return upperFirst(approvalPhrase(action, whose, titleOf));
+}
+
 function approvalParts(
   action: {
     toolRef: string;
@@ -1249,6 +1437,10 @@ function approvalParts(
     target?: unknown;
     account?: string;
     args?: unknown;
+    /** The tool's own title, as the server kept it from the app's listing (`toolTitleOf`). */
+    toolTitle?: string;
+    /** The app's name as the Apps page shows it, as the server kept it: where no lookup is given. */
+    appTitle?: string;
   },
   titleOf?: AppTitleOf,
   /** Whose computer a Bot's own computer is, by name, for words with no subject: "Scout". */
@@ -1349,9 +1541,16 @@ function approvalParts(
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label, detail } = appToolName(app, action.toolRef.slice(slash + 1));
+    // Named as the conversation's step line names it (`readToolName`), with its own title where its
+    // app gave one.
+    const { label, detail } = appToolName(
+      app,
+      action.toolRef.slice(slash + 1),
+      action.toolTitle,
+    );
     const words = lowerFirst(label);
-    const place = namedApp(app, titleOf);
+    // The app by the name it was given: the caller's lookup, else the one the server kept.
+    const place = appName(app, titleOf?.(app) ?? action.appTitle);
     // Said already, by the name it goes by: "create Linear issue". An app somebody named with a plain
     // word is still named ("get request on requests"), and so is one given a name of its own.
     const said = detail === undefined && place !== app && label.includes(place);
@@ -1438,7 +1637,7 @@ function internalArg(key: string): boolean {
 /**
  * Whether an argument only stands for the person's own default, which says nothing to them: the
  * signed-in account (`user_id: "me"`, Gmail's and Microsoft Graph's word for it) or their main
- * calendar (`calendar_id: "primary"`). FOUND IN CANDIDATE 3 ON STAGING (NX-03, 12 Dec 2026): a send
+ * calendar (`calendar_id: "primary"`). SEEN IN REAL USE (NX-03, 12 Dec 2026): a send
  * card read "User ID: me". The card's title already says whose account acts.
  */
 export function placeholderArg(key: string, value: unknown): boolean {
@@ -2395,6 +2594,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Told a task more",
   },
   [STOP_TOOL]: { running: "Stopping a task", done: "Stopped a task" },
+  // The tasks this conversation handed out that are still open, read before the Bot decides whether a
+  // message is new work or more for one of them (`openbot_read_open_jobs`, offered while any is open).
+  openbot_read_open_jobs: {
+    running: "Checking open tasks",
+    done: "Checked open tasks",
+  },
+  [WHICH_JOB_TOOL]: {
+    running: "Asking which task you mean",
+    done: "Asked which task you mean",
+  },
   [REACT_TOOL]: { running: "Reacting", done: "Reacted" },
   [LINK_TOOL]: {
     running: "Finding the task thread",

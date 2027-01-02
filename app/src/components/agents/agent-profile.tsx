@@ -105,6 +105,7 @@ export function AgentProfile({
     <div className="flex w-full flex-col gap-6 p-8">
       <header className="flex flex-col items-center gap-3 text-center">
         <AbstractAvatar
+          finish={profile.finish}
           name={profile.name}
           seed={profile.avatarSeed}
           size={80}

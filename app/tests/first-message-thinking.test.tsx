@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
@@ -13,9 +14,8 @@ import {
   ROUTE_PATH,
 } from "./conversations-api";
 import { still } from "./page-still";
+import { stylesheet } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
@@ -429,65 +429,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** Every `.tsx` under a directory of the app's source, as paths from `src`. */
-function sources(dir: string): string[] {
-  return readdirSync(join(APP, "src", dir), { withFileTypes: true }).flatMap(
-    (entry) =>
-      entry.isDirectory()
-        ? sources(join(dir, entry.name))
-        : entry.name.endsWith(".tsx")
-          ? [join(dir, entry.name)]
-          : [],
-  );
-}
-
-/**
- * The app's stylesheet, built by Tailwind for every class the screens here can draw, read from
- * their source, as the app's build does. Built before the page opens, so the frames read while the
- * message goes are styled ones.
- */
-async function stylesheet(): Promise<string> {
-  const classes = [
-    ...sources("components"),
-    "routes/_authed/_app/index.tsx",
-    "routes/_authed/_app/start.$startId.tsx",
-    "routes/_authed/_app/channel/new.tsx",
-    "routes/_authed/_app/channel/$channelId.tsx",
-    "routes/_authed/_app/group/$channelId.tsx",
-  ].flatMap((file) =>
-    readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`{}]+/),
-  );
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build([...new Set(classes)]);
 }
 
 const browsers = new Map<string, Browser>();

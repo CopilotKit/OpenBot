@@ -1,4 +1,5 @@
 import { botLookingBadge, botLookingState } from "@openbot/shared/bot-looking";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
 import { OFF_WHILE_READ_ONLY } from "@/lib/licence/read-only-words";
 import type { ProactiveSetting, ProactivityPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -86,7 +87,7 @@ export function stoppedLabel(looking: BotLooking | null): string | null {
 }
 
 /** The Status row's sentence, in the present tense, for each answer. */
-export function lookingLine(looking: BotLooking): string {
+export function lookingLine(looking: BotLooking, words: ScheduleWords): string {
   switch (looking.state) {
     case "off":
       return "Off. It doesn't look on its own.";
@@ -97,8 +98,7 @@ export function lookingLine(looking: BotLooking): string {
     case "read-only":
       return `${OFF_WHILE_READ_ONLY}.`;
     case "on":
-      if (followsChiefOfStaff(looking.checks))
-        return "Looks on your Chief of Staff's schedule and tells you when something needs you.";
+      if (followsChiefOfStaff(looking.checks)) return words.looksOnSchedule;
       return `Looks ${intervalLabel(ownInterval(looking.checks)).toLowerCase()} and tells you when something needs you.`;
   }
 }

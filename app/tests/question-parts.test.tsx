@@ -62,6 +62,7 @@ test("each decision is shown in turn, and the last sends them all as one answer"
     <QueryClientProvider client={new QueryClient()}>
       <QuestionNotice
         avatarSeed="assistant"
+        finish={null}
         botName="Personal Assistant"
         onAnswered={async (answer) => {
           sent.push(answer);
@@ -104,6 +105,7 @@ test("a question of one decision is answered as one question, with its options",
     <QueryClientProvider client={new QueryClient()}>
       <QuestionNotice
         avatarSeed="assistant"
+        finish={null}
         botName="Personal Assistant"
         onAnswered={async (answer) => {
           sent.push(answer);

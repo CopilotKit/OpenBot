@@ -23,11 +23,11 @@ import type {
   ProactivityLook,
   ProactivityWake,
 } from "./api/generated/model";
+import type { ChecksWords } from "./checks-words";
 import {
   activityLookRun,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
-  CHIEF_OF_STAFF_WHAT_IT_IS,
   formatDate,
   formatTime,
   lookSentences,
@@ -185,8 +185,8 @@ export function itemOutcome(
       ? { text: "Marked not useful.", done: false }
       : { text: "Hidden. It won't be raised again for 30 days.", done: false };
   if (item.status === "superseded")
-    return { text: "Cleared. This no longer needs you.", done: false };
-  return { text: "This no longer needs you.", done: false };
+    return { text: "Cleared. This is no longer for review.", done: false };
+  return { text: "This is no longer for review.", done: false };
 }
 
 /**
@@ -202,18 +202,26 @@ export function itemConversationToOpen(
   return item.conversationId === here ? null : item.conversationId;
 }
 
-/** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
+/**
+ * Where a covered Bot's items go: the two a person can pick, in the words of the design they see (./checks-words.ts).
+ * A route the server names that this app doesn't know is "other".
+ */
 export type Route = "reports" | "direct";
-export const ROUTES: readonly { value: Route; label: string }[] = [
-  { value: "reports", label: "Reports to Chief of Staff" },
-  { value: "direct", label: "Reaches me directly" },
-];
+export function routes(
+  words: ChecksWords,
+): readonly { value: Route; label: string }[] {
+  return [
+    { value: "reports", label: words.reportsTo },
+    { value: "direct", label: "Reaches me directly" },
+  ];
+}
 export function routeOf(route: string): Route | "other" {
   return route === "reports" || route === "direct" ? route : "other";
 }
-export function routeLabel(route: string): string {
+export function routeLabel(route: string, words: ChecksWords): string {
   return (
-    ROUTES.find((each) => each.value === route)?.label ?? "Set on the web app"
+    routes(words).find((each) => each.value === route)?.label ??
+    "Set on the web app"
   );
 }
 
@@ -263,7 +271,10 @@ export function coveredCount(draft: CoverageDraft): number {
  * Who turned proactivity off, as the web app's notice says it: the Chief of Staff doesn't run, and can't be set up,
  * until it is back on. An admin's choice is only said; the person's own has the way back beside it.
  */
-export function offLine(off: ChiefOfStaffOffBy | string): {
+export function offLine(
+  off: ChiefOfStaffOffBy | string,
+  words: ChecksWords,
+): {
   title: string;
   detail: string;
   mine: boolean;
@@ -271,24 +282,15 @@ export function offLine(off: ChiefOfStaffOffBy | string): {
   return off === "admin"
     ? {
         title: "Your admin turned off proactivity for you.",
-        detail: "Your Chief of Staff can't run until they turn it back on.",
+        detail: words.adminOff,
         mine: false,
       }
     : {
         title: "You turned off proactivity.",
-        detail:
-          "Turn it back on in Notifications for your Chief of Staff to run.",
+        detail: words.personOff,
         mine: true,
       };
 }
-
-/**
- * What a Chief of Staff is, said on its page before it is set up and after, as on the web app, with its default
- * timing from the one place every surface reads it (shared/chief-of-staff-schedule.ts, through ./shared-copy).
- */
-export const WHAT_IT_IS = CHIEF_OF_STAFF_WHAT_IT_IS;
-export const WHAT_IT_DOES =
-  "On its schedule it has the Bots it covers look, drops what doesn't need you, and raises the rest in one place. The Bots that report to it look on its schedule, not their own. A Bot that reaches you directly keeps its own schedule and still tells you itself. It never acts for you: anything it suggests asks you first.";
 
 /** How often the Chief of Staff looks, as the web app offers it: the four a check-in's how often has. */
 export const SCHEDULES = CHIEF_OF_STAFF_SCHEDULES;
@@ -339,9 +341,6 @@ export function coversLine(covered: number, intervalMinutes?: number): string {
     : `${covers} Looks ${scheduleLabel(intervalMinutes).toLowerCase()}.`;
 }
 
-/** What a Bot's proactivity says while it looks on the person's Chief of Staff's schedule. */
-export const ON_CHIEF_OF_STAFF_SCHEDULE = "On your Chief of Staff's schedule";
-
 /**
  * Whether a Bot's proactivity looks on the Chief of Staff's schedule: any of its check-ins that says it
  * follows it. A server from before sends no `followsChiefOfStaff`, which is its own schedule.
@@ -364,15 +363,52 @@ export const NEW_BOTS_JOIN = "New Bots you start using join switched on.";
 export function proactiveLine(
   on: boolean,
   follows: boolean,
+  words: ChecksWords,
   intervalMinutes?: number,
+  /** Its Proactivity paused: nothing it raised got an answer for 14 days (`checksPause`). */
+  paused = false,
 ): string {
   if (!on) return "Off. It doesn't look until you turn it on.";
-  const when = follows
-    ? "on your Chief of Staff's schedule"
-    : intervalMinutes === undefined
+  // The web app's Status line for a paused Bot: never how often it looks, which it doesn't.
+  if (paused) return "Paused. It doesn't look until you turn it back on.";
+  // On the shared schedule it says what the web app's Proactivity tab says, in either design.
+  if (follows) return words.looksOnSchedule;
+  const when =
+    intervalMinutes === undefined
       ? "on its schedule"
       : scheduleLabel(intervalMinutes).toLowerCase();
-  return `Looks ${when} and tells you when something needs you.`;
+  return `Looks ${when} and tells you when something needs your input.`;
+}
+
+/**
+ * A Bot's Proactivity pause as its checks carry it (`pause`, on every check of the Bot), or null:
+ * none, or a server from before it, where the Bot's own pause read still says it.
+ */
+export function checksPause<Pause>(
+  checks: readonly { botId: string; pause?: Pause | null }[],
+  botId: string,
+): Pause | null {
+  return (
+    checks.find((check) => check.botId === botId && check.pause)?.pause ?? null
+  );
+}
+
+/**
+ * The Chief of Staff's own pause (nothing it raised got an answer for 14 days), read from its check-in among the
+ * person's checks, or null. The morning brief is its first look of the workday, so while it is paused no brief comes.
+ * Null before either read is in, with no Chief of Staff, or from a server that sends no `pause`.
+ */
+export function briefPause<Pause>(
+  state:
+    | { chiefOfStaff: { botId: string; checkInId: string } | null }
+    | null
+    | undefined,
+  checks: readonly { id: string; pause?: Pause | null }[] | undefined,
+): { botId: string; pause: Pause } | null {
+  const chief = state?.chiefOfStaff;
+  if (!chief || !checks) return null;
+  const pause = checks.find((check) => check.id === chief.checkInId)?.pause;
+  return pause ? { botId: chief.botId, pause } : null;
 }
 
 /** What a check watches, as its row says it: its subject, or everything the Bot reads. */
@@ -515,31 +551,61 @@ export function briefLine(
   brief: Pick<MorningBriefSettings, "time" | "weekdays"> &
     Partial<Pick<MorningBriefSettings, "timeZone">>,
 ): string {
-  const [hours, minutes] = brief.time.split(":").map(Number);
-  const clock =
-    hours === undefined || Number.isNaN(hours)
-      ? brief.time
-      : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
-          hour: "numeric",
-          minute: "2-digit",
-        });
+  const clock = briefClock(brief.time);
   // The zone it is kept in, always, as the web app's Morning brief row says it: "8:00 AM Pacific Time".
   const time = brief.timeZone ? `${clock} ${zoneName(brief.timeZone)}` : clock;
-  const sorted = [...new Set(brief.weekdays)].sort((a, b) => a - b);
-  const days = sorted.join(",");
-  const on =
-    days === "1,2,3,4,5"
-      ? "on weekdays"
-      : days === "1,2,3,4,5,6,7"
-        ? "every day"
-        : `on ${sorted
-            // 2026-01-05 is a Monday, so day n is the 4th plus n.
-            .map((day) =>
-              formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
-            )
-            .join(", ")}`;
-  return `${time} ${on}`;
+  return `${time} ${briefDays(brief.weekdays)}`;
 }
+
+/** A brief's 24-hour HH:MM on the person's clock: "8:00 AM". One the phone can't read is said as it is. */
+export function briefClock(time: string): string {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours === undefined || Number.isNaN(hours)
+    ? time
+    : formatTime(new Date(2026, 0, 5, hours, minutes || 0), {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+}
+
+/** A brief's ISO days (1 Monday to 7 Sunday): "on weekdays", "every day", or "on Mon, Wed". */
+function briefDays(weekdays: readonly number[]): string {
+  const sorted = [...new Set(weekdays)].sort((a, b) => a - b);
+  const days = sorted.join(",");
+  return days === "1,2,3,4,5"
+    ? "on weekdays"
+    : days === "1,2,3,4,5,6,7"
+      ? "every day"
+      : `on ${sorted
+          // 2026-01-05 is a Monday, so day n is the 4th plus n.
+          .map((day) =>
+            formatDate(new Date(2026, 0, 4 + day), { weekday: "short" }),
+          )
+          .join(", ")}`;
+}
+
+/**
+ * When the morning brief comes, as the new design's Notifications row says it and the web app's does: "Weekdays · 8:00
+ * AM", "Every day · 7:30 AM", "Mon, Wed · 9:00 AM", or "Off".
+ */
+export function briefSummary(
+  brief: Pick<MorningBriefSettings, "enabled" | "time" | "weekdays">,
+  /** Its Chief of Staff paused itself (`briefPause`): no brief comes, so no days and time. */
+  paused = false,
+): string {
+  if (!brief.enabled) return "Off";
+  if (paused) return "Paused";
+  // The same clock and days as the brief's own line, without the zone.
+  const days = briefDays(brief.weekdays).replace(/^on /, "");
+  return `${days.charAt(0).toUpperCase()}${days.slice(1)} · ${briefClock(brief.time)}`;
+}
+
+/** The times the new design's Morning brief offers, half an hour apart from 6:00 to 11:00, as 24-hour HH:MM. */
+export const BRIEF_TIMES = Array.from(
+  { length: 11 },
+  (_, n) =>
+    `${String(6 + Math.floor(n / 2)).padStart(2, "0")}:${n % 2 ? "30" : "00"}`,
+);
 
 /**
  * One event that wakes a check (listEventWakeUps), as its row says it: the event in the server's plain words ("A new

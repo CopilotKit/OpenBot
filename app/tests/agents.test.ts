@@ -27,6 +27,27 @@ describe("coworker form validation", () => {
       expect(title.safeParse(value).success).toBe(false);
     }
   });
+  /*
+   * The server counts one character per code point (api/code-points.ts on the server), so an emoji is one. The
+   * form counted JavaScript's UTF-16 units, two for an emoji, and refused a name the server takes.
+   */
+  test("each field takes its limit in characters as the server counts them, and refuses one more", () => {
+    const { name, title, roleDescription, instructions } =
+      agentFormSchema.shape;
+    const fields = [
+      [name, 80],
+      [title, 120],
+      [roleDescription, 5000],
+      [instructions.unwrap(), 5000],
+    ] as const;
+    for (const [field, most] of fields) {
+      expect(field.safeParse("a".repeat(most)).success).toBe(true);
+      expect(field.safeParse("🤖".repeat(most)).success).toBe(true);
+      expect(field.safeParse("a".repeat(most + 1)).success).toBe(false);
+      expect(field.safeParse("🤖".repeat(most + 1)).success).toBe(false);
+    }
+  });
+
   test("accepts the fields a person fills in", () => {
     expect(
       agentFormSchema.parse({

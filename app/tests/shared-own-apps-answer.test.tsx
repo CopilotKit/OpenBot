@@ -7,6 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { SHARE_ANSWER_FOR_GOOD } from "@openbot/shared/private-answer-words";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
 import { queryClient } from "@/query-client";
@@ -160,7 +161,13 @@ test("the asker reads the answer from their own apps first, and shares it with t
   const view = await open();
   await view.findByText("Your flight is confirmed.");
   expect(view.getByText(/only you can see this/)).not.toBeNull();
-  fireEvent.click(view.getByRole("button", { name: "Share with the chat" }));
+  // Before choosing, he is told sharing can't be taken back: the button's own description says it.
+  const share = view.getByRole("button", { name: "Share with the chat" });
+  const described = share.getAttribute("aria-describedby");
+  expect(
+    described ? document.getElementById(described)?.textContent : null,
+  ).toBe(SHARE_ANSWER_FOR_GOOD);
+  fireEvent.click(share);
   await waitFor(() =>
     expect(shared).toEqual([
       {

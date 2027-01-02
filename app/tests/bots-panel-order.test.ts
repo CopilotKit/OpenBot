@@ -364,7 +364,7 @@ test("a busy event on a row past a Bot's first page patches it there, and reads 
   expect(late?.busy).toBe(true);
 });
 
-test("a line in a conversation the roster is reading again for rereads only its Bots' lists once that read lands, and none for a task's thread", async () => {
+test("a line in a conversation the roster is reading again for rereads only its Bots' lists once that read lands, and for a task's thread only the Bot that spoke", async () => {
   const client = new QueryClient();
   // The roster on screen, read from a server this test answers.
   let answer: ChannelSummary[] = [];
@@ -384,17 +384,23 @@ test("a line in a conversation the roster is reading again for rereads only its 
     lastMessageAgentId: "a",
   };
 
-  // A task's thread: the roster, read again, still does not hold it, so no Bot's list does either.
+  /*
+   * A task's thread: the roster, read again, still does not hold it, but the new design's Subthreads
+   * list does, under the Bot that spoke in it (listConversations `withSubthreads`). So that Bot's
+   * list is read again, and no other. SEEN IN REAL USE: a task the Bot started
+   * never appeared in the list until a reload.
+   */
   void client.invalidateQueries({ queryKey: channelKeys.list() });
   applyToBotLists(client, { ...line, channelId: "task-thread" });
   await roster.refetch({ cancelRefetch: false });
   await settleReactWork();
   expect(client.getQueryState(channelKeys.byBot("a"))?.isInvalidated).toBe(
-    false,
+    true,
   );
   expect(client.getQueryState(channelKeys.byBot("b"))?.isInvalidated).toBe(
     false,
   );
+  client.setQueryData(channelKeys.byBot("a"), pageOf([]));
 
   // A new conversation with A: once the roster's read lands holding it, A's list is read again, and
   // B's is left alone.

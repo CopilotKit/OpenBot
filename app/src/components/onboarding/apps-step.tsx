@@ -1,9 +1,9 @@
+import { CONNECTORS_PAGE } from "@openbot/shared/connectors-page";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { IconCheck, IconLoader, IconPlus } from "@/components/icons";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
 import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -18,17 +18,18 @@ import {
   type OnboardingApp,
   onboardingAppsQueryOptions,
 } from "@/lib/onboarding/apps";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 import { brandMark } from "./brand-marks";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
-import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
@@ -72,10 +73,10 @@ export function AppsStep({ next, back }: StepProps) {
         <StepHeading
           lead={
             apps.data?.length === 1
-              ? "Connect your account now or later in Connectors in the sidebar."
-              : "Choose which accounts to connect so your Bots can use them. Connect more anytime in Connectors in the sidebar."
+              ? `Connect your account now or later on ${CONNECTORS_PAGE}.`
+              : `Choose which accounts to connect so your Bots can use them. Connect more anytime on ${CONNECTORS_PAGE}.`
           }
-          title="Connect your accounts"
+          title="Connect your apps"
         />
         {apps.data ? (
           <ul
@@ -97,11 +98,7 @@ export function AppsStep({ next, back }: StepProps) {
         ) : null}
         <StepActions>
           <StepContinue onClick={next}>Continue</StepContinue>
-          {back && (
-            <Button onClick={back} variant="ghost">
-              Back
-            </Button>
-          )}
+          {back && <StepBack onClick={back} />}
         </StepActions>
         <StepReveal delay={0.28}>
           <p
@@ -213,7 +210,11 @@ function AppCard({ app }: { app: OnboardingApp }) {
         variant="muted"
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background">
-          <PluginLogo logo={brandMark(app) ?? app.logo} name={app.title} />
+          <PluginLogo
+            appId={app.key}
+            logo={brandMark(app) ?? app.logo}
+            name={app.title}
+          />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" data-app>
@@ -253,7 +254,8 @@ function AppCard({ app }: { app: OnboardingApp }) {
       ) : null}
       {connect.needsKey ? (
         <p className="text-muted-foreground text-sm">
-          {app.title} needs a key. Add it later in Connectors in the sidebar.
+          {/* Said, not linked: leaving setup halfway loses it. */}
+          {app.title} needs a key. Add it later on {CONNECTORS_PAGE}.
         </p>
       ) : null}
       {failure ? <p className="text-destructive text-sm">{failure}</p> : null}

@@ -6,13 +6,18 @@ import {
 } from "@openbot/shared/client-version";
 import {
   type EnsureQueryDataOptions,
-  type QueryClient,
+  isCancelledError,
+  type Query,
+  QueryClient,
+  QueryClientContext,
+  type QueryFunctionContext,
   type QueryKey,
+  QueryObserver,
   queryOptions,
   timeoutManager,
   useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { Deployment } from "@/lib/api/generated/model";
 import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
 import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
@@ -25,6 +30,15 @@ import {
 import { askServedBuild, thisBuild } from "@/lib/chunk-recovery";
 import { ClientError } from "@/lib/client";
 import { connectionLost } from "@/lib/desktop/connection-lost";
+import {
+  DesignUnknownError,
+  designAnswered,
+  designOf,
+} from "@/lib/deployment/design-unknown";
+import {
+  rememberDesign,
+  rememberedDesign,
+} from "@/lib/deployment/remembered-design";
 import { desktopShell } from "@/lib/desktop/shell";
 import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 import { noteKindsSent } from "@/lib/live/hinted";
@@ -113,6 +127,11 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether a working task can be told more in the person's words from its work item (redirectTask).
+   * Absent from a server older than it, where a work item offers no Redirect.
+   */
+  taskRedirect?: boolean;
+  /**
    * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
    * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
    * Proactivity tab offers no Wakes when.
@@ -124,6 +143,29 @@ export type DeploymentCapabilities = {
    * where Work on it makes tasks: an item then opens where it did before.
    */
   itemConversations?: boolean;
+  /**
+   * Whether each person has one main chat per Bot, with subthreads started from it and who drives
+   * each (openMainConversation, createSubthread, take over and hand back). Absent from a server older
+   * than it, where a Bot opens on a new conversation as before.
+   */
+  mainConversations?: boolean;
+  /**
+   * Whether listConversations and listArtifacts read their narrowing filters, `botId` on artifacts
+   * among them. Absent from a server older than it, which lists every artifact whatever is asked.
+   */
+  listFilters?: boolean;
+  /**
+   * Whether an artifact keeps the drawing it was made from (its source's `surfaceId`) and
+   * listArtifacts finds it by `conversationId` and `surfaceId`: the canvas's Open artifact. Absent
+   * from a server older than it, which keeps no drawing and lists every artifact for them.
+   */
+  artifactsFromDrawings?: boolean;
+  /**
+   * Whether searchConversationFiles answers: the files and artifacts of every conversation the
+   * caller is in, found by their names (the search menu's Files and artifacts). Absent from a server
+   * older than it, which is never asked.
+   */
+  fileSearch?: boolean;
   /**
    * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
    * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
@@ -288,6 +330,17 @@ export type DeploymentCapabilities = {
    */
   partialSkillChanges?: boolean;
   /**
+   * Whether a goal's trigger runs a sample (`triggerSamples`, `runGoalTriggerSample`). False from a
+   * server that doesn't say, which doesn't serve it: a trigger there offers no Run sample.
+   */
+  triggerSamples?: boolean;
+  /**
+   * Whether a person's own skills reach the Bots they own by themselves, and a switch off on one Bot
+   * holds in their own conversations with it too (`skillsReachEveryBot`). False from a server that
+   * doesn't say, where a skill is on only for the Bots it is switched on for.
+   */
+  skillsReachEveryBot?: boolean;
+  /**
    * Whether replaceApp on a server already here may leave out its title and url, each kept as the
    * server has it (`partialAppChanges`). False from a server that doesn't say, which needs both on
    * every replaceApp: a change there sends them as the server was last read.
@@ -323,6 +376,24 @@ export type DeploymentCapabilities = {
    * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
    */
   conversationSearchWords?: boolean;
+  /**
+   * Whether this OpenBot keeps which message a conversation's line is (`messageId` on
+   * recordConversationActivity) and names it on a search's results (`matchedMessage`), so a found
+   * conversation opens at that message and quotes it. False from a server that doesn't say: there the
+   * app sends no id (an older server refuses one) and guesses the quoted line itself.
+   */
+  conversationActivityMessageId?: boolean;
+  /**
+   * Whether the server lists the new design's subthreads itself (`subthreads` on listConversations),
+   * the list the sidebar reads. False from a server that doesn't say.
+   */
+  subthreadList?: boolean;
+  /**
+   * Whether a search (`q`) may go with `subthreads`: everything the sidebar lists, main chats
+   * included, matched by the sidebar's own titles. False from a server that doesn't say, which
+   * refuses the two together: there search reads the conversations it always did.
+   */
+  subthreadSearch?: boolean;
   /**
    * Whether this OpenBot lists a conversation's files, artifacts, links and the sites its Bots read
    * (`conversationFiles`, listConversationFiles), so the conversation's header offers Files and
@@ -497,31 +568,25 @@ async function readDeployment(options: {
 }
 
 /**
- * THE ONE READ OF THE DEPLOYMENT, SHARED BY EVERY ANSWER TAKEN FROM IT: the capabilities, the
- * attachment limits, what the server offers the person, the sign-in options and the rest. Each of
+ * THE ONE READ OF THE DEPLOYMENT, SHARED BY EVERY ANSWER TAKEN FROM IT: the design, the capabilities,
+ * the attachment limits, what the server offers the person, the sign-in options and the rest. Each of
  * those is its own query, with its own freshness, and each asks through this one
  * ({@link askDeployment}), so callers asking at the same moment, and while it waits to try again, are
  * one request, and it is retried on one schedule: the app's (query-client.ts), once, after an
- * exponential wait drawn at random. Past that, a page that asks its failed reads again
- * (components/layout/unavailable-page.tsx) makes one request too.
+ * exponential wait drawn at random. Past that, the page that says OpenBot isn't answering asks again
+ * (components/layout/unavailable-page.tsx), and that too is one request.
  *
  * SEEN IN REAL USE: the server refused this read as too many requests. Each answer read the
- * deployment itself and retried on its own, so every step of asking again asked the server once per
+ * deployment itself and retried on its own, so every step of the wait asked the server once per
  * answer on the page.
  *
  * Never fresh: an answer that is read again (a minute on, the tab looked at again, a refusal that says
  * it changed) asks the server again, whatever freshness the client gives queries by default. Keyed by
  * the organization it is asked in (`readDeployment`): signed out, `default`.
- *
- * A READ BEGUN BEFORE A CHANGE IS NEVER JOINED AFTER IT. An answer is invalidated when the server has
- * just said it changed (a refusal for Bot Admin, query-client.ts). Joined to a read already on its
- * way, it would take the old answer and keep it as fresh (found in review, 1 Jan 2027). So the key
- * also carries how many answers had been invalidated when it was asked ({@link deploymentMayHaveChanged}):
- * the first to ask after an invalidation begins a fresh read, which the rest then join.
  */
 export function deploymentReadQueryOptions() {
   return queryOptions({
-    queryKey: deploymentKeys.read(currentOrganizationId(), deploymentChanges),
+    queryKey: deploymentKeys.read(currentOrganizationId()),
     staleTime: 0,
     // Refused 429, asked again quietly on one schedule until answered; each answer says busy itself.
     meta: READ_FOR_OTHERS,
@@ -533,19 +598,70 @@ export function deploymentReadQueryOptions() {
   });
 }
 
-/** How many times an answer has been invalidated on this page: a read is keyed by the count it began at. */
-let deploymentChanges = 0;
+/** A count that moves on at each invalidation and each read begun, to tell which came first. */
+let moment = 0;
+/** When each query was last invalidated, and when each read of the deployment began, as `moment`s. */
+const invalidatedAt = new WeakMap<Query, number>();
+const begunAt = new WeakMap<Query, number>();
+const noting = new WeakSet<QueryClient>();
 
-/**
- * An answer was invalidated (query-client.ts tells this of every invalidation): a read of the
- * deployment on its way now is not joined by anyone who asks after.
- */
-export function deploymentMayHaveChanged(): void {
-  deploymentChanges += 1;
+/** Keep, for `client`, when each query is invalidated and each read of the deployment begins. */
+function noteChanges(client: QueryClient): void {
+  if (noting.has(client)) return;
+  noting.add(client);
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    if (event.action.type === "invalidate")
+      invalidatedAt.set(event.query, ++moment);
+    else if (
+      event.action.type === "fetch" &&
+      event.query.queryKey[0] === deploymentKeys.all[0] &&
+      event.query.queryKey[1] === "read"
+    )
+      begunAt.set(event.query, ++moment);
+  });
 }
 
-/** The answer asking: its own query's function context, as TanStack Query hands it over. */
-export type DeploymentAsker = { client: QueryClient; queryKey: QueryKey };
+/**
+ * AN ANSWER READ AGAIN BECAUSE IT CHANGED IS NEVER TAKEN FROM A READ BEGUN BEFORE THE CHANGE. An
+ * answer is invalidated when the server has just said it changed (a refusal for Bot Admin,
+ * query-client.ts and lib/bot-admin/refused.ts). Joined to the read already on its way, it took the
+ * old answer and kept it as fresh. Here it waits for that read to land, and the read after it is
+ * begun afresh, one read shared by every answer waiting the same way.
+ *
+ * FOUND IN REVIEW (1 Jan 2027). The one read stays shared at every other time, as page loads ask.
+ */
+async function readBegunSince(
+  client: QueryClient,
+  readKey: QueryKey,
+  asker: QueryKey,
+  signal: AbortSignal,
+): Promise<void> {
+  const cache = client.getQueryCache();
+  const asking = cache.find({ queryKey: asker, exact: true });
+  const read = cache.find({ queryKey: readKey, exact: true });
+  const changed = asking ? invalidatedAt.get(asking) : undefined;
+  if (
+    !read ||
+    changed === undefined ||
+    read.state.fetchStatus !== "fetching" ||
+    (begunAt.get(read) ?? 0) > changed
+  )
+    return;
+  await new Promise<void>((landed) => {
+    const finish = () => {
+      signal.removeEventListener("abort", finish);
+      stop();
+      landed();
+    };
+    const stop = cache.subscribe((event) => {
+      if (event.query !== read) return;
+      if (event.type === "removed" || read.state.fetchStatus !== "fetching")
+        finish();
+    });
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
 
 /**
  * The deployment, for one answer's query: the shared read ({@link deploymentReadQueryOptions}),
@@ -565,19 +681,43 @@ export type DeploymentAsker = { client: QueryClient; queryKey: QueryKey };
  * ({@link waitingAsTheReadWaits}).
  */
 export async function askDeployment(
-  asker: DeploymentAsker,
+  { client, signal, queryKey }: QueryFunctionContext,
   fallback: string,
 ): Promise<Deployment> {
-  const { client } = asker;
-  const options = deploymentReadQueryOptions();
-  const read = waitingAsTheReadWaits(
-    client,
-    options,
-    client.fetchQuery(options),
-  );
-  const shown = client.getQueryState(asker.queryKey)?.data !== undefined;
+  const shown = client.getQueryState(queryKey)?.data !== undefined;
+  const fetched = (options: ReturnType<typeof deploymentReadQueryOptions>) => {
+    const read = waitingAsTheReadWaits(
+      client,
+      options,
+      client.fetchQuery(options),
+    );
+    return shown
+      ? read
+      : busyAfterQuietWhile({ client, queryKey }, options, read);
+  };
+  signal.throwIfAborted();
+  noteChanges(client);
+  const read = deploymentReadQueryOptions();
+  await readBegunSince(client, read.queryKey, queryKey, signal);
+  signal.throwIfAborted();
+  // One observer per answer, so leaving a screen releases just its share.
+  // TanStack aborts the transport when the last observer leaves. Only
+  // fetchQuery starts the read, so all answers share one retry schedule.
+  const observer = new QueryObserver(client, { ...read, enabled: false });
+  const leave = observer.subscribe(() => {});
+  signal.addEventListener("abort", leave, { once: true });
   try {
-    return await (shown ? read : busyAfterQuietWhile(asker, options, read));
+    let deployment: Deployment;
+    try {
+      deployment = await fetched(read);
+    } catch (error) {
+      // Retry a shared cancellation only while this screen still wants the answer.
+      if (!isCancelledError(error)) throw error;
+      signal.throwIfAborted();
+      deployment = await fetched(read);
+    }
+    signal.throwIfAborted();
+    return deployment;
   } catch (error) {
     if (
       error instanceof ClientError &&
@@ -593,8 +733,14 @@ export async function askDeployment(
         error.authenticate,
       );
     throw error;
+  } finally {
+    signal.removeEventListener("abort", leave);
+    if (!signal.aborted) leave();
   }
 }
+
+/** The answer asking: its own query's client and key, as TanStack Query hands them over. */
+type DeploymentAsker = { client: QueryClient; queryKey: QueryKey };
 
 /**
  * An answer taken from the deployment, for a caller that never waits out a retry (a save deciding
@@ -615,8 +761,8 @@ export async function deploymentAnswerOnce<TData, TQueryKey extends QueryKey>(
   if (held !== undefined) return held;
   const shared = deploymentReadQueryOptions().queryKey;
   /*
-   * This answer failed, or the shared read now asked, or one still waiting to try again: an answer
-   * asked before an invalidation waits on the read begun before it, under the count it began at.
+   * This answer failed, or the shared read, or any read of it still waiting to try again (one in
+   * another organization's key, say, that this answer still waits on).
    */
   const failed = () =>
     (own()?.fetchFailureCount ?? 0) > 0 ||
@@ -712,16 +858,35 @@ function busyAfterQuietWhile(
         const still = refusal();
         if (still === undefined) return;
         stop();
+        /*
+         * Still on screen, the answer keeps its share of the read until the read is answered or its
+         * screen leaves: the read is cancelled when the last share goes (askDeployment), and every
+         * answer failing busy at once left none, so it was never asked again and nothing filled in.
+         */
+        const hold = new QueryObserver(client, { ...options, enabled: false });
+        const release = hold.subscribe(() => {});
+        const answer = cache.find({ queryKey: asker.queryKey, exact: true });
+        const offAnswer = cache.subscribe((event) => {
+          if (
+            answer !== undefined &&
+            event.query === answer &&
+            (event.type === "removed" || answer.getObserversCount() === 0)
+          )
+            done();
+        });
+        const done = () => {
+          release();
+          offAnswer();
+        };
         reject(still);
         // The answer fills in as soon as the read is answered, asked again at once.
-        void read.then(
-          () =>
-            client.refetchQueries(
-              { queryKey: asker.queryKey, exact: true, type: "active" },
-              { cancelRefetch: false },
-            ),
-          () => undefined,
-        );
+        void read.then(() => {
+          done();
+          return client.refetchQueries(
+            { queryKey: asker.queryKey, exact: true, type: "active" },
+            { cancelRefetch: false },
+          );
+        }, done);
       }, QUIET_WHILE_BUSY_MS);
     };
     const unsubscribe = cache.subscribe((event) => {
@@ -757,13 +922,10 @@ export const THIS_APP: CompatibleApp = { kind: "web", version: RELEASE };
 
 export const deploymentKeys = {
   all: ["deployment"] as const,
-  /**
-   * The one read of the server's `deployment` every answer below is taken from, in an organization,
-   * since the given count of invalidated answers ({@link deploymentReadQueryOptions}).
-   */
-  read: (organizationId: string | undefined, changes: number) =>
-    ["deployment", "read", organizationId ?? null, changes] as const,
-  /** Every read of the deployment, in any organization and since any count. */
+  /** The one read of the server's `deployment` every answer below is taken from. */
+  read: (organizationId: string | undefined) =>
+    ["deployment", "read", organizationId ?? null] as const,
+  /** Every read of the deployment, in any organization. */
   reads: () => ["deployment", "read"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
@@ -771,6 +933,14 @@ export const deploymentKeys = {
     ["deployment", "shared-conversations", organizationId ?? null] as const,
   botAdmin: (organizationId: string | undefined) =>
     ["deployment", "bot-admin", organizationId ?? null] as const,
+  redesign: (organizationId: string | undefined) =>
+    ["deployment", "redesign", organizationId ?? null] as const,
+  sharedConversationAttachments: () =>
+    ["deployment", "shared-conversation-attachments"] as const,
+  personalOrder: (organizationId: string | undefined) =>
+    ["deployment", "personal-order", organizationId ?? null] as const,
+  subthreadList: (organizationId: string | undefined) =>
+    ["deployment", "subthread-list", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -803,9 +973,12 @@ export function deploymentCompatibilityQueryOptions(
     refetchOnWindowFocus: true,
     // The shared read retries, once for every answer (`askDeployment`).
     retry: false,
-    queryFn: async (asker): Promise<Compatibility> =>
+    queryFn: async (context): Promise<Compatibility> =>
       compatibility(
-        await askDeployment(asker, "Couldn't load which apps OpenBot serves."),
+        await askDeployment(
+          context,
+          "Couldn't load which apps OpenBot serves.",
+        ),
         app,
       ),
   });
@@ -830,6 +1003,7 @@ export const SERVED_PAGE_CHECK_MS = 5 * 60_000;
 export function servedPageQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.servedPage(),
+    // signal not taken: one small page that never fails (`askServedBuild` answers null instead).
     queryFn: async () => (await askServedBuild())?.build ?? null,
     enabled: typeof document !== "undefined" && thisBuild() !== null,
     staleTime: 60_000,
@@ -859,18 +1033,58 @@ export function sharedConversationsQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async (asker): Promise<boolean> =>
-      (await askDeployment(asker, "Couldn't load what OpenBot offers you."))
-        .sharedConversations === true,
+    queryFn: async (context): Promise<SharedConversationsOffer> => {
+      const deployment = await askDeployment(
+        context,
+        "Couldn't load what OpenBot offers you.",
+      );
+      const offered = deployment.sharedConversations === true;
+      return {
+        offered,
+        // An older server doesn't say, and offered them wherever it offered any: as it did then.
+        start:
+          offered && (deployment.sharedConversationsStart ?? true) === true,
+      };
+    },
   });
 }
+
+/** What the server offers this person of shared conversations (getDeployment). */
+export type SharedConversationsOffer = {
+  /** `sharedConversations`: draw the shared conversations they're in. */
+  offered: boolean;
+  /**
+   * `sharedConversationsStart`: they can start one or add somebody. False in an organization of one,
+   * which has nobody to add, until a second person joins.
+   */
+  start: boolean;
+};
 
 /**
  * Whether to draw anything of shared conversations: true only once the server has said it offers
  * them to this person. False while the answer is on its way, and wherever it says no.
  */
 export function useSharedConversations(): boolean {
-  return useQuery(sharedConversationsQueryOptions()).data === true;
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.offered,
+    }).data === true
+  );
+}
+
+/**
+ * Whether to offer a way to start a shared conversation or add somebody to one (Add people, Add
+ * someone, Start a group): the one gate every such entry asks. False in an organization with nobody
+ * else in it, while the answer is on its way, and wherever shared conversations aren't offered.
+ */
+export function useSharedConversationsStart(): boolean {
+  return (
+    useQuery({
+      ...sharedConversationsQueryOptions(),
+      select: (offer) => offer.start,
+    }).data === true
+  );
 }
 
 /**
@@ -887,9 +1101,222 @@ export function botAdminQueryOptions() {
     refetchOnWindowFocus: true,
     enabled: organization !== undefined,
     retry: false,
-    queryFn: async (asker): Promise<boolean> =>
-      (await askDeployment(asker, "Couldn't load what OpenBot offers you."))
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
         .botAdmin === true,
+  });
+}
+
+/**
+ * Whether the server offers the new design to the person signed in (`redesign` on getDeployment):
+ * Bot finishes, the glass message box and the screens built on them. Its own read for the reason Bot
+ * Admin has one: it is the organization's, offered to named organizations first, and can be turned
+ * off while the tab stays open. Absent is no: an older server, or a person not offered it, keeps
+ * today's design.
+ *
+ * STARTS FROM THE ANSWER THIS BROWSER KEPT for the person in this organization
+ * (lib/deployment/remembered-design.ts), as stale, so it is drawn at once and read again from the
+ * server behind it, as a feature switch service starts from its cached flags. The server's answer
+ * always wins, and is kept for the next visit.
+ */
+export function redesignQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.redesign(organization),
+    staleTime: 60_000,
+    // The signed-in gate waits on it, so it is kept while the page is open (route-data.ts).
+    gcTime: KEPT_WHILE_OPEN,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    initialData: () =>
+      organization === undefined ? undefined : rememberedDesign(organization),
+    // Kept from an earlier visit: read again from the server as soon as anything asks.
+    initialDataUpdatedAt: 0,
+    retry: false,
+    queryFn: async (context): Promise<boolean> => {
+      const offered =
+        (await askDeployment(context, "Couldn't load what OpenBot offers you."))
+          .redesign === true;
+      if (organization !== undefined) rememberDesign(organization, offered);
+      designAnswered();
+      return offered;
+    },
+  });
+}
+
+/**
+ * Whether to draw the new design: true only once the server has said it offers it to this person.
+ * False while the answer is on its way, and wherever it says no, so today's design never flickers
+ * away for somebody not offered the new one.
+ *
+ * Drawn with no query client around it (a component's test, an embed's part), it asks nothing and
+ * says no, as a server that never answered would: the switch is off by default, so every component
+ * that branches on it can be drawn on its own, as `usePublicAppAddress` can.
+ *
+ * The frame itself never draws on "on its way" (`useRedesignAnswer`), and the signed-in gate waits
+ * for the answer (routes/_authed.tsx), so a page is never drawn in one design and then the other.
+ */
+export function useRedesign(): boolean {
+  return useRedesignAnswer() === true;
+}
+
+/**
+ * THE SERVER'S ANSWER ON THE NEW DESIGN, OR UNDEFINED WHILE IT ISN'T IN YET. For a page that goes
+ * somewhere else in one design (a page only the new design has, sent to its place in today's): it
+ * decides where to go on this, never on `useRedesign` or `useRedesignDrawn`, which both say "no"
+ * while the answer is on its way, so a page opened from a link or a reload sent itself away before
+ * the answer came. Undefined until the server answers (or while this browser has an answer kept for
+ * the person, that one), so the page waits (draws nothing) rather than leave. A read that failed is
+ * not known either, never no: the frame around the page says OpenBot isn't answering and asks again
+ * (`useFrameDesign`), so no page waits for ever. None to make (no organization, no query client) is
+ * no, as `useRedesign` has it. The signed-in gate reads it before the first page draws
+ * (routes/_authed.tsx), so a page under it has the answer from its first draw.
+ *
+ * THE FRAME WAITS FOR IT TOO (routes/_authed/_app.tsx), for an answer asked after the gate (another
+ * organization's). Drawn in today's frame while it was on its way and then in the new design's,
+ * a page was built twice: found by the whole-flows browser test (flows-errors-browser.test.tsx),
+ * New Bot's typed name was gone, a press landed on the leaving frame's layer, and parts drawn in
+ * both designs asked for the new frame's side panel outside it ("useSidePanel is used inside the
+ * new design's frame only." in WebKit on staging). Feature switches are read the way LaunchDarkly
+ * (`useInitializationStatus`) and Statsig (`loadingComponent`) read theirs: nothing that depends
+ * on the answer is drawn before it.
+ */
+export function useRedesignAnswer(): boolean | undefined {
+  const { design } = useDesignReads();
+  return design === "waiting" || design === "failed" ? undefined : design;
+}
+
+/**
+ * WHICH DESIGN A WHOLE FRAME IS DRAWN IN: `_app`'s, Admin's and Settings' (their routes). As
+ * `useRedesignAnswer`, undefined while the answer is on its way (draw neither design's frame,
+ * `AppFrameSkeleton`); and where the read failed with no answer kept, it throws
+ * `DesignUnknownError`, so the route's error page says OpenBot isn't answering and asks again by
+ * itself, never today's frame in its place. SEEN IN REAL USE, 1 JAN 2027: the deployment
+ * read answered 503, and Admin was drawn whole in today's design and stayed so.
+ */
+export function useFrameDesign(): boolean | undefined {
+  const { design, error, failedAt } = useDesignReads();
+  if (design === "failed") throw new DesignUnknownError(error, failedAt);
+  return design === "waiting" ? undefined : design;
+}
+
+/**
+ * The design, by the one rule (`designOf`, lib/deployment/design-unknown.ts): the server's answer;
+ * else the one this browser kept (lib/deployment/remembered-design.ts: before the organization is
+ * known, the last one kept, for the frame's placeholder while the signed-in check runs); else waiting,
+ * or failed. Nothing to ask (no organization, no query client) is no.
+ */
+function useDesignReads(): {
+  design: boolean | "waiting" | "failed";
+  error: unknown;
+  failedAt: number;
+} {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  const design = designOf({
+    answer: query.data,
+    kept:
+      client === undefined
+        ? undefined
+        : rememberedDesign(currentOrganizationId()),
+    asked: client !== undefined && options.enabled === true,
+    failed: query.status === "error" && query.fetchStatus === "idle",
+  });
+  return { design, error: query.error, failedAt: query.errorUpdatedAt };
+}
+
+/**
+ * WHICH DESIGN A PLACEHOLDER IS DRAWN IN, BEFORE ANY PAGE IS: the server's answer when it is in, else
+ * the one this browser kept for the person (lib/deployment/remembered-design.ts; before the signed-in
+ * check knows who this is, the last one kept), else undefined: draw neither design's frame.
+ *
+ * Unlike `useRedesignAnswer`, not knowing is never "today's design". SEEN IN REAL USE, 1 JAN
+ * 2027, with every answer held for 5 s: a returning person in the new design saw today's frame's
+ * placeholder (its Conversations panel, square strip tiles, avatar rows) for the whole wait, because
+ * the placeholder drew today's frame whenever the answer wasn't a yes.
+ */
+export function useDesignToDraw(): boolean | undefined {
+  const client = useContext(QueryClientContext);
+  const options = redesignQueryOptions();
+  const query = useQuery(
+    { ...options, enabled: client !== undefined && options.enabled },
+    client ?? NO_CLIENT,
+  );
+  if (query.data !== undefined) return query.data;
+  // The browser's own storage: read with no query client around too, as the placeholder may be.
+  return rememberedDesign(currentOrganizationId());
+}
+
+/** For a component drawn with no query client around it: it asks nothing. */
+const NO_CLIENT = new QueryClient();
+
+/**
+ * Whether a person's message in a shared conversation carries files (`sharedConversationAttachments`
+ * on getDeployment): sendConversationMessage takes `attachmentIds` there. The server's, not the
+ * person's, and it changes when the server is upgraded, so it is read again as the attachment limits
+ * are. Absent is no: an older server sends such a message as its text alone and refuses the ids.
+ */
+export function sharedConversationAttachmentsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.sharedConversationAttachments(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
+        .sharedConversationAttachments === true,
+  });
+}
+
+/** Whether a shared conversation takes a person's files: true only once the server has said so. */
+export function useSharedConversationAttachments(): boolean {
+  return useQuery(sharedConversationAttachmentsQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server keeps each person's own order (`personalOrder` on getDeployment): their Bot
+ * order and groups, the order of their pins, archive, and the driver filter. Absent is no: the
+ * sidebar keeps today's order and offers none of those.
+ */
+export function personalOrderQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.personalOrder(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    retry: false,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
+        .personalOrder === true,
+  });
+}
+
+export function usePersonalOrder(): boolean {
+  return useQuery(personalOrderQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server lists the new design's subthreads itself (`subthreadList` on getDeployment):
+ * every Bot's, or one Bot's, with the subthreads of main chats and the work Bots handed out, and how
+ * many each driver holds on the first page (listConversations `subthreads`, `driverCounts`). Absent
+ * is no: Home builds its list from the conversation list, as before.
+ */
+export function subthreadListQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.subthreadList(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    retry: false,
+    queryFn: async (context): Promise<boolean> =>
+      (await askDeployment(context, "Couldn't load what OpenBot offers you."))
+        .subthreadList === true,
   });
 }
 
@@ -916,9 +1343,9 @@ export function attachmentLimitsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async (asker): Promise<AttachmentReading> => {
+    queryFn: async (context): Promise<AttachmentReading> => {
       const body = await askDeployment(
-        asker,
+        context,
         "Couldn't load how large a file may be.",
       );
       return {
@@ -945,9 +1372,9 @@ export function desktopSignInsQueryOptions() {
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     retry: false,
-    queryFn: async (asker): Promise<readonly string[]> => {
+    queryFn: async (context): Promise<readonly string[]> => {
       const body = await askDeployment(
-        asker,
+        context,
         "Couldn't load which sign-ins OpenBot serves.",
       );
       return body.desktopSignIns ?? [];
@@ -1065,9 +1492,9 @@ export function deploymentCapabilitiesQueryOptions() {
     // The gate decides on it at every move, so it is never dropped and asked for again (route-data.ts).
     gcTime: KEPT_WHILE_OPEN,
     retry: false,
-    queryFn: async (asker): Promise<DeploymentCapabilities> => {
+    queryFn: async (context): Promise<DeploymentCapabilities> => {
       const body = await askDeployment(
-        asker,
+        context,
         "Couldn't load what OpenBot can do.",
       );
       const dataChanged = Array.isArray(body.dataChanged)
@@ -1111,8 +1538,13 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        taskRedirect: body.taskRedirect === true,
         eventWakeUps: body.eventWakeUps === true,
         itemConversations: body.itemConversations === true,
+        mainConversations: body.mainConversations === true,
+        listFilters: body.listFilters === true,
+        artifactsFromDrawings: body.artifactsFromDrawings === true,
+        fileSearch: body.fileSearch === true,
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
@@ -1123,6 +1555,8 @@ export function deploymentCapabilitiesQueryOptions() {
         listEntryChanges: body.listEntryChanges === true,
         partialBotChanges: body.partialBotChanges === true,
         partialSkillChanges: body.partialSkillChanges === true,
+        triggerSamples: body.triggerSamples === true,
+        skillsReachEveryBot: body.skillsReachEveryBot === true,
         partialAppChanges: body.partialAppChanges === true,
         replaceAppVisibility: body.replaceAppVisibility === true,
         partialNetworkPolicyChanges: body.partialNetworkPolicyChanges === true,
@@ -1131,6 +1565,10 @@ export function deploymentCapabilitiesQueryOptions() {
         partialComponentDraftChanges:
           body.partialComponentDraftChanges === true,
         conversationSearchWords: body.conversationSearchWords === true,
+        conversationActivityMessageId:
+          body.conversationActivityMessageId === true,
+        subthreadList: body.subthreadList === true,
+        subthreadSearch: body.subthreadSearch === true,
         conversationFiles: body.conversationFiles === true,
         appsLockDownPreview: body.appsLockDownPreview === true,
         appsNarrowingPreview: body.appsNarrowingPreview === true,
@@ -1273,6 +1711,15 @@ export function useOffersBugReports(
 }
 
 /**
+ * Whether a goal's trigger offers Run sample: true only once the server has said it serves
+ * `runGoalTriggerSample`, so an older server is never asked for one.
+ */
+export function useOffersTriggerSamples(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.triggerSamples === true;
+}
+
+/**
  * The event sources this OpenBot matches to a goal's subscriptions (`goalEventSources`). Undefined
  * while the answer is on its way, so nothing is offered, or called broken, before it is known.
  */
@@ -1379,6 +1826,15 @@ export function useMidTurnMessages(): boolean {
 }
 
 /**
+ * Whether a working task can be told more from its work item here (redirectTask): true only once the
+ * server has said so, so an older server is never offered a Redirect it can't take.
+ */
+export function useTaskRedirect(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.taskRedirect === true;
+}
+
+/**
  * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
  * so an older server is never asked for wake-ups it doesn't have.
  */
@@ -1394,6 +1850,16 @@ export function useEventWakeUps(): boolean {
 export function useItemConversations(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.itemConversations === true;
+}
+
+/**
+ * Whether a Bot opens on the person's main chat with it, with subthreads, in the redesigned app:
+ * both the redesign switch and a server that keeps main chats. False while either answer is on its
+ * way, so nothing changes until both have said yes.
+ */
+export function useMainChats(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return useRedesign() && capabilities.data?.mainConversations === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

@@ -15,21 +15,26 @@ const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("OpenBot marks a conversation's composer column with its hook", () => {
-  // The column is drawn once, for a conversation with one Bot and for a group.
+  /*
+   * The column is drawn once, for a conversation with one Bot and for a group. It holds the box
+   * itself, or the box on the glass it shares with the decision dock (`MessageBoxDock`).
+   */
   const columns = read("../src/components/channels/conversation-columns.tsx");
   expect(columns).toMatch(
-    /export function ComposerColumn[\s\S]*?<div\s+className="[^"]*"\s+data-slot="composer-column"\s*>\s*\{children\}/,
+    /export function ComposerColumn[\s\S]*?<div\s[^>]*data-slot="composer-column"[^>]*>[\s\S]*?\{children\}(?:<\/MessageBoxDock>)?\s*<\/div>/,
   );
+  // The column may take a class of its own (the new design's shared conversation gives it one): the
+  // hook is the column's, whatever it is given.
   for (const file of ["conversation-view.tsx", "group-chat.tsx"])
     expect(read(`../src/components/channels/${file}`)).toMatch(
-      /<ComposerColumn>[\s\S]*?<Composer\b[\s\S]*?<\/ComposerColumn>/,
+      /<ComposerColumn\b[^>]*>[\s\S]*?<Composer\b[\s\S]*?<\/ComposerColumn>/,
     );
 });
 
 test("the OpenDuet skin insets that column, by the hook and only inside its frame", () => {
   const css = read("../src/skins/openduet/skin.css").replace(/\s+/g, " ");
   const rule = css.match(
-    /\[data-skin="openduet"\] \[data-openduet-frame\] \[data-slot="composer-column"\] \{([^}]*)\}/,
+    /\[data-skin="openduet"\]:not\(\[data-redesign\]\) \[data-openduet-frame\] \[data-slot="composer-column"\] \{([^}]*)\}/,
   );
   expect(rule?.[1]).toContain("padding-inline: 12px");
   expect(css).not.toMatch(/\.px-0/);

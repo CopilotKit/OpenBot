@@ -31,6 +31,8 @@ export type TodaySkill = {
   grantedTo?: string[];
   /** Whether the person asking may put it on a Bot they own. The server works it out; false here. */
   usableOnYourBots?: boolean;
+  /** For the person's own skill, the Bots of theirs it was switched off for. */
+  switchedOffOn?: string[];
   /** The files an uploaded or imported skill came with, SKILL.md first. */
   files?: { path: string; bytes: number }[];
   /** Where it was brought in from: skill-upload, or the assistant it came over from. */
@@ -48,6 +50,7 @@ export function skillBody(today: TodaySkill) {
     ownerId: today.ownerUserId ?? null,
     botIds: today.grantedTo ?? [],
     usableOnYourBots: today.usableOnYourBots ?? false,
+    ...(today.switchedOffOn ? { switchedOffOn: today.switchedOffOn } : {}),
     ...(today.files ? { files: today.files } : {}),
     ...(today.importedFrom !== undefined
       ? { importedFrom: today.importedFrom }

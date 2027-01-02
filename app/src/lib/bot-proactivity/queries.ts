@@ -15,6 +15,7 @@ import type {
 import { listProactivityActivity } from "@/lib/api/generated/proactivity-activity/proactivity-activity";
 import { organizationId } from "@/lib/api/request";
 import { ME } from "@/lib/chief-of-staff/queries";
+import type { ScheduleWords } from "@/lib/inbox/design-words";
 import { hinted } from "@/lib/live/hinted";
 import type { ProactiveSetting } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
@@ -139,8 +140,11 @@ export function ownInterval(checks: readonly ProactiveSetting[]): number {
 }
 
 /** The Schedule row's answer: whose schedule it looks on, or how often it looks on its own. */
-export function scheduleLine(checks: readonly ProactiveSetting[]): string {
-  if (followsChiefOfStaff(checks)) return "On your Chief of Staff's schedule";
+export function scheduleLine(
+  checks: readonly ProactiveSetting[],
+  words: ScheduleWords,
+): string {
+  if (followsChiefOfStaff(checks)) return words.onSchedule;
   return intervalLabel(ownInterval(checks));
 }
 

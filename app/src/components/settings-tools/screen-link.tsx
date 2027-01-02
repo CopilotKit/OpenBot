@@ -22,22 +22,36 @@ export function openScreen(name: string): string {
  * setup checklist's pages); the chevron is the app's mark for "this opens another screen". An
  * underlined word is the app's link inside a sentence, and these stand on their own line.
  */
-export function ScreenLink({ to, label }: SettingsScreenLink) {
-  /*
-   * A screen opened on a view of its own (`/admin/usage?range=90d`): the router takes the path and
-   * the view apart, so the address's query is handed over as the screen's search, read the way the
-   * router reads an address typed in. Read as plain text, a value that looks like a number
-   * (`?days=7`) went back out quoted (`?days=%227%22`), a different address from the screen's own.
-   */
+/**
+ * A screen's address from the server as the router's path and search. A screen opened on a view of
+ * its own (`/admin/usage?range=90d`, a page of a Bot's settings `/bots/<id>?settings=memory`): the
+ * router takes the path and the view apart, so the address's query is handed over as the screen's
+ * search, read the way the router reads an address typed in. Read as plain text, a value that looks
+ * like a number (`?days=7`) went back out quoted (`?days=%227%22`), a different address from the
+ * screen's own; left in the path, the query was part of the path and no screen matched.
+ */
+export function useScreenTarget(to: string): {
+  path: string;
+  search: Record<string, unknown> | undefined;
+} {
   const { parseSearch } = useRouter().options;
   const at = to.indexOf("?");
-  const path = at < 0 ? to : to.slice(0, at);
-  const search = at < 0 ? undefined : parseSearch(to.slice(at));
+  return {
+    path: at < 0 ? to : to.slice(0, at),
+    search: at < 0 ? undefined : parseSearch(to.slice(at)),
+  };
+}
+
+export function ScreenLink({ to, label }: SettingsScreenLink) {
+  const { path, search } = useScreenTarget(to);
   // Older server cards name these destinations Apps or Connections.
   let labelForPath = label;
   if (label === "Open Apps" || label === "Open Connectors") {
     if (path === "/admin/plugins") labelForPath = "Open Admin → Connectors";
-    if (/^\/bots\/[^/]+\/apps$/.test(path)) {
+    if (
+      /^\/bots\/[^/]+\/apps$/.test(path) ||
+      (/^\/bots\/[^/]+$/.test(path) && search?.settings === "connectors")
+    ) {
       labelForPath = "Open Connectors in this Bot’s settings";
     }
   }

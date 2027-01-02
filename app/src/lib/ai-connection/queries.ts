@@ -292,6 +292,7 @@ export type DesktopAiSupport = "browser" | "in-place" | "older";
 export function desktopAiSupportQueryOptions() {
   return queryOptions({
     queryKey: aiConnectionKeys.desktop,
+    // no request: OpenBot Desktop's own answer, asked of the app, not of a server.
     queryFn: async (): Promise<DesktopAiSupport> => {
       if (!desktopShell()) return "browser";
       try {

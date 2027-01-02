@@ -1,0 +1,70 @@
+/*
+ * A Bot's monthly spend limit in the new design: its page in Admin settings (`setBudget`, prototype
+ * 14305-14311) and the bar wherever the new design draws it (the limit's card in a conversation too).
+ * Drawn only under <html data-redesign>.
+ *
+ * Values are the design's: `.costMeter` (prototype 3458-3459) and `.extraNumber` (3460, 3464). Its
+ * `--hover` is our --accent and its `--rule` our --border (the same values, light and dark); the bar
+ * is the ink colour, --near-limit near the limit (the design's own colour, as a token) and
+ * --alert at it.
+ */
+
+/* `.costMeter`: 5 tall, 3 round, on the hover wash. */
+:root[data-redesign] [data-slot="spend-bar"] [data-slot="progress-track"] {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+:root[data-redesign] [data-slot="spend-bar"] [data-slot="progress-indicator"] {
+  border-radius: 3px;
+  background: var(--foreground);
+}
+
+:root[data-redesign]
+  [data-slot="spend-bar"][data-spend-state="near"]
+  [data-slot="progress-indicator"] {
+  background: var(--near-limit);
+}
+
+:root[data-redesign]
+  [data-slot="spend-bar"][data-spend-state="reached"]
+  [data-slot="progress-indicator"] {
+  background: var(--alert);
+}
+
+/* On the page, the bar sits 10 into the Bot's row above it, and 26 over the words under it. */
+:root[data-redesign] .bot-spend-meter {
+  margin: -10px 0 26px;
+}
+
+/* `hint`: the page's muted sentence. */
+:root[data-redesign] .bot-spend-hint {
+  margin: 0 0 18px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* `.extraNumber`: full width, 1px rule, 3 round, on the hover wash, 10 by 12 inside, 5 over 20. */
+:root[data-redesign] .bot-spend-amount {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 5px 0 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--foreground);
+  font: inherit;
+}
+
+/* On a phone or a touch screen, 16 and at least 44 tall, so the field is never zoomed into. */
+@media (pointer: coarse), (max-width: 820px) {
+  :root[data-redesign] .bot-spend-amount {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

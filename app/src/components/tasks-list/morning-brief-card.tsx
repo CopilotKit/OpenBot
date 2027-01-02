@@ -1,3 +1,4 @@
+import { moreWaiting } from "@openbot/shared/inbox-words";
 import { formatDate } from "@openbot/shared/time-text";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode } from "react";
@@ -9,7 +10,8 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MorningBriefEntry } from "@/lib/api/generated/model";
-import { useItemConversations } from "@/lib/deployment/queries";
+import { useItemConversations, useRedesign } from "@/lib/deployment/queries";
+import { useListWords } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import { groupBrief } from "@/lib/tasks-list/groups";
 import { type EntryPlace, entryPlace } from "@/lib/tasks-list/place";
@@ -36,6 +38,8 @@ export function MorningBriefCard({
   /** What was said with the brief when it was posted: drawn where the brief can't be read now. */
   recorded?: RecordedBrief;
 }) {
+  const words = useListWords();
+  const redesign = useRedesign();
   const brief = useQuery({
     ...morningBriefQueryOptions(briefId ?? ""),
     enabled: Boolean(briefId),
@@ -107,7 +111,7 @@ export function MorningBriefCard({
           </p>
         ) : null}
         {needsYou.length ? (
-          <Part count={needsYou.length} title="Needs you">
+          <Part count={needsYou.length} title={words.review}>
             {needsYou.map((entry) => (
               <NeedsYouEntry entry={entry} key={entry.entryId} />
             ))}
@@ -130,14 +134,14 @@ export function MorningBriefCard({
           </p>
         )}
         {beingHandled.length ? (
-          <Part count={beingHandled.length} title="Being handled">
+          <Part count={beingHandled.length} title={words.progress}>
             {beingHandled.map((entry) => (
               <HandledEntry entry={entry} key={entry.entryId} />
             ))}
           </Part>
         ) : null}
         {done.length ? (
-          <Part count={done.length} title="Done">
+          <Part count={done.length} title={words.doneToday}>
             {done.map((entry) => (
               <DoneEntry entry={entry} key={entry.entryId} />
             ))}
@@ -150,7 +154,7 @@ export function MorningBriefCard({
             className="mr-auto text-muted-foreground text-sm"
             data-slot="morning-brief-more"
           >
-            {more === 1 ? "1 more needs you" : `${more} more need you`}
+            {moreWaiting(more, redesign)}
           </p>
         ) : null}
         <OpenTasksButton variant="ghost" />
@@ -179,10 +183,11 @@ function RecordedBriefCard({
   recorded: RecordedBrief;
 }) {
   const { summary, counts } = recorded;
+  const words = useListWords();
   const parts = [
-    { title: "Needs you", count: counts.needsYou },
-    { title: "Being handled", count: counts.beingHandled },
-    { title: "Done", count: counts.done },
+    { title: words.review, count: counts.needsYou },
+    { title: words.progress, count: counts.beingHandled },
+    { title: words.doneToday, count: counts.done },
   ];
   return (
     <Frame briefId={briefId} state="recorded">

@@ -1,4 +1,5 @@
 import type { Affected, ChangeLine } from "./admin-tool-results";
+import { type CardBot, cardBotOf } from "./card-bot";
 import {
   PROACTIVITY_ACTIONS,
   type ProactivityAction,
@@ -12,7 +13,11 @@ import {
  * the answer, so a card is the same live and after a reload, and asks the server nothing more.
  */
 
-export type BotRef = { id: string; name: string; avatarSeed: string };
+/**
+ * A Bot as a result names it, with its seed and saved finish where the server sends them
+ * (`card-bot.tsx`). Never seeded from its id: a result without them is drawn from the person's list.
+ */
+export type BotRef = CardBot;
 
 export type ManageBotAction =
   | "pause"
@@ -32,13 +37,21 @@ export type ManageBotAction =
   | "stop_handed_work"
   | "saved_copies"
   | "restore_computer"
-  | "turn_on_computer";
+  | "turn_on_computer"
+  | "pause_computer"
+  | "resume_computer";
 
-/** Where a Bot's computer is, as the Computer beside a conversation says it. */
+/**
+ * Where a Bot's computer is for the person, as the Computer beside a conversation says it
+ * (turn_on_computer), and whether they have paused it (pause_computer, resume_computer: the
+ * computer's status, as getComputer answers it).
+ */
 export type ComputerShown = {
   state: "absent" | "starting" | "ready" | "unreachable" | "failed";
   /** Why it can't start or can't be reached, in words for the person. */
   reason?: string;
+  /** True while the person has paused the Bot's use of it, until they resume it. */
+  paused?: boolean;
 };
 
 /** A task handed between two Bots, as its row on the Bot's Activity page names it. */
@@ -123,7 +136,10 @@ export type ManageBotResult = {
   handedWork?: HandedWork;
   /** saved_copies and restore_computer: the computer's saved copies and its latest restore. */
   savedCopies?: SavedCopies;
-  /** turn_on_computer: the computer the Bot runs on for the person, once it was turned on. */
+  /**
+   * turn_on_computer, pause_computer and resume_computer: the computer the Bot runs on for the
+   * person, as it now stands.
+   */
   computer?: ComputerShown;
   screen: { label: string; path: string };
   /** Empty on read_proactivity, which changes nothing. */
@@ -173,11 +189,8 @@ const texts = (value: unknown): string[] =>
     : [];
 
 export function botRefOf(value: unknown): BotRef | undefined {
-  if (!isRecord(value)) return undefined;
-  const id = text(value.id);
-  const name = text(value.name);
-  if (!id || name === undefined) return undefined;
-  return { id, name, avatarSeed: text(value.avatarSeed) ?? id };
+  if (!isRecord(value) || typeof value.id !== "string") return undefined;
+  return cardBotOf(value);
 }
 
 function screenOf(value: unknown): { label: string; path: string } {
@@ -253,6 +266,8 @@ const MANAGE_ACTIONS = new Set<string>([
   "stop_handed_work",
   "saved_copies",
   "restore_computer",
+  "pause_computer",
+  "resume_computer",
   "turn_on_computer",
 ]);
 
@@ -273,6 +288,8 @@ export function computerShownOf(value: unknown): ComputerShown | undefined {
   return {
     state: state as ComputerShown["state"],
     ...(reason ? { reason } : {}),
+    // Pausing and resuming answer the computer's status, which says whether it is paused.
+    ...(typeof value.paused === "boolean" ? { paused: value.paused } : {}),
   };
 }
 

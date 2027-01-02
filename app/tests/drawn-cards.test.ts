@@ -3,24 +3,38 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import { BOT_ADMIN_SETTINGS_TOOLS } from "@openbot/shared/bot-admin-tools";
+import { RESULT_CARD_REF_PREFIX } from "@openbot/shared/connector-results";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { isLookupCard } from "@/components/channels/lookup-cards";
 import { groupToolSteps } from "@/components/channels/tool-activity";
+import {
+  cardedToolRefs,
+  LICENCE_CARDED_TOOLS,
+  ROUTINES_TOOLS_WITH_APPROVAL_BODIES,
+  SETTINGS_TOOLS_WITH_APPROVAL_BODIES,
+} from "@/components/settings-tools/carded-names";
+import {
+  drawnSettingsToolRefs,
+  settingsToolsWithApprovalBodies,
+} from "@/components/settings-tools/settings-tool-card";
+import { licenceSettingsToolCards } from "@/components/settings-tools/settings-tool-cards-licence";
+import { routinesApprovalBodies } from "@/components/settings-tools/settings-tool-cards-routines";
 import { foldTurnWork } from "@/components/tasks/turn-work";
 import {
   DRAWN_CARDS_PROP,
   DRAWN_TOOL_CARDS,
   drawnCards,
+  REDESIGN_SETTINGS_TOOLS,
 } from "@/lib/copilot/drawn-cards";
 import { runProperties } from "@/lib/copilot/provider";
+import { runPropertiesWhereNothingMoreIsOffered } from "./drawn-cards-everywhere";
 
 /** The license's own tools, which the server offers only where OpenBot has a license of its own. */
-const LICENCE_CARDS = [
-  "openbot-settings/get_license",
-  "openbot-settings/ask_for_more_time",
-];
-const NOWHERE = { botAdmin: false, licence: false };
-const EVERYWHERE = { botAdmin: true, licence: true };
+const LICENCE_CARDS = Object.keys(licenceSettingsToolCards).map(
+  (tool) => `openbot-settings/${tool}`,
+);
+const NOWHERE = { botAdmin: false, licence: false, redesign: false };
+const EVERYWHERE = { botAdmin: true, licence: true, redesign: true };
 
 // It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
 setDefaultTimeout(15_000);
@@ -79,6 +93,25 @@ test("every card the app registers is one it declares", () => {
   expect(missing).toEqual([]);
 });
 
+/*
+ * The run declares the settings and Routines cards by name without loading them (carded-names.ts), so
+ * the signed-in layout that starts every run doesn't bring every card and chart into every page. The
+ * names are held here to the cards the app registers, in order: a card added without its name there
+ * would be drawn and never declared, and a name left after its card went would be declared and never
+ * drawn.
+ */
+test("the names a run declares without loading the cards are the cards the app draws", () => {
+  expect(cardedToolRefs()).toEqual(drawnSettingsToolRefs());
+  expect(LICENCE_CARDED_TOOLS).toEqual(Object.keys(licenceSettingsToolCards));
+  // And an approval card waits for a tool's own body exactly where the tool has one.
+  expect([...SETTINGS_TOOLS_WITH_APPROVAL_BODIES]).toEqual(
+    settingsToolsWithApprovalBodies(),
+  );
+  expect([...ROUTINES_TOOLS_WITH_APPROVAL_BODIES]).toEqual(
+    Object.keys(routinesApprovalBodies),
+  );
+});
+
 test("every run declares the cards, the app-access card and the settings cards among them", () => {
   for (const offered of [NOWHERE, EVERYWHERE]) {
     const props = runProperties("Europe/London", offered);
@@ -94,28 +127,22 @@ test("every run declares the cards, the app-access card and the settings cards a
 });
 
 /**
- * WHERE NOTHING MORE IS OFFERED, A RUN CARRIES EXACTLY WHAT MAIN'S CARRIES.
+ * WHERE NOTHING MORE IS OFFERED, A RUN CARRIES EVERY CARD OF A TOOL OFFERED TO EVERYONE, AND NO OTHER.
  *
  * FOUND IN THE END-TO-END TEST (17 Dec 2026, a stock langchain agent in an organization without Bot
  * Admin): every run declared Bot Admin's 20 cards too, and each message to the Bot grew by 788 bytes.
- * And again on 22 Dec 2026, by 68, for the license's two cards on an OpenBot with no license of its own:
- * this test had missed it, because the change that added the cards had added them to the recording too.
- * NEVER ADD A CARD TO THE RECORDING IN THE CHANGE THAT ADDS THE CARD, unless its tool is offered to
- * everyone: one that isn't goes in `ONLY_WHERE_OFFERED` (drawn-cards.ts), and this passes as it is.
- * The fixture is what main's own code declared, recorded from it (`run-properties-main.json`), so any
- * change to what a run carries where nothing more is offered fails here, byte for byte. Re-record it from
- * main's `runProperties("UTC")` only for a change meant for everyone. On a branch built on another
- * base (bot-admin-run, on harness-cc), it is recorded from that base's own code instead.
+ * And again on 22 Dec 2026, by 68, for the license's two cards on an OpenBot with no license of its own.
+ * A card of a group offered only in some places goes in `ONLY_WHERE_OFFERED` (drawn-cards.ts).
+ *
+ * The expected declaration is read from the cards the app draws, less each such group
+ * (`drawn-cards-everywhere.ts`), not from a recording: a recording of main's names went red on every
+ * new card for a tool offered to everyone (three on 31 Dec 2026), and was re-recorded by the change
+ * that added a card, which is how the license's two slipped past it. Byte for byte, so a new property,
+ * a renamed one or a reordered list fails here too.
  */
-test("with no Bot Admin and no license of its own, a run's forwardedProps are main's, byte for byte", () => {
-  const main = JSON.parse(
-    readFileSync(
-      join(import.meta.dir, "fixtures", "run-properties-main.json"),
-      "utf8",
-    ),
-  ) as Record<string, unknown>;
+test("with no Bot Admin, no license of its own and the old design, a run's forwardedProps carry only the cards offered to everyone, byte for byte", () => {
   expect(JSON.stringify(runProperties("UTC", NOWHERE))).toBe(
-    JSON.stringify(main),
+    JSON.stringify(runPropertiesWhereNothingMoreIsOffered("UTC")),
   );
 });
 
@@ -143,6 +170,21 @@ test("where OpenBot has a license of its own, a run declares both of its cards, 
   expect(on.filter((ref) => !LICENCE_CARDS.includes(ref))).toEqual(off);
 });
 
+test("where the new design is on, a run declares arranging the Bot rail and finding connectors, and nowhere else", () => {
+  const on = drawnCards({ ...NOWHERE, redesign: true }).tools;
+  const off = drawnCards(NOWHERE).tools;
+  const redesign = [...REDESIGN_SETTINGS_TOOLS].map(
+    (tool) => `openbot-settings/${tool}`,
+  );
+  expect(redesign).toContain("openbot-settings/arrange_my_bots");
+  for (const ref of redesign) {
+    expect(on).toContain(ref);
+    expect(off).not.toContain(ref);
+  }
+  // And nothing else differs: the rest, in the same order.
+  expect(on.filter((ref) => !redesign.includes(ref))).toEqual(off);
+});
+
 /** The name a call reaches the transcript under: a ref's server and tool, as an MCP tool's are. */
 const callName = (declared: string) =>
   declared.includes("/")
@@ -151,7 +193,15 @@ const callName = (declared: string) =>
 
 describe("a card the app declares", () => {
   const isDrawn = (name: string) => DRAWN_TOOL_CARDS.includes(name);
-  test.each(drawnCards(EVERYWHERE).tools)(
+  /*
+   * A kind of app answer (`result/events`) is no tool: its card is drawn under whichever app's call
+   * answered with it, folded line or not (`app-answer-cards.test.tsx` holds it in view).
+   */
+  test.each(
+    drawnCards(EVERYWHERE).tools.filter(
+      (declared) => !declared.startsWith(RESULT_CARD_REF_PREFIX),
+    ),
+  )(
     "%s stays in view once its turn has answered, or folds if it is a lookup",
     (declared) => {
       const turn: Message[] = [

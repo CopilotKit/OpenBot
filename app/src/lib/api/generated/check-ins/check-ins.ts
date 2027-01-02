@@ -45,8 +45,10 @@ import type {
   IdempotencyConflictResponse,
   InvalidCheckInResponse,
   InvalidRequestResponse,
+  ListBotCheckInItemsParams,
   ListCheckInItemsParams,
   ListCheckInsParams,
+  MarkCheckInItemOpenedHeaders,
   OrganizationNotFoundResponse,
   PlanRequiredResponse,
   RunCheckInHeaders,
@@ -1916,6 +1918,143 @@ export const useDismissCheckInItem = <
     queryClient,
   );
 };
+export const getMarkCheckInItemOpenedUrl = (
+  organizationId: string,
+  checkInItemId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/check-in-items/${encodeURIComponent(String(checkInItemId))}/opened`;
+};
+
+/**
+ * Record that the caller opened one of their items, as an app does when it shows the item's page. Only the first opening is kept: opening it again answers the same openedAt, so it is safe to retry. It changes nothing else about the item. Somebody else's item is not found.
+ * @summary Record that an item was opened
+ */
+export const markCheckInItemOpened = async (
+  organizationId: string,
+  checkInItemId: string,
+  headers: MarkCheckInItemOpenedHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemResponse> => {
+  return apiRequest<CheckInItemResponse>(
+    getMarkCheckInItemOpenedUrl(organizationId, checkInItemId),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getMarkCheckInItemOpenedMutationKey = () =>
+  ["markCheckInItemOpened"] as const;
+
+export const getMarkCheckInItemOpenedMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof markCheckInItemOpened>>,
+    TError,
+    MarkCheckInItemOpenedMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof markCheckInItemOpened>>,
+  TError,
+  MarkCheckInItemOpenedMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMarkCheckInItemOpenedMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof markCheckInItemOpened>>,
+    MarkCheckInItemOpenedMutationVariables
+  > = (props) => {
+    const { organizationId, checkInItemId, headers } = props ?? {};
+
+    return markCheckInItemOpened(
+      organizationId,
+      checkInItemId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MarkCheckInItemOpenedMutationResult = NonNullable<
+  Awaited<ReturnType<typeof markCheckInItemOpened>>
+>;
+
+export type MarkCheckInItemOpenedMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInItemNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type MarkCheckInItemOpenedMutationVariables = {
+  organizationId: string;
+  checkInItemId: string;
+  headers: MarkCheckInItemOpenedHeaders;
+};
+
+/**
+ * Record that the caller opened one of their items, as an app does when it shows the item's page. Only the first opening is kept: opening it again answers the same openedAt, so it is safe to retry. It changes nothing else about the item. Somebody else's item is not found.
+ * @summary Record that an item was opened
+ */
+export const useMarkCheckInItemOpened = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof markCheckInItemOpened>>,
+      TError,
+      MarkCheckInItemOpenedMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof markCheckInItemOpened>>,
+  TError,
+  MarkCheckInItemOpenedMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getMarkCheckInItemOpenedMutationOptions(options),
+    queryClient,
+  );
+};
 export const getGiveCheckInItemFeedbackUrl = (
   organizationId: string,
   checkInItemId: string,
@@ -2061,6 +2200,321 @@ export const useGiveCheckInItemFeedback = <
     queryClient,
   );
 };
+export const getListBotCheckInItemsUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-items?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-items`;
+};
+
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export const listBotCheckInItems = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CheckInItemPage> => {
+  return apiRequest<CheckInItemPage>(
+    getListBotCheckInItemsUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListBotCheckInItemsQueryKey = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/check-in-items`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getListBotCheckInItemsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBotCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCheckInItems>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListBotCheckInItemsQueryKey(organizationId, botId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBotCheckInItems>>
+  > = ({ signal }) =>
+    listBotCheckInItems(organizationId, botId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotCheckInItems>>,
+      TError
+    >;
+  };
+};
+
+export type ListBotCheckInItemsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBotCheckInItems>>
+>;
+export type ListBotCheckInItemsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | CheckInBotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export function useListBotCheckInItems<
+  TData = Awaited<ReturnType<typeof listBotCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: undefined | ListBotCheckInItemsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCheckInItems>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCheckInItems>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCheckInItems>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export function useListBotCheckInItems<
+  TData = Awaited<ReturnType<typeof listBotCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCheckInItems>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBotCheckInItems>>,
+          TError,
+          Awaited<ReturnType<typeof listBotCheckInItems>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export function useListBotCheckInItems<
+  TData = Awaited<ReturnType<typeof listBotCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCheckInItems>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the items one Bot raised for the caller in its check-ins, open, dismissed or started, newest first, each with its status and openedAt: the Bot's Findings list. An item a later check-in cleared as no longer needed is left out. Only the caller's own items are listed. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what one Bot raised for the caller
+ */
+export function useListBotCheckInItems<
+  TData = Awaited<ReturnType<typeof listBotCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotCheckInItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotCheckInItems>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotCheckInItems>>,
+    TError
+  >;
+} {
+  const queryOptions = getListBotCheckInItemsQueryOptions(
+    organizationId,
+    botId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotCheckInItems>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetCheckInNoteUrl = (organizationId: string, botId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/check-in-note`;
 };

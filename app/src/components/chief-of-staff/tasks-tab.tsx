@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -16,6 +15,7 @@ import {
   RequestAnswers,
   useWaitingById,
 } from "@/components/approvals/waiting";
+import { NewBotButton } from "@/components/bots/new-bot-button";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
@@ -36,6 +36,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
 import { BoardRow, MetaTag } from "@/components/needs-you/board-row";
 import {
   ItemFeedback,
@@ -55,6 +56,7 @@ import {
 } from "@/lib/chief-of-staff/queries";
 import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { ASK_WORDS, WAITING_WORDS } from "@/lib/inbox/words";
 import { openWaitDialog } from "@/lib/item-dialog";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -77,6 +79,7 @@ import {
 } from "@/lib/tasks-list/paused-run";
 import { answeredOnItsRow, entryPlace } from "@/lib/tasks-list/place";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
 import {
@@ -159,7 +162,16 @@ export function ChiefOfStaffTasks({
           )}
         </p>
       ) : null}
-      {list.isPending || list.error ? null : nothing ? (
+      {list.isPending || list.error ? (
+        <NotReadYet
+          className="mb-6"
+          loading="Loading what needs you"
+          read={list}
+          rows={3}
+          said="Couldn't load what needs you. Try again in a moment."
+          saidElsewhere
+        />
+      ) : nothing ? (
         page.off ? null : (
           <TasksEmpty
             chief={page.chiefOfStaff}
@@ -254,26 +266,6 @@ function DoneSection({
     </PageSection>
   );
 }
-
-/** What an entry asks of the person, as its badge says it. Unknown asks say nothing. */
-const ASK_WORDS: Record<string, string> = {
-  decision: "Decision",
-  action: "Action",
-  information: "For information",
-  approval: "Approve",
-  question: "Answer",
-  review: "Review",
-  input: "Give input",
-  retry: "Try again",
-};
-
-/** What an entry being handled is on. Unknown values say nothing. */
-const WAITING_WORDS: Record<string, string> = {
-  working: "Working on it",
-  app: "Waiting on a connector",
-  bot: "Waiting on another Bot",
-  approval: "Finishing the rest, approval set aside",
-};
 
 /**
  * What an entry that stops a Bot asks of the person, or null for one that doesn't: an approval, a
@@ -923,13 +915,9 @@ function TasksEmpty({
     return (
       <PageEmpty
         action={
-          <Button
-            render={<Link search={{ new: true }} to="/bots" />}
-            size="sm"
-            variant="outline"
-          >
+          <NewBotButton size="sm" variant="outline">
             New Bot
-          </Button>
+          </NewBotButton>
         }
         icon={IconUsers}
         title="Your Chief of Staff looks across your Bots"

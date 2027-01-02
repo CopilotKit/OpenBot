@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
+import { useCoordinatorWords } from "@/lib/inbox/design-words";
 import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
@@ -114,6 +115,7 @@ export function CheckInOfferCard({
   const [declined, setDeclined] = useState(() => declinedBefore(toolCallId));
   // A Bot that reports to the Chief of Staff looks on its schedule: no how often of its own to pick.
   const onChiefOfStaffSchedule = useReportsToChiefOfStaff()(agentId ?? "");
+  const words = useCoordinatorWords();
 
   // Nothing to offer where check-ins are off for this person, or before the answer is in.
   if (allowed !== true || !agentId || !settings.data) return null;
@@ -133,7 +135,7 @@ export function CheckInOfferCard({
         <IconRadar aria-hidden className="size-4 shrink-0" />
         {who} checks {subject}{" "}
         {watching.followsChiefOfStaff
-          ? "on your Chief of Staff's schedule"
+          ? words.onSchedule.charAt(0).toLowerCase() + words.onSchedule.slice(1)
           : (INTERVALS.find(
               (interval) => interval.minutes === watching.intervalMinutes,
             )?.label.toLowerCase() ?? "regularly")}

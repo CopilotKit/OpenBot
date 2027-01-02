@@ -135,13 +135,23 @@ const BANDS = Array.from({ length: 10 }, (_, index) => ({
 export function HidingHeader({
   shown,
   back = true,
+  leading,
+  trailing,
   children,
 }: {
   shown: ReturnType<typeof useHidingHeader>["shown"];
   /** Whether the bar has a way back: not in a pane beside a list (iPhone Duo open), which is not a page of its own. */
   back?: boolean;
+  /**
+   * The bar laid out as a row, the title after the way back and buttons at the end, as the new design's chat bar (its
+   * `.cHead`). `leading` takes the place of the plain way back, `trailing` sits at the end. Without either, the title
+   * is centred over the bar, as before.
+   */
+  leading?: ReactNode;
+  trailing?: ReactNode;
   children?: ReactNode;
 }) {
+  const row = leading !== undefined || trailing !== undefined;
   const top = useTopRoom();
   const scheme = useColorScheme();
   const background = useCSSVariable("--color-background") as string | undefined;
@@ -209,19 +219,36 @@ export function HidingHeader({
           </Svg>
         ) : null}
       </View>
-      <Animated.View
-        pointerEvents="box-none"
-        style={[{ marginTop: top, height: BAR }, parts]}
-        className="flex-row items-center px-4"
-      >
-        {back ? <BackButton /> : null}
-        <View
+      {row ? (
+        <Animated.View
           pointerEvents="box-none"
-          className="absolute inset-0 items-center justify-center"
+          style={[{ marginTop: top, height: BAR }, parts]}
+          className="flex-row items-center gap-1 px-4"
         >
-          {children}
-        </View>
-      </Animated.View>
+          {leading ?? (back ? <BackButton /> : null)}
+          <View
+            pointerEvents="box-none"
+            className="min-w-0 flex-1 flex-row items-center"
+          >
+            {children}
+          </View>
+          {trailing}
+        </Animated.View>
+      ) : (
+        <Animated.View
+          pointerEvents="box-none"
+          style={[{ marginTop: top, height: BAR }, parts]}
+          className="flex-row items-center px-4"
+        >
+          {back ? <BackButton /> : null}
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-0 items-center justify-center"
+          >
+            {children}
+          </View>
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }
@@ -231,15 +258,25 @@ export function useHeaderHeight() {
   return useTopRoom() + BAR;
 }
 
-/** The way back, as each platform draws it: iOS 26's glass chevron, and Material's arrow. */
-function BackButton() {
-  const press = () =>
-    router.canGoBack() ? router.back() : router.replace("/");
+/**
+ * The way back, as each platform draws it: iOS 26's glass chevron, and Material's arrow. `label` and `onPress` name a
+ * way back somewhere in particular (a subthread's "Back to {Bot}"); by default it goes back a page.
+ */
+export function BackButton({
+  label = "Back",
+  onPress,
+}: {
+  label?: string;
+  onPress?: () => void;
+} = {}) {
+  const press =
+    onPress ??
+    (() => (router.canGoBack() ? router.back() : router.replace("/")));
   if (Platform.OS === "android")
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back"
+        accessibilityLabel={label}
         hitSlop={8}
         onPress={press}
         className="-ml-2 size-10 items-center justify-center rounded-full active:bg-fill"
@@ -247,34 +284,49 @@ function BackButton() {
         <Icon icon={IconArrowLeft} size={24} />
       </Pressable>
     );
-  const chevron = <Icon icon={IconChevronLeft} size={24} strokeWidth={2} />;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Back"
+      accessibilityLabel={label}
       hitSlop={8}
       onPress={press}
       className="active:opacity-60"
     >
-      {isLiquidGlassAvailable() ? (
-        <GlassView
-          isInteractive
-          glassEffectStyle="regular"
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {chevron}
-        </GlassView>
-      ) : (
-        <View className="size-11 items-center justify-center rounded-full bg-fill">
-          {chevron}
-        </View>
-      )}
+      <BarGlyph>
+        <Icon icon={IconChevronLeft} size={24} strokeWidth={2} />
+      </BarGlyph>
     </Pressable>
+  );
+}
+
+/**
+ * A 44pt round button's face on the bar, as iOS 26 draws its bar buttons: on glass where there is glass, on the fill
+ * colour where there isn't, and bare on Android, as Material's top app bar draws its icons. What presses it wraps it.
+ */
+export function BarGlyph({ children }: { children: ReactNode }) {
+  if (Platform.OS === "android")
+    return (
+      <View className="size-11 items-center justify-center rounded-full">
+        {children}
+      </View>
+    );
+  return isLiquidGlassAvailable() ? (
+    <GlassView
+      isInteractive
+      glassEffectStyle="regular"
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {children}
+    </GlassView>
+  ) : (
+    <View className="size-11 items-center justify-center rounded-full bg-fill">
+      {children}
+    </View>
   );
 }

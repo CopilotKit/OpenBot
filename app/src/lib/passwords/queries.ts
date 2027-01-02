@@ -32,6 +32,8 @@ export type SavedLogin = ApiSavedLogin;
 export const passwordKeys = {
   all: ["passwords"] as const,
   logins: () => ["passwords", "logins"] as const,
+  /** Under `logins`, so whatever changes every list of logins changes a Bot's too. */
+  botLogins: (botId: string) => ["passwords", "logins", "bot", botId] as const,
   signIn: (id: string) => ["passwords", "sign-in", id] as const,
   pending: () => ["passwords", "sign-in-requests"] as const,
   unusable: () => ["passwords", "unusable"] as const,
@@ -60,9 +62,10 @@ export function signInSite(origin: string): string {
 export function signInRequestQueryOptions(id: string) {
   return queryOptions({
     queryKey: passwordKeys.signIn(id),
-    queryFn: async (): Promise<SignInRequest> =>
+    queryFn: async ({ signal }): Promise<SignInRequest> =>
       (
         await getSignInRequest(organizationId(), ME, id, {
+          signal,
           fallback: "Could not load this sign-in request",
         })
       ).signInRequest,
@@ -92,41 +95,62 @@ async function everyPage<Page extends { nextCursor: string | null }>(
 export function pendingSignInRequestsQueryOptions() {
   return queryOptions({
     queryKey: passwordKeys.pending(),
-    queryFn: async (): Promise<SignInRequest[]> =>
+    queryFn: async ({ signal }): Promise<SignInRequest[]> =>
       (
         await everyPage((cursor) =>
           listSignInRequests(
             organizationId(),
             ME,
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { fallback: "Could not load your sign-in requests" },
+            { signal, fallback: "Could not load your sign-in requests" },
           ),
         )
       ).flatMap((page) => page.signInRequests),
   });
 }
 
+/** A list of saved logins, as every list of them is held: the Vault's, and each Bot's. */
+export type SavedLoginList = { passwordManager: boolean; logins: SavedLogin[] };
+
+/** Every page of the person's saved logins, or only those for the sites one Bot signed in to. */
+async function readSavedLogins(
+  signal: AbortSignal,
+  botId?: string,
+): Promise<SavedLoginList> {
+  const pages = await everyPage((cursor) =>
+    listSavedLogins(
+      organizationId(),
+      ME,
+      {
+        limit: 100,
+        ...(botId ? { botId } : {}),
+        ...(cursor ? { cursor } : {}),
+      },
+      { signal, fallback: "Could not load your passwords" },
+    ),
+  );
+  return {
+    // Every page says it; the first is as good as any.
+    passwordManager: pages[0]?.passwordManager ?? false,
+    logins: pages.flatMap((page) => page.savedLogins),
+  };
+}
+
 export function savedLoginsQueryOptions() {
   return queryOptions({
     queryKey: passwordKeys.logins(),
-    queryFn: async (): Promise<{
-      passwordManager: boolean;
-      logins: SavedLogin[];
-    }> => {
-      const pages = await everyPage((cursor) =>
-        listSavedLogins(
-          organizationId(),
-          ME,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Could not load your passwords" },
-        ),
-      );
-      return {
-        // Every page says it; the first is as good as any.
-        passwordManager: pages[0]?.passwordManager ?? false,
-        logins: pages.flatMap((page) => page.savedLogins),
-      };
-    },
+    queryFn: ({ signal }) => readSavedLogins(signal),
+  });
+}
+
+/**
+ * The person's saved logins for the sites this Bot signed in to for them (`listSavedLogins` with
+ * `botId`), for the Bot's Computer settings: by site and username, never a password.
+ */
+export function botSavedLoginsQueryOptions(botId: string) {
+  return queryOptions({
+    queryKey: passwordKeys.botLogins(botId),
+    queryFn: ({ signal }) => readSavedLogins(signal, botId),
   });
 }
 

@@ -4,12 +4,15 @@
 import type {
   AnswerPausedRunBody,
   ListTaskListEntriesParams,
+  ListTaskListHistoryParams,
   ListTaskTurnsParams,
   ListTasksParams,
   MorningBrief,
   MorningBriefSettings,
   PausedRunAnswer,
+  RedirectTaskRequest,
   TaskListEntry,
+  TaskListHistoryPage,
   TaskListPage,
   TaskPage,
   TaskResponse,
@@ -244,6 +247,26 @@ export const stopTask = async (
   });
 };
 
+export const getRedirectTaskUrl = (organizationId: string, taskId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/tasks/${encodeURIComponent(String(taskId))}/redirect`;
+};
+
+/**
+ * Send the caller's own words to a task that is working, without stopping it, as Cursor's follow-up reaches a running agent. The task reads them as the caller's message at its next step, after the results of the step under way, and carries on with them under the same approvals. When its turn ends before another step, they run as a turn of their own once it has ended. Several sent during one step arrive in the order they were sent. Its card in the conversation that asked for it says what it was told, and that conversation's Bot is told of it too. Only a task that is working can be redirected (409 otherwise): one waiting on the caller is answered instead, and in a subthread the caller took over they write there themselves. The same Idempotency-Key sends it once. The answer is the task as it stands now.
+ * @summary Tell a working task something more
+ */
+export const redirectTask = async (
+  organizationId: string,
+  taskId: string,
+  redirectTaskRequest: RedirectTaskRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskResponse> => {
+  return apiRequest<TaskResponse>(getRedirectTaskUrl(organizationId, taskId), {
+    ...options,
+    ...jsonRequestOptions("POST", redirectTaskRequest, options?.headers),
+  });
+};
+
 export const getListTaskListEntriesUrl = (
   organizationId: string,
   personId: string,
@@ -274,7 +297,7 @@ export const getListTaskListEntriesUrl = (
 };
 
 /**
- * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the person's Tasks list: every item, approval, question, task and stalled hand-off their Bots and Chief of Staff have for them, ranked as one list. Needs you comes first, its `now` entries before its `today` ones, then Being handled, then what was done today in the person's time zone. Counts are of the whole list, whatever the page and the filters. With state, only entries that stand at one of those; with botId, only entries that Bot holds or that came from it. A missing cursor starts at the first page and nextCursor null ends the list. An entry the person dismissed from review (dismissTaskListEntry) is left off, and out of the counts, until it changes or is brought back; listTaskListHistory lists it. One they saved for Later stays in Needs you with `later` set. "Today" is the person's business day, which the page states (`day`). Reading the list changes nothing and starts nothing. A task's entry carries what its last finished turn came to (`result`), the words it ended with, for Copy.
  * @summary List a person's Tasks list
  */
 export const listTaskListEntries = async (
@@ -415,6 +438,99 @@ export const getMorningBrief = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export const getRestoreTaskListEntryUrl = (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/${encodeURIComponent(String(taskListEntryId))}/restore`;
+};
+
+/**
+ * Undo taking an entry off the person's Tasks list, whatever its kind: an item or a question they dismissed goes back to Needs you, and a task they marked done opens again, as reopenTask does. It answers nothing and starts nothing: it puts back what was there. An entry that is still on the list is answered as it stands. Nothing taken off the list is ever deleted, so an entry can be brought back however long ago it went. What can't be undone is refused 409 with TASK_LIST_ENTRY_NOT_RESTORABLE: an approval decided, a question answered, an item started or replaced by a newer one, a hand-off stopped. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says personalOrder.
+ * @summary Bring back an entry the person dismissed or finished
+ */
+export const restoreTaskListEntry = async (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListEntry> => {
+  return apiRequest<TaskListEntry>(
+    getRestoreTaskListEntryUrl(organizationId, personId, taskListEntryId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getListTaskListHistoryUrl = (
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/history?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/history`;
+};
+
+/**
+ * Return one page of what has left the person's Tasks list: with view done, every task they marked done, on any day; with view dismissed, everything they dismissed from review that is still dismissed (dismissTaskListEntry, and a check-in item dismissed with dismissCheckInItem). Nothing here is ever deleted for age, so a person can page back as far as they like. Newest first, by when it was done or dismissed, then by id. Each entry says the day it was done or dismissed on, in the person's time zone (`day`), so a client groups by the server's day, never its own clock. Reading it changes nothing and starts nothing. With botId, only entries that Bot holds or that came from it. A missing cursor starts at the newest, and nextCursor null ends the list. Offered only where getDeployment says inbox. A task done carries what its last finished turn came to (`result`), as it does on the list.
+ * @summary List what a person finished or dismissed, a page at a time
+ */
+export const listTaskListHistory = async (
+  organizationId: string,
+  personId: string,
+  params: ListTaskListHistoryParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListHistoryPage> => {
+  return apiRequest<TaskListHistoryPage>(
+    getListTaskListHistoryUrl(organizationId, personId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getDismissTaskListEntryUrl = (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/task-list/${encodeURIComponent(String(taskListEntryId))}/dismiss`;
+};
+
+/**
+ * Take an entry that needs the person off their review, for them alone. It answers nothing, declines nothing and stops nothing: an approval or a question still waits in its conversation and in the person's requests (listRequests), and a task carries on as it was. A check-in item is dismissed as dismissCheckInItem does it, so its check-in doesn't raise the same thing again for 30 days. Anything else is left off the list until it changes (its updatedAt moves on), when it comes back by itself, or until restoreTaskListEntry brings it back. Either way listTaskListHistory lists it with view dismissed. Only an entry in Needs you can be dismissed; one being handled or done is refused 409 with TASK_LIST_ENTRY_NOT_DISMISSIBLE. One already dismissed is answered as it stands. Only the person themselves may, by me or by their own id; another person's entry is not found. Offered only where getDeployment says inbox.
+ * @summary Dismiss an entry from review
+ */
+export const dismissTaskListEntry = async (
+  organizationId: string,
+  personId: string,
+  taskListEntryId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<TaskListEntry> => {
+  return apiRequest<TaskListEntry>(
+    getDismissTaskListEntryUrl(organizationId, personId, taskListEntryId),
+    {
+      ...options,
+      method: "POST",
     },
   );
 };

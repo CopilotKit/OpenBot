@@ -1,22 +1,34 @@
+import {
+  BOT_TEXT_MOST,
+  BOT_TEXT_WORDS,
+  type BotTextField,
+  characterCount,
+} from "@openbot/shared/bot-text";
 import { z } from "zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
+
+/**
+ * One of a Bot's texts, trimmed and held to the server's limit as the server counts it (shared/bot-text.ts, which
+ * the phone reads too), so neither app refuses what the other saved.
+ */
+const botText = (field: BotTextField) => {
+  const trimmed = z.string().trim();
+  const filled =
+    field === "title" ? trimmed : trimmed.min(1, BOT_TEXT_WORDS[field].empty);
+  return filled.refine(
+    (text) => characterCount(text) <= BOT_TEXT_MOST[field],
+    BOT_TEXT_WORDS[field].tooLong,
+  );
+};
 
 /**
  * Browser-side coworker form contract. Limits match the server parser so validation errors can be
  * shown next to fields before submit.
  */
 export const agentFormSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, "Name is required.")
-    .max(80, "Name must be 80 characters or fewer."),
-  title: z.string().trim().max(120, "Title must be 120 characters or fewer."),
-  roleDescription: z
-    .string()
-    .trim()
-    .min(1, "A description of what it does is required.")
-    .max(5000, "What it does must be 5000 characters or fewer."),
+  name: botText("name"),
+  title: botText("title"),
+  roleDescription: botText("roleDescription"),
   visibility: z.enum(["public", "private"]),
   /**
    * The AG-UI endpoint this coworker runs on. Empty means the Bot in the box.
@@ -41,14 +53,11 @@ export const agentFormSchema = z.object({
    */
   isolated: z.boolean().optional(),
   /**
-   * The starter Bot's instructions, which only its Setup page sends. Absent leaves them as they are.
+   * What the Bot is told, kept apart from What it does: its Setup's Instructions field. A change sends
+   * it as `ownInstructions` (`botChange`), for the starter Bot and every other Bot alike. Absent leaves
+   * them as they are.
    */
-  instructions: z
-    .string()
-    .trim()
-    .min(1, "Instructions are required.")
-    .max(5000, "Instructions must be 5000 characters or fewer.")
-    .optional(),
+  instructions: botText("instructions").optional(),
 });
 
 export type AgentFormValues = z.infer<typeof agentFormSchema>;
@@ -103,9 +112,10 @@ export function botChange(patch: Partial<AgentFormValues>): UpdateBotRequest {
       ? { auth: { header: "Authorization", value: patch.authValue.trim() } }
       : {}),
     ...(patch.isolated === undefined ? {} : { isolated: patch.isolated }),
+    // What it is told, apart from What it does: a change to one never touches the other.
     ...(patch.instructions === undefined
       ? {}
-      : { instructions: patch.instructions }),
+      : { ownInstructions: patch.instructions }),
   } as UpdateBotRequest;
 }
 

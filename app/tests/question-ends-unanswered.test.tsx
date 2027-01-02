@@ -37,6 +37,7 @@ import {
   botComponentsResponse,
 } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
+import { whenReady } from "./stop-when-ready";
 
 /**
  * A QUESTION SAYS HOW IT ENDED, WHOEVER ENDED IT.
@@ -482,6 +483,13 @@ for (const question of QUESTIONS) {
     await answer(view, question);
     await waitFor(() => expect(runs).toHaveLength(2));
     await stands(view, question, "not answered");
+    // The Bot's refusal can arrive as the card folds. Its first, positive badge must be gone too.
+    const card = await cardOf(view, question);
+    expect(
+      [...card.querySelectorAll("[data-badge]")].map((badge) =>
+        badge.getAttribute("data-badge"),
+      ),
+    ).toEqual(["neutral"]);
     await stands(reopen(), question, "not answered");
   }, 20_000);
 
@@ -491,7 +499,7 @@ for (const question of QUESTIONS) {
     await ask(view);
     await stands(view, question, "answerable");
     await userOf(view).click(
-      view.getByRole("button", { name: "Stop the Bot" }),
+      await whenReady(view.getByRole("button", { name: "Stop the Bot" })),
     );
     await stands(view, question, "not answered");
   }, 20_000);

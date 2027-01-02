@@ -5,11 +5,14 @@ import type { CheckInItemFeedback } from "./checkInItemFeedback";
 import type { TaskListAsk } from "./taskListAsk";
 import type { TaskListBot } from "./taskListBot";
 import type { TaskListEntryKind } from "./taskListEntryKind";
+import type { TaskListLater } from "./taskListLater";
 import type { TaskListLooksDone } from "./taskListLooksDone";
 import type { TaskListPausedRun } from "./taskListPausedRun";
+import type { TaskListResult } from "./taskListResult";
 import type { TaskListSpeed } from "./taskListSpeed";
 import type { TaskListState } from "./taskListState";
 import type { TaskListWaitingOn } from "./taskListWaitingOn";
+import type { TaskReconnect } from "./taskReconnect";
 
 /**
  * One entry on a person's Tasks list.
@@ -23,7 +26,7 @@ export interface TaskListEntry {
   state: TaskListState;
   speed: TaskListSpeed;
   /**
-   * Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read.
+   * Its place on the whole list, 1 first: Needs you ranked now before today, then Being handled, then Done. The same entry keeps its rank on every page of one read. In listTaskListHistory, and on a dismissed entry, its place in that history, newest first.
    * @minimum 1
    */
   rank: number;
@@ -82,4 +85,25 @@ export interface TaskListEntry {
   pausedRun?: TaskListPausedRun | null;
   /** On an item, what the person said of it, Useful or Not useful (the check-in item's own `feedback`, as giveCheckInItemFeedback saved it), so a list shows the rating it was given. Null until they said, and null on every other entry. Absent from a server that predates it. */
   feedback?: CheckInItemFeedback | null;
+  /** On an approval, a question or a card the person saved for Later (deferRequest; the request whose source is this entry's kind and sourceId), when: it stays in Needs you, and Inbox lists it under Later rather than for review (counts.later says how many). Bring it back with bringBackRequest. Null otherwise. Absent from a server that predates it. */
+  later?: TaskListLater | null;
+  /**
+   * When the person dismissed it from review, on an entry whose state is dismissed; null otherwise. Absent from a server that predates it.
+   * @nullable
+   */
+  dismissedAt?: string | null;
+  /**
+   * The person's business day it was done or dismissed on, YYYY-MM-DD in their time zone (TaskListDay), on an entry whose state is done or dismissed; null otherwise. Group by it, never by the device's day. Absent from a server that predates it.
+   * @nullable
+   */
+  day?: string | null;
+  /** On a task, what its last finished turn came to, for Copy. Null on every other kind, on a task whose turns have not finished with words yet, and on a task whose last turn ended before servers kept it. Absent from a server that predates it. Absent or null: no Copy. */
+  result?: TaskListResult | null;
+  /** On a task that stopped for the person because its Bot found their account for an app signed out, that app, for Reconnect. Null on every other entry, and once the person reconnects the app. Absent from a server that predates it. */
+  reconnect?: TaskReconnect | null;
+  /**
+   * On a task in progress that waits to try its turn again after a failure that passes (a rate limit, a service that did not answer), when it will next try, as the task's own tryingAgainAt says. Null on every other entry. Absent from a server that predates it.
+   * @nullable
+   */
+  tryingAgainAt?: string | null;
 }

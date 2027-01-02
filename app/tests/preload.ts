@@ -31,16 +31,46 @@
  */
 
 import "./react-teardown";
-import { beforeEach, mock } from "bun:test";
+/* No test lets React drop a render that suspended inside `act` (./dropped-suspense.ts). */
+import "./dropped-suspense";
+import { afterEach, beforeEach, mock } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { onlineManager } from "@tanstack/react-query";
 import { forgetTranscripts } from "../src/lib/copilot/kept-transcripts";
 import { noteAnswer } from "../src/lib/desktop/reachability";
 import { setCurrentOrganization } from "../src/lib/organizations/current";
 import { forgetThePage } from "../src/lib/page-memory";
+import { takeNotServed } from "./organizations-served";
+import {
+  changedSince,
+  noteEveryClientsKeyDefaults,
+  putSettingsBack,
+  settingsOf,
+} from "./query-client-settings";
+
+/* Before the app's query client is made below, so the key defaults it is given are noted too. */
+noteEveryClientsKeyDefaults();
 
 setCurrentOrganization("default");
 beforeEach(() => setCurrentOrganization("default"));
+
+/*
+ * NO REQUEST WENT TO AN ORGANIZATION THE FAKE SERVER DOESN'T SERVE. A fake that lists the person's
+ * organizations through app/tests/organizations-served.ts notes every request it is given that is
+ * addressed to another one: the window moved, and the test's answers were no longer what it read,
+ * so it passed or failed by accident. Checked after every test, the real-browser ones too (their
+ * pages report through renderer-crash.ts's binding), and forgotten before the next.
+ */
+beforeEach(() => {
+  takeNotServed();
+});
+afterEach(() => {
+  const elsewhere = takeNotServed();
+  if (elsewhere.length > 0)
+    throw new Error(
+      `Requests went to an organization the fake server doesn't serve, so the window moved and the test read another organization's answers (app/tests/organizations-served.ts): ${elsewhere.join(", ")}`,
+    );
+});
 
 /*
  * NOTHING KEPT OF A CONVERSATION FROM ONE TEST TO THE NEXT. What a conversation showed is kept in
@@ -123,6 +153,31 @@ const { queryClient } = await import("../src/query-client");
  * deployment reads it through one query of this client (lib/deployment/queries.ts).
  */
 beforeEach(() => queryClient.clear());
+
+/*
+ * AND WITH THE CLIENT'S OWN SETTINGS. `setDefaultOptions` replaces them whole, so a file that set
+ * `{ queries: { retry: false } }` and never put them back took the app's `queryKeyHashFn` from every
+ * file after it: organizations.test.tsx, which holds each organization's answers apart, passed alone
+ * and failed after memory-paging.test.tsx or memory-prompt-import.test.tsx. They are read here as the
+ * app made them, and put back after every test (./query-client-settings.ts). A test sets what it
+ * wants in the test or in `beforeEach`; a change made at a file's top or in its `beforeAll` is put
+ * back too, and fails the test it would have reached, so it is moved rather than silently lost.
+ */
+const APP_SETTINGS = settingsOf(queryClient);
+// The app gives its client key defaults as it is made (lib/desktop/connection-lost.ts): none noted means the client was made before the noting began.
+if (APP_SETTINGS.queries.size === 0)
+  throw new Error(
+    "The app's query client was made before its key defaults were noted: call noteEveryClientsKeyDefaults() before anything loads src/query-client.ts.",
+  );
+beforeEach(() => {
+  const changed = changedSince(queryClient, APP_SETTINGS);
+  if (changed.length === 0) return;
+  putSettingsBack(queryClient, APP_SETTINGS);
+  throw new Error(
+    `The app's query client was changed outside a test (${changed.join(", ")}): its settings are put back after every test, so give them in the test or in beforeEach, never at a file's top or in beforeAll (app/tests/query-client-settings.ts).`,
+  );
+});
+afterEach(() => putSettingsBack(queryClient, APP_SETTINGS));
 
 /*
  * EVERY TEST STARTS WITH A BROWSER THAT HOLDS NOTHING: no cookies, nothing in local or session

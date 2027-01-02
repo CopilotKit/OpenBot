@@ -26,7 +26,8 @@ import {
 import { ClientError } from "@/lib/client";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
-import { useBotNames, useBotSeeds } from "./coverage-rows";
+import { NotReadYet } from "@/lib/value-unknown";
+import { useBotFinishes, useBotNames, useBotSeeds } from "./coverage-rows";
 import { ChiefOfStaffFrame, RoutineRunsAreOnRoutines } from "./page-frame";
 
 /** What the Made tab says while there is nothing on it. */
@@ -51,15 +52,20 @@ export function ChiefOfStaffMadeTab() {
       }
       title="Made"
     >
-      {() => <Made />}
+      {() => <MadeList />}
     </ChiefOfStaffFrame>
   );
 }
 
-function Made() {
+/**
+ * The list itself, newest first, with Show more: the Made tab's, and in the new design the Made page
+ * of Checks across Bots (checks-across-bots/made-page.tsx).
+ */
+export function MadeList() {
   const made = useInfiniteQuery(chiefOfStaffMadeQueryOptions());
   const names = useBotNames();
   const seeds = useBotSeeds();
+  const finishes = useBotFinishes();
   const entries = made.data?.pages.flatMap((page) => page.made) ?? [];
   // A server from before Made has no list to read: the tab is empty, not broken.
   const older = made.error instanceof ClientError && made.error.status === 404;
@@ -68,7 +74,15 @@ function Made() {
       // No heading of its own: the page's title says what the list is.
       className="mt-0"
     >
-      {made.isPending ? null : made.error && !older ? (
+      {made.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what was made"
+          read={made}
+          rows={3}
+          said="Couldn't load what was made. Try again in a moment."
+        />
+      ) : made.error && !older ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {loadFailure(
             made.error,
@@ -87,6 +101,7 @@ function Made() {
                 {index > 0 ? <Separator /> : null}
                 <MadeRow
                   entry={entry}
+                  finish={finishes?.get(entry.botId)}
                   name={names?.get(entry.botId) ?? "Your Bot"}
                   seed={seeds?.get(entry.botId) || entry.botId}
                 />
@@ -116,10 +131,12 @@ function Made() {
  */
 function MadeRow({
   entry,
+  finish,
   name,
   seed,
 }: {
   entry: MadeEntry;
+  finish: string | null | undefined;
   name: string;
   seed: string;
 }) {
@@ -150,7 +167,7 @@ function MadeRow({
           <span className="truncate">{entry.title}</span>
         </ItemTitle>
         <ItemDescription className="flex items-center gap-1.5">
-          <AbstractAvatar name={name} seed={seed} size={14} />
+          <AbstractAvatar finish={finish} name={name} seed={seed} size={14} />
           <span className="truncate">
             {name} · {relativeTime(entry.madeAt)}
           </span>

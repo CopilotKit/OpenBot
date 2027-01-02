@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
-import { compile } from "tailwindcss";
 import type { TokenCounts, TokenUsageReport } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { still } from "./page-still";
+import { OrganizationsServed } from "./organizations-served";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's Usage and a person's own Usage in Settings, in a real browser.
@@ -301,10 +301,16 @@ class World {
   reports: URLSearchParams[] = [];
   exports: URLSearchParams[] = [];
   constructor(readonly persona: "admin" | "member") {}
+  /** Northwind, the one organization, as the server lists it (organizations-served.ts). */
+  private readonly organizations = new OrganizationsServed(() => [
+    { id: "default", slug: "default", name: "Northwind", role: this.persona },
+  ]);
 
   answer(request: Request): Answer {
     const url = new URL(request.url());
     const path = url.pathname;
+    const listed = this.organizations.answer(url, { method: request.method() });
+    if (listed) return { status: 200, json: listed };
     if (path === `${ORGANIZATION}/deployment`)
       return {
         status: 200,
@@ -368,24 +374,6 @@ class World {
           ],
         },
       };
-    if (
-      path === `${ORGANIZATION}/organizations` ||
-      path === "/api/v2/organizations"
-    )
-      return {
-        status: 200,
-        json: {
-          organizations: [
-            {
-              id: "default",
-              name: "Northwind",
-              slug: "default",
-              role: "admin",
-            },
-          ],
-          nextCursor: null,
-        },
-      };
     return { status: 404, json: { detail: "Not found." } };
   }
 }
@@ -411,40 +399,6 @@ function packageDir(name: string): string {
   ].find(existsSync);
   if (!dir) throw new Error(`no package ${name}`);
   return dir;
-}
-
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
 }
 
 const browsers = new Map<string, Browser>();
@@ -517,14 +471,8 @@ async function open(
 }
 
 /** Styles what the page draws now: a click drew something the last stylesheet was not built for. */
-async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...(element.getAttribute("class") ?? "").split(/\s+/).filter(Boolean),
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await still(page);
+function restyle(page: Page) {
+  return style(page, { settle: "still" });
 }
 
 /** What a person would see wrong: sideways scroll, a control cut off, words under a number. */

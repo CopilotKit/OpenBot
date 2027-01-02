@@ -8,6 +8,7 @@ import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ItemDialog } from "@/components/items/item-page";
+import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
@@ -15,17 +16,21 @@ import { PlanBanner } from "@/components/layout/plan-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { BillingBanner } from "@/components/licence/billing-bar";
 import { UpdateBanner } from "@/components/layout/update-banner";
+import { BillingBanner } from "@/components/licence/billing-bar";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { MovedElsewhereBanner } from "@/components/moves/moved-elsewhere-banner";
 import { UnlessOnboarding } from "@/components/onboarding/connected-tab";
 import { FirstTaskArrival } from "@/components/onboarding/first-task-arrival";
 import { LeftOrganizationBanner } from "@/components/organizations/left-organization-banner";
+import { RedesignFrame } from "@/components/redesign-shell/frame";
+import { inSettings } from "@/components/settings-frame/places";
+import { SettingsFrame } from "@/components/settings-frame/settings-frame";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useFrameDesign } from "@/lib/deployment/queries";
 import {
   CONVERSATIONS,
   isBotAdminPath,
@@ -54,9 +59,30 @@ function RouteComponent() {
   const botAdmin = useRouterState({
     select: (state) => isBotAdminPath(state.location.pathname),
   });
+  const settingsPage = useRouterState({
+    select: (state) => inSettings(state.location.pathname),
+  });
   const role = useQuery(currentUserQueryOptions()).data?.role;
-  // The organization-admin view supplies its own settings frame.
-  if (botAdmin && isOrganizationAdmin(role)) return <Outlet />;
+  const answer = useFrameDesign();
+  const redesign = answer === true;
+  /*
+   * Neither design until the server has said which (`useFrameDesign`): a page drawn in today's
+   * frame and then the new one is built twice, and loses what the person typed in it. The signed-in
+   * gate waits for the answer, so this holds only while another organization's is asked. A read
+   * that failed, with no answer kept, is the route's error page saying OpenBot isn't answering.
+   */
+  if (answer === undefined) return <AppFrameSkeleton />;
+  /*
+   * Bot admin draws its own frame: Admin's settings frame for an organization admin, and in the new
+   * design its folder tree in the second column for anyone else (bot-admin/layout.tsx).
+   */
+  if (botAdmin && (isOrganizationAdmin(role) || redesign)) return <Outlet />;
+
+  /*
+   * The new design, only where the server offers it; today's frame everywhere else. The connector
+   * pages are Settings' Connectors section there, drawn in Settings' frame (`inSettings`).
+   */
+  if (redesign) return settingsPage ? <SettingsFrame /> : <RedesignFrame />;
 
   if (Frame) {
     return (

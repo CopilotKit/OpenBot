@@ -83,7 +83,10 @@ it for work you would have allowed anyway.
 **For one conversation:** open the shield menu in the message box, beside the model, and choose
 **Skip approvals**. You can choose it before the first message too. The same menu goes back to your
 own approval mode. In OpenBot Mobile, tap the shield in the message box. It says what turning it on
-means, and asks you to confirm.
+means, and asks you to confirm. The menu is headed **Approvals in this conversation**. Where Skip
+approvals can't be on (your organization turned it off, a shared conversation, a task started from
+a check-in), it is still listed there, unavailable, with the reason under it, beside your approval
+mode and **Change your approval mode**.
 
 **For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
 own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the
@@ -276,6 +279,49 @@ an ordinary click on a site does not let the Bot press that site's Send or Place
 and a rule you type in Settings, or a team rule, doesn't open a kind either. A rule that asks or hands
 off always applies.
 
+## Requests above the message box (new design)
+
+In the new design, everything a conversation's Bot waits on you for (an approval, a question, a run
+that reached its limit) sits in one place above the message box, and nowhere else in the
+conversation: the step that asked keeps its line, with nothing to press.
+
+- **One at a time.** The newest request shows first, with its answers. **‹** and **›** move between
+  them, and the count (**1 / 3**) opens the list of all of them. A request you've seen keeps its
+  place when a new one arrives; new ones join at the top.
+- **Later.** **Later** puts a request at the end of the list, under **Later**, and shows the next one.
+  **Bring back** returns it. If the Bot changes a request you put off, it comes back by itself.
+  You can also ask your Bot what's waiting on you, or to put a request off or bring it back. Putting
+  one off asks you first, showing **Waiting** before and **Later** after. A Bot never answers a
+  request for you.
+- **Fold.** The arrow at the right folds the requests to one line; press the line to open them
+  again. On a phone they fold while the keyboard is up and open again when it goes down, and a
+  window shorter than 500 pixels starts folded.
+- **Reply.** A question's **Write a reply** turns the message box into your answer to that question:
+  the bar above it says **Replying to** and the question. Your conversation draft waits untouched,
+  and each reply keeps its own draft. **×** closes the reply and keeps it; **Resume reply** opens it
+  again. Only the request's own buttons answer it.
+- **Correct a task.** In a Bot's main chat, choose **Write a reply** on a task's approval to send
+  a correction to that task. The message leaves the decision open. Only the approval's own buttons
+  allow or deny it. The next message goes to the chat as usual.
+- **"Yes" takes you to the request.** If you send a message that only agrees, such as "yes", "ok",
+  "go ahead" or "yes please", while a request waits on you in that conversation, it isn't sent: the
+  Bot never sees it, nothing runs, and nothing is answered. The request comes forward, your words
+  stay in the message box, and a screen reader hears that it still needs your answer or decision.
+  That holds while your Bot is still working too: the "yes" isn't queued to go when it finishes. A
+  "yes" you queued before the request came stays in the message box instead of going. Answer the
+  request with its own buttons. Anything longer, such as "yes, but use EMEA", is sent as a message
+  as usual. This works the same in the web app, OpenBot Desktop and OpenBot Mobile.
+- **Answered somewhere else.** If you answered a request in another tab or on your phone, it leaves
+  the list. If your reply couldn't be sent, choose **Copy reply** or **Discard**.
+  If you've moved on to another question, the notice names the earlier one. Your new draft stays
+  in the box. Check the question above the box before sending your answer.
+- **Couldn't tell.** If the connection drops as you answer, the request says so and offers
+  **Check again**, which looks before anything is sent again. An answer never goes twice.
+- **Stop.** Stopping the work behind a request says **Stopping…** until OpenBot confirms it.
+
+Each request is drawn in the colour of the Bot that asks, so a request from a Bot your Bot handed
+work to shows that Bot's colour.
+
 ## What asks
 
 | What the Bot is about to do | How it is recognized |
@@ -387,14 +433,19 @@ Every change either. A folder on your own computer is different: the OpenBot des
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
 
-## When a Bot asks by itself
+## When a Bot asks by itself to allow a tool
 
-A Bot you connect can stop its own run to ask you to allow a tool before it uses it, as an agent
+A Bot you connect can stop its own run to ask your permission for a tool before it uses it, as an agent
 harness's own approval gate does. It isn't one of OpenBot's cards. The conversation says the Bot
 **asks before it goes on**, with the tool it wants to use and what it would give it:
 
 - **Allow** lets it go on.
 - **Don't allow** tells it no.
+
+It waits on you like any other approval: it is in the requests above the message box, where **Allow**
+and **Don't allow** answer it too, in your Inbox under **For review**, in the Bot's count of what
+waits on you, and, when you have walked away, in a notification. Once you answer it, it leaves all
+of them.
 
 Your answer goes to the Bot as the run's resume, the way AG-UI carries one. It isn't saved as a rule,
 and nothing else is allowed by it. When the Bot gave the question a time limit and it has passed, the

@@ -3,9 +3,14 @@
  */
 import type { RunStopReason } from "./runStopReason";
 import type { TaskAgent } from "./taskAgent";
+import type { TaskEnding } from "./taskEnding";
+import type { TaskJobState } from "./taskJobState";
 import type { TaskOrigin } from "./taskOrigin";
+import type { TaskReconnect } from "./taskReconnect";
 import type { TaskStatus } from "./taskStatus";
 import type { TaskSteer } from "./taskSteer";
+import type { TaskSuccessRecord } from "./taskSuccessRecord";
+import type { TaskWith } from "./taskWith";
 
 /**
  * A piece of work a Bot does for a person in a conversation of its own.
@@ -20,6 +25,11 @@ export interface Task {
    * @nullable
    */
   agent?: TaskAgent;
+  /**
+   * Another of the person's Bots the task's work went to: the first Bot its thread asked, or ran a subagent as, once that was under way. Null when it reached no other Bot, or that Bot was deleted since. Absent from a server that does not say.
+   * @nullable
+   */
+  with?: TaskWith;
   /** The task's own conversation, where the person reads it and replies. */
   conversationId: string;
   /**
@@ -74,6 +84,16 @@ export interface Task {
    * @nullable
    */
   stoppedAt?: string | null;
+  jobState?: TaskJobState;
+  /** The steps of the task's work that the person's take over cut off, by their tool call ids. Each reads as held in the task's own conversation, never as interrupted, whatever came after it. Empty when none was, and absent from a server that predates it. */
+  heldSteps?: string[];
+  /**
+   * Which run of the task this is, counting from 1. Every run keeps the task's id; a reply that carries it on, or trying it again, starts the next run. Absent from a server that does not count them.
+   * @minimum 1
+   */
+  runNumber?: number;
+  /** What the task was handed out to achieve, written when it was handed out. Null for a task handed out without one, and absent from a server that does not keep it. */
+  successRecord?: TaskSuccessRecord | null;
   /** Whether trying a failed task again could change how it ends. False when it couldn't finish for a reason asking again gets the same answer to, such as a Bot it asked that isn't shared with the person, or this Bot no longer being shared with them. Absent from a server that does not say, which reads as true. */
   canTryAgain?: boolean;
   /**
@@ -93,6 +113,13 @@ export interface Task {
    * @nullable
    */
   next: string | null;
+  /** The line the task's job ended on, said in its own conversation as a notice, which that conversation's messages never hold. Null while nothing like that is its last line, and absent from a server that predates it. */
+  ending?: TaskEnding | null;
+  /**
+   * Every line the task's job ended on, oldest first, at most the latest 50. Each is kept after something else is said in the conversation, so an app shows it in that conversation's history at its own time. Absent from a server that predates it.
+   * @maxItems 50
+   */
+  endings?: TaskEnding[];
   /**
    * When the person marked it done.
    * @nullable
@@ -100,6 +127,8 @@ export interface Task {
   resolvedAt: string | null;
   /** The latest thing the person told the task directly in its conversation, when the task had not asked them for anything. Null or absent when they have not. */
   steer?: TaskSteer | null;
+  /** While the task waits on the person because its Bot found their account for an app signed out, that app, for Reconnect. Null otherwise, and once the person reconnects the app. Absent from a server that predates it. */
+  reconnect?: TaskReconnect | null;
   /** When it was started. */
   createdAt: string;
   /** When it last changed. */

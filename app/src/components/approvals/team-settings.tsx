@@ -36,7 +36,10 @@ import {
   updateTeamApprovalRuleMutationOptions,
 } from "@/lib/approvals";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
+import { useCurrentOrganizationName } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { MODE_LABELS } from "./ask-first-copy";
 import {
@@ -101,6 +104,8 @@ export function TeamApprovalSettings() {
     revokeTeamApprovalRuleMutationOptions(queryClient),
   );
   const rowWrites = useRuleWrites();
+  const drawn = useRedesignDrawn();
+  const organizationName = useCurrentOrganizationName();
   const error =
     inbox.error ?? team.error ?? changeTeamRule.error ?? revokeTeam.error;
   if (inbox.isPending && !error) return null;
@@ -115,7 +120,14 @@ export function TeamApprovalSettings() {
         </p>
       ) : null}
       {settings ? (
-        <PageSection title="Organization settings">
+        // The new design heads the organization's own settings with its name.
+        <PageSection
+          title={
+            drawn && organizationName
+              ? organizationName
+              : "Organization settings"
+          }
+        >
           <PageRows>
             {settings.autoModeAvailable === undefined ? null : (
               <>
@@ -233,17 +245,24 @@ export function TeamApprovalSettings() {
             <Item render={<Link to="/admin/approvals/guidance" />} size="sm">
               <ItemContent>
                 <ItemTitle>Guidance for auto-review</ItemTitle>
-                <ItemDescription>
-                  {guidance.isPending
-                    ? null
-                    : guidance.error
+                {guidance.isPending ? (
+                  <NotReadYet
+                    loading="Loading the guidance"
+                    read={guidance}
+                    said="Couldn't load the guidance. Try again in a moment."
+                    shape="line"
+                  />
+                ) : (
+                  <ItemDescription>
+                    {guidance.error
                       ? loadFailure(
                           guidance.error,
                           "Couldn't load the guidance. Try again in a moment.",
                         )
                       : (guidance.data ??
                         "None. Tell the reviewer what your organization needs a person for.")}
-                </ItemDescription>
+                  </ItemDescription>
+                )}
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />
@@ -358,9 +377,49 @@ export function TeamApprovalSettings() {
           </Item>
           <Separator />
           <RuleForm label="Add an organization rule" save={addTeamRule} />
+          {drawn ? (
+            // The new design ends the organization's rules with where to try them on an action.
+            <>
+              <Separator />
+              <Item
+                data-row="what-if"
+                render={<Link to="/admin/what-if" />}
+                size="sm"
+              >
+                <ItemContent>
+                  <ItemTitle>What would happen</ItemTitle>
+                </ItemContent>
+                <ItemActions>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            </>
+          ) : null}
         </PageRows>
       </PageSection>
       <SharedUseRequests />
+      {drawn ? (
+        // The new design ends with where each connector action's limits are set: Connectors.
+        <PageSection title="Connector actions">
+          <PageRows>
+            <Item
+              data-row="manage-restrictions"
+              render={<Link to="/admin/plugins" />}
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>Manage restrictions</ItemTitle>
+                <ItemDescription>
+                  Set limits on individual actions.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </PageRows>
+        </PageSection>
+      ) : null}
     </>
   );
 }

@@ -21,6 +21,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { AFTER_FIRST_CONTENT } from "@/lib/request-lanes";
 
 /**
  * Re-exported, not re-declared.
@@ -261,6 +262,13 @@ export type PluginConnection = {
    * sentences, while a missing gate and a closed gate are the same gate.
    */
   checkable?: boolean;
+  /**
+   * Who the account is at the app, such as an email address, on a person's own row. Absent where the
+   * server doesn't say (an older one), null where the app didn't.
+   */
+  accountName?: string | null;
+  /** The person's Bots that can use this connection now. Absent where the server doesn't say. */
+  botIds?: string[];
 };
 
 export type PluginConnections = {
@@ -276,7 +284,11 @@ export type PluginConnections = {
  * called EXPIRED (reported in dogfooding), with the Reconnect card in the conversation beside it.
  */
 export function personalRow(connection: Connection): PluginConnection {
+  // The server's newer fields: absent from an older server, so kept absent here.
+  const { accountName, botIds } = connection;
   return {
+    ...(accountName === undefined ? {} : { accountName }),
+    ...(Array.isArray(botIds) ? { botIds } : {}),
     serverId: connection.appId,
     scope: connection.scope ?? "",
     connectedAt: connection.connectedAt,
@@ -312,13 +324,13 @@ export function personalConnections(
 export function connectionsQueryOptions() {
   return queryOptions({
     queryKey: pluginKeys.connections(),
-    queryFn: async (): Promise<PluginConnections> => {
+    queryFn: async ({ signal }): Promise<PluginConnections> => {
       const connections = await everyPage(async (cursor) => {
         const page = await listConnections(
           organizationId(),
           "me",
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your connections." },
+          { signal, fallback: "Couldn't load your connections." },
         );
         return { items: page.connections, nextCursor: page.nextCursor };
       });
@@ -335,8 +347,9 @@ export function connectionsQueryOptions() {
 export function sharedConnectionQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.sharedConnection(serverId),
-    queryFn: async (): Promise<PluginConnection> => {
+    queryFn: async ({ signal }): Promise<PluginConnection> => {
       const shared = await getSharedConnection(organizationId(), serverId, {
+        signal,
         fallback: "Couldn't load the shared account.",
       });
       return {
@@ -368,12 +381,13 @@ export type ConnectionSiblings = { siblings: string[]; unanswered: number };
 export function connectionSiblingsQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.siblings(serverId),
-    queryFn: async (): Promise<ConnectionSiblings> => {
+    queryFn: async ({ signal }): Promise<ConnectionSiblings> => {
       const preview = await getConnectionDisconnectPreview(
         organizationId(),
         "me",
         serverId,
         {
+          signal,
           fallback:
             "Couldn't read which other connectors share this connection.",
         },
@@ -463,6 +477,8 @@ export function agentSkillsQueryOptions(agentId: string) {
     queryKey: pluginKeys.skillsForAgent(agentId),
     enabled: agentId.length > 0,
     ...NOT_POLLED,
+    // After what a screen shows: the `/` menu opens after it (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
     queryFn: async ({ signal }): Promise<BotSkill[]> =>
       grantedPluginsOf(
         await skillGrantsOf(agentId, undefined, {
@@ -527,6 +543,8 @@ export function botsSkillsQueryOptions(agentIds: readonly string[]) {
     queryKey: pluginKeys.skillsForAgents(wanted),
     enabled: wanted.length > 0,
     ...NOT_POLLED,
+    // After what a screen shows: the `/` menu opens after it (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
     queryFn: async ({ signal }): Promise<Record<string, BotSkill[]>> => {
       const options = { signal, fallback: "Couldn't load your Bots' skills." };
       const skills: Record<string, BotSkill[]> = {};
@@ -610,7 +628,7 @@ export type BrokeredAccounts = {
 export function brokeredAccountsQueryOptions(serverId: string) {
   return queryOptions({
     queryKey: pluginKeys.accounts(serverId),
-    queryFn: async (): Promise<BrokeredAccounts> => {
+    queryFn: async ({ signal }): Promise<BrokeredAccounts> => {
       const fallback = "Couldn't list your accounts. Try again in a moment.";
       // Whether another account can be added is the connection's, read beside its accounts.
       const [accounts, connection] = await Promise.all([
@@ -620,11 +638,11 @@ export function brokeredAccountsQueryOptions(serverId: string) {
             "me",
             serverId,
             { limit: 100, ...(cursor ? { cursor } : {}) },
-            { fallback },
+            { signal, fallback },
           );
           return { items: page.accounts, nextCursor: page.nextCursor };
         }),
-        getConnection(organizationId(), "me", serverId, { fallback }),
+        getConnection(organizationId(), "me", serverId, { signal, fallback }),
       ]);
       return { accounts, canAddAnother: connection.canAddAccount };
     },

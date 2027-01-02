@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { CANVAS_DESCRIPTION } from "@/components/channels/canvas";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
-import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
 import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { packageStylesheet, style as styleApp } from "./page-style";
+import { test } from "./renderer-crash";
 
 /**
  * A Bot's rich answer opens in the canvas beside the conversation, in a real browser.
@@ -77,40 +77,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let script: string;
 let copilotkitCss: string;
@@ -138,29 +104,8 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page: CopilotKit's stylesheet, then the app's. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.evaluate(
-    ([kit, app]) => {
-      for (const id of ["kit-css", "app-css"])
-        document.getElementById(id)?.remove();
-      for (const [id, css] of [
-        ["kit-css", kit],
-        ["app-css", app],
-      ] as const) {
-        const tag = document.createElement("style");
-        tag.id = id;
-        tag.textContent = css;
-        document.head.append(tag);
-      }
-    },
-    [copilotkitCss, await stylesheet([...new Set(classes)])],
-  );
-  await page.evaluate(() => document.fonts.ready);
+function style(page: Page) {
+  return styleApp(page, { before: copilotkitCss });
 }
 
 type Seed = unknown[];
@@ -190,6 +135,8 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
+  // A stated moment, so nothing on the page depends on when the test runs; its timers still run.
+  await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
   if (seed)
     await page.addInitScript((messages) => {
       (window as unknown as { __seed: unknown }).__seed = messages;
@@ -458,6 +405,105 @@ function stockAnswer(): Event[] {
     ready(SURFACE),
     ...said("reply-1", "EMEA led the rise."),
   ];
+}
+
+/** The same drawn answer in one piece: its root and heading, then the table under them. */
+const DRAWN = [
+  components(SURFACE, [ROOT, heading("Bookings by region, Q3 2026"), CAPTION]),
+  components(SURFACE, [table([["EMEA", "$4,100,000"]])]),
+];
+const REPLY = said("reply-1", "EMEA led the rise.");
+
+/** A surface whole and finished in its first event: a stored turn read back, or a stock agent's. */
+function whole(): Event {
+  const event = created(SURFACE, "canvas", {
+    components: [
+      ROOT,
+      heading("Bookings by region, Q3 2026"),
+      CAPTION,
+      table([["EMEA", "$4,100,000"]]),
+    ],
+  });
+  return {
+    ...event,
+    content: { ...(event.content as object), status: "ready" },
+  };
+}
+
+/**
+ * ONE DRAWN ANSWER, IN EVERY ORDER AND PACE ITS PARTS CAN REACH THE PAGE IN. A real stream hands the
+ * page what one read of the network holds, so the surface's parts, its end and the run's end can all
+ * arrive together; a turn read back from the server brings the surface whole and finished.
+ */
+const ARRIVALS: Record<string, () => (Event | { together: Event[] })[]> = {
+  "part by part": () => [
+    ...renderUiCall("call-1", "answer-1", "canvas", []),
+    created(SURFACE, "canvas"),
+    appended(SURFACE, DRAWN[0]),
+    appended(SURFACE, DRAWN[1]),
+    ready(SURFACE),
+    rendered("call-1", 3),
+    ...REPLY,
+  ],
+  "all in one read": () => [
+    ...renderUiCall("call-1", "answer-1", "canvas", []),
+    {
+      together: [
+        created(SURFACE, "canvas"),
+        appended(SURFACE, DRAWN[0]),
+        appended(SURFACE, DRAWN[1]),
+        ready(SURFACE),
+        rendered("call-1", 3),
+        ...REPLY,
+      ],
+    },
+  ],
+  "whole and finished at once": () => [whole(), ...REPLY],
+  "the reply first, the drawing late, with the run's end": () => [
+    ...REPLY,
+    { together: [whole()] },
+  ],
+  "finished before its root": () => [
+    created(SURFACE, "canvas"),
+    ready(SURFACE),
+    { together: [appended(SURFACE, DRAWN[0]), appended(SURFACE, DRAWN[1])] },
+    ...REPLY,
+  ],
+};
+/** Each way is played this many times: the fault was a race, seen in some runs and not others. */
+const ROUNDS = 3;
+
+/**
+ * A page of the conversation older than what the screen holds, put in front of it as the screen does
+ * when the person scrolls back: a question and its answer drawn in the canvas a year earlier.
+ */
+async function olderPage(page: Page) {
+  const surfaceId = "bookings-a-year-ago";
+  const drawing = created(surfaceId, "canvas", {
+    components: [
+      ROOT,
+      heading("Bookings by region, Q3 2025"),
+      CAPTION,
+      table([["EMEA", "$2,900,000"]]),
+    ],
+  });
+  const older = [
+    { id: "asked-older", role: "user", content: "And a year ago?" },
+    {
+      id: surfaceMessage(surfaceId),
+      role: "activity",
+      activityType: "generative-ui-surface",
+      content: { ...(drawing.content as object), status: "ready" },
+    },
+    { id: "reply-older", role: "assistant", content: "EMEA led then too." },
+  ];
+  await page.evaluate(
+    (messages) =>
+      (window as unknown as { __older: (m: unknown[]) => void }).__older(
+        messages,
+      ),
+    older,
+  );
 }
 
 // ---- Reading the page -------------------------------------------------------------------------
@@ -762,10 +808,12 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
     }, 120_000);
 
     /*
-     * A join replays the conversation as history, and only then finds the Bot still answering in it:
-     * the surface it is drawing was already streaming when the screen first counted the run live.
+     * Arriving while a run this screen didn't send is drawing (a turn sent on an earlier visit, a
+     * routine's, another person's): the join replays it as history, then finds the Bot still drawing.
+     * The canvas stays shut as it draws on, the whole screen on a phone being the same fault as build
+     * 282's; the card and its Open are there.
      */
-    test(`a surface already drawing when the run turns out to be live opens the canvas, in ${engine}`, async () => {
+    test(`arriving while a run not sent from here is drawing leaves the canvas shut, its card's Open there, in ${engine}`, async () => {
       const page = await open(engine, { query: "carried" });
       try {
         await play(
@@ -797,18 +845,160 @@ describe.skipIf(!asked)("the canvas beside the conversation", () => {
         // Still history to the screen: a replayed drawing opens nothing.
         await expectSettled(() => canvas(page).count()).toBe(0);
 
-        // The join finds the Bot answering, and the surface goes on drawing: the canvas opens.
+        // The join finds the Bot answering, and the surface goes on drawing: still shut.
         await page.evaluate(() =>
           (window as unknown as { __carry: () => void }).__carry(),
         );
         await go(page);
-        await canvas(page).getByText("Bookings by region, Q3 2026").waitFor();
-        await canvas(page).getByText("$4,100,000").waitFor();
         await idle(page);
+        await page.getByText("EMEA led the rise.").waitFor();
+        await expectSettled(() => canvas(page).count()).toBe(0);
         await expectSettled(() => cards(page).count()).toBe(1);
+        // Its card opens it.
+        await cards(page)
+          .getByRole("button", { name: /^Open / })
+          .click();
+        await canvas(page).getByText("$4,100,000").waitFor();
       } finally {
         await page.close();
       }
+    }, 120_000);
+
+    /*
+     * SEEN IN REAL USE: after a Bot drew, the canvas opened by itself in one run in three; its card's
+     * Open still worked. A real stream hands the page several events in one read, and a stored turn
+     * comes back whole and finished, so the moment "drawing, with something to show" that opening
+     * waited for was often never seen. Opening follows what the turn drew, not the order or pace its
+     * parts arrive in: each way below is played several times, and the canvas opens every time, once.
+     */
+    test(`the canvas opens for a new drawing whatever order and pace its parts arrive in, once, in ${engine}`, async () => {
+      for (let round = 0; round < ROUNDS; round++) {
+        for (const [way, turn] of Object.entries(ARRIVALS)) {
+          const page = await open(engine);
+          try {
+            await play(
+              page,
+              turn(),
+              "What were bookings by region last quarter?",
+            );
+            await idle(page);
+            await page.getByText("EMEA led the rise.").waitFor();
+            const shown = `${way}, round ${round + 1}`;
+            await expectSettled(
+              async () =>
+                `${shown}: ${await canvas(page).getByText("$4,100,000").count()}`,
+            ).toBe(`${shown}: 1`);
+            // Once: closed, a turn that draws nothing leaves it closed.
+            await page.getByRole("button", { name: "Close details" }).click();
+            await canvas(page).waitFor({ state: "detached" });
+            await play(page, said("reply-2", "Anything else?"), "Thanks");
+            await idle(page);
+            await page.getByText("Anything else?").waitFor();
+            await expectSettled(
+              async () => `${way}: ${await canvas(page).count()}`,
+            ).toBe(`${way}: 0`);
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }, 240_000);
+
+    /*
+     * The canvas is the conversation's newest drawing. An older page, read as the person scrolls back
+     * after the newest, reaches the page last: it must not take the canvas over, nor open it.
+     */
+    test(`an older page read after the newest leaves the canvas on the newest drawing, and never opens it, in ${engine}`, async () => {
+      const page = await open(engine);
+      try {
+        await play(page, [whole(), ...REPLY], "Bookings by region?");
+        await idle(page);
+        await canvas(page).getByText("$4,100,000").waitFor();
+        await page.getByRole("button", { name: "Close details" }).click();
+        await canvas(page).waitFor({ state: "detached" });
+        const stored = await page.evaluate(() =>
+          (window as unknown as { __messages: () => unknown[] }).__messages(),
+        );
+
+        // After a turn on this screen, then reloaded: the newest page first, the older one after it.
+        for (const [when, screen] of [
+          ["after a turn", page],
+          ["reloaded", await open(engine, { seed: stored })],
+        ] as const) {
+          try {
+            await cards(screen).first().waitFor();
+            await olderPage(screen);
+            await screen.getByText("EMEA led then too.").waitFor();
+            await expectSettled(
+              async () =>
+                `${when}: ${await cards(screen).evaluateAll((all) => all.map((card) => card.getAttribute("data-state")).join())}`,
+            ).toBe(`${when}: replaced,ready`);
+            await expectSettled(
+              async () => `${when}: ${await canvas(screen).count()}`,
+            ).toBe(`${when}: 0`);
+            await canvasButton(screen).click();
+            await canvas(screen).getByText("$4,100,000").waitFor();
+            await expectSettled(
+              async () =>
+                `${when}: ${await canvas(screen).getByText("$2,900,000").count()}`,
+            ).toBe(`${when}: 0`);
+          } finally {
+            if (screen !== page) await screen.close();
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+    /*
+     * SEEN IN REAL USE: opening a conversation whose history holds a drawing, on a first load in a
+     * new browser or on coming back to it, opened its hours-old canvas (over the whole screen on a
+     * phone). The screen counted a run going (a question the Bot asked still waiting), so the old
+     * drawing read on opening passed for this turn's. The canvas opens only for what answers a
+     * message sent from this screen: every visit here, in and out and in again, leaves it shut.
+     */
+    test(`opening a conversation whose history holds a drawing leaves the canvas shut, on a first load and every revisit, with or without a question waiting, on a laptop and a phone, in ${engine}`, async () => {
+      const history = [
+        { id: "asked-0", role: "user", content: "Bookings by region?" },
+        {
+          id: surfaceMessage(SURFACE),
+          role: "activity",
+          activityType: "generative-ui-surface",
+          content: (whole() as { content: unknown }).content,
+        },
+        { id: "reply-1", role: "assistant", content: "EMEA led the rise." },
+      ];
+      for (const size of [
+        { width: 1280, height: 860 },
+        { width: 390, height: 844 },
+      ])
+        for (const query of ["", "pending"])
+          for (const visit of [1, 2]) {
+            const shown = `${size.width} wide, ${query || "nothing waiting"}, visit ${visit}`;
+            const page = await open(engine, { seed: history, size, query });
+            // Nothing thrown or logged as an error on the way, and the address never names the canvas.
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            page.on("console", (message) => {
+              if (
+                message.type() === "error" &&
+                !/Failed to load resource/.test(message.text())
+              )
+                errors.push(message.text());
+            });
+            try {
+              await cards(page).first().waitFor();
+              await settle(page);
+              await expectSettled(
+                async () => `${shown}: ${await canvas(page).count()}`,
+              ).toBe(`${shown}: 0`);
+              expect(`${shown}: ${errors.join(" | ")}`).toBe(`${shown}: `);
+              expect(new URL(page.url()).searchParams.get("panel")).toBeNull();
+            } finally {
+              await page.close();
+            }
+          }
     }, 120_000);
 
     test(`one part that doesn't fit leaves the rest drawn, says so, and a follow-up fixes it, in ${engine}`, async () => {

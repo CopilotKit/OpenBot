@@ -1,5 +1,5 @@
 /*!
-The menu bar items that open one of OpenBot's pages: File → New Conversation (Command-N) and
+The menu bar items that open one of OpenBot's pages: File → New Subthread (Command-N) and
 OpenBot → Settings… (Command-,), where Claude's and ChatGPT's desktop apps have File → New Chat and
 Settings… with the same keys (measured from their menus, December 2026; Apple's "Mac keyboard
 shortcuts" gives Command-, as "Open settings (preferences) for the front app").
@@ -19,9 +19,10 @@ Windows has no menu bar (`install_menus`); there the page's own listener is the 
 use crate::WindowPage;
 use tauri::Manager;
 
-/// File → New Conversation.
+/// File → New Subthread: what the new design calls a new conversation with a Bot (OpenBot 1.5), as
+/// the subthread list's button and the page's keyboard shortcuts say. The id stays as it was.
 pub const NEW_CONVERSATION_ID: &str = "new-conversation";
-pub const NEW_CONVERSATION_LABEL: &str = "New Conversation";
+pub const NEW_CONVERSATION_LABEL: &str = "New Subthread";
 pub const NEW_CONVERSATION_ACCELERATOR: &str = "CmdOrCtrl+N";
 
 /// OpenBot → Settings…: OpenBot's own Settings page, as the page's ⌘, opens it.

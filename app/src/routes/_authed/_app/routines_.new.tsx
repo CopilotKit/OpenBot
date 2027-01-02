@@ -1,4 +1,5 @@
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
+import { OpensInNewDesign } from "@/components/bot-settings/bots-address";
 import { NewRoutinePage } from "@/components/routines/new-routine-page";
 import type { RoutineDraft } from "@/lib/api/generated/model";
 import { searchTextEntry } from "@/lib/search-text";
@@ -33,7 +34,10 @@ function NewRoutineRoute() {
   const draft = useRouterState({
     select: (s) => s.location.state.routineDraft,
   });
+  // The new design: New routine in a dialog over Routines for all Bots (bots-address.tsx).
   return (
-    <NewRoutinePage agentId={agentId} channelId={channelId} draft={draft} />
+    <OpensInNewDesign>
+      <NewRoutinePage agentId={agentId} channelId={channelId} draft={draft} />
+    </OpensInNewDesign>
   );
 }

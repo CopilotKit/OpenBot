@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
-import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
@@ -12,24 +11,30 @@ import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureOf } from "@/lib/load-failure";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import {
+  chosenName,
+  nameToStore,
+  organizationLabel,
+} from "@/lib/organizations/label";
 import { renameOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import {
   ownOrganizationsQueryOptions,
-  useCurrentOrganizationName,
+  useCurrentOrganizationToRename,
 } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { useSetup } from "./setup-context";
 import { Stage } from "./stage";
 import {
   StepActions,
+  StepBack,
   StepContinue,
   StepHeading,
   StepReveal,
 } from "./step-content";
 import type { StepProps } from "./step-props";
 import { WorkspacePreview } from "./workspace-preview";
-import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /**
  * About you: draft changes are visible in the workspace preview.
@@ -37,7 +42,9 @@ import { trackOnboarding } from "@/lib/onboarding/telemetry";
  * - The name, filled in from the person's own unless it is still to be given or is their email.
  *   Saved on Continue, only when it changed. Required.
  * - The organization's name, in the team edition only. An owner or admin can change it, saved on
- *   Continue when it changed; anybody else sees it locked, with who they are joining.
+ *   Continue when it changed; anybody else sees it locked, with who they are joining. The person's
+ *   own organization is "Personal" as every screen shows it: its box is empty until they name it,
+ *   and a name they give shows beside the word ("Personal · Acme").
  */
 export function AboutStep({ next, back }: StepProps) {
   const setup = useSetup();
@@ -55,13 +62,27 @@ export function AboutStep({ next, back }: StepProps) {
   const [name, setName] = React.useState(knownName);
 
   const listed = useQuery({ ...ownOrganizationsQueryOptions(), enabled: team });
-  const currentName = useCurrentOrganizationName();
+  /*
+   * The box holds what the person chose for the organization (`chosenName`): for their own one,
+   * empty while it has the name it was given, which every screen calls "Personal". What the card
+   * shows beside it is what every screen will show once it is saved (`organizationLabel`), so the
+   * name here never reads differently from the next step on (found on staging, 1 Jan 2027).
+   */
+  const current = useCurrentOrganizationToRename();
+  const own = current?.personal === true;
+  const currentName = current ? chosenName(current) : undefined;
   const currentId = useCurrentOrganizationId() ?? listed.data?.currentId;
   const [organization, setOrganization] = React.useState<string>();
   React.useEffect(() => {
     if (organization === undefined && currentName !== undefined)
       setOrganization(currentName);
   }, [organization, currentName]);
+  const shownOrganization =
+    organization === undefined
+      ? undefined
+      : own
+        ? organizationLabel({ personal: true, name: organization })
+        : organization;
 
   const saveName = useMutation(updateProfileNameMutationOptions(queryClient));
   const rename = useMutation(renameOrganizationMutationOptions(queryClient));
@@ -70,25 +91,25 @@ export function AboutStep({ next, back }: StepProps) {
 
   const typedName = name.trim();
   const typedOrganization = organization?.trim() ?? "";
+  // The person's own organization may stay unnamed: it is "Personal" then.
   const ready =
-    typedName !== "" && (!team || !editable || typedOrganization !== "");
+    typedName !== "" && (!team || !editable || own || typedOrganization !== "");
 
   const save = async () => {
     setFailed(null);
     // Whether each was changed, for onboarding's analytics: never the name itself.
     const nameChanged = typedName !== knownName;
-    const renamed =
-      team &&
-      editable &&
-      Boolean(currentId) &&
-      currentName !== undefined &&
-      typedOrganization !== currentName;
+    const stored =
+      team && editable && currentId && current
+        ? nameToStore(current, typedOrganization)
+        : undefined;
+    const renamed = stored !== undefined;
     try {
       if (nameChanged) await saveName.mutateAsync(typedName);
-      if (renamed && currentId) {
+      if (stored !== undefined && currentId) {
         await rename.mutateAsync({
           organizationId: currentId,
-          name: typedOrganization,
+          name: stored,
         });
       }
       void trackOnboarding("about", "saved", {
@@ -104,11 +125,12 @@ export function AboutStep({ next, back }: StepProps) {
 
   return (
     <Stage
+      identity={{ name, organization: team ? shownOrganization : undefined }}
       panel={
         <WorkspacePreview
           identity={{
             name,
-            organization: team ? organization : undefined,
+            organization: team ? shownOrganization : undefined,
             avatarUrl: user?.image,
           }}
           rows={setup?.rows}
@@ -124,10 +146,11 @@ export function AboutStep({ next, back }: StepProps) {
                 ? undefined
                 : "Choose the name your Bots will use in this organization."
           }
-          title="Tell us about yourself."
+          title="What should we call you?"
         />
         <form
           className="contents"
+          id="onboarding-about"
           onSubmit={(event) => {
             event.preventDefault();
             if (ready && !saving) void save();
@@ -164,13 +187,14 @@ export function AboutStep({ next, back }: StepProps) {
                     autoComplete="organization"
                     id="onboarding-organization"
                     onChange={(event) => setOrganization(event.target.value)}
+                    {...(own ? { placeholder: "Personal" } : {})}
                     readOnly={!editable}
-                    required={editable}
+                    required={editable && !own}
                     value={organization ?? ""}
                   />
-                  {!editable && organization ? (
+                  {!editable && shownOrganization ? (
                     <FieldDescription>
-                      You're joining {organization}.
+                      You're joining {shownOrganization}.
                     </FieldDescription>
                   ) : null}
                 </Field>
@@ -184,14 +208,15 @@ export function AboutStep({ next, back }: StepProps) {
             </p>
           ) : null}
           <StepActions>
-            <StepContinue disabled={!ready || saving} type="submit">
+            {/* Tied to the form by its id: in the new design's frame it is drawn in the footer. */}
+            <StepContinue
+              disabled={!ready || saving}
+              form="onboarding-about"
+              type="submit"
+            >
               Continue
             </StepContinue>
-            {back && (
-              <Button onClick={back} type="button" variant="ghost">
-                Back
-              </Button>
-            )}
+            {back && <StepBack onClick={back} />}
           </StepActions>
         </form>
       </div>

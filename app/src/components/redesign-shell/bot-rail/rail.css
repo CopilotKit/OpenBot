@@ -1,0 +1,1871 @@
+/*
+ * The Bot rail, at the design's measured sizes: 66px with orbs only, 248px with names. Colours,
+ * corners, shadows and the body type come only from the new design's tokens (redesign.css) and
+ * shadcn's, so light and dark follow them; a Bot's colours come from its finish (`data-finish`).
+ * The sizes here are the design's geometry.
+ */
+/* biome-ignore-all lint/style/noDescendingSpecificity: states (names shown, dragging) are written after the base they change, as in app/src/styles.css, where this rule is off */
+
+/* The phone's Bots list: the same rows and drag, at the phone's sizes. */
+@import "./phone-bots.css";
+
+.redesign-shell .bot-rail {
+  --rail-radius: var(--radius);
+  --rail-row: 44px;
+  --rail-space: 8px;
+  --rail-ink: var(--sidebar-foreground);
+  --rail-muted: var(--muted-foreground);
+  --rail-soft: var(--soft);
+  --rail-rule: var(--sidebar-border);
+  --rail-hover: var(--accent);
+  --rail-focus: var(--ring);
+  --rail-paper: var(--background);
+  --rail-glass-light: var(--glass-light);
+  --rail-glass-edge: var(--glass-edge);
+  --rail-ease: cubic-bezier(0.21, 0.79, 0.26, 1);
+  --rail-ease-sheet: cubic-bezier(0.19, 1, 0.22, 1);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--shell-rail);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sidebar);
+  color: var(--rail-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+.redesign-shell[data-names-open] .bot-rail {
+  width: var(--shell-rail-wide);
+  --rail-ink-wide: color-mix(in srgb, var(--rail-ink) 88%, var(--rail-muted));
+}
+
+.bot-rail :is(button, a) {
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--rail-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bot-rail :is(button, a):focus-visible {
+  outline: 2px solid var(--rail-focus);
+  outline-offset: -2px;
+}
+
+.bot-rail svg {
+  flex: none;
+}
+
+/* Home and Inbox share a column with the Bot orbs. */
+.bot-rail .rail-destination {
+  position: relative;
+  flex: none;
+  justify-content: flex-start;
+  height: 44px;
+  margin: 2px 8px 0;
+  padding-inline: 11px;
+  gap: 14px;
+  font-size: var(--text-13);
+  font-weight: 530;
+  letter-spacing: -0.014em;
+  line-height: 18.46px;
+  color: var(--rail-muted);
+}
+
+.bot-rail #hub {
+  margin-block: calc((var(--shell-bar) - 44px) / 2);
+}
+
+.bot-rail .rail-icon {
+  --bot: var(--rail-focus);
+  --chosen: color-mix(in srgb, var(--rail-focus) 10%, var(--sidebar));
+  --orb-light: color-mix(in srgb, var(--rail-focus) 20%, var(--rail-paper));
+  --orb-depth: color-mix(in srgb, var(--rail-focus) 50%, var(--sidebar));
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
+.bot-rail .rail-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.bot-rail .rail-destination[aria-current="page"] {
+  color: var(--rail-ink);
+}
+
+.bot-rail .rail-destination[aria-current="page"] .rail-label {
+  font-weight: 595;
+}
+
+.redesign-shell:not([data-names-open]) .bot-rail .rail-destination .rail-label {
+  display: none;
+}
+
+/* Inbox's count on the orbs-only rail: a pill over the icon's corner, ringed in the rail's colour
+   (prototype `#railInbox b`). With names shown it sits at the row's end instead (below). */
+.redesign-shell:not([data-names-open]) .bot-rail #railInbox b {
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 29px;
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--rail-ink);
+  color: var(--sidebar);
+  box-shadow: 0 0 0 2px var(--sidebar);
+  font-size: var(--text-10\.5);
+  font-weight: 620;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * The list of Bots, scrolling on its own between the destinations and New Bot.
+ *
+ * It comes to rest on whole Bots. Its box is held to whole rows (useWholeRows in bot-rail.tsx), and
+ * a scroll snaps each row's start to the list's own top padding, so however far a wheel, a trackpad
+ * or a key leaves it, it settles with no Bot cut at either edge, the first and last included. Before,
+ * a free scroll stopped anywhere and cut a Bot at each edge (a 1440 by 460 window, 1 Jan 2027).
+ * The scroll padding is the list's padding, so a snapped row sits where the first row sits at rest;
+ * a snap area is a row, never taller than the list, so `mandatory` leaves nothing out of reach
+ * (MDN, "Basic concepts of CSS scroll snap"). Off while a Bot is carried: the drag scrolls the list.
+ */
+.bot-rail .rail-list {
+  /* The start padding cannot exceed the row gap. Otherwise a snapped Bot leaves
+     the previous row's last pixels inside the viewport. Keep the rest outside. */
+  --rail-list-start: 2px;
+  --rail-list-end: 0px;
+  margin-block-start: 3px;
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 0;
+  padding: var(--rail-list-start) 8px var(--rail-list-end);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  scroll-padding-block: var(--rail-list-start) var(--rail-list-end);
+  scroll-snap-type: y mandatory;
+}
+
+.bot-rail .rail-list > :is(.rail-bot, .rail-group) {
+  scroll-snap-align: start;
+}
+
+.bot-rail .rail-list[data-reordering] {
+  scroll-snap-type: none;
+}
+
+.bot-rail .rail-list::-webkit-scrollbar {
+  display: none;
+}
+
+.bot-rail .rail-list[data-more-above] {
+  --fade-top: 18px;
+}
+
+.bot-rail .rail-list[data-more-below] {
+  --fade-bottom: 22px;
+}
+
+.bot-rail .rail-list[data-more-below][data-reordering] {
+  --fade-bottom: 8px;
+}
+
+.bot-rail .rail-list:is([data-more-above], [data-more-below]) {
+  --edge-mask: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
+  mask-image: var(--edge-mask);
+  -webkit-mask-image: var(--edge-mask);
+}
+
+.bot-rail .rail-bot {
+  position: relative;
+  flex: none;
+  justify-content: flex-start;
+  width: 100%;
+  height: 50px;
+  padding: 0 9px;
+  gap: 12px;
+  color: var(--rail-ink);
+}
+
+.bot-rail .rail-bot:focus-visible {
+  outline-offset: 0;
+}
+
+.bot-rail .rail-orb {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline: 2px;
+}
+
+/* A jump can beat the observer by a frame. Keep each Bot visible in its own color. */
+:is(.bot-rail, .phone-bots) .rail-orb:empty {
+  border-radius: 50%;
+  background-color: var(--bot);
+}
+
+.bot-rail .rail-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-rail .rail-bot .rail-label {
+  font-size: var(--text-13);
+  font-weight: 470;
+  line-height: 19px;
+  letter-spacing: -0.015em;
+}
+
+.bot-rail .rail-bot[aria-current="page"] .rail-label {
+  font-weight: 595;
+}
+
+.bot-rail .rail-bot[data-unread] .rail-label {
+  font-weight: 620;
+}
+
+.bot-rail :is(.rail-bot .rail-label, .rail-bottom .rail-label, .rail-who) {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.09s ease-out,
+    visibility 0s linear 0.09s;
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(.rail-bot .rail-label, .rail-bottom .rail-label, .rail-who) {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.14s ease-out 45ms;
+}
+
+/* The chosen destination's glass: a 40px tile centred on the 28px orb or icon. */
+.bot-rail :is(.rail-orb, .rail-icon)::before,
+.bot-rail :is(.rail-orb, .rail-icon)::after {
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+  border-radius: var(--rail-radius);
+  pointer-events: none;
+}
+
+/* A Bot's row is in its finish: its selected tile, and the mark on it. */
+.bot-rail .rail-bot {
+  --chosen: var(--bot-selected);
+  --orb-light: color-mix(in srgb, var(--bot) 20%, var(--rail-paper));
+  --orb-depth: color-mix(in srgb, var(--bot) 50%, var(--sidebar));
+}
+
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  ) {
+  --cast: 32%;
+  --shine: color-mix(in srgb, var(--rail-glass-light) 54%, transparent);
+  --glint: var(--rail-glass-light);
+  --refract: color-mix(in srgb, var(--bot) 42%, var(--rail-paper));
+}
+
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  )::before {
+  content: "";
+  background:
+    radial-gradient(
+      ellipse 20px 18px at 13px 12px,
+      color-mix(in srgb, var(--orb-light) var(--cast), transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 24px 19px at 27px 26px,
+      color-mix(in srgb, var(--orb-depth) var(--cast), transparent),
+      transparent
+    ),
+    linear-gradient(
+      128deg,
+      var(--shine),
+      transparent 46%,
+      transparent 65%,
+      var(--rail-glass-edge)
+    )
+    var(--chosen);
+  box-shadow: inset 0 0 0 1px var(--bot-edge);
+}
+
+.bot-rail
+  :is(
+    .rail-bot[aria-current="page"] .rail-orb,
+    .rail-destination[aria-current="page"] .rail-icon
+  )::after {
+  content: "";
+  background:
+    linear-gradient(110deg, var(--glint), transparent 85%) top / 100% 1px,
+    linear-gradient(var(--glint), transparent 80%) left / 1px 100%,
+    linear-gradient(
+      115deg,
+      transparent 35%,
+      color-mix(in srgb, var(--refract) 55%, transparent)
+    )
+    bottom / 100% 1px,
+    linear-gradient(
+      transparent 45%,
+      color-mix(in srgb, var(--refract) 50%, transparent)
+    )
+    right / 1px 100%,
+    linear-gradient(
+      145deg,
+      var(--shine),
+      transparent 34%,
+      transparent 75%,
+      var(--shine)
+    );
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px var(--rail-glass-edge);
+  -webkit-backdrop-filter: blur(4px) saturate(118%);
+  backdrop-filter: blur(4px) saturate(118%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-destination:not([aria-current]):hover {
+    color: var(--rail-ink);
+  }
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-destination:not([aria-current]):hover
+    .rail-icon::before,
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-list:not([data-reordering])
+    .rail-bot:not([aria-current="page"]):hover
+    .rail-orb::before {
+    content: "";
+    background: var(--rail-hover);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+  (forced-colors: active) {
+  .bot-rail
+    :is(
+      .rail-bot[aria-current="page"] .rail-orb,
+      .rail-destination[aria-current="page"] .rail-icon
+    )::before {
+    background: var(--chosen);
+    box-shadow: none;
+    border: 1px solid var(--rail-muted);
+  }
+  .bot-rail
+    :is(
+      .rail-bot[aria-current="page"] .rail-orb,
+      .rail-destination[aria-current="page"] .rail-icon
+    )::after {
+    content: none;
+  }
+}
+
+/* A Bot's signal: a reply mark when it needs the person, else a dot for unread, in one corner. */
+.bot-rail .rail-notice {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--rail-radius);
+  background: var(--sidebar);
+  box-shadow: 0 0 0 2px var(--sidebar);
+  color: var(--bot-signal);
+  pointer-events: none;
+}
+
+.bot-rail .rail-notice svg {
+  width: 100%;
+  height: 100%;
+}
+
+.bot-rail .rail-unread {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bot);
+  box-shadow: 0 0 0 2px var(--sidebar);
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .bot-rail .rail-unread {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+
+/* Group headings. With names hidden a caption names the group; the orbs stay. */
+.bot-rail .rail-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  margin: 6px 0 0;
+  gap: 2px;
+  color: var(--rail-soft);
+}
+
+.bot-rail .rail-group:first-child {
+  margin-top: 0;
+}
+
+.bot-rail .rail-group button {
+  justify-content: flex-start;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 7px;
+  gap: 6px;
+  font-size: var(--text-12);
+  font-weight: 510;
+  letter-spacing: -0.006em;
+  line-height: 18px;
+  color: inherit;
+}
+
+.bot-rail .rail-group-toggle {
+  flex: 1;
+}
+
+.bot-rail .rail-group-toggle bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-rail .rail-group-toggle small {
+  margin-inline-start: 1px;
+  color: var(--rail-soft);
+  font-size: var(--text-11);
+  font-weight: 450;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bot-rail .rail-group-toggle[aria-expanded="true"] small {
+  display: none;
+}
+
+.bot-rail .rail-group-toggle svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.1;
+}
+
+.bot-rail .rail-group-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.bot-rail .rail-group .rail-group-options {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+}
+
+.bot-rail .rail-group-options svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bot-rail .rail-group .rail-group-grip,
+.bot-rail .rail-group .rail-group-caption,
+.redesign-shell[data-names-open] .bot-rail .rail-list > [data-folded],
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-group
+  :is(.rail-group-toggle, .rail-group-options) {
+  display: none;
+}
+
+.redesign-shell:not([data-names-open]) .bot-rail .rail-group {
+  justify-content: center;
+  margin-inline: -5px;
+}
+
+.redesign-shell:not([data-names-open]) .bot-rail .rail-group:not(:first-child) {
+  margin-top: 4px;
+}
+
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-group
+  .rail-group-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 24px;
+  padding: 0;
+  color: var(--rail-soft);
+  font-size: var(--text-8);
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  line-height: 9.5px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.bot-rail .rail-group-caption bdi {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  text-wrap: balance;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.bot-rail .rail-group-caption bdi[data-wide] {
+  letter-spacing: -0.01em;
+}
+
+.bot-rail .rail-group-caption bdi[data-single] {
+  display: block;
+  white-space: nowrap;
+}
+
+.bot-rail .rail-group button:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--rail-muted) 75%, transparent);
+  outline-offset: -1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bot-rail .rail-group button:hover {
+    color: var(--rail-ink);
+    background: var(--rail-hover);
+  }
+  .redesign-shell:not([data-names-open])
+    .bot-rail
+    .rail-group
+    .rail-group-caption:hover {
+    background: none;
+  }
+}
+
+/* Loose Bots after a group keep a little breathing space, with a hairline. */
+.bot-rail .rail-list > [data-after-group] {
+  margin-block-start: 13px;
+}
+
+.bot-rail .rail-list > [data-after-group]::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  inset-inline: 9px;
+  height: 1px;
+  background: var(--rail-rule);
+  pointer-events: none;
+}
+
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-list
+  > [data-after-group]::before {
+  inset-inline: 14px;
+}
+
+/* The names toggle and New Bot, right under the list, on the orb axis. */
+.bot-rail .rail-actions {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  gap: 2px;
+  padding: 2px 8px 8px;
+}
+
+.bot-rail .rail-actions-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.bot-rail .rail-actions :is(.rail-names, .rail-add) {
+  justify-content: flex-start;
+  height: 50px;
+  min-width: 0;
+  padding-inline: 11px;
+  gap: 14px;
+  color: var(--rail-muted);
+}
+
+.bot-rail .rail-actions .rail-names {
+  flex: none;
+  width: 50px;
+}
+
+.bot-rail .rail-add .rail-label {
+  color: inherit;
+  font-size: var(--text-13);
+  font-weight: 470;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.redesign-shell:not([data-names-open]) .bot-rail .rail-add .rail-label {
+  display: none;
+}
+
+.bot-rail .rail-disc {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--rail-muted);
+  background:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--rail-glass-light) 40%, transparent),
+      transparent 66%
+    ),
+    color-mix(in srgb, var(--rail-paper) 46%, transparent);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 0 1px 0 var(--rail-glass-edge);
+}
+
+.bot-rail .rail-disc svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.75;
+}
+
+.bot-rail .rail-names[aria-expanded="true"] svg {
+  transform: rotateY(180deg);
+}
+
+.bot-rail .rail-actions :is(button, a):is(:hover, :focus-visible) .rail-disc {
+  color: var(--rail-ink);
+  background: color-mix(in srgb, var(--rail-ink) 9%, var(--rail-paper));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--rail-ink) 16%, transparent);
+}
+
+.bot-rail .rail-actions .rail-add:is(:hover, :focus-visible) {
+  color: var(--rail-ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bot-rail .rail-names[aria-expanded="false"]:hover svg {
+    transform: translateX(1.5px);
+  }
+  .bot-rail .rail-names[aria-expanded="true"]:hover svg {
+    transform: translateX(-1.5px) rotateY(180deg);
+  }
+}
+
+/* Ungroup, offered in place of the names toggle while a grouped Bot is carried. */
+.bot-rail .rail-ungroup {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 50px;
+  gap: 4px;
+  border-radius: var(--rail-radius);
+  color: var(--rail-soft);
+  font-size: var(--text-9);
+  font-weight: 610;
+  letter-spacing: -0.015em;
+  line-height: 11px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-ungroup {
+  flex-direction: row;
+  gap: 7px;
+  font-size: var(--text-12);
+  font-weight: 520;
+  line-height: inherit;
+  text-transform: none;
+}
+
+.bot-rail .rail-ungroup[data-offered] {
+  display: flex;
+}
+
+.bot-rail .rail-ungroup svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bot-rail .rail-actions-bar:has(.rail-ungroup[data-offered]) > button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bot-rail .rail-ungroup[data-over] {
+  color: var(--rail-ink);
+  background: color-mix(
+    in srgb,
+    var(--carryColor, var(--rail-ink)) 15%,
+    transparent
+  );
+}
+
+/* The foot: usage, Settings and the account, on the same centres when the list scrolls. */
+.bot-rail .rail-bottom {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rail-space);
+  margin-top: auto;
+  padding: 5px 8px max(9px, env(safe-area-inset-bottom));
+}
+
+.bot-rail .rail-bottom > :is(a, button) {
+  justify-content: flex-start;
+  height: var(--rail-row);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.bot-rail .rail-usage {
+  position: relative;
+  padding: 0 9px;
+  gap: 12px;
+  color: var(--rail-ink);
+  font-size: var(--text-13);
+  font-weight: 530;
+  line-height: 18.46px;
+  text-align: start;
+}
+
+.bot-rail .rail-usage > svg {
+  width: 20px;
+  height: 20px;
+  margin: 0 6px;
+  color: var(--rail-muted);
+}
+
+.bot-rail .rail-gear {
+  width: 100%;
+  padding-left: 15px;
+  gap: 18px;
+  color: var(--rail-muted);
+  font-size: var(--text-13);
+  font-weight: 510;
+  line-height: 18.46px;
+}
+
+.bot-rail .rail-gear > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.bot-rail .rail-account {
+  width: 100%;
+  padding: 0 9px 0 11px;
+  gap: 14px;
+}
+
+.bot-rail .rail-account[aria-expanded="true"],
+.bot-rail .rail-account[data-popup-open] {
+  background: var(--rail-hover);
+}
+
+.bot-rail .rail-initials {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--rail-focus) 20%, var(--rail-paper));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--rail-focus) 14%, transparent);
+  color: var(--rail-ink);
+  font-size: var(--text-11);
+  font-style: normal;
+  font-weight: 580;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.bot-rail .rail-initials::before {
+  content: attr(data-initials);
+}
+
+.bot-rail .rail-who {
+  display: grid;
+  min-width: 0;
+  text-align: start;
+}
+
+.bot-rail .rail-who :is(bdi, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bot-rail .rail-bottom > :is(a, button):hover,
+  .redesign-shell[data-names-open]
+    .bot-rail
+    :is(
+      .rail-bot:not([aria-current="page"]),
+      .rail-destination:not([aria-current]),
+      .rail-add
+    ):hover {
+    color: var(--rail-ink);
+    background-color: var(--rail-hover);
+  }
+  .redesign-shell[data-names-open]
+    .bot-rail
+    .rail-list[data-reordering]
+    .rail-bot:not([aria-current="page"]):hover {
+    background-color: transparent;
+  }
+}
+
+/* With names: each row is the destination, its icon on the same axis as without. */
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(
+    .rail-destination,
+    .rail-bot,
+    .rail-gear,
+    .rail-usage,
+    .rail-account,
+    .rail-add
+  ) {
+  justify-content: flex-start;
+  height: var(--rail-row);
+  min-width: 0;
+  padding: 0 11px;
+  gap: 11px;
+  color: var(--rail-ink-wide);
+  font-size: var(--text-body);
+  font-weight: 470;
+  letter-spacing: -0.014em;
+  line-height: 20px;
+  text-align: left;
+}
+
+.redesign-shell[data-names-open] .bot-rail #hub {
+  margin-block: calc((var(--shell-bar) - var(--rail-row)) / 2) 0;
+}
+
+.redesign-shell[data-names-open] .bot-rail #railInbox {
+  margin-top: var(--rail-space);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-list {
+  --rail-list-start: var(--rail-space);
+  --rail-list-end: 3px;
+  margin-block-start: 0;
+  gap: var(--rail-space);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-orb {
+  margin: 0;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot {
+  padding-right: 38px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot .rail-label,
+.redesign-shell[data-names-open] .bot-rail .rail-add .rail-label,
+.redesign-shell[data-names-open] .bot-rail .rail-usage .rail-label,
+.redesign-shell[data-names-open] .bot-rail .rail-who {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot[data-unread] .rail-label {
+  font-weight: 590;
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(.rail-destination .rail-icon, .rail-gear > svg) {
+  color: var(--rail-muted);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-destination .rail-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.redesign-shell[data-names-open] .bot-rail #railInbox b {
+  min-width: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--rail-ink) 10%, transparent);
+  color: var(--rail-ink);
+  font-size: var(--text-11\.5);
+  font-weight: 570;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* The signal sits in one trailing column with names shown. */
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot:not([data-lifting], [data-pair-target])
+  .rail-orb {
+  position: static;
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot
+  :is(.rail-notice, .rail-unread) {
+  position: absolute;
+  top: 50%;
+  right: 21px;
+  bottom: auto;
+  left: auto;
+  display: grid;
+  margin: 0;
+  transform: translate(50%, -50%);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot .rail-notice {
+  width: 13px;
+  height: 13px;
+  background: none;
+  box-shadow: none;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-bot .rail-unread {
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-group {
+  margin-inline: 0;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-group-toggle {
+  padding-inline-start: 11px;
+  gap: 11px;
+  font-size: var(--text-12);
+  font-weight: 550;
+  letter-spacing: -0.005em;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-group-toggle svg {
+  margin-inline: 7px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-group .rail-group-options {
+  width: 42px;
+  padding-inline: 0;
+}
+
+/* One tinted pane replaces the small glass tile when the name is shown. */
+.redesign-shell[data-names-open] .bot-rail :is(.rail-icon, .rail-orb)::before,
+.redesign-shell[data-names-open] .bot-rail :is(.rail-icon, .rail-orb)::after {
+  content: none;
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  [data-pair-target]
+  .rail-orb::before {
+  content: "";
+}
+
+.redesign-shell[data-names-open] .bot-rail :is(.rail-destination, .rail-gear) {
+  --chosen: color-mix(in srgb, var(--rail-focus) 16%, var(--sidebar));
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  :is(
+    .rail-destination[aria-current="page"],
+    .rail-bot[aria-current="page"]:not([data-lifting]),
+    .rail-gear[aria-current="page"]
+  ) {
+  background:
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--rail-glass-light) 50%, transparent),
+      transparent 50%
+    ),
+    var(--chosen);
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
+    inset 0 0 0 1px var(--rail-glass-edge);
+  color: var(--rail-ink);
+  font-weight: 570;
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]:not([data-lifting]) {
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--rail-glass-light) 10%, transparent),
+    inset 0 0 0 1px var(--bot-edge),
+    inset 0 0 0 1px var(--rail-glass-edge);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]
+  .rail-notice {
+  color: var(--bot-marker);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-bot[aria-current="page"]
+  .rail-unread {
+  background: var(--bot-marker);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-destination[aria-current="page"]
+  .rail-icon {
+  color: inherit;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-actions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--rail-space);
+  padding-block: 5px 11px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-actions-bar {
+  height: var(--rail-row);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-actions-bar:not(:has(.rail-ungroup[data-offered]))::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-inline: 4px 11px;
+  background: var(--rail-rule);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-add {
+  color: var(--rail-muted);
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-names {
+  justify-content: center;
+  padding: 0;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-gear svg {
+  width: 20px;
+  height: 20px;
+  margin: 0 4px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-add .rail-disc {
+  background: none;
+  box-shadow: none;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-add .rail-disc svg {
+  width: 20px;
+  height: 20px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-names svg {
+  width: 16px;
+  height: 16px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-usage > svg {
+  margin-inline: 4px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-who {
+  gap: 0;
+  line-height: 19px;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-who bdi {
+  font-weight: 510;
+}
+
+.redesign-shell[data-names-open] .bot-rail .rail-who small {
+  font-size: var(--text-12);
+  font-weight: 430;
+  line-height: 16px;
+  color: var(--rail-muted);
+}
+
+@media (forced-colors: active) {
+  .redesign-shell[data-names-open] .bot-rail :is([aria-current="page"]) {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* On a small screen the toggle has no room: names are a desktop choice. */
+.redesign-shell[data-small] .bot-rail .rail-actions-bar {
+  display: none;
+}
+
+/* The menu anchor: a point at the list's edge, level with the row whose menu is open. */
+[data-rail-menu-frame] .rail-menu-anchor {
+  position: absolute;
+  right: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dragging. The lifted Bot stays on the orb axis; the list never reflows during a drag. */
+
+.bot-rail
+  [data-sortable]
+  :is(.rail-group-toggle, .rail-group-caption, .rail-group-grip) {
+  cursor: grab;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bot-rail .rail-list [data-sortable] .rail-group-toggle,
+.bot-rail .rail-group-caption {
+  touch-action: none;
+}
+
+.bot-rail .rail-group-caption > * {
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bot-rail .rail-list .rail-bot {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.bot-rail .rail-list .rail-orb {
+  @variant touch {
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.redesign-shell .bot-rail .rail-list[data-reordering],
+.redesign-shell .bot-rail .rail-list[data-reordering] * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.bot-rail .rail-list[data-reordering] {
+  overflow-anchor: none;
+}
+
+.bot-rail .rail-list[data-reordering] > .rail-bot {
+  position: relative;
+}
+
+.bot-rail .rail-list[data-reordering] .rail-bot:hover {
+  background: transparent;
+}
+
+.bot-rail .rail-list[data-reordering] > [data-lifting] {
+  position: relative;
+  z-index: 15;
+  isolation: isolate;
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  transition: none;
+  will-change: translate;
+}
+
+.bot-rail .rail-list [data-lifting] .rail-label,
+.bot-rail
+  .rail-list
+  :is([data-lifting], [data-pair-target])
+  :is(.rail-notice, .rail-unread) {
+  opacity: 0;
+  transition: none;
+}
+
+.bot-rail .rail-list [data-lifting] .rail-orb {
+  scale: 1.04;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--sidebar),
+    var(--elevation-draft);
+}
+
+.bot-rail .rail-list[data-reordering] [data-lifting] .rail-orb::before,
+.bot-rail
+  .rail-list[data-reordering]
+  .rail-bot:not([aria-current="page"]):not([data-pair-target])
+  .rail-orb::before,
+.bot-rail
+  .rail-list[data-reordering]
+  :is([data-pair-target], [data-lifting])
+  .rail-orb::after {
+  content: none;
+}
+
+.bot-rail .rail-list [data-pair-target] .rail-orb::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  border-radius: var(--rail-radius);
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--bot, var(--rail-ink)) 14%, transparent),
+    color-mix(in srgb, var(--carryColor) 13%, transparent)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 25%, var(--rail-rule));
+  pointer-events: none;
+}
+
+.bot-rail .rail-list [data-pair-target] .rail-orb .bot-orb {
+  transform: translate(-6px, -3px) scale(0.77);
+}
+
+.bot-rail .rail-list [data-lifting][data-paired] .rail-orb {
+  scale: 1;
+  transform: translate(6px, calc(3px + var(--seatY, 0px))) scale(0.77);
+  box-shadow: 0 0 0 1.5px var(--rail-paper);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-list
+  [data-pair-target]
+  .rail-label {
+  transform: translateY(-8px);
+}
+
+.redesign-shell[data-names-open]
+  .bot-rail
+  .rail-list
+  [data-pair-target]::after {
+  content: "New group";
+  position: absolute;
+  top: calc(50% + 1px);
+  left: 50px;
+  color: var(--rail-soft);
+  font-size: var(--text-11\.5);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.rail-pair-hint {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--elevation-glaze);
+  color: var(--popover-foreground);
+  font-size: var(--text-12);
+  font-weight: 520;
+  line-height: 18px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+.rail-pair-hint[data-on] {
+  opacity: 1;
+}
+
+.bot-rail .rail-list[data-reordering] .rail-insertion {
+  position: absolute;
+  top: 0;
+  inset-inline: 9px;
+  z-index: 1;
+  height: 2px;
+  border-radius: var(--rail-radius);
+  background: linear-gradient(
+    90deg,
+    var(--carryColor) 0 20%,
+    color-mix(in srgb, var(--carryColor) 35%, transparent)
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.redesign-shell:not([data-names-open])
+  .bot-rail
+  .rail-list[data-reordering]
+  .rail-insertion {
+  inset-inline: 10px;
+  box-shadow: none;
+  background: linear-gradient(
+    90deg,
+    var(--carryColor) 0 7px,
+    transparent 7px calc(100% - 7px),
+    var(--carryColor) calc(100% - 7px)
+  );
+}
+
+.bot-rail .rail-list[data-reordering] .rail-insertion[data-show] {
+  opacity: 0.94;
+}
+
+.bot-rail .rail-list[data-reordering] button {
+  outline: none;
+}
+
+.bot-rail .rail-list [data-lifting][data-placing] .rail-orb {
+  transform: translateY(var(--seatY, 0px));
+}
+
+.bot-rail .rail-list [data-nudge] :is(.rail-notice, .rail-unread) {
+  opacity: 0.18;
+}
+
+.bot-rail .rail-list[data-reordering] .rail-group[data-drop-group] {
+  border-radius: var(--rail-radius);
+  background: color-mix(in srgb, var(--carryColor) 16%, transparent);
+  color: var(--rail-ink);
+}
+
+.bot-rail .rail-list[data-reordering]:has([data-drop-group]) [data-lifting],
+.bot-rail .rail-list[data-reordering] [data-leaving] {
+  opacity: 0;
+}
+
+.bot-rail [data-drop-group] .rail-group-caption {
+  color: var(--rail-ink);
+}
+
+.bot-rail .rail-list[data-reordering] .rail-vacancy {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--carryColor) 5%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--carryColor) 20%, transparent);
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.bot-rail .rail-list[data-reordering] .rail-vacancy[data-covered] {
+  opacity: 0;
+}
+
+.bot-rail .rail-vacancy > span {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 14px);
+  max-width: 134px;
+  overflow: hidden;
+  color: var(--rail-soft);
+  font-size: var(--text-13);
+  font-weight: 470;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.62;
+  translate: 0 -50%;
+}
+
+.bot-rail .rail-list > [data-settling] {
+  position: relative;
+  z-index: 5;
+}
+
+/* A group lifts as one piece. */
+.bot-rail [data-sorting-groups] > [data-carrying] {
+  position: relative;
+  z-index: 5;
+  transition: none;
+}
+
+.bot-rail [data-sorting-groups] > .rail-group[data-carrying]::before,
+.bot-rail .rail-group[data-settling="group"]::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  inset-inline: 0;
+  z-index: -1;
+  height: calc(var(--blockSize) + 4px);
+  border-radius: var(--rail-radius);
+  background: color-mix(in srgb, var(--sidebar) 96%, var(--rail-ink));
+  box-shadow:
+    inset 0 0 0 1px var(--rail-rule),
+    var(--elevation-draft);
+  pointer-events: none;
+}
+
+.bot-rail [data-sorting-groups] > .rail-group[data-carrying] {
+  position: relative;
+  color: var(--rail-ink);
+}
+
+.bot-rail .rail-group[data-settling="group"] {
+  position: relative;
+}
+
+.bot-rail .rail-group[data-settling="group"]::before {
+  animation: rail-block-rest 284ms ease-out forwards;
+}
+
+@keyframes rail-block-rest {
+  0% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.94;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.bot-rail
+  [data-sorting-groups]
+  > :is([data-carrying], .rail-group)
+  button:hover {
+  background-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-rail :is(.rail-names svg, .rail-group-toggle svg) {
+    transition:
+      transform 0.18s var(--rail-ease-sheet),
+      opacity 0.12s ease-out;
+  }
+  .bot-rail [data-sorting-groups] > :not([data-carrying]) {
+    transition: translate 0.19s cubic-bezier(0.2, 0.76, 0.26, 1);
+  }
+  .bot-rail .rail-list .rail-bot .rail-orb .bot-orb,
+  .bot-rail .rail-list .rail-bot .rail-orb {
+    transition:
+      transform 130ms cubic-bezier(0.2, 0.8, 0.24, 1),
+      scale 120ms ease-out,
+      box-shadow 120ms ease-out;
+  }
+  .bot-rail .rail-insertion[data-show] {
+    transition: opacity 78ms ease-out;
+  }
+  .bot-rail [data-pair-target] .rail-orb::before,
+  .redesign-shell[data-names-open]
+    .bot-rail
+    .rail-list
+    [data-pair-target]::after {
+    animation: rail-pair-in 115ms ease-out both;
+  }
+  .rail-pair-hint {
+    transition: opacity 95ms ease-out;
+  }
+  .bot-rail .rail-ungroup,
+  .bot-rail .rail-actions-bar > button {
+    transition:
+      opacity 100ms ease-out,
+      background-color 100ms ease-out;
+  }
+  .bot-rail .rail-list[data-reordering] > [data-lifting] {
+    transition: opacity 100ms ease-out;
+  }
+  .bot-rail
+    .rail-list[data-reordering]:not([data-sorting-groups])
+    > :is(.rail-bot, .rail-group):not([data-lifting]) {
+    transition: translate 184ms var(--rail-ease);
+  }
+  .bot-rail .rail-list[data-reordering][data-naming] > [data-lifting] {
+    transition: translate 130ms cubic-bezier(0.2, 0.8, 0.24, 1);
+  }
+  .bot-rail .rail-list .rail-bot :is(.rail-notice, .rail-unread) {
+    transition: opacity 90ms ease-out;
+  }
+  .bot-rail .rail-list[data-reordering] .rail-vacancy {
+    animation: rail-pair-in 115ms ease-out backwards;
+    transition: opacity 113ms ease-out;
+  }
+  .bot-rail
+    .rail-list
+    [data-settling=""]
+    :is(.rail-label, .rail-notice, .rail-unread) {
+    animation: rail-details-back 190ms ease-out backwards;
+  }
+}
+
+@keyframes rail-pair-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rail-details-back {
+  0%,
+  42% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* The group editor: one form for a new group and an edit. */
+
+.rail-group-editor {
+  width: min(418px, calc(100vw - 32px));
+  max-height: calc(100dvh - 36px);
+}
+
+.rail-group-editor [data-slot="dialog-title"] {
+  font-size: var(--text-17);
+  letter-spacing: -0.028em;
+  @variant phone {
+    font-size: var(--text-18);
+  }
+}
+
+.rail-group-field input {
+  height: 40px;
+  @variant phone {
+    height: 44px;
+    font-size: var(--text-input);
+  }
+}
+
+.rail-pair-editor .rail-group-field input {
+  height: 36px;
+}
+
+.rail-group-field {
+  display: grid;
+  margin: 3px 0 0;
+  font-size: var(--text-13);
+  font-weight: 510;
+}
+
+.rail-group-field input {
+  margin-top: 7px;
+}
+
+.rail-group-error {
+  margin-top: -6px;
+  color: var(--destructive);
+  font-size: var(--text-12);
+}
+
+.rail-group-members-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 -10px;
+  font-size: var(--text-12\.5);
+  font-weight: 530;
+}
+
+.rail-group-members-title > span + span,
+.rail-group-actions small {
+  color: var(--soft);
+  font-size: var(--text-12);
+  font-weight: 430;
+  letter-spacing: -0.005em;
+}
+
+.rail-group-members {
+  min-width: 0;
+  max-height: clamp(132px, 39dvh, 284px);
+  margin: 0 -9px;
+  padding: 2px;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.rail-group-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 4px 8px;
+  gap: 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: var(--text-13\.5);
+  font-weight: 470;
+  letter-spacing: -0.012em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rail-group-choice + .rail-group-choice {
+  margin-top: 2px;
+}
+
+.rail-group-choice :is(bdi, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-group-choice small {
+  flex-shrink: 2;
+  max-width: 38%;
+  margin-left: auto;
+  color: var(--soft);
+  font-size: var(--text-11\.5);
+}
+
+.rail-group-choice bdi + [data-slot="checkbox"] {
+  margin-inline-start: auto;
+}
+
+.rail-group-choice:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rail-group-choice:hover {
+    background: var(--accent);
+  }
+}
+
+.rail-group-actions {
+  gap: 6px;
+}
+
+.rail-group-actions small {
+  margin: 0 auto 0 0;
+}
+
+.rail-orb-mark {
+  display: inline-grid;
+  flex: none;
+}
+
+.rail-pair-editor {
+  width: 306px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 18px);
+  padding: 14px 16px 15px;
+}
+
+.rail-pair-editor [data-slot="dialog-title"] {
+  font-size: var(--text-body);
+  font-weight: 610;
+  letter-spacing: -0.016em;
+}
+
+.rail-pair-editor .rail-group-field input {
+  margin-top: 0;
+}
+
+.rail-pair-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 13px;
+}
+
+.rail-pair-names > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted-foreground);
+  font-size: var(--text-12);
+  font-weight: 490;
+}
+
+.rail-pair-names bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * THE ACCOUNT MENU, the design's account panel (`#desk.popDesk:has(.accountPanel)`): 264px, never
+ * past the window, 6px in; rows 9px 12px and at least 38px, 13.5px type at 510 with a muted 12px
+ * line under, 17px muted icons; the profile row 10px in with a 32px avatar and its name at 590; the
+ * rules 5px 10px. It opens in a layer of its own, outside the rail, so it is named on its own.
+ */
+.rail-account-menu[data-slot="dropdown-menu-content"] {
+  /* Its width, the design's 264px, is set where the menu is drawn (rail-footer.tsx). */
+  padding: 6px;
+  border-radius: var(--radius);
+}
+
+.rail-account-menu [data-slot="dropdown-menu-item"] {
+  gap: 12px;
+  min-height: 38px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  font-weight: 510;
+  line-height: 1.5;
+}
+
+.rail-account-menu [data-slot="dropdown-menu-item"] > svg {
+  width: 17px;
+  height: 17px;
+}
+
+/*
+ * A plain row's words and icon; a destructive row keeps the menu row's own `alert`. `:where` keeps
+ * the rule as strong as it was, so a row under the pointer still takes the menu's focus colour.
+ */
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"])) {
+  color: var(--foreground);
+}
+
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]:where(:not([data-variant="destructive"]))
+  > svg {
+  color: var(--muted-foreground);
+}
+
+.rail-account-menu
+  [data-slot="dropdown-menu-item"]
+  > svg:last-child:not(:first-child) {
+  margin-inline-start: auto;
+  width: 16px;
+  height: 16px;
+}
+
+.rail-account-menu .rail-account-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-account-menu .rail-account-words :is(b, em) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.rail-account-menu .rail-account-words b {
+  font-weight: 510;
+}
+
+.rail-account-menu .rail-account-words em {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 420;
+}
+
+.rail-account-menu [data-row="profile"] {
+  padding: 10px;
+}
+
+.rail-account-menu [data-row="profile"] .rail-account-words b {
+  font-weight: 590;
+}
+
+.rail-account-menu .rail-account-initials {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ring) 20%, var(--background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 14%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 580;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.rail-account-menu .rail-account-count {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-account-menu [data-slot="dropdown-menu-separator"] {
+  margin: 5px 10px;
+  height: 1px;
+}

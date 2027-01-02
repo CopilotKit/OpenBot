@@ -8,7 +8,10 @@
       "notAScreen": "The signed-in gate, which sends anybody not signed in to sign in."
     },
     "_authed/_app.tsx": {
-      "notAScreen": "The frame every page with the sidebar is drawn in."
+      "notAScreen": "The frame every page with the sidebar is drawn in: today's sidebar, or, where the new design is on, the Bot rail, the subthread list and the side panel (their jobs are in the sidebar topic of the screen guide)."
+    },
+    "_authed/_app/$.tsx": {
+      "notAScreen": "An address the app has no page for: where the new design is on, it says nothing is there, with the way back; today's design goes home. Nobody is sent here for a job."
     },
     "_authed/_app/agents/index.tsx": {
       "oldAddress": true
@@ -25,22 +28,22 @@
     },
     "_authed/_app/bot-admin.$botId.activity.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished. In the new design it opens the Bot's Activity page in Bot settings (Changes and Usage)."
     },
     "_authed/_app/bot-admin.$botId.connectors.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first."
+      "why": "The Connectors tab of a Bot in Bot admin: its connectors and when it asks first. In the new design it opens the Bot's Plugins in Bot settings, which lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bot-admin.$botId.index.tsx": {
       "screen": "bot_admin_bot"
     },
     "_authed/_app/bot-admin.$botId.routines.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity. In the new design it opens the Bot's plan panel on Routines & triggers (?settings=adminRoutines)."
     },
     "_authed/_app/bot-admin.$botId.sharing.tsx": {
       "partOf": "bot_admin_bot",
@@ -48,7 +51,7 @@
     },
     "_authed/_app/bot-admin.$botId.skills.tsx": {
       "partOf": "bot_admin_bot",
-      "why": "The Instructions & skills tab of a Bot in Bot admin."
+      "why": "The Instructions & skills tab of a Bot in Bot admin. In the new design its address opens INSTRUCTIONS.md in Bot settings, under Setup (?settings=instructionsFile)."
     },
     "_authed/_app/bot-admin.$botId.tsx": {
       "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
@@ -86,7 +89,7 @@
     },
     "_authed/_app/bots.$agentId.connectors_.new.tsx": {
       "partOf": "bot_connectors",
-      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot."
+      "why": "Add connector, opened from a Bot's Connectors: one connector put on the Bot. In the new design it opens the Bot's Plugins in Bot settings, whose Add connector lists the same connectors."
     },
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
@@ -174,32 +177,28 @@
       "why": "A new conversation, until its first message is sent."
     },
     "_authed/_app/chief-of-staff.index.tsx": {
-      "screen": "chief_of_staff"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.made.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "Made, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.activity.tsx": {
-      "partOf": "chief_of_staff_settings",
-      "why": "What the Chief of Staff raised and held back, opened from Activity in its settings."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.apps.tsx": {
-      "screen": "chief_of_staff_apps"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.index.tsx": {
-      "screen": "chief_of_staff_settings"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.instructions.tsx": {
-      "screen": "chief_of_staff_instructions"
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.settings.schedule.tsx": {
-      "partOf": "chief_of_staff_settings",
-      "why": "How often the Chief of Staff looks, opened from Schedule in its settings."
+      "oldAddress": true
     },
     "_authed/_app/chief-of-staff.tasks.tsx": {
-      "partOf": "chief_of_staff",
-      "why": "All tasks, a list opened from the Chief of Staff's page."
+      "oldAddress": true
     },
     "_authed/_app/connections.$key.tsx": {
       "screen": "app_connection"
@@ -207,8 +206,16 @@
     "_authed/_app/connections.$key_.bots.$agentId.tsx": {
       "oldAddress": true
     },
+    "_authed/_app/connections.$key_.bots.index.tsx": {
+      "partOf": "app_connection",
+      "why": "A connector's Bot access: which of your own Bots use your account there, one switch each, opened from the connector's page."
+    },
     "_authed/_app/connections.$key_.tools.$tool.tsx": {
       "oldAddress": true
+    },
+    "_authed/_app/connections.$key_.tools.index.tsx": {
+      "partOf": "app_connection",
+      "why": "A connector's Tools: when your Bots ask before using each of its actions, opened from the connector's page."
     },
     "_authed/_app/connections.browse.arcade.tsx": {
       "screen": "apps_browse_arcade"
@@ -229,6 +236,13 @@
     "_authed/_app/group/new.tsx": {
       "oldAddress": true
     },
+    "_authed/_app/inbox.tsx": {
+      "screen": "inbox"
+    },
+    "_authed/_app/inbox_.findings.$itemId.tsx": {
+      "partOf": "inbox",
+      "why": "One finding a Bot raised, opened from its row in Inbox, where Work on it starts its work."
+    },
     "_authed/_app/index.tsx": {
       "screen": "home"
     },
@@ -239,14 +253,17 @@
       "screen": "invitations"
     },
     "_authed/_app/items.$itemId.tsx": {
-      "partOf": "conversation",
-      "why": "Something a Bot found, read as a conversation with it until the first reply starts one."
+      "oldAddress": true
     },
     "_authed/_app/memory.tsx": {
       "screen": "memory"
     },
     "_authed/_app/memory_.import.tsx": {
       "screen": "memory_import"
+    },
+    "_authed/_app/new-subthread.tsx": {
+      "partOf": "conversation",
+      "why": "A new subthread's draft, until its first message is sent."
     },
     "_authed/_app/reachability.tsx": {
       "oldAddress": true
@@ -326,6 +343,14 @@
     "_authed/admin/artifacts.tsx": {
       "screen": "admin_artifacts"
     },
+    "_authed/admin/artifacts_.turn-off.$setting.tsx": {
+      "partOf": "admin_artifacts",
+      "why": "The page turning off public links or outside invitations is confirmed on, opened from Artifacts' switch."
+    },
+    "_authed/admin/artifacts_.versions.tsx": {
+      "partOf": "admin_artifacts",
+      "why": "How long earlier versions are kept, opened from Artifacts' Earlier versions row."
+    },
     "_authed/admin/audit.tsx": {
       "screen": "audit"
     },
@@ -353,6 +378,14 @@
     },
     "_authed/admin/computers.tsx": {
       "screen": "admin_computers"
+    },
+    "_authed/admin/computers_.$computer.tsx": {
+      "partOf": "admin_computers",
+      "why": "One computer's page, opened from a row of Admin's Computers: whether it is in use, and what can be changed on it."
+    },
+    "_authed/admin/computers_.$computer_.$change.tsx": {
+      "partOf": "admin_computers",
+      "why": "The page a change to one computer is confirmed on (Stop browser, Clear browser data, Reset, Update), saying what it does first."
     },
     "_authed/admin/credentials.tsx": {
       "screen": "admin_vault"
@@ -413,6 +446,10 @@
     "_authed/admin/plugins/$key_.tools.$tool.tsx": {
       "screen": "admin_app_tool"
     },
+    "_authed/admin/plugins/$key_.turn-off.tsx": {
+      "partOf": "admin_app",
+      "why": "The page turning a connector off for everyone is confirmed on, opened from its Offer switch in the new design, saying what turning it off ends."
+    },
     "_authed/admin/plugins/arcade.tsx": {
       "screen": "admin_arcade"
     },
@@ -424,6 +461,10 @@
     },
     "_authed/admin/plugins/new.tsx": {
       "screen": "admin_new_app"
+    },
+    "_authed/admin/plugins/requests.$request.tsx": {
+      "partOf": "admin_apps",
+      "why": "One connector request's own page in the new design, opened from a row of Connectors' Requests: what was asked, what approving does, then Approve or Decline."
     },
     "_authed/admin/proactive.tsx": {
       "screen": "admin_proactivity"
@@ -455,6 +496,13 @@
     "_authed/admin/skills_.new.tsx": {
       "screen": "admin_new_skill"
     },
+    "_authed/admin/spend.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "Monthly spend in the new design's Admin settings: every Bot's spend this month against its limit, each row opening that Bot's limit page, where an admin sets it."
+    },
+    "_authed/admin/spend_.$botId.tsx": {
+      "screen": "admin_bot_spend_limit"
+    },
     "_authed/admin/support-access.tsx": {
       "screen": "admin_support_access"
     },
@@ -474,7 +522,7 @@
       "screen": "admin_what_if"
     },
     "_authed/onboarding.tsx": {
-      "notAScreen": "The first-run steps after signing up, which nobody is sent back to."
+      "notAScreen": "The first-run steps after signing up, which nobody is sent back to: Close setup (the card's X) ends them as done from any step."
     },
     "_authed/settings/_personal.tsx": {
       "notAScreen": "The personal edition's gate for the Settings pages only it has."
@@ -494,11 +542,23 @@
     "_authed/settings/_personal/vault_.new.tsx": {
       "screen": "settings_new_key"
     },
+    "_authed/settings/account-access.tsx": {
+      "partOf": "account",
+      "why": "In the new design, Account access: rows that open Vault, Sessions and API keys, each with its own guide topic."
+    },
     "_authed/settings/api-keys.tsx": {
       "screen": "api_keys"
     },
     "_authed/settings/approvals.tsx": {
       "screen": "approvals"
+    },
+    "_authed/settings/billing.tsx": {
+      "partOf": "organization",
+      "why": "Billing in the new design: the organization's plan, its card, Billing details (the billing address and the email invoices go to, on the payment company's page) and invoices, on a page of its own in Settings. The plan jobs on the Organization page walk through it."
+    },
+    "_authed/settings/billing_.estimate.tsx": {
+      "partOf": "organization",
+      "why": "Estimate your bill in the new design: what the plan costs a month as the server prices it, opened from Billing. Type a number of seats to price it by the server's seat rates, open All seat rates for the list, and, before the plan starts, Set up billing or Back to billing."
     },
     "_authed/settings/browsers.tsx": {
       "oldAddress": true
@@ -533,6 +593,10 @@
     "_authed/settings/credentials_.new.tsx": {
       "oldAddress": true
     },
+    "_authed/settings/every-bot.tsx": {
+      "partOf": "account",
+      "why": "In the new design, Every Bot: rows that open the pages set once for all of a person's Bots (AI providers, Memory, Skills, Approvals and the rest), each with its own guide topic."
+    },
     "_authed/settings/import.tsx": {
       "screen": "import"
     },
@@ -548,6 +612,10 @@
       "partOf": "import",
       "why": "One imported project, opened from its import."
     },
+    "_authed/settings/help.tsx": {
+      "partOf": "account",
+      "why": "Help in the new design, opened from Help on General: Report a bug, troubleshooting logs, the keyboard shortcuts and the version."
+    },
     "_authed/settings/index.tsx": {
       "screen": "account"
     },
@@ -560,6 +628,39 @@
     "_authed/settings/notifications.tsx": {
       "screen": "notifications"
     },
+    "_authed/settings/notifications_.$kind.tsx": {
+      "partOf": "notifications",
+      "why": "In the new design, one kind of update's channels (or an admin's connector requests), opened from its row on Notifications."
+    },
+    "_authed/settings/notifications_.brief.tsx": {
+      "partOf": "notifications",
+      "why": "The morning brief's time, days and time zone, opened from Morning brief in Notifications."
+    },
+    "_authed/settings/notifications_.checks.tsx": {
+      "screen": "chief_of_staff_settings"
+    },
+    "_authed/settings/notifications_.checks_.activity.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "Recent checks and what was held back, opened from Recent checks in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.bots.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "Which Bots are included, opened from Bots in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.connections.tsx": {
+      "screen": "chief_of_staff_apps"
+    },
+    "_authed/settings/notifications_.checks_.frequency.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "How often the checks run, opened from Frequency in Checks across Bots."
+    },
+    "_authed/settings/notifications_.checks_.instructions.tsx": {
+      "screen": "chief_of_staff_instructions"
+    },
+    "_authed/settings/notifications_.checks_.made.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "What the Bots it covers made for you, opened from Made in Checks across Bots."
+    },
     "_authed/settings/organization.tsx": {
       "screen": "organization"
     },
@@ -567,12 +668,28 @@
       "partOf": "organization",
       "why": "Canceling the plan, opened from the Organization page's Cancel plan row, and its job there."
     },
+    "_authed/settings/organization_.invite.tsx": {
+      "partOf": "organization",
+      "why": "Invite a member in the new design, opened from the Invite button on the Organization page: the invite job's form as a page of its own."
+    },
     "_authed/settings/organization_.invoices.tsx": {
       "partOf": "organization",
       "why": "The plan's invoices, opened from the Organization page's Invoices row, and its job there."
     },
+    "_authed/settings/organization_.members.$personId.tsx": {
+      "partOf": "organization",
+      "why": "One member's page in the new design, opened from their row on the Organization page: their role, and removing them, the jobs there."
+    },
+    "_authed/settings/organizations.tsx": {
+      "partOf": "organization",
+      "why": "Switch organization in the new design, opened from the end of General's list on a phone: the person's organizations, the current one ticked, where the switch organization job is done."
+    },
     "_authed/settings/passwords.tsx": {
       "oldAddress": true
+    },
+    "_authed/settings/profile.tsx": {
+      "partOf": "account",
+      "why": "Your profile in the new design, opened from your own row at the top of General: your name and standing instructions."
     },
     "_authed/settings/providers.tsx": {
       "screen": "ai_keys"
@@ -616,6 +733,10 @@
     "_authed/settings/usage.tsx": {
       "screen": "settings_usage"
     },
+    "_authed/settings/usage_.tokens.tsx": {
+      "partOf": "settings_usage",
+      "why": "Usage's tokens in the new design: the tokens your Bots used, by Bot or model, with Export CSV, opened from Usage, whose runs come first there."
+    },
     "_authed/settings/vault.tsx": {
       "screen": ["passwords", "vault"]
     },
@@ -627,7 +748,7 @@
       "notAScreen": "Agreeing to OpenBot Cloud's terms, where sign-in sends a person until they do."
     },
     "accept-invite.tsx": {
-      "notAScreen": "Where an invitation email's button lands, before sign-in."
+      "notAScreen": "Where an invitation email's button lands: signed out it goes on to sign-in; signed in it answers that one invitation, which the Invitations screen also does."
     },
     "connecting.tsx": {
       "notAScreen": "The step a connector's sign-in passes through, in the tab it opened."

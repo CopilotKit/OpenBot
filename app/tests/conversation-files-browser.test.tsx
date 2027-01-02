@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import {
   getGetArtifactContentResponseMock,
   getGetArtifactResponseMock,
@@ -16,13 +15,14 @@ import {
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { ListConversationFilesResponse } from "@/lib/api/generated/conversations/conversations.zod";
 import type { ConversationFilePage } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A CONVERSATION'S FILES AND LINKS, in a real browser, at a phone's width and a computer's.
@@ -353,6 +353,8 @@ function thread(withCard: boolean): unknown[] {
 let offered = true;
 let listed: ConversationFilePage = PAGE;
 let withCard = false;
+/** Whether the server offers the new design, with the Bot paused. */
+let redesigned = false;
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -405,6 +407,13 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (path === BOT_PATH) return json({ bot: BOT });
+  if (path === `${BOT_PATH}/lifecycle`)
+    return json({
+      botId: BOT_ID,
+      paused: redesigned,
+      pausedAt: redesigned ? "2026-12-14T15:00:00.000Z" : null,
+      notify: "everything",
+    });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
@@ -433,6 +442,7 @@ async function answer(request: Request): Promise<Response | undefined> {
       ssoRequired: false,
       botComputers: true,
       ...(offered ? { conversationFiles: true } : {}),
+      ...(redesigned ? { redesign: true } : {}),
     });
   if (/\/conversations\/[^/]+\/(activity|signal-busy)$/.test(path))
     return new Response(null, { status: 204 });
@@ -483,40 +493,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: Server<undefined> | undefined;
 let origin = "";
@@ -563,16 +539,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/** Styled for everything now on the page. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-}
 
 async function shoot(page: Page, name: string) {
   await style(page);
@@ -650,7 +616,7 @@ function markPainted(target: Locator): Promise<boolean> {
  * screenshot as a person sees it (not from styles, which say what should be drawn, not what was).
  */
 async function paintedAround(page: Page, target: Locator): Promise<number[]> {
-  const box = await target.boundingBox();
+  const box = await drawnBox(target);
   const view = page.viewportSize();
   if (!box || !view) throw new Error("not on the screen");
   const x = Math.max(0, Math.floor(box.x - 8));
@@ -1100,4 +1066,101 @@ describe.skipIf(!asked)("a conversation's Files and links", () => {
         await page.close();
       }
     }, 120_000);
+});
+
+/*
+ * In the new design (prototype `filesPanel`, `filePanel`, the box's `pausedNote`): Files and links
+ * opens in the side panel, in the design's words, with the rows after the list; a file opens as a
+ * page of the panel, its kind and size over its preview, with Download and Show in conversation and
+ * Back to the list; and a paused Bot is said in the box's notice zone, with Resume, not in a banner
+ * under the header. Everything fits the window, with nothing sideways.
+ */
+describe.skipIf(!asked)("Files and links in the new design", () => {
+  for (const engine of engines)
+    for (const [width, window] of [
+      [390, PHONE],
+      [1440, WIDE],
+    ] as const)
+      for (const theme of ["light", "dark"] as const)
+        test(`opens in the side panel, a file opens as its page, and a paused Bot is said in the box, in ${engine}, ${theme}, ${width}`, async () => {
+          offered = true;
+          listed = PAGE;
+          withCard = false;
+          redesigned = true;
+          const page = await opened(engine, theme, window, "redesign");
+          // The side panel: beside the page on a computer, a sheet over it below 1,120px.
+          const panel = (name: string) =>
+            page.getByRole(width === 390 ? "dialog" : "complementary", {
+              name,
+            });
+          try {
+            const paused = page.getByRole("region", { name: "Bot paused" });
+            await paused.waitFor({ timeout: 15_000 });
+            await paused.getByRole("button", { name: "Resume" }).waitFor();
+            // The box says it, so the banner under the header doesn't.
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Paused. Resume" }).count(),
+            ).toBe(0);
+            await shoot(page, `redesign-box-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await page.getByRole("button", { name: "Files and links" }).click();
+            const list = panel("Files and links");
+            await list
+              .getByRole("link", { name: "All artifacts" })
+              .waitFor({ timeout: 15_000 });
+            await list
+              .getByRole("region", { name: /Made in this conversation/ })
+              .waitFor();
+            await shoot(page, `redesign-files-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await list
+              .getByRole("button", { name: startsWith(REPORT) })
+              .first()
+              .click();
+            const file = panel(REPORT);
+            await file
+              .getByRole("table", { name: REPORT })
+              .waitFor({ timeout: 15_000 });
+            await file
+              .getByRole("link", { name: `Download ${REPORT}` })
+              .waitFor();
+            await file
+              .getByRole("button", { name: "Show in conversation" })
+              .waitFor();
+            await shoot(page, `redesign-file-${engine}-${theme}-${width}`);
+            expect(await fits(page)).toBe(true);
+
+            await file.getByRole("button", { name: "Back" }).click();
+            await panel("Files and links").waitFor({ timeout: 15_000 });
+
+            // The one side-panel head every panel has: Close and Search OpenBot, at the same height.
+            const filesPanel = panel("Files and links");
+            await filesPanel
+              .getByRole("button", { name: "Close panel" })
+              .waitFor();
+            await filesPanel
+              .getByRole("button", { name: "Search OpenBot" })
+              .waitFor();
+            const headHeight = async (shown: Locator) =>
+              (await drawnBox(shown.locator(".side-panel-head")))?.height;
+            const filesHead = await headHeight(filesPanel);
+            expect(filesHead).toBeGreaterThan(0);
+            if (width === 390)
+              await filesPanel
+                .getByRole("button", { name: "Close panel" })
+                .click();
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const computer = panel("Computer");
+            await computer
+              .getByRole("button", { name: "Close panel" })
+              .waitFor({ timeout: 15_000 });
+            expect(await headHeight(computer)).toBe(filesHead);
+            await shoot(page, `redesign-heads-${engine}-${theme}-${width}`);
+          } finally {
+            redesigned = false;
+            await page.close();
+          }
+        }, 120_000);
 });

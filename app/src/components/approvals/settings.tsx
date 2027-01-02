@@ -5,12 +5,14 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
-import { IconChecklist } from "@/components/icons";
+import { IconCheck, IconChecklist, IconPlug } from "@/components/icons";
 import {
   PageEmpty,
+  PageIntro,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { SettingsLinkRow } from "@/components/settings/settings-link-row";
 import {
   Item,
   ItemActions,
@@ -34,7 +36,11 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
+import { useCurrentOrganizationInWords } from "@/lib/organizations/queries";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
+import { ValueUnknownLine } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
+import { AskBeforeRow } from "./ask-before-row";
 import {
   ALWAYS_ASKS,
   ALWAYS_ASKS_SHORT,
@@ -45,7 +51,6 @@ import {
   MODE_TITLE,
   SKIP_APPROVALS_WHERE,
 } from "./ask-first-copy";
-import { AskBeforeRow } from "./ask-before-row";
 import {
   HOST_LABELS,
   LabelSelect,
@@ -117,6 +122,115 @@ function ModeRow({
 }
 
 /**
+ * APPROVAL MODE, in the new design: one row per choice, the chosen one checked, as a group of
+ * pressed buttons. Default says whose default it follows and what that is. Where the admin turned
+ * Auto off, one Manual row says so. The personal edition has nobody's default to follow.
+ */
+function ModeChoices({
+  chosen,
+  defaultMode,
+  autoOff,
+  skipOffered,
+  personal,
+  organization,
+  disabled,
+  onChange,
+}: {
+  chosen: ApprovalMode | null;
+  defaultMode: ApprovalMode;
+  autoOff: boolean;
+  skipOffered: boolean;
+  personal: boolean;
+  organization: string | undefined;
+  disabled: boolean;
+  onChange: (mode: ApprovalMode | null) => void;
+}) {
+  const choices: {
+    value: ApprovalMode | null;
+    title: string;
+    description: string;
+  }[] = autoOff
+    ? [
+        {
+          value: "manual",
+          title: MODE_LABELS.manual,
+          description: "Your admin turned off Auto.",
+        },
+      ]
+    : [
+        ...(personal
+          ? []
+          : [
+              {
+                value: null,
+                title: "Default",
+                description: `Follow ${organization ?? "your organization"} · ${MODE_LABELS[defaultMode]}`,
+              },
+            ]),
+        {
+          value: "manual",
+          title: MODE_LABELS.manual,
+          description: "Review each request yourself.",
+        },
+        {
+          value: "auto",
+          title: MODE_LABELS.auto,
+          description: "Check ordinary changes automatically.",
+        },
+      ];
+  // The personal edition's "default" is the mode it runs in.
+  const current = autoOff
+    ? "manual"
+    : personal
+      ? (chosen ?? defaultMode)
+      : chosen;
+  return (
+    <PageSection title={MODE_TITLE}>
+      <fieldset aria-label={MODE_TITLE} className="m-0 min-w-0 border-0 p-0">
+        <PageRows>
+          {choices.map((choice, index) => {
+            const on = choice.value === current;
+            return (
+              <Fragment key={choice.value ?? "default"}>
+                {index > 0 ? <Separator /> : null}
+                <Item
+                  render={
+                    <button
+                      aria-pressed={on}
+                      disabled={disabled || autoOff}
+                      onClick={() => {
+                        if (!on) onChange(choice.value);
+                      }}
+                      type="button"
+                    />
+                  }
+                  size="sm"
+                >
+                  <ItemContent>
+                    <ItemTitle>{choice.title}</ItemTitle>
+                    <ItemDescription>{choice.description}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    {on ? <IconCheck aria-hidden className="size-4" /> : null}
+                  </ItemActions>
+                </Item>
+              </Fragment>
+            );
+          })}
+        </PageRows>
+      </fieldset>
+      {/* Under the choices, as the design has it: what every mode still asks. */}
+      <PageIntro className="mt-3.5">
+        Sharing, deleting and paying still need your approval.
+        {skipOffered
+          ? " Your own Bots also have a Skip approvals setting."
+          : ""}
+      </PageIntro>
+    </PageSection>
+  );
+}
+
+/**
  * The person's own approval settings: whether their Bots ask before changing things, and the rules
  * that apply to every one of their Bots. Team rules are listed so the person can see them, locked;
  * administrators change them in Admin → Approvals. Rules for a single Bot are on that Bot's page.
@@ -138,9 +252,19 @@ export function ApprovalSettings() {
   );
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
   const rowWrites = useRuleWrites();
+  const drawn = useRedesignDrawn();
+  const organization = useCurrentOrganizationInWords();
   const error =
     inbox.error ?? preferences.error ?? changeRule.error ?? revoke.error;
-  if (inbox.isPending && !error) return null;
+  // Not read yet: nothing while on its way, and why when it waits offline or is being asked again.
+  if (inbox.isPending && !error)
+    return (
+      <ValueUnknownLine
+        className="mt-6"
+        read={inbox}
+        said="Couldn't load your approval settings. Try again in a moment."
+      />
+    );
   const enforced = inbox.data?.team?.enforceAutoReview ?? false;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
   const everyBot = (inbox.data?.rules ?? []).filter(
@@ -177,6 +301,18 @@ export function ApprovalSettings() {
           .
         </p>
       ) : null}
+      {drawn && inbox.data?.preferences?.effectiveMode !== undefined ? (
+        <ModeChoices
+          autoOff={inbox.data.team?.autoModeAvailable === false}
+          chosen={inbox.data.preferences.mode ?? null}
+          defaultMode={inbox.data.team?.defaultMode ?? "manual"}
+          disabled={preferences.isPending}
+          onChange={(mode) => preferences.mutate({ mode })}
+          organization={organization}
+          personal={personal}
+          skipOffered={inbox.data.team?.skipApprovalsAvailable === true}
+        />
+      ) : null}
       <PageSection
         description={ALWAYS_ASKS_SHORT}
         learnMore={
@@ -198,7 +334,8 @@ export function ApprovalSettings() {
         {/* Unread, the switch would be drawn off whatever is saved: the line above says why. */}
         {inbox.data === undefined ? null : (
           <PageRows>
-            {inbox.data.preferences?.effectiveMode === undefined ? null : (
+            {drawn ||
+            inbox.data.preferences?.effectiveMode === undefined ? null : (
               <>
                 <ModeRow
                   autoOff={inbox.data.team?.autoModeAvailable === false}
@@ -367,6 +504,19 @@ export function ApprovalSettings() {
                 />
               </Fragment>
             ))}
+          </PageRows>
+        </PageSection>
+      ) : null}
+      {/* When each connector's actions ask is chosen per connector, on its page. */}
+      {drawn ? (
+        <PageSection title="Actions">
+          <PageRows>
+            <SettingsLinkRow
+              description="Choose when to ask for each action."
+              icon={IconPlug}
+              link={{ to: "/connections" }}
+              title="Connector permissions"
+            />
           </PageRows>
         </PageSection>
       ) : null}

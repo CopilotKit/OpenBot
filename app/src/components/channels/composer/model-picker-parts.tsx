@@ -119,6 +119,9 @@ export const MODE_NAMES: Record<PickerMode, string> = {
 /** What Auto does, under its switch while it is on. */
 export const AUTO_SAYS = "OpenBot picks the model.";
 
+/** The Auto switch's name while it is held on, with nothing else to run: what it is and does. */
+export const AUTO_HELD_NAME = "Auto · OpenBot picks the model";
+
 /**
  * Auto, at the top of either popup: a switch. On, the popup is this row alone, with what Auto does
  * under it; off, the ways to choose a model unfold beneath it. Pressing it doesn't take the focus from
@@ -138,6 +141,12 @@ export function AutoRow({
 }) {
   const id = useId();
   const said = useId();
+  /*
+   * HELD ON: Auto is on and there is nothing else to run (one model; lib/models/model-control.ts).
+   * It stays a switch a screen reader can reach and name, says it is
+   * unavailable, and nothing turns it off. Natively disabled, it lost its name and its focus.
+   */
+  const locked = on && !offered;
   return (
     <div
       className={cn("flex items-center justify-between gap-3", className)}
@@ -153,14 +162,26 @@ export function AutoRow({
           </p>
         ) : null}
       </div>
-      <Switch
-        aria-describedby={on ? said : undefined}
-        checked={on}
-        disabled={!offered}
-        id={id}
-        onCheckedChange={onAuto}
-        onMouseDown={(event) => event.preventDefault()}
-      />
+      {locked ? (
+        <Switch
+          aria-disabled="true"
+          aria-label={AUTO_HELD_NAME}
+          checked
+          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          id={id}
+          onMouseDown={(event) => event.preventDefault()}
+          readOnly
+        />
+      ) : (
+        <Switch
+          aria-describedby={on ? said : undefined}
+          checked={on}
+          disabled={!offered}
+          id={id}
+          onCheckedChange={onAuto}
+          onMouseDown={(event) => event.preventDefault()}
+        />
+      )}
     </div>
   );
 }

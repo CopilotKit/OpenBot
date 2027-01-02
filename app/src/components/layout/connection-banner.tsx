@@ -1,4 +1,5 @@
 import { IconCloudOff } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 
 /** What the line says while the browser says it is offline. */
@@ -34,7 +35,7 @@ export function ConnectionBanner() {
   if (!showing || address === null) return null;
   const said = offline ? OFFLINE_SAID : unreachableSaid(hostOf(address));
   return (
-    <aside
+    <TopBanner
       aria-label="Connection"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -51,7 +52,7 @@ export function ConnectionBanner() {
           {said}
         </p>
       </div>
-    </aside>
+    </TopBanner>
   );
 }
 

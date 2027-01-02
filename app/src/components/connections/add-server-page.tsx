@@ -2,7 +2,8 @@ import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { PageCard, PageShell } from "@/components/layout/page-shell";
+import { IconPlug } from "@/components/icons";
+import { PageCard, PageRows, PageShell } from "@/components/layout/page-shell";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,11 +18,27 @@ import {
   FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import type { AppVisibility } from "@/lib/api/generated/model";
 import {
-  AUDIENCE_MEANS,
   type AddedServerAudience,
+  AUDIENCE_MEANS,
   addedServerVisibility,
   audienceLabel,
 } from "@/lib/apps/added-server";
@@ -44,7 +61,7 @@ import { submitForm } from "@/lib/form-submit";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { type AdminName, withAdmins } from "@/lib/organizations/admin-names";
 import {
-  useCurrentOrganizationName,
+  useCurrentOrganizationInWords,
   useOrganizationAdmins,
 } from "@/lib/organizations/queries";
 import { useConsentTab } from "@/lib/plugins/consent-tab";
@@ -53,6 +70,7 @@ import {
   addServerFormSchema,
 } from "@/lib/plugins/form";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
+import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { queryClient } from "@/query-client";
 
 type Refusal = Extract<AddServerByUrlOutcome, { added: false }>;
@@ -142,7 +160,8 @@ export function AddServerPage({
    */
   const offersEveryone = !personal && isOrganizationAdmin(me?.role);
   const [audience, setAudience] = useState<AddedServerAudience>("private");
-  const organizationName = useCurrentOrganizationName();
+  // Said as "Everyone in …", so the organization as a sentence says it, never the label "Personal".
+  const organizationName = useCurrentOrganizationInWords();
   const visibility: AppVisibility | undefined = addedServerVisibility({
     personal,
     offersEveryone,
@@ -171,6 +190,13 @@ export function AddServerPage({
   const approve = useMutation(setEnterpriseSettingMutationOptions(queryClient));
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  /*
+   * THE NEW DESIGN ASKS IN TWO STEPS: the fields, then Review, which shows what will be added and
+   * adds it; nothing is sent before Add. A refusal that needs a key the person may give goes back to
+   * the fields, where the key is.
+   */
+  const drawn = useRedesignDrawn();
+  const [reviewing, setReviewing] = useState(false);
   /*
    * WHO A MEMBER GOES TO, where this page tells them only an admin can take the step: adding a
    * server while apps are locked down, or giving the key a server needs. Read only then, and never
@@ -352,6 +378,56 @@ export function AddServerPage({
       </PageShell>
     );
 
+  const showReview =
+    drawn && reviewing && !(refusal?.code === "needs-key" && mayGiveKey);
+  /** Review: on to the step that adds it, once the fields say what to add. Nothing is sent yet. */
+  function review() {
+    if (!addServerFormSchema.safeParse(form.state.values).success) {
+      // Invalid: the same check Add makes marks each field and says what is missing, and sends nothing.
+      void submitForm(form);
+      return;
+    }
+    setRefusal(null);
+    setReviewing(true);
+  }
+  const audienceWords = audienceLabel(
+    offersEveryone ? audience : "private",
+    organizationName,
+  );
+  const drawnFooter = showReview ? (
+    <>
+      <Button onClick={() => setReviewing(false)} type="button" variant="ghost">
+        Back
+      </Button>
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(isSubmitting) => (
+          <Button
+            {...sendWhenLoaded(loading, isSubmitting || busy || !!signingIn)}
+            type="submit"
+          >
+            {signingIn
+              ? "Opening sign-in…"
+              : isSubmitting || add.isPending
+                ? "Adding…"
+                : "Add connector"}
+          </Button>
+        )}
+      </form.Subscribe>
+    </>
+  ) : (
+    <>
+      <Button
+        render={(props) => <Link {...props} {...back.linkProps} />}
+        variant="ghost"
+      >
+        Cancel
+      </Button>
+      <Button disabled={loading} onClick={review} type="button">
+        Review
+      </Button>
+    </>
+  );
+
   return (
     <PageShell
       backButton={back}
@@ -370,6 +446,11 @@ export function AddServerPage({
           event.preventDefault();
           // Enter in a field submits without the button, so the wait is kept here too.
           if (loading) return;
+          // In the new design Enter on the fields is Review's press; only Review's step adds.
+          if (drawn && !showReview) {
+            review();
+            return;
+          }
           // Claimed on the press, as the sign-in may come after adding it; let go once it settles.
           consent.claim();
           void submitForm(form).finally(() => consent.drop());
@@ -377,165 +458,95 @@ export function AddServerPage({
       >
         <PageCard
           footer={
-            <>
-              <Button
-                render={(props) => <Link {...props} {...back.linkProps} />}
-                variant="outline"
-              >
-                Cancel
-              </Button>
-              <form.Subscribe
-                selector={(state) => [state.canSubmit, state.isSubmitting]}
-              >
-                {([canSubmit, isSubmitting]) => (
-                  <Button
-                    {...sendWhenLoaded(
-                      loading,
-                      !canSubmit || isSubmitting || busy || !!signingIn,
-                    )}
-                    type="submit"
-                  >
-                    {signingIn
-                      ? "Opening sign-in…"
-                      : isSubmitting || add.isPending
-                        ? "Adding…"
-                        : "Add custom MCP connector"}
-                  </Button>
-                )}
-              </form.Subscribe>
-            </>
+            drawn ? (
+              drawnFooter
+            ) : (
+              <>
+                <Button
+                  render={(props) => <Link {...props} {...back.linkProps} />}
+                  variant="outline"
+                >
+                  Cancel
+                </Button>
+                <form.Subscribe
+                  selector={(state) => [state.canSubmit, state.isSubmitting]}
+                >
+                  {([canSubmit, isSubmitting]) => (
+                    <Button
+                      {...sendWhenLoaded(
+                        loading,
+                        !canSubmit || isSubmitting || busy || !!signingIn,
+                      )}
+                      type="submit"
+                    >
+                      {signingIn
+                        ? "Opening sign-in…"
+                        : isSubmitting || add.isPending
+                          ? "Adding…"
+                          : "Add custom MCP connector"}
+                    </Button>
+                  )}
+                </form.Subscribe>
+              </>
+            )
           }
         >
-          <FieldGroup>
-            <form.Field name="title">
-              {(field) => {
-                const isInvalid =
-                  field.state.meta.isTouched && !field.state.meta.isValid;
-                return (
-                  <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Name</FieldLabel>
-                    <FieldDescription>
-                      What you and your Bots call it.
-                    </FieldDescription>
-                    <Input
-                      aria-invalid={isInvalid}
-                      autoComplete="off"
-                      id={field.name}
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      placeholder="Figma"
-                      value={field.state.value}
-                    />
-                    {isInvalid ? (
-                      <FieldError errors={field.state.meta.errors} />
-                    ) : null}
-                  </Field>
-                );
-              }}
-            </form.Field>
-            <form.Field name="url">
-              {(field) => {
-                const isInvalid =
-                  field.state.meta.isTouched && !field.state.meta.isValid;
-                return (
-                  <Field data-invalid={isInvalid}>
-                    <FieldLabel htmlFor={field.name}>Server address</FieldLabel>
-                    <FieldDescription>
-                      The MCP server's URL, from its documentation. It usually
-                      ends in /mcp.
-                    </FieldDescription>
-                    <Input
-                      aria-invalid={isInvalid}
-                      autoComplete="off"
-                      id={field.name}
-                      inputMode="url"
-                      name={field.name}
-                      onBlur={field.handleBlur}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
-                      placeholder="https://mcp.figma.com/mcp"
-                      spellCheck={false}
-                      type="url"
-                      value={field.state.value}
-                    />
-                    {isInvalid ? (
-                      <FieldError errors={field.state.meta.errors} />
-                    ) : null}
-                  </Field>
-                );
-              }}
-            </form.Field>
-            {personal ||
-            capabilities === undefined ||
-            me === undefined ? null : offersEveryone ? (
-              <FieldSet>
-                {/* Sized as the form's other labels (Label: 12px, medium, one line). */}
-                <FieldLegend
-                  className="leading-none data-[variant=label]:text-xs"
-                  variant="label"
-                >
-                  Who it's for
-                </FieldLegend>
-                <RadioGroup
-                  aria-label="Who it's for"
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                  onValueChange={(next) =>
-                    setAudience(next === "public" ? "public" : "private")
-                  }
-                  value={audience}
-                >
-                  {(["private", "public"] as const).map((choice) => (
-                    <FieldLabel
-                      htmlFor={`add-server-audience-${choice}`}
-                      key={choice}
-                    >
-                      <Field orientation="horizontal">
-                        <RadioGroupItem
-                          id={`add-server-audience-${choice}`}
-                          value={choice}
-                        />
-                        <FieldContent>
-                          <FieldTitle>
-                            {audienceLabel(choice, organizationName)}
-                          </FieldTitle>
-                          <FieldDescription>
-                            {AUDIENCE_MEANS[choice]}
-                          </FieldDescription>
-                        </FieldContent>
-                      </Field>
-                    </FieldLabel>
-                  ))}
-                </RadioGroup>
-              </FieldSet>
-            ) : (
-              <p
-                className="text-muted-foreground text-sm"
-                data-testid="add-server-just-you"
-              >
-                It's added just for you. Only you and your Bots can use it.
-              </p>
-            )}
-            {mayMarkHostToken ? (
-              <form.Field name="hostTokenEndpoint">
+          {showReview ? (
+            <AddServerReview
+              access={
+                mayMarkHostToken && form.state.values.hostTokenEndpoint.trim()
+                  ? "As the person asking"
+                  : mayGiveKey && form.state.values.token.trim()
+                    ? "With the key you gave"
+                    : "Each person signs in if the server asks"
+              }
+              address={form.state.values.url.trim()}
+              audience={audienceWords}
+              name={form.state.values.title.trim()}
+            />
+          ) : (
+            <FieldGroup>
+              <form.Field name="title">
+                {(field) => {
+                  const isInvalid =
+                    field.state.meta.isTouched && !field.state.meta.isValid;
+                  return (
+                    <Field data-invalid={isInvalid}>
+                      <FieldLabel htmlFor={field.name}>Name</FieldLabel>
+                      <FieldDescription>
+                        What you and your Bots call it.
+                      </FieldDescription>
+                      <Input
+                        aria-invalid={isInvalid}
+                        autoComplete="off"
+                        id={field.name}
+                        name={field.name}
+                        onBlur={field.handleBlur}
+                        onChange={(event) =>
+                          field.handleChange(event.target.value)
+                        }
+                        placeholder="Figma"
+                        value={field.state.value}
+                      />
+                      {isInvalid ? (
+                        <FieldError errors={field.state.meta.errors} />
+                      ) : null}
+                    </Field>
+                  );
+                }}
+              </form.Field>
+              <form.Field name="url">
                 {(field) => {
                   const isInvalid =
                     field.state.meta.isTouched && !field.state.meta.isValid;
                   return (
                     <Field data-invalid={isInvalid}>
                       <FieldLabel htmlFor={field.name}>
-                        Token endpoint{" "}
-                        <span className="font-normal text-muted-foreground">
-                          (optional)
-                        </span>
+                        Server address
                       </FieldLabel>
                       <FieldDescription>
-                        To reach the server as the person asking, with a token
-                        the app OpenBot is part of issues for them. Leave it
-                        empty otherwise.
+                        The MCP server's URL, from its documentation. It usually
+                        ends in /mcp.
                       </FieldDescription>
                       <Input
                         aria-invalid={isInvalid}
@@ -547,7 +558,7 @@ export function AddServerPage({
                         onChange={(event) =>
                           field.handleChange(event.target.value)
                         }
-                        placeholder="https://auth.example.com/oauth/token"
+                        placeholder="https://mcp.figma.com/mcp"
                         spellCheck={false}
                         type="url"
                         value={field.state.value}
@@ -559,103 +570,231 @@ export function AddServerPage({
                   );
                 }}
               </form.Field>
-            ) : null}
-            {/* A server reached as the person asking takes no key: the person's token is its key. */}
-            <form.Subscribe
-              selector={(state) =>
-                mayMarkHostToken && !!state.values.hostTokenEndpoint.trim()
-              }
-            >
-              {(asPerson) =>
-                asPerson ? null : (
-                  <>
-                    {mayGiveKey ? (
-                      <form.Field name="token">
-                        {(field) => (
-                          <Field>
-                            <FieldLabel htmlFor={field.name}>
-                              Key{" "}
-                              <span className="font-normal text-muted-foreground">
-                                (optional)
-                              </span>
-                            </FieldLabel>
-                            <FieldDescription>
-                              Only if the server gave you a key or token. Leave
-                              it empty for a server you sign in to.
-                            </FieldDescription>
-                            <Input
-                              autoComplete="off"
-                              id={field.name}
-                              name={field.name}
-                              onBlur={field.handleBlur}
-                              onChange={(event) =>
-                                field.handleChange(event.target.value)
-                              }
-                              type="password"
-                              value={field.state.value}
-                            />
-                          </Field>
-                        )}
-                      </form.Field>
-                    ) : null}
-                    {mayGiveKey ? (
-                      // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
-                      <form.Subscribe
-                        selector={(state) => !!state.values.token.trim()}
+              {personal ||
+              capabilities === undefined ||
+              me === undefined ? null : offersEveryone && drawn ? (
+                <Field>
+                  <FieldLabel htmlFor="add-server-audience">
+                    Who it's for
+                  </FieldLabel>
+                  <Select
+                    items={{
+                      private: audienceLabel("private", organizationName),
+                      public: audienceLabel("public", organizationName),
+                    }}
+                    onValueChange={(next) =>
+                      setAudience(next === "public" ? "public" : "private")
+                    }
+                    value={audience}
+                  >
+                    <SelectTrigger className="w-full" id="add-server-audience">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {(["private", "public"] as const).map((choice) => (
+                          <SelectItem key={choice} value={choice}>
+                            {audienceLabel(choice, organizationName)}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>
+                    {AUDIENCE_MEANS[audience]}
+                  </FieldDescription>
+                </Field>
+              ) : offersEveryone ? (
+                <FieldSet>
+                  {/* Sized as the form's other labels (Label: 12px, medium, one line). */}
+                  <FieldLegend
+                    className="leading-none data-[variant=label]:text-xs"
+                    variant="label"
+                  >
+                    Who it's for
+                  </FieldLegend>
+                  <RadioGroup
+                    aria-label="Who it's for"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                    onValueChange={(next) =>
+                      setAudience(next === "public" ? "public" : "private")
+                    }
+                    value={audience}
+                  >
+                    {(["private", "public"] as const).map((choice) => (
+                      <FieldLabel
+                        htmlFor={`add-server-audience-${choice}`}
+                        key={choice}
                       >
-                        {(hasKey) =>
-                          hasKey ? (
-                            <form.Field name="tokenHeader">
-                              {(field) => {
-                                const isInvalid =
-                                  field.state.meta.isTouched &&
-                                  !field.state.meta.isValid;
-                                return (
-                                  <Field data-invalid={isInvalid}>
-                                    <FieldLabel htmlFor={field.name}>
-                                      Key header{" "}
-                                      <span className="font-normal text-muted-foreground">
-                                        (optional)
-                                      </span>
-                                    </FieldLabel>
-                                    <FieldDescription>
-                                      Leave it empty to send the key as
-                                      Authorization: Bearer. Set it when the
-                                      server reads its key from its own header,
-                                      such as x-api-key.
-                                    </FieldDescription>
-                                    <Input
-                                      aria-invalid={isInvalid}
-                                      autoCapitalize="off"
-                                      autoComplete="off"
-                                      id={field.name}
-                                      name={field.name}
-                                      onBlur={field.handleBlur}
-                                      onChange={(event) =>
-                                        field.handleChange(event.target.value)
-                                      }
-                                      placeholder="x-api-key"
-                                      spellCheck={false}
-                                      value={field.state.value}
-                                    />
-                                    {isInvalid ? (
-                                      <FieldError
-                                        errors={field.state.meta.errors}
+                        <Field orientation="horizontal">
+                          <RadioGroupItem
+                            id={`add-server-audience-${choice}`}
+                            value={choice}
+                          />
+                          <FieldContent>
+                            <FieldTitle>
+                              {audienceLabel(choice, organizationName)}
+                            </FieldTitle>
+                            <FieldDescription>
+                              {AUDIENCE_MEANS[choice]}
+                            </FieldDescription>
+                          </FieldContent>
+                        </Field>
+                      </FieldLabel>
+                    ))}
+                  </RadioGroup>
+                </FieldSet>
+              ) : (
+                <p
+                  className="text-muted-foreground text-sm"
+                  data-testid="add-server-just-you"
+                >
+                  It's added just for you. Only you and your Bots can use it.
+                </p>
+              )}
+              {mayMarkHostToken ? (
+                <form.Field name="hostTokenEndpoint">
+                  {(field) => {
+                    const isInvalid =
+                      field.state.meta.isTouched && !field.state.meta.isValid;
+                    return (
+                      <Field data-invalid={isInvalid}>
+                        <FieldLabel htmlFor={field.name}>
+                          Token endpoint{" "}
+                          <span className="font-normal text-muted-foreground">
+                            (optional)
+                          </span>
+                        </FieldLabel>
+                        <FieldDescription>
+                          To reach the server as the person asking, with a token
+                          the app OpenBot is part of issues for them. Leave it
+                          empty otherwise.
+                        </FieldDescription>
+                        <Input
+                          aria-invalid={isInvalid}
+                          autoComplete="off"
+                          id={field.name}
+                          inputMode="url"
+                          name={field.name}
+                          onBlur={field.handleBlur}
+                          onChange={(event) =>
+                            field.handleChange(event.target.value)
+                          }
+                          placeholder="https://auth.example.com/oauth/token"
+                          spellCheck={false}
+                          type="url"
+                          value={field.state.value}
+                        />
+                        {isInvalid ? (
+                          <FieldError errors={field.state.meta.errors} />
+                        ) : null}
+                      </Field>
+                    );
+                  }}
+                </form.Field>
+              ) : null}
+              {/* A server reached as the person asking takes no key: the person's token is its key. */}
+              <form.Subscribe
+                selector={(state) =>
+                  mayMarkHostToken && !!state.values.hostTokenEndpoint.trim()
+                }
+              >
+                {(asPerson) =>
+                  asPerson ? null : (
+                    <>
+                      {mayGiveKey ? (
+                        <form.Field name="token">
+                          {(field) => (
+                            <Field>
+                              <FieldLabel htmlFor={field.name}>
+                                Key{" "}
+                                <span className="font-normal text-muted-foreground">
+                                  (optional)
+                                </span>
+                              </FieldLabel>
+                              <FieldDescription>
+                                Only if the server gave you a key or token.
+                                Leave it empty for a server you sign in to.
+                              </FieldDescription>
+                              <Input
+                                autoComplete="off"
+                                id={field.name}
+                                name={field.name}
+                                onBlur={field.handleBlur}
+                                onChange={(event) =>
+                                  field.handleChange(event.target.value)
+                                }
+                                type="password"
+                                value={field.state.value}
+                              />
+                            </Field>
+                          )}
+                        </form.Field>
+                      ) : null}
+                      {mayGiveKey ? (
+                        // Asked only once there is a key to send. Most servers read it as Authorization: Bearer.
+                        <form.Subscribe
+                          selector={(state) => !!state.values.token.trim()}
+                        >
+                          {(hasKey) =>
+                            hasKey ? (
+                              <form.Field name="tokenHeader">
+                                {(field) => {
+                                  const isInvalid =
+                                    field.state.meta.isTouched &&
+                                    !field.state.meta.isValid;
+                                  return (
+                                    <Field data-invalid={isInvalid}>
+                                      <FieldLabel htmlFor={field.name}>
+                                        Key header{" "}
+                                        <span className="font-normal text-muted-foreground">
+                                          (optional)
+                                        </span>
+                                      </FieldLabel>
+                                      <FieldDescription>
+                                        Leave it empty to send the key as
+                                        Authorization: Bearer. Set it when the
+                                        server reads its key from its own
+                                        header, such as x-api-key.
+                                      </FieldDescription>
+                                      <Input
+                                        aria-invalid={isInvalid}
+                                        autoCapitalize="off"
+                                        autoComplete="off"
+                                        id={field.name}
+                                        name={field.name}
+                                        onBlur={field.handleBlur}
+                                        onChange={(event) =>
+                                          field.handleChange(event.target.value)
+                                        }
+                                        placeholder="x-api-key"
+                                        spellCheck={false}
+                                        value={field.state.value}
                                       />
-                                    ) : null}
-                                  </Field>
-                                );
-                              }}
-                            </form.Field>
-                          ) : null
-                        }
-                      </form.Subscribe>
-                    ) : null}
-                  </>
-                )
-              }
-            </form.Subscribe>
-          </FieldGroup>
+                                      {isInvalid ? (
+                                        <FieldError
+                                          errors={field.state.meta.errors}
+                                        />
+                                      ) : null}
+                                    </Field>
+                                  );
+                                }}
+                              </form.Field>
+                            ) : null
+                          }
+                        </form.Subscribe>
+                      ) : null}
+                    </>
+                  )
+                }
+              </form.Subscribe>
+              {drawn ? (
+                <FieldDescription data-slot="add-server-hint">
+                  You choose Bot access separately.
+                </FieldDescription>
+              ) : null}
+            </FieldGroup>
+          )}
 
           {refusal ? (
             <RefusalNotice
@@ -668,7 +807,7 @@ export function AddServerPage({
             />
           ) : null}
           {approve.error ? (
-            <p className="mt-5 text-destructive text-sm" role="alert">
+            <p className="mt-5 text-page-danger text-sm" role="alert">
               {failureSaid(approve.error)}
             </p>
           ) : null}
@@ -680,6 +819,49 @@ export function AddServerPage({
         </PageCard>
       </form>
     </PageShell>
+  );
+}
+
+/** The new design's Review step: what will be added, for whom, and how Bots reach it. */
+function AddServerReview({
+  name,
+  address,
+  audience,
+  access,
+}: {
+  name: string;
+  address: string;
+  audience: string;
+  access: string;
+}) {
+  return (
+    <div data-testid="add-server-review">
+      <PageRows className="mt-0">
+        <Item size="sm">
+          <ItemMedia variant="icon">
+            <IconPlug />
+          </ItemMedia>
+          <ItemContent>
+            <ItemTitle>{name}</ItemTitle>
+            <ItemDescription className="break-all">{address}</ItemDescription>
+          </ItemContent>
+        </Item>
+        <Separator />
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>Who it's for</ItemTitle>
+            <ItemDescription>{audience}</ItemDescription>
+          </ItemContent>
+        </Item>
+        <Separator />
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>Access</ItemTitle>
+            <ItemDescription>{access}</ItemDescription>
+          </ItemContent>
+        </Item>
+      </PageRows>
+    </div>
   );
 }
 
@@ -715,7 +897,7 @@ function RefusalNotice({
       className="mt-5 flex flex-col items-start gap-3"
       data-testid="add-server-refusal"
     >
-      <p className="break-words text-destructive text-sm" role="alert">
+      <p className="break-words text-page-danger text-sm" role="alert">
         {/* The server's own refusal names the admins too, where it says the step is theirs. */}
         <RefusalSaid error={sentence} />
       </p>

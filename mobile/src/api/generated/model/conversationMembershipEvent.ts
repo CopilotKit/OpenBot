@@ -6,11 +6,11 @@
  * On a system line of a shared conversation, the change to who is in it. It arrives like any new line, on the conversation events socket and in listConversationMessages. Absent on every other message.
  */
 export interface ConversationMembershipEvent {
-  /** added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation). A client reads an action it doesn't know by the line's text. */
+  /** added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation); owner_changed, actorId made personId the owner (setConversationOwner); took_over, actorId took the conversation over (takeOverConversation). A pending person who joins at their first sign-in arrives as added, by whoever added them. A client reads an action it doesn't know by the line's text. */
   action: string;
   /** The person who made the change. */
   actorId: string;
-  /** The person added or taken out, for added and removed. */
+  /** The person added or taken out, for added and removed; the new owner, for owner_changed. */
   personId?: string;
   /** The Bot added or taken out, for bot_added and bot_removed. */
   botId?: string;

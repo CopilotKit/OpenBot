@@ -4,15 +4,18 @@ import type {
   MorningBrief,
   MorningBriefSettings,
   TaskListCounts,
+  TaskListDay,
   TaskListEntry,
 } from "@/lib/api/generated/model";
 import {
   getMorningBrief,
   getMorningBriefSettings,
   listTaskListEntries,
+  listTaskListHistory,
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
-import { HINTED_STALE_MS, hintedInterval } from "@/lib/live/hinted";
+import { HINTED_STALE_MS, hinted, hintedInterval } from "@/lib/live/hinted";
+import { AFTER_FIRST_CONTENT, afterFirstContent } from "@/lib/request-lanes";
 import { taskNotFound } from "@/lib/tasks/queries";
 
 /*
@@ -30,6 +33,8 @@ const ME = "me";
 export const tasksListKeys = {
   all: ["tasks-list"] as const,
   list: ["tasks-list", "list"] as const,
+  /** What the person dismissed from review and is still dismissed: its newest page. */
+  dismissed: ["tasks-list", "dismissed"] as const,
   briefSettings: ["tasks-list", "morning-brief"] as const,
   brief: (id: string) => ["tasks-list", "morning-brief", id] as const,
 };
@@ -43,12 +48,14 @@ export type TasksList = {
   entries: TaskListEntry[];
   counts: TaskListCounts;
   unavailable: LostBotItems[];
+  /** The person's business day, as the first page says it; none from a server that predates it. */
+  day: TaskListDay | null;
 };
 
 export const tasksListQueryOptions = () =>
   queryOptions({
     queryKey: tasksListKeys.list,
-    queryFn: async (): Promise<TasksList> => {
+    queryFn: async ({ signal }): Promise<TasksList> => {
       const entries: TaskListEntry[] = [];
       const seen = new Set<string>();
       let counts: TaskListCounts = {
@@ -58,6 +65,7 @@ export const tasksListQueryOptions = () =>
         now: 0,
       };
       let unavailable: LostBotItems[] = [];
+      let day: TaskListDay | null = null;
       let cursor: string | undefined;
       // Read to the end; a cursor handed back twice ends the list too.
       do {
@@ -65,27 +73,62 @@ export const tasksListQueryOptions = () =>
           organizationId(),
           ME,
           { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your tasks" },
+          { signal, fallback: "Couldn't load your tasks" },
         );
         entries.push(...page.entries);
         counts = page.counts;
-        if (!cursor) unavailable = page.unavailable ?? [];
+        if (!cursor) {
+          unavailable = page.unavailable ?? [];
+          day = page.day ?? null;
+        }
         if (cursor) seen.add(cursor);
         cursor = page.nextCursor ?? undefined;
       } while (cursor && !seen.has(cursor));
-      return { entries, counts, unavailable };
+      return { entries, counts, unavailable, day };
     },
     staleTime: HINTED_STALE_MS,
     // Every change to what waits on the person is announced (`needsYou`): read again on that word.
     refetchInterval: hintedInterval("needsYou"),
+    // After what a screen shows: a conversation opened doesn't wait for the list (lib/request-lanes.ts).
+    meta: AFTER_FIRST_CONTENT,
   });
+
+/** How much of what was dismissed the subthread list reads: its newest page, for Restore to review. */
+const DISMISSED_PAGE = 100;
+
+/**
+ * What the person dismissed from review and is still dismissed (listTaskListHistory, view
+ * dismissed), newest first: the subthread list's Restore to review reads it. One page: something
+ * dismissed longer ago is brought back from Inbox's history or by asking a Bot. Offered only where
+ * the server serves Inbox, so it reads nothing elsewhere. Read again whenever what waits on the
+ * person changes, as the list is.
+ */
+export const dismissedTaskListQueryOptions = (served: boolean) =>
+  // After what a screen shows: Restore to review is behind a menu (lib/request-lanes.ts).
+  queryOptions(
+    afterFirstContent({
+      queryKey: tasksListKeys.dismissed,
+      enabled: served,
+      queryFn: async ({ signal }): Promise<TaskListEntry[]> =>
+        (
+          await listTaskListHistory(
+            organizationId(),
+            ME,
+            { view: "dismissed", limit: DISMISSED_PAGE },
+            { signal, fallback: "Couldn't load what you dismissed" },
+          )
+        ).entries,
+      ...hinted("needsYou"),
+    }),
+  );
 
 /** When the morning brief comes, and whether it does. */
 export const morningBriefSettingsQueryOptions = () =>
   queryOptions({
     queryKey: tasksListKeys.briefSettings,
-    queryFn: (): Promise<MorningBriefSettings> =>
+    queryFn: ({ signal }): Promise<MorningBriefSettings> =>
       getMorningBriefSettings(organizationId(), ME, {
+        signal,
         fallback: "Couldn't load your morning brief",
       }),
   });
@@ -101,9 +144,10 @@ export const morningBriefSettingsQueryOptions = () =>
 export const morningBriefQueryOptions = (id: string) =>
   queryOptions({
     queryKey: tasksListKeys.brief(id),
-    queryFn: async (): Promise<MorningBrief | null> => {
+    queryFn: async ({ signal }): Promise<MorningBrief | null> => {
       try {
         return await getMorningBrief(organizationId(), ME, id, {
+          signal,
           fallback: "Couldn't load this morning brief",
         });
       } catch (error) {

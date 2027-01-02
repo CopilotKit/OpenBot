@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { TopBanner } from "@/components/layout/top-banner";
 import { Button } from "@/components/ui/button";
 import { botKeyLink } from "@/lib/agents/key-link";
 import { stillToSetKey, useMovedBotKeys } from "@/lib/moves/bot-keys";
@@ -16,7 +17,7 @@ export function MovedBotKeysBanner() {
   const bots = useMovedBotKeys();
   if (bots.length === 0) return null;
   return (
-    <aside
+    <TopBanner
       aria-label="Bots that need their key"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -33,6 +34,6 @@ export function MovedBotKeysBanner() {
           {bot.name}
         </Button>
       ))}
-    </aside>
+    </TopBanner>
   );
 }

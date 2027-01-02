@@ -257,6 +257,7 @@ async function cloudDirectoryApps(
 export function onboardingAppsQueryOptions(canAdd: boolean) {
   return queryOptions({
     queryKey: onboardingAppsKey(canAdd),
+    // signal not taken: made of other reads, each its own query with its own signal (`fetchQuery`).
     queryFn: async ({ client }): Promise<OnboardingApp[]> => {
       const [apps, catalogue, directory] = await Promise.all([
         client.fetchQuery(appsQueryOptions()),

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
-import { compile } from "tailwindcss";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { drawnBox, style } from "./page-style";
 import { test } from "./renderer-crash";
 import { windowButtonsSpacing } from "./window-buttons-spacing";
 
@@ -182,49 +182,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-type Compiler = Awaited<ReturnType<typeof compile>>;
-let compiler: Compiler;
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  if (!compiler) {
-    const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-    const entry = join(APP, "src", "styles.css");
-    compiler = await compile(readFileSync(entry, "utf8"), {
-      base: dirname(entry),
-      loadStylesheet: async (id, base) => {
-        const path =
-          id === "tailwindcss"
-            ? join(tailwind, "index.css")
-            : id.startsWith(".")
-              ? join(base, id)
-              : packageStylesheet(id);
-        return {
-          path,
-          base: dirname(path),
-          content: readFileSync(path, "utf8"),
-        };
-      },
-    });
-  }
-  return compiler.build(classes);
-}
-
 let browser: Browser;
 let script: string;
 
@@ -274,14 +231,7 @@ async function open(
   if (shown.update)
     await page.locator('[aria-label="OpenBot update"]').waitFor();
   await shown.prepare?.(page);
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await page.addStyleTag({ content: await stylesheet(classes) });
+  await style(page);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -336,7 +286,7 @@ async function covered(page: Page): Promise<string[]> {
 async function corner(page: Page, shown: Case) {
   const found: Record<string, { x: number; y: number } | null> = {};
   for (const selector of shown.corner) {
-    const box = await page.locator(selector).first().boundingBox();
+    const box = await drawnBox(page.locator(selector).first(), { empty: true });
     found[selector] = box && { x: Math.round(box.x), y: Math.round(box.y) };
   }
   return found;

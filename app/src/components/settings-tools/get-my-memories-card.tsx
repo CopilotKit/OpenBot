@@ -9,8 +9,8 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { CardRows } from "./admin-card-parts";
-import { syncWords } from "./manage-memory-card";
 import { useAskedBot } from "./bot-card-frame";
+import { syncWords } from "./manage-memory-card";
 import { type SettingsToolCardProps, spokenName } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 import {

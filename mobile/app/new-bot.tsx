@@ -6,15 +6,22 @@ import { Label } from "heroui-native/label";
 import { TextArea } from "heroui-native/text-area";
 import { TextField } from "heroui-native/text-field";
 import { useState } from "react";
-import { ORGANIZATION_ID } from "../src/api";
-import { createBot } from "../src/api/generated/bots/bots";
 import { Notice, Screen, ScrollScreen, SheetTitle } from "../src/components";
+import { createNewBot } from "../src/new-bot-apps";
+import { todaysNewBotRequest } from "../src/new-bot-form";
+import { NewBotScreen } from "../src/new-bot-screen";
+import { useRedesign } from "../src/use-redesign";
 
 /**
- * New Bot: a name, what it does, and how it should work. It runs inside OpenBot and is yours
- * alone until you share it from OpenBot on your computer.
+ * New Bot. In the new design, the one form every device shows (src/new-bot-screen.tsx). Otherwise today's: a name,
+ * what it does, and how it should work. It runs inside OpenBot and is yours alone until you share it from OpenBot on
+ * your computer.
  */
 export default function NewBot() {
+  return useRedesign().on ? <NewBotScreen /> : <TodaysNewBot />;
+}
+
+function TodaysNewBot() {
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -25,13 +32,10 @@ export default function NewBot() {
     setBusy(true);
     setError("");
     try {
-      const { bot } = await createBot(ORGANIZATION_ID, {
-        name: name.trim(),
-        title: title.trim(),
-        roleDescription: title.trim(),
-        visibility: "private",
-        ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
-      });
+      // It starts with none of the person's apps; they give it each one on its page (src/new-bot-apps.ts).
+      const { bot } = await createNewBot(
+        todaysNewBotRequest({ name, title, instructions }),
+      );
       router.dismiss();
       router.push({ pathname: "/bot", params: { botId: bot.id } });
     } catch (failure) {

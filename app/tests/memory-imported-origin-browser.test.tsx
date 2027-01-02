@@ -7,7 +7,6 @@ import {
   bundle,
   NARROW,
   packageDir,
-  stylesheet,
   THEMES,
   type Theme,
   WIDE,
@@ -15,6 +14,7 @@ import {
 } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { stylesheet as appStylesheet } from "./page-style";
 import { test } from "./renderer-crash";
 
 /**
@@ -179,16 +179,8 @@ async function open(
       timeout: 15_000,
     });
   };
-  // Styled as the app's build has it: the classes of the screen drawn once unstyled.
-  if (!css) {
-    await drawn();
-    const classes = await page.evaluate(() =>
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    );
-    css = await stylesheet([...new Set(classes)]);
-  }
+  // Styled as the app's build has it, from the first frame.
+  if (!css) css = await appStylesheet();
   await drawn();
   await page.evaluate(() => document.fonts.ready);
   return page;

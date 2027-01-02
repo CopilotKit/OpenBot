@@ -65,7 +65,7 @@ describe("the message box's frame", () => {
       composer.match(/MESSAGE_BOX_FRAME/g)?.length ?? 0,
     ).toBeGreaterThanOrEqual(3);
     expect(composer).not.toContain("rounded-2xl");
-    // Each frame says when there is text in it.
-    expect(composer.match(/data-typing=\{/g)?.length ?? 0).toBe(2);
+    // Each frame says when there is text in it: both of today's, and the new design's glass box.
+    expect(composer.match(/data-typing=\{/g)?.length ?? 0).toBe(3);
   });
 });

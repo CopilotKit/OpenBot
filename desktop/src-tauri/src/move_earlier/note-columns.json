@@ -365,6 +365,13 @@
       "updatedAt",
       "updatedBy"
     ],
+    "bot_skill_defaults": [
+      "agentId",
+      "organizationId",
+      "skillId",
+      "state",
+      "updatedAt"
+    ],
     "bot_spend_limits": [
       "botId",
       "changedAt",
@@ -825,6 +832,21 @@
       "ownerUserId",
       "responsibilityId",
       "updatedAt"
+    ],
+    "routine_conversations": [
+      "channelId",
+      "createdAt",
+      "key",
+      "organizationId",
+      "routineId"
+    ],
+    "routine_threads": [
+      "agentId",
+      "channelId",
+      "createdAt",
+      "organizationId",
+      "ownerUserId",
+      "routineId"
     ],
     "sandboxed_components": [
       "authoredBy",

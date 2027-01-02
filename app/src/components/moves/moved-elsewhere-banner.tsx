@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { IconLoader2, IconX } from "@/components/icons";
+import { TopBanner } from "@/components/layout/top-banner";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
 import { Button } from "@/components/ui/button";
 import { failureSaid } from "@/lib/load-failure";
@@ -75,7 +76,7 @@ export function MovedElsewhereBanner() {
     });
   };
   return (
-    <aside
+    <TopBanner
       aria-label="Your moved Bots"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
@@ -134,6 +135,6 @@ export function MovedElsewhereBanner() {
           <IconX />
         </Button>
       </span>
-    </aside>
+    </TopBanner>
   );
 }

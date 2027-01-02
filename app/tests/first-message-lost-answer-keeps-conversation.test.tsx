@@ -43,7 +43,8 @@ setDefaultTimeout(15_000);
  * with a server that keeps what it is sent at the HTTP boundary: it makes the conversation, stores
  * the first message, then loses its answer (the connection drops, or it times out with a 408). And on
  * any delete, a failed start's included, it takes the conversation away for everybody and never
- * refuses, as OpenBot's server does today.
+ * refuses, as an OpenBot server released before 1.5 does. The app must not lose the message against
+ * that server either.
  */
 const NativeResponse = globalThis.Response;
 const CONVERSATION = "made-for-the-first-message";
@@ -131,7 +132,7 @@ beforeAll(() => {
         const failedStart =
           url.searchParams.get("discardFailedStart") === "true";
         server.deletes.push(failedStart ? "failed start" : "delete");
-        // As the server does today: gone for everybody in it, whatever it holds, failed start or not.
+        // As a server before 1.5 does: gone for everybody in it, whatever it holds, failed start or not.
         server.conversations.delete(CONVERSATION);
         return noContent();
       }

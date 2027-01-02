@@ -1,5 +1,10 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
+  type ReplyAnchors,
+  type ReplyRunModel,
+  replyRunModel,
+} from "@openbot/shared/reply-model";
+import {
   type InfiniteData,
   infiniteQueryOptions,
   type QueryClient,
@@ -9,6 +14,7 @@ import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
   getGetAttachmentUrl,
+  listConversationReplyModels,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
@@ -17,12 +23,14 @@ import type {
   Conversation,
   ConversationAudience,
   ConversationImportedFrom,
+  ConversationMatchedMessage,
   ConversationSummary,
   ListConversationsMatch,
   LostBot,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
+import { afterFirstContent } from "@/lib/request-lanes";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -45,6 +53,14 @@ export type AgentChannel = {
    * history, and one whose history this deployment cannot reach. See `channel-chat.tsx`.
    */
   lastMessageAt: string | null;
+  /**
+   * What it is called, its first words and its last message, as its row in the list says them: the
+   * title (`subthreadTitle`) a screen opened on it alone is headed by. On a read by id; absent from
+   * a server that predates carrying them there. See `withListedTitle`.
+   */
+  summary?: string | null;
+  opening?: string | null;
+  lastMessage?: string | null;
   /**
    * What this conversation is waiting on right now, oldest first. See `ChannelWork`.
    *
@@ -80,6 +96,31 @@ export type AgentChannel = {
    * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
    */
   access?: string;
+  /**
+   * Present and true on the person's main chat with its Bot (openMainConversation). Present only
+   * where getDeployment says `mainConversations`.
+   */
+  main?: boolean;
+  /** On a subthread: the main chat it was started from. Absent from any other conversation. */
+  originConversationId?: string | null;
+  /**
+   * Who drives a subthread: `person` or `bot`, an open list (`driverOf` reads one it doesn't know as
+   * the person). Absent reads as the person.
+   */
+  driver?: string;
+  /**
+   * In a shared conversation: the member who drives it, its owner until somebody takes it over.
+   * Absent before anything is said in it (nobody drives it yet), from any other conversation, and
+   * from a server that predates it.
+   */
+  driverPersonId?: string;
+  /** Present and true on a subthread the person took over from its Bot. */
+  tookOver?: boolean;
+  /**
+   * The run of a subthread or a shared conversation, which take over and hand back name so an older
+   * read can't win.
+   */
+  run?: number;
 };
 
 /**
@@ -126,6 +167,19 @@ export type ChannelSummary = AgentChannel & {
   lastMessage: string | null;
   lastMessageAgentId: string | null;
   /**
+   * The person who said the last message, when that is somebody other than this member: another
+   * person in a shared conversation, which makes it unread (`hasUnseenActivity`). Null for a Bot's
+   * message, this member's own, or a notice; absent from a server that predates it. Both read as no
+   * other person.
+   */
+  lastMessagePersonId?: string | null;
+  /**
+   * How many messages @mentioned this member since they last read it, as the server counts it: the
+   * one count a conversation's row draws (`mentionCount`). Absent from a server that predates it,
+   * read as none.
+   */
+  unreadMentions?: number;
+  /**
    * True when the last message is a notice ("This routine failed"), which the conversation's history
    * never holds. Absent for a message, and from a server that can't say, which reads as a message.
    */
@@ -154,6 +208,11 @@ export type ChannelSummary = AgentChannel & {
    */
   canRename?: boolean;
   /**
+   * Whether this member owns it: who started it until somebody else is made its owner. The one field
+   * every menu reads for owner and starter, through `ownsConversation` (lib/channels/owner.ts).
+   */
+  owner?: boolean;
+  /**
    * Whether a turn is running in this channel right now.
    *
    * Mostly socket-only and transient: a person's own run is announced and never stored, so the
@@ -165,10 +224,39 @@ export type ChannelSummary = AgentChannel & {
    */
   busy?: boolean;
   /**
+   * Where it stands for this member, as the server worked it out on a list's read (ConversationState):
+   * approval, input, working, done or idle (shared/conversation-state.ts). Absent from a server that
+   * predates it, and from anything but a list or a search.
+   */
+  state?: string;
+  /**
+   * How this member answered the newest approval asked of them in it, as the server said on a list's
+   * read (ConversationDecision): approved or declined. Absent while it waits, where none was
+   * answered, from a server that predates it, and from anything but a list or a search.
+   */
+  decision?: ConversationSummary["decision"];
+  /**
    * Whether this is a task's own conversation, which holds one piece of work started from a
    * check-in. Absent from a server that predates tasks, which reads as not one.
    */
   task?: boolean;
+  /**
+   * Its place among this member's pins, across every Bot, compared as bytes; null for a pin given no
+   * place yet. Absent from a server without personal order. The list keeps its own order: pins are
+   * sorted by this where they are drawn.
+   */
+  pinRank?: string | null;
+  /** When this member archived it, or null. Absent from a server without personal order. */
+  archivedAt?: string | null;
+  /** Who drives it: "person" or "bot", and others the server may add. */
+  driver?: string;
+  /**
+   * On a search's page: the message the words were found in, when they were in the first words or
+   * the last message and not in what it is called. Its id opens the conversation there
+   * (`conversationAt`), and its text is the line quoted under the result. Absent otherwise, and from
+   * a server that predates it, where the search guesses the line itself (`matchLine`).
+   */
+  matchedMessage?: ConversationMatchedMessage;
 };
 
 export const channelKeys = {
@@ -186,6 +274,13 @@ export const channelKeys = {
     match
       ? (["channels", "search", { query, limit, match }] as const)
       : (["channels", "search", { query, limit }] as const),
+  /**
+   * The conversations where something of one Bot's waits on the person, as the server narrows them
+   * (`waitingOnQueryOptions`). Among the searches: rows the server matched, patched in place by every
+   * event, never read in or read again for a line said.
+   */
+  waitingOn: (botId: string) =>
+    ["channels", "search", "waiting-on", botId] as const,
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -193,9 +288,17 @@ export const channelKeys = {
   byBots: () => ["channels", "bot"] as const,
   /** One Bot's conversations, as the Bots panel lists them under it. */
   byBot: (botId: string) => ["channels", "bot", botId] as const,
+  /** Every list of subthreads the new design reads from the server, to patch or read them together. */
+  subthreadLists: () => ["channels", "subthread-list"] as const,
+  /** One list of subthreads: every Bot's (Home's) or one Bot's, narrowed to a driver or not. */
+  subthreadList: (botId: string | null, driver: "person" | "bot" | null) =>
+    ["channels", "subthread-list", { botId, driver }] as const,
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The model that wrote one reply of a conversation, by the reply's last words. */
+  replyModel: (channelId: string, replyId: string) =>
+    ["channels", "reply-model", channelId, replyId] as const,
   /** The text of one attached file, by the attachment's id. */
   attachmentText: (attachmentId: string) =>
     ["channels", "attachment-text", attachmentId] as const,
@@ -281,6 +384,44 @@ export function refusedTurnsQueryOptions(channelId: string) {
         );
         return { items: page.refusedTurns, nextCursor: page.nextCursor };
       }),
+  });
+}
+
+/**
+ * The model that wrote one reply in a conversation (`listConversationReplyModels`), as its run
+ * recorded it: the run found by the reply's own messages, else by the person's message it answered
+ * (`replyRunModel`). Read when the reply's options open, a page at a time from the newest, until the
+ * reply's run is found or the list ends. Null where none is known, as a connected Bot that never
+ * says its model: the options then say nothing of it.
+ *
+ * Kept once found, since a run's model never changes after it. Not found, it is asked again the next
+ * time the options open: a run that just ended may not have recorded it yet.
+ */
+export function replyModelQueryOptions(
+  channelId: string,
+  replyId: string,
+  anchors: () => ReplyAnchors,
+) {
+  return queryOptions({
+    queryKey: channelKeys.replyModel(channelId, replyId),
+    queryFn: async ({ signal }): Promise<ReplyRunModel | null> => {
+      const reply = anchors();
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await listConversationReplyModels(
+          organizationId(),
+          channelId,
+          { limit: 50, ...(cursor ? { cursor } : {}) },
+          { signal, fallback: "Couldn't say which model wrote this reply." },
+        );
+        const found = replyRunModel(reply, page.replyModels);
+        if (found) return found;
+        if (!page.nextCursor) return null;
+        cursor = page.nextCursor;
+      }
+    },
+    staleTime: (query) => (query.state.data ? Number.POSITIVE_INFINITY : 0),
+    retry: false,
   });
 }
 
@@ -423,8 +564,8 @@ export function channelListQueryOptions() {
     queryKey: channelKeys.list(),
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: FIRST_ROSTER_PAGE as unknown,
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
-      readRosterPage(rosterPageParam(pageParam).cursors.at(-1)),
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
+      readRosterPage(rosterPageParam(pageParam).cursors.at(-1), signal),
     getNextPageParam: (
       page: ChannelPage,
       _pages: ChannelPage[],
@@ -454,9 +595,13 @@ export function channelListQueryOptions() {
 }
 
 /** One page of the roster, from the top or after `cursor`. */
-export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
+export async function readRosterPage(
+  cursor?: string,
+  signal?: AbortSignal,
+): Promise<ChannelPage> {
   return channelPageOf(
     await listConversations(organizationId(), cursor ? { cursor } : undefined, {
+      signal,
       fallback: "Couldn't load your conversations.",
     }),
   );
@@ -466,29 +611,180 @@ export async function readRosterPage(cursor?: string): Promise<ChannelPage> {
  * One Bot's conversations, newest first, `limit` at a time: the Bots panel's list under a Bot, read
  * from the server (`botId` on listConversations) so a Bot's older conversations are there too, not
  * only the ones the roster happens to have loaded. Group conversations are listed under each Bot.
+ *
+ * With `sidebarSet` (only where getDeployment says `subthreadSearch`), the Bot's share of what the new
+ * design's sidebar lists, the set its search reads: its subthreads, the work it handed out and the
+ * person's main chat with it (listConversations `subthreads` with `mainChats`), archived ones too.
+ * FOUND ON STAGING (1.5): a Bot's Activity read the old list, which leaves every subthread out, so a
+ * subthread with an approval never showed there with Approved or Declined.
  */
 export function botConversationsInfiniteQueryOptions(
   botId: string,
   limit: number,
+  sidebarSet = false,
 ) {
   return infiniteQueryOptions({
-    queryKey: channelKeys.byBot(botId),
+    queryKey: sidebarSet
+      ? ([...channelKeys.byBot(botId), "sidebar-set"] as const)
+      : channelKeys.byBot(botId),
     // Patched by the socket as the roster is, and read again with it on a reconnect.
     staleTime: CONVERSATION_LIST_FRESH_MS,
     initialPageParam: "",
-    queryFn: async ({ pageParam }): Promise<ChannelPage> =>
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
       channelPageOf(
         await listConversations(
           organizationId(),
           {
             botId,
+            ...(sidebarSet ? { subthreads: true, mainChats: true } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
-          { fallback: "Couldn't load this Bot's conversations." },
+          { signal, fallback: "Couldn't load this Bot's conversations." },
         ),
       ),
     getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
+/** How many subthreads one page of the new design's list reads. */
+export const SUBTHREAD_PAGE = 50;
+
+/**
+ * One Bot's subthreads for the new design's list: not archived, and only the driver asked for
+ * (`person`, `bot`, or every one), newest first with pins at the top, a page at a time. Sent only
+ * where getDeployment says `personalOrder`. Kept under the Bot's own key, so the socket patches it as
+ * it patches the Bots panel's list (`applyToBotLists`).
+ *
+ * With `withSubthreads` (only where getDeployment says `mainConversations`), the subthreads the
+ * person started from the Bot's main chat and the work the Bot handed out are on it too: the list a
+ * Bot's plain conversations make leaves every one of them out. SEEN IN REAL USE:
+ * a task the Bot started and a subthread the person started never showed here, even after a reload.
+ */
+export function subthreadsInfiniteQueryOptions(
+  botId: string,
+  driver: "person" | "bot" | undefined,
+  withSubthreads = false,
+) {
+  return infiniteQueryOptions({
+    queryKey: [
+      ...channelKeys.byBot(botId),
+      "subthreads",
+      { driver: driver ?? null, withSubthreads },
+    ] as const,
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
+      channelPageOf(
+        await listConversations(
+          organizationId(),
+          {
+            botId,
+            archived: false,
+            ...(driver ? { driver } : {}),
+            ...(withSubthreads ? { withSubthreads: true } : {}),
+            limit: SUBTHREAD_PAGE,
+            ...(pageParam ? { cursor: pageParam as string } : {}),
+          },
+          { fallback: "Couldn't load this Bot's subthreads.", signal },
+        ),
+      ),
+    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
+/** How many conversations a list of subthreads holds for each driver, as its first page says. */
+export type DriverCounts = { person: number; bot: number; all: number };
+
+/** A page of a list of subthreads: its first page also says how many each driver holds. */
+export type SubthreadPage = ChannelPage & { driverCounts?: DriverCounts };
+
+/**
+ * The new design's list of subthreads, from the server (listConversations `subthreads`): every Bot's
+ * for Home (`botId` null), or one Bot's. The person's conversations with the subthreads of their main
+ * chats and the work their Bots handed out, never a main chat or an archived one, narrowed to the
+ * driver asked for, newest first with pins at the top, a page at a time. Its first page says how many
+ * each driver holds, whatever driver narrows it, so the filter counts before the list is read to its
+ * end. Sent only where getDeployment says `subthreadList`.
+ *
+ * The socket patches it as it patches every list, and reads it again when a subthread changes
+ * driver or turns up new (`applyToSubthreadLists`, use-channel-events.ts).
+ */
+export function subthreadListInfiniteQueryOptions(
+  botId: string | null,
+  driver: "person" | "bot" | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.subthreadList(botId, driver ?? null),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<SubthreadPage> => {
+      const page = await listConversations(
+        organizationId(),
+        {
+          subthreads: true,
+          archived: false,
+          ...(botId ? { botId } : {}),
+          ...(driver ? { driver } : {}),
+          limit: SUBTHREAD_PAGE,
+          ...(pageParam ? { cursor: pageParam as string } : {}),
+        },
+        { fallback: "Couldn't load your subthreads.", signal },
+      );
+      return {
+        ...channelPageOf(page),
+        ...(page.driverCounts ? { driverCounts: page.driverCounts } : {}),
+      };
+    },
+    getNextPageParam: (page: SubthreadPage) => page.nextCursor ?? undefined,
+    select: (data): ChannelSummary[] =>
+      data.pages.flatMap((page) => page.channels),
+  });
+}
+
+/** The most conversations one page of listConversations holds. */
+const WAITING_ON_PAGE = 200;
+
+/**
+ * Every conversation of one Bot's where something waits on the person (listConversations
+ * `subthreads` and `needsInput`, one page of the most it holds): the request dock's way to know who
+ * drives each conversation a request was raised in, in one read. Sent only where getDeployment says
+ * `listFilters`. A request saved for Later, or past this page, leaves its conversation off it: the
+ * dock reads that one by its id.
+ *
+ * SEEN IN REAL USE (1 Jan 2027): a Bot's main chat, opened cold with requests from eight
+ * older subthreads, read each of them by its id, eight reads on top of the screen's own.
+ *
+ * Under the searches' key (`channelKeys.waitingOn`), so every event patches its rows in place (a take
+ * over's new driver, a name, a deletion, `applyToSearches`) and every write of the person's does
+ * (`patchRows`), and a line said never reads it again. Sent after what the screen shows (the read
+ * lanes' `later`): nobody looks at the order until the dock is drawn.
+ */
+export function waitingOnQueryOptions(botId: string) {
+  return infiniteQueryOptions({
+    queryKey: channelKeys.waitingOn(botId),
+    staleTime: CONVERSATION_LIST_FRESH_MS,
+    meta: { readLane: "later" },
+    initialPageParam: "",
+    queryFn: async ({ signal }): Promise<ChannelPage> =>
+      channelPageOf(
+        await listConversations(
+          organizationId(),
+          {
+            subthreads: true,
+            botId,
+            needsInput: true,
+            limit: WAITING_ON_PAGE,
+          },
+          { fallback: "Couldn't load your requests' conversations.", signal },
+        ),
+      ),
+    // One page: a conversation past it is read by its id.
+    getNextPageParam: () => undefined,
     select: (data): ChannelSummary[] =>
       data.pages.flatMap((page) => page.channels),
   });
@@ -569,7 +865,7 @@ export function channelSearchInfiniteQueryOptions(
  * a screen opens, not once by each of the dozen parts that mount. The socket keeps it current after
  * that (`use-channel-events.ts`), a reconnect reads it again, and so does every change made here.
  *
- * FOUND ON STAGING (build 332, 1 Jan 2027): opening a conversation read it 14 to 16 times in its
+ * SEEN IN REAL USE (1 Jan 2027): opening a conversation read it 14 to 16 times in its
  * first three seconds, one read for each part that showed it, with no time set for it to stand.
  * TanStack Query reads again each time a part mounts unless a time is set (its "important
  * defaults"), and sets that time as the way to stop it.
@@ -580,15 +876,25 @@ export function channelQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: channelKeys.detail(channelId),
     staleTime: CONVERSATION_FRESH_MS,
-    queryFn: async (): Promise<AgentChannel> =>
+    queryFn: async ({ signal }): Promise<AgentChannel> =>
       channelOf(
         (
           await getConversation(organizationId(), channelId, {
+            signal,
             fallback: "Couldn't load this conversation.",
           })
         ).conversation,
       ),
   });
+}
+
+/**
+ * A conversation read only to rank what it raised, not to show it: the request dock's read of each
+ * conversation a request came from that no list holds. After what the screen shows, as a Bot's main
+ * chat opens with requests from a dozen of them (lib/request-lanes.ts).
+ */
+export function rankingConversationQueryOptions(channelId: string) {
+  return queryOptions(afterFirstContent(channelQueryOptions(channelId)));
 }
 
 /**
@@ -629,6 +935,67 @@ export function listedChannel(
 }
 
 /**
+ * A conversation's row in any list the app already holds: every Bot's list (the Bots panel's, a
+ * Bot's subthreads in each driver filter), the new design's lists of subthreads, and the roster
+ * (Home's). Nothing is asked. Where several
+ * hold it, a row with a title (`summary`) first, so a list the socket has named it in wins over one
+ * read before it was named.
+ *
+ * FOUND ON STAGING (2026-12-31): a subthread a Bot started, opened from its Bot's list, was headed
+ * "New subthread" while that list named it by its subject: the heading looked for the row in the
+ * roster only, which a Bot's list doesn't read.
+ */
+export function heldRow(
+  queryClient: QueryClient,
+  channelId: string,
+): ChannelSummary | undefined {
+  const rows = [
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.list(),
+      exact: true,
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.byBots(),
+    }),
+    ...queryClient.getQueriesData<InfiniteData<ChannelPage>>({
+      queryKey: channelKeys.subthreadLists(),
+    }),
+  ].flatMap(([, data]) =>
+    Array.isArray(data?.pages)
+      ? data.pages.flatMap((page) =>
+          Array.isArray(page?.channels)
+            ? page.channels.filter((one) => one.id === channelId)
+            : [],
+        )
+      : [],
+  );
+  return rows.find((one) => one.summary) ?? rows[0];
+}
+
+/**
+ * A conversation read by its id, named as its row in the list names it: the row's title words when
+ * the list holds it (kept live by the socket, so a rename shows at once), else the read's own.
+ *
+ * FOUND ON STAGING (2026-12-31): a shared conversation opened at its address was headed "New
+ * subthread" over its transcript, because a read by id carried no name and the one title function
+ * fell back. The read carries it now; this keeps a header current after that read.
+ */
+export function withListedTitle<T extends AgentChannel>(
+  channel: T,
+  listed:
+    | Pick<ChannelSummary, "summary" | "opening" | "lastMessage">
+    | undefined,
+): T {
+  if (!listed) return channel;
+  return {
+    ...channel,
+    summary: listed.summary ?? channel.summary,
+    opening: listed.opening ?? channel.opening,
+    lastMessage: listed.lastMessage ?? channel.lastMessage,
+  };
+}
+
+/**
  * Whether a routine spoke last in a conversation and nobody has written since: the last message is a
  * Bot's, in a turn a routine started. A person's message starts a turn of their own, so it ends
  * this. Read only from what the server says; one that says nothing of who started the turn shows
@@ -651,7 +1018,7 @@ export function channelOf({ botIds, ...rest }: Conversation): AgentChannel {
   return { ...rest, agentIds: botIds, work: rest.work as ChannelWork[] };
 }
 
-function channelSummaryOf({
+export function channelSummaryOf({
   botIds,
   lastMessageBotId,
   ...rest
@@ -668,7 +1035,7 @@ function channelSummaryOf({
  * A page of the roster as the server answered it, with the turns the server can't see kept: a row it
  * says nothing of busy in stays busy while a turn is known to be running there (`held-busy.ts`).
  */
-function channelPageOf(page: {
+export function channelPageOf(page: {
   conversations: ConversationSummary[];
   nextCursor: string | null;
 }): ChannelPage {

@@ -1065,6 +1065,101 @@ paths:
           $ref: ./common.yaml#/components/responses/ServerError
         default:
           $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/opened:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/CheckInItemId"
+    post:
+      tags:
+        - Check-ins
+      operationId: markCheckInItemOpened
+      summary: Record that an item was opened
+      description: "Record that the caller opened one of their items, as an app does
+        when it shows the item's page. Only the first opening is kept: opening
+        it again answers the same openedAt, so it is safe to retry. It changes
+        nothing else about the item. Somebody else's item is not found."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "200":
+          description: The item, with when it was first opened.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemResponse"
+              examples:
+                answer:
+                  $ref: "#/components/examples/OpenedCheckInItemExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInItemNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/bots/{botId}/check-in-items:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: ./bots.yaml#/components/parameters/BotId
+    get:
+      tags:
+        - Check-ins
+      operationId: listBotCheckInItems
+      summary: List what one Bot raised for the caller
+      description: "Return one page of the items one Bot raised for the caller in its
+        check-ins, open, dismissed or started, newest first, each with its
+        status and openedAt: the Bot's Findings list. An item a later check-in
+        cleared as no longer needed is left out. Only the caller's own items
+        are listed. A missing cursor starts at the first page and nextCursor
+        null ends the list."
+      security:
+        - webSession: []
+        - appOAuth:
+            - check-ins:read
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/Limit
+        - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        "200":
+          description: One page of the Bot's items.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckInItemPage"
+              examples:
+                answer:
+                  $ref: "#/components/examples/BotCheckInItemPageExample"
+        "400":
+          $ref: ./common.yaml#/components/responses/InvalidRequest
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/CheckInBotNotFound"
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
   /api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/feedback:
     parameters:
       - $ref: ./common.yaml#/components/parameters/OrganizationId
@@ -2170,6 +2265,60 @@ paths:
           $ref: ./common.yaml#/components/responses/ServerError
         default:
           $ref: ./common.yaml#/components/responses/UnexpectedError
+  /api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/sample:
+    parameters:
+      - $ref: ./common.yaml#/components/parameters/OrganizationId
+      - $ref: "#/components/parameters/GoalId"
+      - $ref: "#/components/parameters/GoalTriggerId"
+    post:
+      tags:
+        - Goals
+      operationId: runGoalTriggerSample
+      summary: Run a trigger's sample
+      description: "Start one run of the goal now, as if this trigger had received
+        an event it listens for. OpenBot makes the event: the first event type
+        the trigger listens for, or its kind's usual one, with the field it
+        must match, marked as a sample. Nothing is sent to or from the outside
+        system. It does real work, like runGoal, and the run appears in the
+        goal's runs. A paused or completed goal, or a paused trigger, is
+        refused. A server older than this doesn't serve it, and says
+        triggerSamples in getDeployment once it does."
+      security:
+        - webSession: []
+        - appOAuth:
+            - goals:write
+        - apiKey: []
+      parameters:
+        - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      responses:
+        "202":
+          description: The run was accepted.
+          headers: *a1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoalRunAccepted"
+              examples:
+                answer:
+                  $ref: "#/components/examples/GoalRunAcceptedExample"
+        "400":
+          $ref: "#/components/responses/InvalidGoal"
+        "401":
+          $ref: ./common.yaml#/components/responses/Unauthenticated
+        "402":
+          $ref: ./common.yaml#/components/responses/PlanRequired
+        "403":
+          $ref: ./common.yaml#/components/responses/Forbidden
+        "404":
+          $ref: "#/components/responses/GoalTriggerNotFound"
+        "409":
+          $ref: ./common.yaml#/components/responses/IdempotencyConflict
+        "429":
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        "500":
+          $ref: ./common.yaml#/components/responses/ServerError
+        default:
+          $ref: ./common.yaml#/components/responses/UnexpectedError
   /api/v2/organizations/{organizationId}/github-event-sources:
     parameters:
       - $ref: ./common.yaml#/components/parameters/OrganizationId
@@ -2508,6 +2657,8 @@ components:
             - $ref: "#/components/schemas/RoutineLastRun"
             - type: "null"
           description: Its newest run, or null when it has never run.
+        waiting:
+          $ref: "#/components/schemas/RoutineWaiting"
         goalId:
           type:
             - string
@@ -2584,6 +2735,36 @@ components:
             - "null"
           format: date-time
           description: When it finished, or null while it is still open.
+    RoutineWaiting:
+      type: object
+      description: "Present while a run of the routine waits on the caller: an
+        approval, a question, a sign-in, or whether to carry on past its limit.
+        Its newest run can be a later one, so this, not lastRun, says it waits.
+        While it waits, the routine's scheduled times are skipped, and it runs as
+        usual once they answer. Pausing or changing the routine leaves the
+        question open to answer. Absent when nothing waits, and from a server
+        from before it."
+      required:
+        - runId
+        - conversationId
+        - since
+        - skippedRuns
+      properties:
+        runId:
+          type: string
+          description: The run that waits.
+        conversationId:
+          type: string
+          description: The conversation the question is in, where the caller answers it.
+        since:
+          type: string
+          format: date-time
+          description: When that run started.
+        skippedRuns:
+          type: integer
+          minimum: 0
+          description: How many of the routine's scheduled times were skipped since,
+            because it still waits.
     RoutinePage:
       type: object
       required:
@@ -3112,6 +3293,17 @@ components:
             schedule, not every `intervalMinutes`, and `nextRunAt` is the
             Chief of Staff's next run. False, or absent from a server that
             predates it, when it keeps its own schedule.
+        pause:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInPause"
+            - type: "null"
+          description: >-
+            Its Bot's check-ins are paused for the caller because nothing it
+            raised got an answer for 14 days, or null while they aren't.
+            While paused it doesn't run and `nextRunAt` is not a time it will
+            run; turning it back on (deleteCheckInPause) runs it once at its
+            next pass, then on its interval. Absent from a server that
+            predates it.
         nextRunAt:
           type: string
           format: date-time
@@ -3393,9 +3585,28 @@ components:
             conversation: the conversation made for this item alone
             (workOnCheckInItem's `conversation.id`), which opening the item
             again goes back to. Null while it is open, where it became a task
-            (that task is on the Tasks list), for an item started before each
-            item had a conversation of its own, and once that conversation is
-            deleted. A server from before leaves it out."
+            (`task` names it), for an item started before each item had a
+            conversation of its own, and once that conversation is deleted. A
+            server from before leaves it out."
+        task:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInItemTask"
+            - type: "null"
+          description: "Where Work on it made the item a task (a server that runs tasks
+            in conversations of their own): the task, whose state getTask reads,
+            and its conversation, where the work goes on. Null while it is open,
+            where it became no task, and once that conversation is deleted. A
+            server from before leaves it out."
+        workFailure:
+          oneOf:
+            - $ref: "#/components/schemas/CheckInItemWorkFailure"
+            - type: "null"
+          description: "Where the turn Work on it started in the item's own
+            conversation couldn't finish: why, when, and that conversation. The
+            item is back on the person's lists, open, and Work on it tries again
+            there. Null while nothing failed, once Work on it is pressed again,
+            and where the item became a task (the task says its own state). A
+            server from before leaves it out."
         nextSteps:
           type: array
           maxItems: 3
@@ -3418,6 +3629,56 @@ components:
             {subject} for a check-in that watches something named, Chief of
             Staff's look for a Chief of Staff's item. Absent when neither, and
             from a server from before."
+        excerpt:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          description: "What the Bot read in its source when it raised the item,
+            quoted as it saw it, for a preview beside the source: at most 1000
+            characters, with anything that looks like a secret taken out. Null
+            when the Bot quoted nothing. Absent from a server from before."
+        openedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: "When the caller first opened the item (markCheckInItemOpened),
+            or null until they do. Absent from a server from before."
+    CheckInItemTask:
+      type: object
+      description: The task Work on it made of an item.
+      required:
+        - id
+        - conversationId
+      properties:
+        id:
+          type: string
+          description: The task's id.
+        conversationId:
+          type: string
+          description: The task's own conversation.
+    CheckInItemWorkFailure:
+      type: object
+      description: Why the work Work on it started on an item couldn't finish.
+      required:
+        - reason
+        - at
+        - conversationId
+      properties:
+        reason:
+          type: string
+          description: Why, as the turn's failure said it.
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        conversationId:
+          type:
+            - string
+            - "null"
+          description: The item's own conversation, where the turn ran, or null once
+            it is deleted.
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -3756,6 +4017,8 @@ components:
         avatarSeed:
           type: string
           description: What the Bot's picture is drawn from.
+        finish:
+          $ref: './bots.yaml#/components/schemas/BotFinish'
         peopleOn:
           type: integer
           minimum: 0
@@ -3931,6 +4194,15 @@ components:
         progress:
           type: string
           description: Where it stands, as the Bot last recorded it.
+        measure:
+          description: >-
+            Where it stands as a number, as the Bot last recorded it with its
+            progress: how far along (current) toward what (target), for a
+            screen that draws a bar. Null when the Bot recorded no number.
+            Absent from a server that doesn't say.
+          oneOf:
+            - $ref: "#/components/schemas/GoalMeasure"
+            - type: "null"
         lastResult:
           type:
             - string
@@ -3966,6 +4238,29 @@ components:
             - "null"
           format: date-time
           description: When it was completed, or null.
+    GoalMeasure:
+      type: object
+      description: >-
+        A goal's progress as a number: current of target, in unit. A screen
+        draws current / target, kept between 0 and 1.
+      required:
+        - current
+        - target
+        - unit
+      properties:
+        current:
+          type: number
+          description: How far along it is.
+        target:
+          type: number
+          exclusiveMinimum: 0
+          description: What reaching the goal means, in the same unit.
+        unit:
+          type:
+            - string
+            - "null"
+          maxLength: 40
+          description: What both count, such as "%" or "signups". Null for a bare count.
     GoalPage:
       type: object
       required:
@@ -4919,6 +5214,65 @@ components:
             - Remind me on Monday
           replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           foundBy: Watching my inbox
+    OpenedCheckInItemExample:
+      summary: An open item, opened once, with what the Bot read.
+      value:
+        checkInItem:
+          id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+          botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+          title: Fix the launch email link
+          detail: The trial link in today's 2 PM email opens a missing page.
+          sourceApp: Google Drive
+          sourceRef: Launch email · Test send
+          sourceLink: https://docs.google.com/document/d/1a2b3c
+          status: open
+          pingId: null
+          deliveredAt: null
+          resolvedAt: null
+          createdAt: 2026-11-14T09:00:36.000Z
+          nextSteps:
+            - Show me the replacement
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          excerpt: |-
+            Start your trial → /pricing-preview
+            Last check · Page not found (404)
+          openedAt: 2026-11-14T09:12:04.000Z
+    BotCheckInItemPageExample:
+      summary: One Bot's Findings list, a finding for review and one dismissed.
+      value:
+        checkInItems:
+          - id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Fix the launch email link
+            detail: The trial link in today's 2 PM email opens a missing page.
+            sourceApp: Google Drive
+            sourceRef: null
+            sourceLink: null
+            status: open
+            pingId: null
+            deliveredAt: null
+            resolvedAt: null
+            createdAt: 2026-11-14T09:00:36.000Z
+            excerpt: null
+            openedAt: null
+          - id: 2d3c4b5a-6f7e-4d8c-9b0a-1f2e3d4c5b6a
+            botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+            checkInId: c1f0a4de-52b7-4c0b-9a57-3a1e8d2f6b90
+            title: Check a failed export test
+            detail: The export retry test failed three times.
+            sourceApp: GitHub
+            sourceRef: null
+            sourceLink: null
+            status: dismissed
+            pingId: null
+            deliveredAt: null
+            resolvedAt: 2026-11-13T16:40:00.000Z
+            createdAt: 2026-11-13T15:02:11.000Z
+            excerpt: null
+            openedAt: 2026-11-13T15:30:00.000Z
+        nextCursor: null
     OpenCheckInItemFromBotsExample:
       summary: An open item a Chief of Staff raised, naming the Bots it came from.
       value:

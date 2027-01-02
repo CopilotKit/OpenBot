@@ -8,54 +8,61 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { computerStatusQueryOptions } from "@/lib/computers/queries";
 import {
-  type ComputerState,
-  computerStatusQueryOptions,
-} from "@/lib/computers/queries";
+  COMPUTER_STATE_WORDS,
+  type ComputerStanding,
+  computerStanding,
+} from "@/lib/computers/state-words";
 import { useNoBotComputers } from "@/lib/deployment/queries";
 import { cn } from "@/lib/utils";
 
 /** How often a computer on its way up is read again, until it is up. */
 const STARTING_POLL_MS = 5_000;
 
-/** What the card says for each state, and the dot on its icon. */
-const SAID: Record<
-  ComputerState,
-  { title: string; description: string; dot: string }
-> = {
-  absent: {
-    title: "Asleep",
+/**
+ * What the card says under each state's word, and the dot on its icon. The word itself is the one every place that
+ * names a Bot computer's state uses (lib/computers/state-words.ts).
+ */
+const SAID: Record<ComputerStanding, { description: string; dot: string }> = {
+  off: {
     description: "It starts when this Bot next needs it.",
     dot: "bg-muted-foreground",
   },
+  paused: {
+    description: "Nothing runs on it until you resume it.",
+    dot: "bg-muted-foreground",
+  },
   starting: {
-    title: "Starting",
     description: "It's on its way up. A first start takes about a minute.",
     dot: "animate-pulse bg-success motion-reduce:animate-none",
   },
   ready: {
-    title: "Awake",
     description: "It's ready for this Bot's work.",
     dot: "bg-success",
   },
+  "in-use": {
+    description: "This Bot is working on it.",
+    dot: "bg-success",
+  },
+  waiting: {
+    description: "This Bot asked you to take over.",
+    dot: "bg-warning",
+  },
+  held: {
+    description: "This Bot waits until you hand it back.",
+    dot: "bg-warning",
+  },
   unreachable: {
-    title: "Not answering",
     description: "OpenBot can't reach this computer right now.",
     dot: "bg-destructive",
   },
   // The description is the server's reason when it gives one (`BotComputerState`).
   failed: {
-    title: "Can't start",
     description: "It stopped each time it started.",
     dot: "bg-destructive",
   },
 };
-
-function said(state: string | undefined) {
-  return state !== undefined && Object.hasOwn(SAID, state)
-    ? SAID[state as ComputerState]
-    : null;
-}
 
 /**
  * The top of a Bot's Computer page: whether its computer is on, as one card. Before, the page began
@@ -74,8 +81,9 @@ export function BotComputerState({ agentId }: { agentId: string }) {
     refetchInterval: (query) =>
       query.state.data?.state === "starting" ? STARTING_POLL_MS : false,
   });
-  const shown = said(status.data?.state);
-  if (noComputers !== false || !shown) return null;
+  const standing = computerStanding(status.data);
+  if (noComputers !== false || !standing) return null;
+  const shown = SAID[standing];
   return (
     <PageRows>
       <Item data-computer-state={status.data?.state} size="sm">
@@ -90,7 +98,7 @@ export function BotComputerState({ agentId }: { agentId: string }) {
           />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{shown.title}</ItemTitle>
+          <ItemTitle>{COMPUTER_STATE_WORDS[standing]}</ItemTitle>
           <ItemDescription>
             {status.data?.state === "failed" && status.data.reason
               ? status.data.reason

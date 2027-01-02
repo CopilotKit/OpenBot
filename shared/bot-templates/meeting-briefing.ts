@@ -73,12 +73,12 @@ const MEETING_RECAP_INSTRUCTIONS = `Recap the meeting the person names, or else 
 export const MEETING_BRIEFING_TEMPLATE: BotTemplate = {
   id: "meeting-briefing",
   name: "Meeting Briefing",
-  summary:
-    "Briefs you on who's coming to a meeting and what to get out of it, then writes up the decisions and follow-ups.",
+  summary: "Get the context and decisions for your next meeting.",
   description:
     "Before a meeting, it reads your calendar, email, notes and CRM and draws a brief beside the conversation: the people, their company, your history with them, and talking points to tick off. After it, it writes up the decisions and action items with owners, and drafts the follow-up email and CRM updates for you to approve. It can brief every meeting with people outside your company an hour before it starts.",
   category: "Meetings",
   icon: "IconUsersGroup",
+  finish: "teal",
   needs:
     "Give it your calendar and email connectors. Your CRM, meeting notes and chat connectors make its briefs better.",
   examples: [

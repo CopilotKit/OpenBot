@@ -1,0 +1,249 @@
+/*
+ * OpenDots in the new design (variant.tsx): the new design's frame with its rails shown, OpenDots'
+ * 64px top bar over the page, its 220px list, the system face at a 14px base, your own message with
+ * one squared corner, and the message box as a 22px rounded card.
+ *
+ * Its colours are the new design's: every role below reads the new design's token that means the
+ * same (app/src/redesign.css), and a Bot's colours stay its finish's (`--bot-*`): the bubble and the
+ * box change shape and type here, never colour. What either mode sets is set in both.
+ *
+ * Everything is under `:root[data-redesign][data-skin="opendots"]`, or the frame's own mark of the
+ * skin (`.redesign-shell[data-skin-variant="opendots"]`); today's OpenDots (skin.css) is gated off
+ * under `data-redesign`.
+ */
+
+:root[data-redesign][data-skin="opendots"],
+:root[data-redesign][data-skin="opendots"].dark {
+  --opendots-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --opendots-topbar: var(--background);
+  --opendots-line: var(--border);
+  --opendots-icon: var(--muted-foreground);
+  --opendots-hover: var(--accent);
+  --opendots-tab: var(--page-active);
+  --opendots-tab-hover: color-mix(
+    in oklab,
+    var(--opendots-tab) 50%,
+    transparent
+  );
+  --opendots-crumb: var(--muted-foreground);
+  --opendots-crumb-ink: var(--foreground);
+  --opendots-pause-ink: var(--muted-foreground);
+  --opendots-persona-ink: var(--muted-foreground);
+  --opendots-text-button: var(--muted-foreground);
+  --opendots-muted: var(--muted-foreground);
+}
+
+/* OpenDots sets its type in the system face, not Inter. */
+:root[data-redesign][data-skin="opendots"],
+:root[data-redesign][data-skin="opendots"] body {
+  font-family: var(--opendots-font);
+  font-synthesis: none;
+}
+
+/*
+ * The rails: OpenDots' sidebar is 220px, and the rail's and the list's heads line up with the 64px
+ * top bar. On a phone the new design's own sizes stand.
+ */
+.redesign-shell[data-skin-variant="opendots"]:not([data-small]) {
+  --shell-list: 220px;
+}
+
+.redesign-shell[data-skin-variant="opendots"] .shell-rails {
+  --shell-bar: 64px;
+}
+
+/*
+ * The frame's own rails toggle (Mod+B, its words, its focus) is OpenDots' sidebar toggle, seated in
+ * the top bar's corner, 22px in and centred on the bar; on a phone, where it opens the rails over the
+ * page as OpenDots' drawer did, it keeps its 44px. The bar leaves it that room.
+ */
+/*
+ * The toggle is placed from the page column's corner, where OpenDots' bar sits, not from the lane
+ * under the banners, so it stays in the bar when a banner shows.
+ */
+.redesign-shell[data-skin-variant="opendots"] .shell-lane {
+  position: static;
+}
+
+.redesign-shell[data-skin-variant="opendots"] .shell-rails-toggle {
+  top: 16px;
+  left: 22px;
+}
+
+.redesign-shell[data-skin-variant="opendots"][data-small] .shell-rails-toggle {
+  top: 10px;
+  left: 8px;
+}
+
+.redesign-shell[data-skin-variant="opendots"] [data-opendots-toggle-room] {
+  width: 54px;
+}
+
+/*
+ * ONE COMPUTER BUTTON. Where the page's head puts a conversation's own computer button in the bar
+ * (head-slot.tsx), the bar's toggle, which does the same, steps aside: the conversation's button
+ * opens the same Bot's computer and carries its needs-you dot.
+ */
+.redesign-shell[data-skin-variant="opendots"]
+  [data-opendots-topbar]:has([data-skin-head-slot] [data-computer-button])
+  [data-opendots-computer] {
+  display: none;
+}
+
+.redesign-shell[data-skin-variant="opendots"][data-small]
+  [data-opendots-toggle-room] {
+  width: 52px;
+}
+
+/* Settings' openers the frame draws while the rail is hidden, after the toggle on the same row. */
+.redesign-shell[data-skin-variant="opendots"] .shell-collapsed-gear {
+  top: 16px;
+  left: 58px;
+}
+
+.redesign-shell[data-skin-variant="opendots"] .shell-home-billing {
+  top: 16px;
+  right: auto;
+  left: 58px;
+}
+
+.redesign-shell[data-skin-variant="opendots"][data-small] .shell-home-billing {
+  top: 10px;
+  left: 56px;
+}
+
+.redesign-shell[data-skin-variant="opendots"]:has(.shell-collapsed-gear)
+  [data-opendots-toggle-room] {
+  width: 94px;
+}
+
+.redesign-shell[data-skin-variant="opendots"]:has(.shell-home-billing)
+  [data-opendots-toggle-room] {
+  width: 160px;
+}
+
+.redesign-shell[data-skin-variant="opendots"][data-small]:has(
+    .shell-home-billing
+  )
+  [data-opendots-toggle-room] {
+  width: 150px;
+}
+
+/*
+ * OpenBot Desktop on macOS: the window's buttons sit over the top-left corner, about 21 to 37px down
+ * and ending 81px in. The rail and the list start 32px lower, below them; with the rails closed, the
+ * toggle moves to 88px in and the bar starts after it.
+ */
+:root[data-redesign][data-skin="opendots"][data-desktop-titlebar="overlay"]
+  .redesign-shell
+  .bot-rail {
+  padding-top: 32px;
+}
+
+:root[data-redesign][data-skin="opendots"][data-desktop-titlebar="overlay"]
+  .redesign-shell
+  #chatListRail {
+  padding-top: 32px;
+}
+
+:root[data-redesign][data-skin="opendots"][data-desktop-titlebar="overlay"]
+  .redesign-shell[data-rails="closed"]
+  .shell-rails-toggle {
+  left: 88px;
+}
+
+:root[data-redesign][data-skin="opendots"][data-desktop-titlebar="overlay"]
+  .redesign-shell[data-rails="closed"]
+  [data-opendots-toggle-room] {
+  width: 120px;
+}
+
+/*
+ * Your own message, with OpenDots' one squared corner, its padding and its 14px type. Its colour is
+ * the new design's sent bubble's, the Bot's finish where a conversation sets one.
+ */
+:root[data-redesign][data-skin="opendots"]
+  [data-slot="bubble"][data-align="end"]
+  > [data-slot="bubble-content"] {
+  border-radius: 17px 17px 5px 17px;
+  padding: 11px 16px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+:root[data-redesign][data-skin="opendots"] [data-slot="sent-message"] > div {
+  border-radius: 17px 17px 5px 17px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/* A Bot's message is plain prose at OpenDots' 14px. */
+:root[data-redesign][data-skin="opendots"]
+  [data-slot="bubble"][data-align="start"][data-variant="ghost"]
+  > [data-slot="bubble-content"] {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/*
+ * The message box is OpenDots' rounded card: a 22px corner on the stack, its glass and the box,
+ * in a narrow column too. Its face, edge and glow stay the new design's and the Bot's.
+ */
+:root[data-redesign][data-skin="opendots"] [data-slot="message-box-stack"] {
+  border-radius: 22px;
+}
+
+:root[data-redesign][data-skin="opendots"] [data-slot="composer"] {
+  border-radius: 22px;
+}
+
+:root[data-redesign][data-skin="opendots"]
+  [data-slot="message-box-stack"]
+  > [data-slot="message-box-glass"] {
+  border-radius: 22px;
+}
+
+:root[data-redesign][data-skin="opendots"]
+  [data-slot="message-box-stack"]
+  > [data-slot="composer"] {
+  border-radius: 22px;
+}
+
+/*
+ * The coworker persona sits over a Bot's empty chat, below the top bar, and steps aside as soon as
+ * the conversation has a message to show.
+ */
+:root[data-redesign][data-skin="opendots"]
+  .redesign-shell
+  [data-opendots-persona] {
+  top: 137px;
+}
+
+:root[data-redesign][data-skin="opendots"]
+  .redesign-shell[data-small]
+  [data-opendots-persona] {
+  top: 128px;
+}
+
+:root[data-redesign][data-skin="opendots"]
+  .shell-main:has([data-slot="message"])
+  [data-opendots-persona] {
+  display: none;
+}
+
+/*
+ * Reduced motion: OpenDots' chrome and what it opens (menus, tooltips, the picker) stop moving. No
+ * `!important`: this sits in no cascade layer, so it outranks every Tailwind utility as it is.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-redesign][data-skin="opendots"] [data-opendots-chrome],
+  :root[data-redesign][data-skin="opendots"] [data-opendots-chrome] *,
+  :root[data-redesign][data-skin="opendots"] [data-opendots-persona],
+  :root[data-redesign][data-skin="opendots"] [data-slot="tooltip-content"],
+  :root[data-redesign][data-skin="opendots"]
+    [data-slot="dropdown-menu-content"],
+  :root[data-redesign][data-skin="opendots"] [data-slot="select-content"] {
+    animation: none;
+    transition: none;
+  }
+}

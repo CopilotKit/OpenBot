@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type {
   Browser,
   BrowserType,
   Page,
   WebSocketRoute,
 } from "playwright-core";
-import { compile } from "tailwindcss";
 import {
   ARTIFACTS_HOST,
   CONTENT_TICKET_MS,
@@ -19,10 +18,10 @@ import {
   THUMBNAIL_LIGHT_SHA,
   ticketMadeAt,
 } from "./artifacts-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
-import { still } from "./page-still";
-import { browserBuild } from "./browser-bundle";
+import { drawnBox, style, stylesheet } from "./page-style";
 
 /**
  * What the artifact screens' browser test files share (artifacts-screens.test.tsx, and the layout
@@ -85,24 +84,8 @@ export function packageStylesheet(id: string): string {
   return join(dir, file);
 }
 
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-export async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
+/** The app's stylesheet: one helper builds it for every test (page-style.ts). */
+export { stylesheet };
 
 export let browser: Browser;
 export const scripts: Record<string, string> = {};
@@ -405,15 +388,8 @@ export function desktopCalls(page: Page, command: string) {
 }
 
 /** Styles what the page draws now: a press drew things the last stylesheet was not built for. */
-export async function restyle(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
-  await still(page);
+export function restyle(page: Page) {
+  return style(page, { settle: "still" });
 }
 
 export async function shoot(page: Page, name: string) {
@@ -520,10 +496,10 @@ export async function inside(
   outer: import("playwright-core").Locator,
   inner: import("playwright-core").Locator[],
 ) {
-  const box = await outer.boundingBox();
+  const box = await drawnBox(outer, { empty: true });
   if (!box) return false;
   for (const one of inner) {
-    const rect = await one.boundingBox();
+    const rect = await drawnBox(one, { empty: true });
     if (!rect) return false;
     if (
       rect.x < box.x - 0.5 ||

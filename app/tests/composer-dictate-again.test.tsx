@@ -2,12 +2,13 @@ import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
-import { bundle, stylesheet } from "./artifacts-screens.harness";
+import { bundle } from "./artifacts-screens.harness";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { style } from "./page-style";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * FOUND IN DOGFOODING (2026-12-06, a P1). On an iPhone, in OpenBot added to the Home Screen, the first
@@ -101,14 +102,7 @@ const toneMicrophone = process.platform === "darwin";
 
 async function shot(page: Page, engine: Engine, source: string, state: string) {
   if (!shots) return;
-  const classes = await page.evaluate(() => [
-    ...new Set(
-      [...document.querySelectorAll("[class]")].flatMap((element) => [
-        ...element.classList,
-      ]),
-    ),
-  ]);
-  await page.addStyleTag({ content: await stylesheet(classes) });
+  await style(page);
   await still(page);
   mkdirSync(shots, { recursive: true });
   await page.screenshot({

@@ -1,14 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import Papa from "papaparse";
 import {
+  createContext,
   lazy,
   type ReactElement,
   type ReactNode,
   Suspense,
+  useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
-import { IconAlertTriangle, IconDownload, IconX } from "@/components/icons";
+import {
+  IconAlertTriangle,
+  IconDownload,
+  IconFileAttachment,
+  IconMessage,
+  IconX,
+} from "@/components/icons";
+import {
+  AfterList,
+  PlanRowButton,
+  RowIcon,
+  RowWords,
+} from "@/components/planning/rows";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,6 +55,7 @@ import {
   filePreviewOf,
   LARGEST_TEXT_SHOWN,
   MOST_PDF_PAGES,
+  MOST_TABLE_COLUMNS,
   MOST_TABLE_ROWS,
 } from "@/lib/channels/file-preview";
 import {
@@ -47,7 +63,12 @@ import {
   attachmentTextQueryOptions,
 } from "@/lib/channels/queries";
 import { fileSize, kindLabel } from "@/lib/computers/sent-file";
-import { unavailableSaid } from "@/lib/load-failure";
+import { useRedesign } from "@/lib/deployment/queries";
+import {
+  attachInMessageBox,
+  useMessageBoxTakesFiles,
+} from "@/lib/hotkeys/type-to-focus";
+import { HeldNotice, isHeld } from "@/lib/load-failure";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { VIEW_ONLY } from "@/lib/view-only";
@@ -176,6 +197,73 @@ export function FileViewer({
   );
 }
 
+/** A file's page knows when its file can't be read, for "Attach again" (`FilePreviewPage`). */
+const FileGoneContext = createContext<(() => void) | null>(null);
+
+/**
+ * A FILE'S PAGE IN THE NEW DESIGN'S SIDE PANEL (prototype `filePanel`), opened from Files and links
+ * with Back to the list: its kind and size, the same preview the viewer draws, then the rows after
+ * it: Download (or, for a file that can no longer be read, "Attach again", which opens the message
+ * box's file picker where it takes files), and "Show in conversation".
+ */
+export function FilePreviewPage({
+  file,
+  showInConversation,
+}: {
+  file: ViewedFile;
+  /** Takes the transcript to where the file was sent. Absent where that isn't known. */
+  showInConversation?: () => void;
+}) {
+  const address = attachmentAddress(file.url);
+  const kind = kindLabel(file.mimeType, file.name);
+  const [gone, setGone] = useState(false);
+  const takesFiles = useMessageBoxTakesFiles();
+  return (
+    <div className="flex min-h-full flex-col" data-slot="file-page">
+      <p
+        className="px-2.5 pt-1 pb-3 text-12 text-muted-foreground"
+        data-slot="file-meta"
+      >
+        {file.sizeBytes === undefined
+          ? kind
+          : `${kind} · ${fileSize(file.sizeBytes)}`}
+      </p>
+      {/* On the panel itself, as the design's `fileTable` and `sampleFile` are: no box around it. */}
+      <div className="min-h-0 overflow-auto">
+        <FileGoneContext.Provider value={() => setGone(true)}>
+          <FileBody address={address} file={file} />
+        </FileGoneContext.Provider>
+      </div>
+      <AfterList>
+        {gone ? (
+          takesFiles ? (
+            <PlanRowButton onClick={() => attachInMessageBox()}>
+              <RowIcon icon={IconFileAttachment} />
+              <RowWords title="Attach again" />
+            </PlanRowButton>
+          ) : null
+        ) : (
+          <a
+            aria-label={`Download ${file.name}`}
+            className="plan-row"
+            download={file.name}
+            href={address}
+          >
+            <RowIcon icon={IconDownload} />
+            <RowWords title="Download" />
+          </a>
+        )}
+        {showInConversation ? (
+          <PlanRowButton onClick={showInConversation}>
+            <RowIcon icon={IconMessage} />
+            <RowWords title="Show in conversation" />
+          </PlanRowButton>
+        ) : null}
+      </AfterList>
+    </div>
+  );
+}
+
 /** What the viewer draws for the file, by its kind. */
 function FileBody({ file, address }: { file: ViewedFile; address: string }) {
   const preview = filePreviewOf(file.mimeType, file.name);
@@ -210,13 +298,15 @@ function ImageBody({ file, address }: { file: ViewedFile; address: string }) {
 }
 
 function PdfBody({ file }: { file: ViewedFile }) {
-  const { data: bytes, error } = useQuery(
-    attachmentBytesQueryOptions(file.url),
-  );
+  const {
+    data: bytes,
+    error,
+    refetch,
+  } = useQuery(attachmentBytesQueryOptions(file.url));
   const [failed, setFailed] = useState(false);
   const [pages, setPages] = useState<number>();
-  const held = unavailableSaid(error);
-  if (held !== undefined) return <Held said={held} />;
+  if (isHeld(error))
+    return <Held error={error} onTryAgain={() => void refetch()} />;
   if (error) return <Unavailable file={file} />;
   if (failed) return <NoPreview file={file} reason="unreadable" />;
   if (!bytes) return <Loading />;
@@ -247,13 +337,28 @@ function TextBody({
   file: ViewedFile;
   preview: FilePreview;
 }) {
-  const { data: text, error } = useQuery(attachmentTextQueryOptions(file.url));
-  const held = unavailableSaid(error);
-  if (held !== undefined) return <Held said={held} />;
+  const {
+    data: text,
+    error,
+    refetch,
+  } = useQuery(attachmentTextQueryOptions(file.url));
+  if (isHeld(error))
+    return <Held error={error} onTryAgain={() => void refetch()} />;
   if (error) return <Unavailable file={file} />;
   if (text === undefined) return <Loading />;
   if (text.length > LARGEST_TEXT_SHOWN)
     return <NoPreview file={file} reason="large" />;
+  // An empty file says so, as the design's preview does, rather than drawing an empty block.
+  if (text.trim() === "")
+    return (
+      <p
+        className="p-6 text-center text-muted-foreground text-sm"
+        data-no-preview="empty"
+        role="note"
+      >
+        There’s no text in this file.
+      </p>
+    );
   if (preview === "table") return <CsvTable name={file.name} text={text} />;
   return (
     <div
@@ -292,7 +397,11 @@ function CsvTable({ text, name }: { text: string; name: string }) {
   );
   const [head = [], ...body] = rows;
   const shown = body.slice(0, MOST_TABLE_ROWS);
-  const columns = Math.max(head.length, ...shown.map((row) => row.length));
+  const widest = Math.max(head.length, ...shown.map((row) => row.length));
+  // As many columns as the widest row, up to the cap: a very wide file would not draw in time.
+  const columns = Math.min(widest, MOST_TABLE_COLUMNS);
+  const cut = body.length > MOST_TABLE_ROWS || widest > MOST_TABLE_COLUMNS;
+  const redesign = useRedesign();
   return (
     <div className="p-3 sm:p-6">
       <div className="overflow-hidden rounded-lg border border-border bg-background">
@@ -320,10 +429,15 @@ function CsvTable({ text, name }: { text: string; name: string }) {
           </TableBody>
         </Table>
       </div>
-      {body.length > MOST_TABLE_ROWS ? (
-        <p className="pt-3 text-center text-muted-foreground text-sm">
-          Showing the first {MOST_TABLE_ROWS} of {body.length} rows. Download
-          the file to see them all.
+      {cut ? (
+        <p
+          className="pt-3 text-center text-muted-foreground text-sm"
+          data-slot="table-cut"
+        >
+          {/* The design's one note for both limits (`textPreview`); today's for rows alone. */}
+          {redesign || widest > MOST_TABLE_COLUMNS
+            ? `This preview shows up to ${MOST_TABLE_ROWS} rows and ${MOST_TABLE_COLUMNS} columns. Download the file to see it all.`
+            : `Showing the first ${MOST_TABLE_ROWS} of ${body.length} rows. Download the file to see them all.`}
         </p>
       ) : null}
     </div>
@@ -343,22 +457,31 @@ function Loading() {
 }
 
 /**
- * OpenBot holding off (busy, or a hold that says when to ask again): its own calm sentence, never the
- * red of a file that is gone. The file is asked for again by itself after the wait (query-client.ts).
+ * OpenBot holding off (busy, or a hold that says when to ask again): the shared calm hold, with Try
+ * again (lib/load-failure.tsx, `HeldNotice`), never the red of a file that is gone.
  */
-function Held({ said }: { said: string }) {
+function Held({
+  error,
+  onTryAgain,
+}: {
+  error: unknown;
+  onTryAgain: () => void;
+}) {
   return (
-    <div
-      aria-live="polite"
-      className="flex min-h-full items-center justify-center p-6 text-center text-muted-foreground text-sm"
-      role="status"
-    >
-      {said}
-    </div>
+    <HeldNotice
+      className="min-h-full justify-center p-6"
+      error={error}
+      onTryAgain={onTryAgain}
+    />
   );
 }
 
 function Unavailable({ file }: { file: ViewedFile }) {
+  // On a file's page, "Attach again" takes Download's place.
+  const gone = useContext(FileGoneContext);
+  useEffect(() => {
+    gone?.();
+  }, [gone]);
   return (
     <div
       className="flex min-h-full flex-col items-center justify-center gap-3 p-6 text-center text-destructive"

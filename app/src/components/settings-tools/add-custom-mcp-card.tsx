@@ -112,11 +112,16 @@ function botOf(output: Record<string, unknown> | null) {
 }
 
 /** The server: its logo (or its initial), its name, and the address it was added at. */
-function ServerLine({ title, url, logo }: Omit<AddedApp, "id">) {
+function ServerLine({
+  id,
+  title,
+  url,
+  logo,
+}: Omit<AddedApp, "id"> & { id?: string | null }) {
   return (
     <div className="flex items-center gap-2.5" data-app={title}>
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
-        <PluginLogo logo={logo} name={title} />
+        <PluginLogo appId={id} logo={logo} name={title} />
       </div>
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium text-sm">{title}</span>
@@ -214,7 +219,14 @@ export function AddCustomMcpCard({
     <SettingsChangeCard
       change={null}
       icon={IconPlug}
-      lead={<ServerLine logo={app.logo} title={app.title} url={app.url} />}
+      lead={
+        <ServerLine
+          id={app.id}
+          logo={app.logo}
+          title={app.title}
+          url={app.url}
+        />
+      }
       state={state}
       stateLabels={ADDING}
       // As the screen that does the same is titled; the server line under it names the app.

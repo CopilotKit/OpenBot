@@ -96,7 +96,9 @@ const DIRECTORY: TodayDirectoryApp[] = [
   {
     slug: "gmail",
     name: "Gmail",
-    description: "Email.",
+    // The directory's own words for it, as staging listed them: longer than a row has room for.
+    description:
+      "Gmail is Google’s email service, featuring spam protection, search functions, and seamless integration with other G Suite apps for productivity",
     logo: null,
     categories: [],
     actionCount: 12,
@@ -374,4 +376,174 @@ test("Delete removes it only once he confirms, and the confirm says everyone los
   await waitFor(() => expect(deletes).toEqual(["sample-revops-data"]));
   await waitFor(() => expect(history.location.pathname).toBe("/connections"));
   expect(patches).toEqual([]);
+});
+
+/*
+ * In the new design the same servers are rows, under Connected accounts, with Add connector above
+ * them: each says where it stands, and one he hasn't signed in to still opens with its sign-in started.
+ */
+test("in the new design every server is a row that says where it stands, under Add connector", async () => {
+  document.documentElement.setAttribute("data-redesign", "");
+  try {
+    const { view, user, history } = draw();
+    await view.findByTestId("account-clay-mcp");
+    const add = view.getByRole("link", { name: /Add connector/ });
+    expect(add.getAttribute("href")).toBe("/connections/browse/composio");
+    for (const server of HIS_SERVERS) {
+      const row = view.getByTestId(`account-${server.id}`);
+      expect(row.getAttribute("data-slot")).toBe("item");
+      expect(row.textContent).toContain(
+        HIS_CONNECTIONS.includes(server.id) ? "Connected" : "Not connected",
+      );
+    }
+    await user.click(view.getByTestId("account-vercel-mcp"));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/connections/vercel-mcp"),
+    );
+    expect(history.location.state.connectPressed).toBe(true);
+  } finally {
+    document.documentElement.removeAttribute("data-redesign");
+  }
+});
+
+/**
+ * A server that sends the newer connector fields (each connection's account and Bots, the
+ * directory's categories and the action a search matched), on top of today's answers. Records the
+ * directory reads asked of it.
+ */
+function newerServer(): URL[] {
+  const today = global.fetch;
+  const asked: URL[] = [];
+  global.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const answer = await today(input, init);
+      const url = new URL(String(input), "http://openbot.invalid");
+      if (connectionsCall(url.pathname, init)?.operation === "list") {
+        const body = await answer.json();
+        body.connections = body.connections.map(
+          (connection: { appId: string }) => ({
+            ...connection,
+            accountName: "david@copilotkit.ai",
+            botIds: connection.appId === "posthog-mcp" ? ["b1", "b2"] : ["b1"],
+          }),
+        );
+        return Response.json(body);
+      }
+      if (url.pathname.endsWith("/app-directory")) {
+        asked.push(url);
+        const body = await answer.json();
+        body.categories = ["Analytics", "Email"];
+        if (url.searchParams.get("matchActions") === "true")
+          body.entries = body.entries.map((entry: object) => ({
+            ...entry,
+            matchedAction: "Send email",
+          }));
+        return Response.json(body);
+      }
+      return answer;
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  return asked;
+}
+
+test("in the new design a connected row says whose account it is and how many Bots use it, where the server says", async () => {
+  newerServer();
+  document.documentElement.setAttribute("data-redesign", "");
+  try {
+    const { view } = draw();
+    const posthog = await view.findByTestId("account-posthog-mcp");
+    await waitFor(() =>
+      expect(posthog.textContent).toContain("david@copilotkit.ai"),
+    );
+    expect(posthog.textContent).toContain("2 Bots");
+    expect(view.getByTestId("account-fireflies-mcp").textContent).toContain(
+      "1 Bot",
+    );
+    // Not connected: no account to name and no Bots to count.
+    const clay = view.getByTestId("account-clay-mcp");
+    expect(clay.textContent).toContain("Not connected");
+    expect(clay.textContent).not.toContain("Bot");
+  } finally {
+    document.documentElement.removeAttribute("data-redesign");
+  }
+});
+
+test("in the new design Add connector filters by the server's categories and searches actions, where the server takes them", async () => {
+  const asked = newerServer();
+  document.documentElement.setAttribute("data-redesign", "");
+  try {
+    const { view, user } = draw("/connections/browse/composio");
+    const menu = await view.findByRole("combobox", {
+      name: "Browse connectors",
+    });
+    await user.click(menu);
+    await user.click(await view.findByRole("option", { name: "Email" }));
+    await waitFor(() =>
+      expect(
+        asked.some((url) => url.searchParams.get("category") === "Email"),
+      ).toBe(true),
+    );
+    const search = view.getByRole("searchbox", { name: "Search connectors" });
+    expect(search.getAttribute("placeholder")).toBe("Search apps and actions");
+    await user.type(search, "mail");
+    await waitFor(() =>
+      expect(
+        asked.some(
+          (url) =>
+            url.searchParams.get("search") === "mail" &&
+            url.searchParams.get("matchActions") === "true",
+        ),
+      ).toBe(true),
+    );
+    const gmail = await view.findByTestId("directory-gmail");
+    await waitFor(() => expect(gmail.textContent).toContain("Send email"));
+  } finally {
+    document.documentElement.removeAttribute("data-redesign");
+  }
+});
+
+test("in the new design Add connector lists the directory as rows, chosen from its menu, with a custom connector below", async () => {
+  document.documentElement.setAttribute("data-redesign", "");
+  try {
+    const { view, user } = draw("/connections/browse/composio");
+    await view.findByRole("heading", { level: 1, name: /Add connector/ });
+    expect(
+      view.getByRole("searchbox", { name: "Search connectors" }),
+    ).toBeTruthy();
+    const custom = view.getByRole("link", { name: /Add custom MCP connector/ });
+    expect(custom.getAttribute("href")).toBe("/connections/new");
+    const menu = view.getByRole("combobox", { name: "Browse connectors" });
+    expect(menu.textContent).toBe("Suggested");
+    /*
+     * SEEN IN REAL USE: the design's filter menu is its words and a plain down chevron,
+     * where this one drew shadcn's up-and-down chevron in a box. The chevron is the compact filter
+     * Select's own, so search's Bot filter has it too.
+     */
+    expect(
+      [...menu.querySelectorAll("svg")].map((icon) =>
+        icon.classList.contains("icon-chevron-down"),
+      ),
+    ).toEqual([true]);
+    await user.click(menu);
+    await user.click(
+      await view.findByRole("option", { name: "All connectors" }),
+    );
+    const gmail = await view.findByTestId("directory-gmail");
+    expect(gmail.getAttribute("data-slot")).toBe("item");
+    // The design's "Connect ›": a text link, not a bordered button, and still a button by its name.
+    const connect = within(gmail).getByRole("button", {
+      name: "Connect Gmail",
+    });
+    expect(connect.getAttribute("data-button-variant")).not.toBe("outline");
+    expect(connect.querySelector(".icon-chevron-right")).toBeTruthy();
+    // One line on the row, the whole description kept for a pointer and a screen reader.
+    const about = gmail.querySelector('[data-slot="item-description"]');
+    expect(about?.getAttribute("title")).toBe(DIRECTORY[0]?.description);
+    expect(about?.textContent).toBe(DIRECTORY[0]?.description);
+    // A row, not a card: the card's action count is not drawn.
+    expect(gmail.textContent).not.toContain("actions");
+  } finally {
+    document.documentElement.removeAttribute("data-redesign");
+  }
 });

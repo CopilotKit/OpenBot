@@ -1,4 +1,3 @@
-import { WorkButton } from "@/components/licence/work-button";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useState } from "react";
 import { IconMail, IconMailPlus, IconSearch } from "@/components/icons";
@@ -7,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { WorkButton } from "@/components/licence/work-button";
 import { copyText } from "@/components/settings/linked-accounts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -127,8 +127,14 @@ function CopyLinkButton({
  */
 export function SentInvitationsSection({
   organization,
+  offersInvite = true,
 }: {
   organization: OrganizationSummary;
+  /**
+   * Whether the section offers Invite itself, in a dialog. The new design offers it on the
+   * organization's row instead, as a page of its own (`InvitePage`).
+   */
+  offersInvite?: boolean;
 }) {
   const [search, setSearch] = useState("");
   // Debounced, so typing an address is one request rather than one per keystroke.
@@ -146,11 +152,12 @@ export function SentInvitationsSection({
   // What the dialog opens with: an invitation kept while a seat was added, read once on arrival.
   const [draft, setDraft] = useState<InviteDraft | null>(null);
   useEffect(() => {
+    if (!offersInvite) return;
     const kept = takeInviteAfterSeat(organization.id);
     if (!kept) return;
     setDraft(kept);
     setInviting(true);
-  }, [organization.id]);
+  }, [organization.id, offersInvite]);
   /*
    * A hosted OpenBot: an invitation is an email from OpenBot by CopilotKit, accepted from that email.
    * Its link carries a one-time ticket that only the email has, so there is no link to copy.
@@ -161,14 +168,16 @@ export function SentInvitationsSection({
   return (
     <PageSection
       action={
-        <WorkButton
-          onClick={() => setInviting(true)}
-          size="sm"
-          variant="outline"
-        >
-          <IconMailPlus />
-          Invite
-        </WorkButton>
+        offersInvite ? (
+          <WorkButton
+            onClick={() => setInviting(true)}
+            size="sm"
+            variant="outline"
+          >
+            <IconMailPlus />
+            Invite
+          </WorkButton>
+        ) : undefined
       }
       description="Invite somebody by email. An invitation lasts 7 days."
       title="Invitations"
@@ -225,16 +234,18 @@ export function SentInvitationsSection({
           {invitations.isFetchingNextPage ? "Loading…" : "Show more"}
         </Button>
       ) : null}
-      <InviteDialog
-        draft={draft}
-        hosted={hosted}
-        onOpenChange={(next) => {
-          setInviting(next);
-          if (!next) setDraft(null);
-        }}
-        open={inviting}
-        organization={organization}
-      />
+      {offersInvite ? (
+        <InviteDialog
+          draft={draft}
+          hosted={hosted}
+          onOpenChange={(next) => {
+            setInviting(next);
+            if (!next) setDraft(null);
+          }}
+          open={inviting}
+          organization={organization}
+        />
+      ) : null}
     </PageSection>
   );
 }
@@ -304,25 +315,23 @@ function SentInvitationRow({
 }
 
 /**
- * Invites an address with a role, then says what happened in the same dialog: OpenBot emailed the
- * person, or the inviter copies the link and passes it on. A refusal stays in the dialog in the
- * server's own sentence, with the address still typed.
+ * An invitation being written, for the Invite dialog and, in the new design, the Invite page: the
+ * address and the role, the server's answer once sent, and what inviting costs.
  *
  * An organization that pays for each member, with every seat taken, refuses with SEAT_REQUIRED
  * (`lib/organizations/seat.ts`): the server's sentence, and for an owner or an admin one Add a seat
  * button in place of Invite. The invitation is kept in the tab as they go, and comes back as
  * `draft` when they return, so Invite sends it then.
+ *
+ * `open` is whether the form is showing: each opening starts empty, or as it was left to add a
+ * seat, and what the last one said is not news about this one.
  */
-function InviteDialog({
+export function useInviteForm({
   draft,
-  hosted,
-  onOpenChange,
   open,
   organization,
 }: {
   draft: InviteDraft | null;
-  hosted: boolean;
-  onOpenChange: (open: boolean) => void;
   open: boolean;
   organization: OrganizationSummary;
 }) {
@@ -339,8 +348,6 @@ function InviteDialog({
   // Nobody adds a seat before they are told what it costs, or that it couldn't be read.
   const checking = cost !== null && price === undefined;
 
-  // Each opening starts empty, or as it was left to add a seat, and what the last one said is not
-  // news about this one.
   useEffect(() => {
     if (open) {
       setEmail(draft?.email ?? "");
@@ -364,6 +371,214 @@ function InviteDialog({
     }
   };
 
+  return {
+    formId,
+    organization,
+    invite,
+    email,
+    role,
+    sent,
+    seat,
+    cost,
+    checking,
+    setEmail: (next: string) => {
+      setEmail(next);
+      reset();
+    },
+    setRole,
+    submit: () => {
+      if (!invite.isPending && !checking && email.trim()) void send();
+    },
+  };
+}
+
+export type InviteForm = ReturnType<typeof useInviteForm>;
+
+/**
+ * The invitation's fields: the address and the role, then what pressing Invite costs and the
+ * server's refusal in its own sentence. The button that sends it is `InviteSubmit`, wherever the
+ * form's frame puts its buttons.
+ */
+export function InviteFields({
+  autoFocus = true,
+  form,
+}: {
+  autoFocus?: boolean;
+  form: InviteForm;
+}) {
+  const { formId, invite, seat, cost } = form;
+  return (
+    <>
+      <form
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          form.submit();
+        }}
+      >
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={`${formId}-email`}>Email</FieldLabel>
+            <Input
+              autoComplete="off"
+              autoFocus={autoFocus}
+              disabled={invite.isPending}
+              id={`${formId}-email`}
+              maxLength={MAX_EMAIL_LENGTH}
+              onChange={(event) => form.setEmail(event.target.value)}
+              placeholder="name@example.com"
+              type="email"
+              value={form.email}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${formId}-role`}>Role</FieldLabel>
+            <Select
+              items={ROLES}
+              onValueChange={(value) => {
+                if (value === "member" || value === "admin")
+                  form.setRole(value);
+              }}
+              value={form.role}
+            >
+              <SelectTrigger className="w-full" id={`${formId}-role`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(ROLES) as AssignableRole[]).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {ROLES[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>
+              An admin can rename the organization, invite people and remove
+              members.
+            </FieldDescription>
+          </Field>
+        </FieldGroup>
+      </form>
+      {/* What pressing Invite costs. A refusal for want of a seat says the price itself. */}
+      {cost && !seat ? (
+        <p className="mt-4 text-pretty text-sm" data-slot="invite-seat-cost">
+          {cost}
+        </p>
+      ) : null}
+      {invite.error ? (
+        <p
+          className={cn(
+            "mt-4 text-sm text-pretty",
+            // Not a failure: what a member costs, and the way on below.
+            seat ? "text-foreground" : "text-destructive",
+          )}
+          role="alert"
+        >
+          {failureSaid(invite.error)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** The button that sends the invitation, or Add a seat where the server asks for one first. */
+export function InviteSubmit({
+  form,
+  size = "sm",
+}: {
+  form: InviteForm;
+  size?: "sm" | "default";
+}) {
+  const { formId, invite, seat, checking, organization } = form;
+  if (seat?.addSeatUrl)
+    return (
+      <a
+        className={cn(buttonVariants({ size }))}
+        href={addSeatAddress(seat.addSeatUrl)}
+        onClick={() =>
+          keepInviteForSeat({
+            organizationId: organization.id,
+            email: form.email.trim(),
+            role: form.role,
+          })
+        }
+      >
+        Add a seat
+      </a>
+    );
+  return (
+    <Button
+      disabled={invite.isPending || checking || !form.email.trim()}
+      form={formId}
+      size={size}
+      type="submit"
+    >
+      {invite.isPending ? "Inviting…" : "Invite"}
+    </Button>
+  );
+}
+
+/** What an invitation just made says: emailed, or the link for the inviter to pass on. */
+export function invitationSentWords(sent: OrganizationInvitationResponse): {
+  title: string;
+  line: string;
+} {
+  const { email } = sent.invitation;
+  return sent.delivery === "emailed"
+    ? { title: "Invitation sent", line: `We emailed ${email} an invitation.` }
+    : {
+        title: "Invitation ready",
+        line: `Copy the link and send it to ${email}.`,
+      };
+}
+
+/** An invitation's link with its Copy button, where OpenBot sends no email and the inviter passes it on. */
+export function InvitationLinkToCopy({
+  sent,
+}: {
+  sent: OrganizationInvitationResponse;
+}) {
+  const [copyFailed, setCopyFailed] = useState(false);
+  const link = useOutsideLink(invitationLink(sent.invitation.id, null)).href;
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        {/* A fill, not the card colour, which a dialog's own surface already is. */}
+        <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 text-xs">
+          {link}
+        </code>
+        <CopyLinkButton link={link} onFailed={setCopyFailed} />
+      </div>
+      {copyFailed ? (
+        <p className="mt-3 text-destructive text-sm" role="alert">
+          Couldn't copy the link. Select it and copy it yourself.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Invites an address with a role, then says what happened in the same dialog: OpenBot emailed the
+ * person, or the inviter copies the link and passes it on. A refusal stays in the dialog in the
+ * server's own sentence, with the address still typed.
+ */
+function InviteDialog({
+  draft,
+  hosted,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  draft: InviteDraft | null;
+  hosted: boolean;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  organization: OrganizationSummary;
+}) {
+  const form = useInviteForm({ draft, open, organization });
+  const { sent } = form;
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
@@ -373,90 +588,10 @@ function InviteDialog({
           <>
             <DialogHeader>
               <DialogTitle>Invite to {organization.name}</DialogTitle>
-              <DialogDescription>
-                {hosted
-                  ? "They get an email from OpenBot by CopilotKit and accept the invitation from it. It lasts 7 days."
-                  : "They see the invitation in OpenBot when they sign in with this address. It lasts 7 days."}
-              </DialogDescription>
+              <DialogDescription>{inviteLine(hosted)}</DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4">
-              <form
-                id={formId}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!invite.isPending && !checking && email.trim())
-                    void send();
-                }}
-              >
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel htmlFor={`${formId}-email`}>Email</FieldLabel>
-                    <Input
-                      autoComplete="off"
-                      autoFocus
-                      disabled={invite.isPending}
-                      id={`${formId}-email`}
-                      maxLength={MAX_EMAIL_LENGTH}
-                      onChange={(event) => {
-                        setEmail(event.target.value);
-                        reset();
-                      }}
-                      placeholder="name@example.com"
-                      type="email"
-                      value={email}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={`${formId}-role`}>Role</FieldLabel>
-                    <Select
-                      items={ROLES}
-                      onValueChange={(value) => {
-                        if (value === "member" || value === "admin")
-                          setRole(value);
-                      }}
-                      value={role}
-                    >
-                      <SelectTrigger className="w-full" id={`${formId}-role`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(Object.keys(ROLES) as AssignableRole[]).map(
-                          (value) => (
-                            <SelectItem key={value} value={value}>
-                              {ROLES[value]}
-                            </SelectItem>
-                          ),
-                        )}
-                      </SelectContent>
-                    </Select>
-                    <FieldDescription>
-                      An admin can rename the organization, invite people and
-                      remove members.
-                    </FieldDescription>
-                  </Field>
-                </FieldGroup>
-              </form>
-              {/* What pressing Invite costs. A refusal for want of a seat says the price itself. */}
-              {cost && !seat ? (
-                <p
-                  className="mt-4 text-pretty text-sm"
-                  data-slot="invite-seat-cost"
-                >
-                  {cost}
-                </p>
-              ) : null}
-              {invite.error ? (
-                <p
-                  className={cn(
-                    "mt-4 text-sm text-pretty",
-                    // Not a failure: what a member costs, and the way on below.
-                    seat ? "text-foreground" : "text-destructive",
-                  )}
-                  role="alert"
-                >
-                  {failureSaid(invite.error)}
-                </p>
-              ) : null}
+              <InviteFields form={form} />
             </DialogBody>
             <DialogFooter className="mt-4">
               <Button
@@ -466,36 +601,20 @@ function InviteDialog({
               >
                 Cancel
               </Button>
-              {seat?.addSeatUrl ? (
-                <a
-                  className={cn(buttonVariants({ size: "sm" }))}
-                  href={addSeatAddress(seat.addSeatUrl)}
-                  onClick={() =>
-                    keepInviteForSeat({
-                      organizationId: organization.id,
-                      email: email.trim(),
-                      role,
-                    })
-                  }
-                >
-                  Add a seat
-                </a>
-              ) : (
-                <Button
-                  disabled={invite.isPending || checking || !email.trim()}
-                  form={formId}
-                  size="sm"
-                  type="submit"
-                >
-                  {invite.isPending ? "Inviting…" : "Invite"}
-                </Button>
-              )}
+              <InviteSubmit form={form} />
             </DialogFooter>
           </>
         )}
       </DialogContent>
     </Dialog>
   );
+}
+
+/** How the person invited gets the invitation, on this OpenBot. */
+export function inviteLine(hosted: boolean): string {
+  return hosted
+    ? "They get an email from OpenBot by CopilotKit and accept the invitation from it. It lasts 7 days."
+    : "They see the invitation in OpenBot when they sign in with this address. It lasts 7 days.";
 }
 
 /** What happened to an invitation just made: emailed, or a link for the inviter to pass on. */
@@ -506,35 +625,16 @@ function InvitationSent({
   onDone: () => void;
   sent: OrganizationInvitationResponse;
 }) {
-  const [copyFailed, setCopyFailed] = useState(false);
-  const { email, id } = sent.invitation;
-  const link = useOutsideLink(invitationLink(id, null)).href;
+  const words = invitationSentWords(sent);
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {sent.delivery === "emailed" ? "Invitation sent" : "Invitation ready"}
-        </DialogTitle>
-        <DialogDescription role="status">
-          {sent.delivery === "emailed"
-            ? `We emailed ${email} an invitation.`
-            : `Copy the link and send it to ${email}.`}
-        </DialogDescription>
+        <DialogTitle>{words.title}</DialogTitle>
+        <DialogDescription role="status">{words.line}</DialogDescription>
       </DialogHeader>
       {sent.delivery === "link" ? (
         <DialogBody className="mt-4">
-          <div className="flex items-center gap-2">
-            {/* A fill, not the card colour, which a dialog's own surface already is. */}
-            <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 text-xs">
-              {link}
-            </code>
-            <CopyLinkButton link={link} onFailed={setCopyFailed} />
-          </div>
-          {copyFailed ? (
-            <p className="mt-3 text-destructive text-sm" role="alert">
-              Couldn't copy the link. Select it and copy it yourself.
-            </p>
-          ) : null}
+          <InvitationLinkToCopy sent={sent} />
         </DialogBody>
       ) : null}
       <DialogFooter className="mt-4">

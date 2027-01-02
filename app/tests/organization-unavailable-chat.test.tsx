@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import {
   asked,
   engines,
@@ -16,7 +17,6 @@ import {
 } from "./organization-notices-browser";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
 
 /**
  * While OpenBot moves an organization, or its database is briefly out of reach, the places the sweep
@@ -48,11 +48,11 @@ afterAll(async () => {
 });
 
 /**
- * A run the server answered with a fault (500): the backend was reached, so it says the backend
- * couldn't start the turn, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
+ * A run the server answered with a fault (500): the backend was reached, so it says something went
+ * wrong, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
  */
 const SERVER_FAULT =
-  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
+  "Something went wrong, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
 const CHOICES_FAILED = "Couldn't load the choices. Try again in a moment.";
 /** The server's sentence for a person over its limit (429). */
 const TOO_MANY = "Too many call attempts. Try again in a moment.";
@@ -382,7 +382,7 @@ describe.concurrent.skipIf(!asked)(
                 says: (await stopped.innerText()).trim(),
                 drawn: await drawn(page, MOVING),
                 backendUnreachable: await page
-                  .getByText(/couldn't reach its backend/)
+                  .getByText(/Couldn't reach OpenBot/)
                   .count(),
               };
             } finally {
@@ -420,7 +420,7 @@ describe.concurrent.skipIf(!asked)(
                 says: (await band.innerText()).trim(),
                 drawn: await drawn(page, UNAVAILABLE),
                 backendUnreachable: await page
-                  .getByText(/couldn't reach its backend/)
+                  .getByText(/Couldn't reach OpenBot/)
                   .count(),
               };
             } finally {
@@ -577,9 +577,19 @@ describe.concurrent.skipIf(!asked)(
               says: (await stopped.innerText()).trim(),
               drawn: await drawn(page, TOO_MANY),
               backendUnreachable: await page
-                .getByText(/couldn't reach its backend/)
+                .getByText(/Couldn't reach OpenBot/)
                 .count(),
             };
+            /*
+             * Still said past the five seconds it went at, while the organization answers every read:
+             * a run's 429 doesn't say when it ends, so it is said until the person sends again
+             * (held-ends.ts). Seen: gone before it was read on a busy machine, in both engines.
+             */
+            await page.waitForTimeout(6_000);
+            seen.stillSaid = await page
+              .getByTestId("transcript-stopped")
+              .getByText(TOO_MANY)
+              .count();
           } finally {
             await page.close();
           }
@@ -614,7 +624,7 @@ describe.concurrent.skipIf(!asked)(
               says: (await band.innerText()).trim(),
               drawn: await drawn(page, TOO_MANY),
               backendUnreachable: await page
-                .getByText(/couldn't reach its backend/)
+                .getByText(/Couldn't reach OpenBot/)
                 .count(),
             };
           } finally {
@@ -624,6 +634,7 @@ describe.concurrent.skipIf(!asked)(
 
         expect(seen).toEqual({
           conversation: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
+          stillSaid: 1,
           botPage: { says: TOO_MANY, drawn: CALM, backendUnreachable: 0 },
         });
       }, 120_000);

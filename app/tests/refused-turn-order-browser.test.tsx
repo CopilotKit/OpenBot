@@ -1,31 +1,31 @@
-import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
-import { compile } from "tailwindcss";
-import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
-import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import { ORGANIZATION_ACCESS_REMOVED } from "@/components/channels/add-model-key-link";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import {
   TURN_ORIGIN_ACTIVITY,
   turnOriginMessageId,
 } from "@openbot/shared/turn-origin";
+import type { Browser, BrowserType, Page } from "playwright-core";
+import { ORGANIZATION_ACCESS_REMOVED } from "@/components/channels/add-model-key-link";
+import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
+import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { storedPage } from "./stored-thread";
+import { stylesheet as appStylesheet, style } from "./page-style";
+import { isPhoenixFrame } from "./phoenix-frame";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import { storedPage } from "./stored-thread";
 
 /**
  * A refused turn keeps its place in the conversation, and its way on goes once a later turn got
  * past it, in a real browser, live and after a reload.
  *
- * FOUND ON STAGING IN THE KEY LOOP, 14 DEC 2026 (build staging-20261214-131). The organization's
+ * SEEN IN REAL USE IN THE KEY LOOP, 14 DEC 2026. The organization's
  * key was deleted. "Reply with the word again." failed before its run started (the backend couldn't
  * start the turn): the message stayed on screen and its words went back in the box. Sent again, it
  * was refused ("OpenBot's access to this organization was removed. Sign in again to restore it."),
@@ -584,40 +584,6 @@ function packageDir(name: string): string {
   return dir;
 }
 
-/** Where `@import "<package>[/<file>]"` lands, by the package's `style` export as Vite reads it. */
-function packageStylesheet(id: string): string {
-  const parts = id.split("/");
-  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-  const dir = packageDir(name);
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const subpath = `.${id.slice(name.length)}`;
-  const entry = pkg.exports?.[subpath];
-  const file =
-    typeof entry === "string"
-      ? entry
-      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
-  return join(dir, file);
-}
-
-/** The app's stylesheet, built by Tailwind for these classes, as the app's build does. */
-async function stylesheet(classes: string[]): Promise<string> {
-  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
-  const entry = join(APP, "src", "styles.css");
-  const compiler = await compile(readFileSync(entry, "utf8"), {
-    base: dirname(entry),
-    loadStylesheet: async (id, base) => {
-      const path =
-        id === "tailwindcss"
-          ? join(tailwind, "index.css")
-          : id.startsWith(".")
-            ? join(base, id)
-            : packageStylesheet(id);
-      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-    },
-  });
-  return compiler.build(classes);
-}
-
 const browsers = new Map<string, Browser>();
 let server: ReturnType<typeof Bun.serve> | undefined;
 
@@ -698,21 +664,6 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
 }, BROWSER_TEARDOWN_MS);
-
-/** The styles for everything now on the page, as the app's build makes them. */
-async function stylesOf(page: Page) {
-  const classes = await page.evaluate(() =>
-    [...document.querySelectorAll("[class]")].flatMap((element) => [
-      ...element.classList,
-    ]),
-  );
-  return stylesheet([...new Set(classes)]);
-}
-
-/** Styled for everything now on the page, as the app's build styles it. */
-async function style(page: Page) {
-  await page.addStyleTag({ content: await stylesOf(page) });
-}
 
 /**
  * The conversation top to bottom as the person sees it: each of these words where it is drawn, and
@@ -1224,20 +1175,8 @@ describe.skipIf(!asked)("refused turns, then turns that ran", () => {
               colorScheme: look.theme,
               reducedMotion: "reduce",
             });
-          // A look at it first, by somebody else, for the styles it takes.
-          const first = await opened();
-          try {
-            await first.goto(address(look.theme));
-            await first
-              .getByText(newest, { exact: true })
-              .waitFor({ timeout: 15_000 });
-            await first
-              .getByRole("textbox", { name: "Message" })
-              .waitFor({ timeout: 15_000 });
-            servedStyles = await stylesOf(first);
-          } finally {
-            await first.close();
-          }
+          // The app's whole stylesheet, served with the page so it is styled from its first frame.
+          servedStyles = await appStylesheet();
           const page = await opened();
           page.on("pageerror", (error) => console.error(error));
           const shown = {

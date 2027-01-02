@@ -11,10 +11,15 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { type SkillFormValues, skillFormSchema } from "@/lib/skills/form";
-import { cn } from "@/lib/utils";
+import { useRedesign } from "@/lib/deployment/queries";
 import { submitForm } from "@/lib/form-submit";
 import { failureSaid } from "@/lib/load-failure";
+import {
+  lowerCaseInPlace,
+  type SkillFormValues,
+  skillFormSchema,
+} from "@/lib/skills/form";
+import { cn } from "@/lib/utils";
 
 const TOOLS_HINT =
   "Using this skill loads these tools for that reply. It doesn't give access. A Bot only uses tools it already has.";
@@ -59,6 +64,7 @@ export function SkillFields({
    */
   slugLocked?: boolean;
 }) {
+  const redesign = useRedesign();
   const form = useForm({
     defaultValues,
     validators: { onSubmit: skillFormSchema },
@@ -78,17 +84,35 @@ export function SkillFields({
             <Input
               aria-invalid={isInvalid}
               className={sections ? "font-mono" : undefined}
-              disabled={slugLocked}
+              // Read-only in the new design, so the fixed command can still be focused and copied.
+              disabled={slugLocked && !redesign}
               id={field.name}
               name={field.name}
               onBlur={field.handleBlur}
               /*
                * Lower-cased as they type rather than refused afterwards. The server's pattern has no
-               * capitals in it, and "Standup" is a reasonable thing to type.
+               * capitals in it, and "Standup" is a reasonable thing to type. In place, keeping the
+               * caret, and not while an input method is composing (`lowerCaseInPlace`).
                */
               onChange={(event) =>
-                field.handleChange(event.target.value.toLowerCase())
+                field.handleChange(
+                  event.nativeEvent instanceof InputEvent &&
+                    event.nativeEvent.isComposing
+                    ? event.target.value
+                    : lowerCaseInPlace(event.target),
+                )
               }
+              readOnly={slugLocked && redesign}
+              /*
+               * The composed text is lower-cased when composing ends: Chrome and Safari send no input
+               * event after `compositionend`. Heard natively, as the browser sends it.
+               */
+              ref={(node) => {
+                if (!node) return;
+                const ended = () => field.handleChange(lowerCaseInPlace(node));
+                node.addEventListener("compositionend", ended);
+                return () => node.removeEventListener("compositionend", ended);
+              }}
               placeholder="standup"
               value={field.state.value}
             />

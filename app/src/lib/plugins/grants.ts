@@ -67,13 +67,15 @@ export function grantsQueryOptions(
   return queryOptions({
     queryKey: grantKeys.forServer(serverId, shared),
     enabled,
-    queryFn: async (): Promise<GrantState[]> => {
+    queryFn: async ({ signal }): Promise<GrantState[]> => {
       const fallback = "Couldn't read what this account allows.";
       const answer = shared
         ? await getSharedConnectionAuthorizations(organizationId(), serverId, {
+            signal,
             fallback,
           })
         : await getConnectionAuthorizations(organizationId(), "me", serverId, {
+            signal,
             fallback,
           });
       return grantsOf(serverId, answer);

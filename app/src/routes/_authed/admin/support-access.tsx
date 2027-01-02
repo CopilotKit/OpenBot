@@ -11,6 +11,7 @@ import {
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -20,13 +21,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
-import type {
-  SupportAccessDuration,
-  SupportEntry,
-  SupportGrant,
-} from "@/lib/api/generated/model";
+import type { SupportEntry, SupportGrant } from "@/lib/api/generated/model";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
@@ -35,16 +31,17 @@ import {
 } from "@/lib/support-access/mutations";
 import { supportAccessQueryOptions } from "@/lib/support-access/queries";
 import {
-  DEFAULT_SUPPORT_DURATION,
+  DEFAULT_SUPPORT_LENGTH_MS,
   durationWords,
   endedWords,
-  isSupportDuration,
+  fromLocalInput,
+  localInput,
   SUPPORT_ACCESS_SENTENCE,
   SUPPORT_ACCESS_TITLE,
   SUPPORT_CAN,
-  SUPPORT_DURATIONS,
   whenWords,
 } from "@/lib/support-access/words";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/support-access")({
@@ -52,9 +49,14 @@ export const Route = createFileRoute("/_authed/admin/support-access")({
 });
 
 /**
- * Admin, Support access: an admin lets OpenBot by CopilotKit support into the organization for a set
- * time (4 hours, 24 hours or 7 days, 24 hours offered first), turns it off whenever they like, and sees
- * each time it was on and which support staff came in under it, when, and how it ended.
+ * Admin, Support access: an admin lets OpenBot by CopilotKit support into the organization until a
+ * date and time they pick (24 hours from now offered first, up to the latest end the server says),
+ * turns it off whenever they like, and sees each time it was on, when it was set to end, and which
+ * support staff came in under it, when, and how it ended.
+ *
+ * PICKING THE END (searched 31 Dec 2026). Google Cloud's Access Approval has the approver pick the date
+ * and time access ends (docs.cloud.google.com/assured-workloads/access-approval/docs/approve-requests);
+ * the field is the browser's own date and time picker, as the audit log's filters use.
  *
  * HOW THE LEADERS DO IT (searched 16 Dec 2026). The customer's admin switches support access on for a
  * set time, can take it back at any time, and it ends by itself: Okta's "Give access to Okta Support"
@@ -72,8 +74,8 @@ export function SupportAccessPage() {
   const access = useQuery({ ...supportAccessQueryOptions(), enabled: offered });
   const turnOn = useMutation(turnOnSupportAccessMutationOptions(queryClient));
   const turnOff = useMutation(turnOffSupportAccessMutationOptions(queryClient));
-  const [duration, setDuration] = useState<SupportAccessDuration>(
-    DEFAULT_SUPPORT_DURATION,
+  const [ends, setEnds] = useState(() =>
+    localInput(new Date(Date.now() + DEFAULT_SUPPORT_LENGTH_MS)),
   );
   const failure = turnOn.error ?? turnOff.error;
 
@@ -81,7 +83,7 @@ export function SupportAccessPage() {
     return (
       <PageShell title={SUPPORT_ACCESS_TITLE}>
         <PageEmpty icon={IconLifebuoy} title="Not available here">
-          Support access isn't offered to your organization.
+          Support access isn't available here.
         </PageEmpty>
       </PageShell>
     );
@@ -91,7 +93,13 @@ export function SupportAccessPage() {
       description={SUPPORT_ACCESS_SENTENCE}
       title={SUPPORT_ACCESS_TITLE}
     >
-      {access.isPending ? null : access.error ? (
+      {access.isPending ? (
+        <NotReadYet
+          loading="Loading support access"
+          read={access}
+          said="Couldn't load support access. Try again in a moment."
+        />
+      ) : access.error ? (
         <p className="text-destructive text-sm" role="alert">
           {loadFailure(
             access.error,
@@ -111,9 +119,15 @@ export function SupportAccessPage() {
               ) : (
                 <OffRows
                   busy={turnOn.isPending}
-                  duration={duration}
-                  onDuration={setDuration}
-                  onTurnOn={() => turnOn.mutate(duration)}
+                  ends={ends}
+                  onEnds={setEnds}
+                  onTurnOn={(expiresAt) => turnOn.mutate(expiresAt)}
+                  {...(access.data.earliestExpiresAt
+                    ? { earliest: access.data.earliestExpiresAt }
+                    : {})}
+                  {...(access.data.latestExpiresAt
+                    ? { latest: access.data.latestExpiresAt }
+                    : {})}
                 />
               )}
             </PageRows>
@@ -167,18 +181,38 @@ function OnRow({
   );
 }
 
-/** Support access is off: how long to turn it on for, and Turn on. */
+/**
+ * Support access is off: when it ends, and Turn on. The end is a date and time in this browser's own
+ * time, 24 hours from now at first, held to the earliest and latest end the server said; an end
+ * outside them is said under the field and never sent.
+ */
 function OffRows({
-  duration,
+  ends,
+  earliest,
+  latest,
   busy,
-  onDuration,
+  onEnds,
   onTurnOn,
 }: {
-  duration: SupportAccessDuration;
+  ends: string;
+  earliest?: string;
+  latest?: string;
   busy: boolean;
-  onDuration: (duration: SupportAccessDuration) => void;
-  onTurnOn: () => void;
+  onEnds: (ends: string) => void;
+  onTurnOn: (expiresAt: string) => void;
 }) {
+  const picked = fromLocalInput(ends);
+  const tooSoon =
+    picked && earliest ? picked.getTime() < Date.parse(earliest) : false;
+  const tooLate =
+    picked && latest ? picked.getTime() > Date.parse(latest) : false;
+  const problem = !picked
+    ? "Pick a date and time."
+    : tooSoon && earliest
+      ? `Pick an end no earlier than ${whenWords(earliest)}.`
+      : tooLate && latest
+        ? `Pick an end no later than ${whenWords(latest)}.`
+        : undefined;
   return (
     <>
       <Item data-support-access="off" size="sm">
@@ -192,7 +226,13 @@ function OffRows({
           </ItemDescription>
         </ItemContent>
         <ItemActions>
-          <Button disabled={busy} onClick={onTurnOn} size="sm">
+          <Button
+            disabled={busy || problem !== undefined}
+            onClick={() => {
+              if (picked && !problem) onTurnOn(picked.toISOString());
+            }}
+            size="sm"
+          >
             {busy ? "Turning on…" : "Turn on"}
           </Button>
         </ItemActions>
@@ -200,35 +240,42 @@ function OffRows({
       <Separator />
       <Item size="sm">
         <ItemContent>
-          <ItemTitle id="support-access-length">How long</ItemTitle>
-          <ItemDescription className="line-clamp-none">
-            It turns off by itself after this, or when you turn it off.
+          <ItemTitle>
+            <Label htmlFor="support-access-ends">Ends</Label>
+          </ItemTitle>
+          <ItemDescription
+            className="line-clamp-none"
+            id="support-access-ends-help"
+          >
+            It turns off by itself then, or when you turn it off.
+            {latest ? ` Up to ${whenWords(latest)}.` : ""}
           </ItemDescription>
         </ItemContent>
-        <ItemFooter>
-          <RadioGroup
-            aria-labelledby="support-access-length"
-            className="flex flex-wrap gap-4"
+        <ItemFooter className="flex-col items-stretch gap-2">
+          <Input
+            aria-describedby={
+              problem
+                ? "support-access-ends-help support-access-ends-problem"
+                : "support-access-ends-help"
+            }
+            aria-invalid={problem ? true : undefined}
+            className="w-full sm:w-64"
             disabled={busy}
-            onValueChange={(next) => {
-              if (isSupportDuration(next)) onDuration(next);
-            }}
-            value={duration}
-          >
-            {SUPPORT_DURATIONS.map((choice) => (
-              <Label
-                className="flex items-center gap-2 font-normal text-sm"
-                htmlFor={`support-access-${choice.value}`}
-                key={choice.value}
-              >
-                <RadioGroupItem
-                  id={`support-access-${choice.value}`}
-                  value={choice.value}
-                />
-                {choice.label}
-              </Label>
-            ))}
-          </RadioGroup>
+            id="support-access-ends"
+            {...(earliest ? { min: localInput(new Date(earliest)) } : {})}
+            {...(latest ? { max: localInput(new Date(latest)) } : {})}
+            onChange={(event) => onEnds(event.target.value)}
+            type="datetime-local"
+            value={ends}
+          />
+          {problem ? (
+            <p
+              className="text-destructive text-sm"
+              id="support-access-ends-problem"
+            >
+              {problem}
+            </p>
+          ) : null}
         </ItemFooter>
       </Item>
     </>
@@ -261,7 +308,10 @@ function History({ grants }: { grants: readonly SupportGrant[] }) {
   );
 }
 
-/** One time support access was on: for how long, who turned it on, how it ended, who came in. */
+/**
+ * One time support access was on: from when until the end it was set to, who turned it on, how it
+ * ended, who came in. A grant from an older app also says its length.
+ */
 function GrantRow({ grant }: { grant: SupportGrant }) {
   const live = !grant.endedAt;
   const length = durationWords(grant.duration);
@@ -269,12 +319,17 @@ function GrantRow({ grant }: { grant: SupportGrant }) {
     <Item data-support-grant={grant.id} size="sm">
       <ItemContent>
         <ItemTitle>
-          {length ? `On for ${length}` : "On"}, from{" "}
-          {whenWords(grant.turnedOnAt)}
+          {length
+            ? `On for ${length}, from ${whenWords(grant.turnedOnAt)}`
+            : `On from ${whenWords(grant.turnedOnAt)} until ${whenWords(grant.expiresAt)}`}
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
           Turned on by {grant.turnedOnBy.name}.{" "}
-          {live ? `Ends ${whenWords(grant.expiresAt)}.` : endedSentence(grant)}
+          {live
+            ? `Ends ${whenWords(grant.expiresAt)}.`
+            : grant.endReason === "expired"
+              ? endedSentence(grant)
+              : `Set to end ${whenWords(grant.expiresAt)}. ${endedSentence(grant)}`}
         </ItemDescription>
       </ItemContent>
       <ItemActions>

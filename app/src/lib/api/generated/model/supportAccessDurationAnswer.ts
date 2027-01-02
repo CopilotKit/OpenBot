@@ -3,6 +3,6 @@
  */
 
 /**
- * How long it was set to last, as SupportAccessDuration. A later OpenBot may add a length; read one you don't know by expiresAt.
+ * How long it was set to last, as SupportAccessDuration, or until: the admin picked its end, which is expiresAt. A later OpenBot may add a length; read one you don't know by expiresAt.
  */
 export type SupportAccessDurationAnswer = string;
