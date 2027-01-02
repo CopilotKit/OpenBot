@@ -140,6 +140,9 @@ test("every reason a task action is refused has words for people, and none reads
     "several_match",
     "words_fit_other",
     "already_over",
+    "reply_target",
+    "tag_unclear",
+    "not_a_question",
   ];
   for (const code of codes) {
     const words = taskRefusalWords(code);
