@@ -45,6 +45,7 @@ import {
   FinishPersonalAiSignInBody,
   GetAiConnectionResponse,
   GetAiSignInResponse,
+  GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
   ListAiConnectionsResponse,
@@ -57,6 +58,7 @@ import {
   StartPersonalAiSignInResponse,
 } from "@/lib/api/generated/models/models.zod";
 import { queryClient } from "@/query-client";
+import { catalogueView, providerCatalogue } from "./models-api";
 import { mockModuleForThisFile } from "./module-mock";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
@@ -182,6 +184,43 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const body =
     typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   calls.push({ method, path, body });
+  if (method === "GET" && catalogueView(url) === "offered") {
+    // Only the working Gemini key makes pictures, whether it is the default or beside Claude.
+    const google = orgList?.find(
+      (one) =>
+        one.provider === "google" && one.ready && one.login === "endpoint",
+    );
+    const images = google
+      ? [
+          {
+            id: "gemini-3.1-flash-image",
+            label: "Nano Banana 2",
+            vendor: "google",
+            edits: true,
+          },
+        ]
+      : [];
+    const catalogue = google?.isDefault
+      ? providerCatalogue(
+          "google",
+          {
+            id: "gemini-3.8-flash",
+            label: "Gemini 3.8 Flash",
+            vendor: "google",
+          },
+          images,
+        )
+      : providerCatalogue(
+          "claude",
+          {
+            id: "claude-opus-5-5",
+            label: "Claude Opus 5.5",
+            vendor: "anthropic",
+          },
+          images,
+        );
+    return json(200, GetModelCatalogueResponse.parse(catalogue));
+  }
   if (path === `${ORG}/ai-connection` && method === "GET")
     return json(200, GetAiConnectionResponse.parse(orgConnection));
   if (path === `${ORG}/ai-connection` && method === "PUT") {
@@ -1064,6 +1103,9 @@ for (const isDefault of [false, true]) {
     expect(
       await view.findByRole("heading", { name: "Google Gemini API key" }),
     ).toBeDefined();
+    // A ready connection now reads the Images row. Wait for the model the
+    // catalogue offers before checking that the whole page is clear of errors.
+    await view.findByText(/Nano Banana 2/);
     expect(view.queryByRole("alert")).toBeNull();
     expect(
       orgList?.map(({ id, login, ready }) => ({ id, login, ready })),

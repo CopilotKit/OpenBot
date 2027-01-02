@@ -73,7 +73,10 @@ import {
   StillWorkingError,
 } from "@/components/channels/composer/queue";
 import { conversationQueueKey } from "@/components/channels/composer/queue-store";
-import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
+import {
+  conversationDraftKey,
+  keepWhileAddingBots,
+} from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
 import { setUnconfirmedIn } from "@/components/channels/composer/unconfirmed";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
@@ -207,6 +210,7 @@ import {
   withHeldTurn,
 } from "@/lib/copilot/carried-turn";
 import { ConversationProvider } from "@/lib/copilot/conversation";
+import { FAILURE_WORDS } from "@/lib/copilot/failure-words";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
   heardRuns,
@@ -468,7 +472,7 @@ const CARRIED_REPLAY_MS = 5_000;
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 
 /** What a Stop the server didn't take says, under the turn that goes on. */
-const STOP_FAILED = "Couldn't stop the Bot. Try again.";
+const STOP_FAILED = FAILURE_WORDS.stopFailed.words;
 
 /**
  * NO SEND FAILS WITHOUT A WORD. A failure already said on screen (the notice under the transcript, a
@@ -492,7 +496,7 @@ const SEND_WAITS_FOR_JOIN_MS = 20_000;
 /** No turn's refusal drawn: the notice over the box says it for all of them. */
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
-const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
+const ANSWER_NOT_SENT = FAILURE_WORDS.answerNotSent.words;
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -4843,9 +4847,7 @@ export function ChannelChat({
       }
       if (lockRefused.current) {
         lockRefused.current = false;
-        throw new Error(
-          "The Bot is still finishing its last turn. Try again in a moment.",
-        );
+        throw new Error(FAILURE_WORDS.answerWhileBusy.words);
       }
       if (!started && turnFailure.current === null)
         throw new Error(ANSWER_NOT_SENT);
@@ -5182,7 +5184,8 @@ export function ChannelChat({
     !agent.messages
       .slice(answeredAt + 1)
       .some((message) => message.role === "assistant");
-  const botName = botProfile?.name ?? channel.name;
+  // Named by the one rule every screen names a Bot by: never the coordinator's own name.
+  const botName = listed.from(runtimeAgentId, botProfile?.name ?? channel.name);
   // No record of the Bot yet: the neutral orb, never a colour from its id.
   const botSeed = botProfile?.avatarSeed ?? null;
   const botFinishName = botProfile?.finish;
@@ -5979,7 +5982,7 @@ export function ChannelChat({
   const callBot = agentProfiles?.find(
     (profile) => profile.id === runtimeAgentId,
   );
-  const callName = callBot?.name ?? channel.name;
+  const callName = listed.from(runtimeAgentId, callBot?.name ?? channel.name);
   const callSeed = callBot?.avatarSeed ?? null;
   const callFinish = callBot?.finish;
   const callTaskRunning = agent.isRunning || runsInFlight > 0;
@@ -6030,6 +6033,7 @@ export function ChannelChat({
             value={requestDock.on || cardsElsewhere}
           >
             <ConversationView
+              mainChat={channel.main === true}
               // The Bot's colour for the new design's Send, quick replies and caret (lib/finish.ts);
               // a main chat or subthread names its own below.
               finish={
@@ -6091,7 +6095,7 @@ export function ChannelChat({
                       <SubthreadFirstView
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6132,7 +6136,7 @@ export function ChannelChat({
                       <FirstGreeting
                         bot={{
                           id: botProfile.id,
-                          name: botProfile.name,
+                          name: botName,
                           avatarSeed: botProfile.avatarSeed,
                           finish: botProfile.finish ?? null,
                           roleDescription: botProfile.roleDescription ?? "",
@@ -6390,11 +6394,17 @@ export function ChannelChat({
               onSubmit={async (draft) => {
                 // The id a message that adds Bots goes under, for Try again to send it under again.
                 let addsUnder: string | null = null;
+                // Capture the original box before the model picker or a waiting question can yield.
+                const adding =
+                  !redirectTo && !dockReply && mainChat.scope?.action === "add"
+                    ? keepWhileAddingBots(channel.id)
+                    : undefined;
                 try {
                   // Said already, by the model picker's own notice.
                   await runModel.beforeSend().catch((error: unknown) => {
                     throw markSaid(error);
                   });
+                  if (adding?.visit.aborted) return;
                   // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
                   // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
                   // per-message mention is a change to that binding, not to the composer.
@@ -6422,7 +6432,9 @@ export function ChannelChat({
                     !requestDock.on && acceptsAnswer(draft)
                       ? await waitingQuestion()
                       : undefined;
+                  if (adding?.visit.aborted) return;
                   if (asked) {
+                    adding?.release();
                     await answerTo(draft.text, asked);
                     return;
                   }
@@ -6440,12 +6452,14 @@ export function ChannelChat({
                       members: channel.agentIds,
                       text: draft.text,
                       messageId: addsUnder,
+                      adding,
                     })
                   )
                     return;
                   addsUnder = null;
                   await say(draft.text, draft.attachments);
                 } catch (error) {
+                  if (adding?.visit.aborted) return;
                   /*
                    * HELD FOR A REQUEST, NOT FAILED (`heldRun`): nothing is said as a failure, the
                    * words go back in the box (composer.tsx), and the request comes forward in the
@@ -6455,6 +6469,9 @@ export function ChannelChat({
                     requestDock.messageSent(error.held.requestId);
                     throw error;
                   }
+                  // The dock explains a failed answer. Restore its words without offering
+                  // Try again on the conversation or on the next request.
+                  if (dockReply?.answersHere) throw error;
                   // Every step of a send that fails says so, once (`sayUnsaid`), and the words go back
                   // in the box (composer.tsx), for Try again. The Bots it was for: the ones it tagged
                   // to add, else this conversation's.
@@ -6471,6 +6488,7 @@ export function ChannelChat({
                   if (addsUnder) noteSentUnder(error, addsUnder);
                   throw error;
                 } finally {
+                  adding?.release();
                   // Try again's id is for this one send, whichever way it went.
                   sendAgainAs.current = null;
                 }

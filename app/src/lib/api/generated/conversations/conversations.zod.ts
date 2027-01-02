@@ -4414,7 +4414,7 @@ export const SharePrivateAnswerResponse = zod
   );
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent. With reportAfter, a message that after names and the conversation doesn't hold answers the newest page with after found false, rather than a 400.
  * @summary List the messages in a conversation
  */
 export const listConversationMessagesPathOrganizationIdMin = 1;
@@ -4445,6 +4445,7 @@ export const listConversationMessagesQueryBotIdMax = 200;
 export const listConversationMessagesQueryAfterMin = 1;
 export const listConversationMessagesQueryAfterMax = 500;
 
+export const listConversationMessagesQueryReportAfterDefault = false;
 export const listConversationMessagesQueryLimitDefault = 50;
 export const listConversationMessagesQueryLimitMin = 1;
 export const listConversationMessagesQueryLimitMax = 200;
@@ -4472,6 +4473,12 @@ export const ListConversationMessagesQueryParams = zod.object({
     .optional()
     .describe(
       "A message's id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.",
+    ),
+  reportAfter: zod
+    .boolean()
+    .default(listConversationMessagesQueryReportAfterDefault)
+    .describe(
+      "With after, say in the answer whether the message after was found (after in the page) instead of refusing one the conversation doesn't hold. An id that is not in the conversation then answers 200 with the newest page, as the read without after or cursor answers it, and its nextCursor pages on without after. Without it, or false, an unknown after is refused with 400, as before. A server from before reportAfter leaves it unread and answers no after in the page.",
     ),
   limit: zod
     .int()
@@ -4516,6 +4523,7 @@ export const listConversationMessagesResponseNextCursorMax = 4096;
 export const listConversationMessagesResponseNextCursorRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const listConversationMessagesResponseAfterMessageIdMax = 500;
 
 export const ListConversationMessagesResponse = zod.object({
   messages: zod.array(
@@ -4945,6 +4953,20 @@ export const ListConversationMessagesResponse = zod.object({
     .nullable()
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  after: zod
+    .object({
+      messageId: zod
+        .string()
+        .max(listConversationMessagesResponseAfterMessageIdMax)
+        .describe("The after the read gave."),
+      found: zod
+        .boolean()
+        .describe("Whether the conversation holds that message."),
+    })
+    .optional()
+    .describe(
+      "Present only when the read gave after with reportAfter. found true: the page holds only what was said after that message. found false: the conversation doesn't hold it, and the page is the newest page, which replaces what the client holds.",
     ),
 });
 

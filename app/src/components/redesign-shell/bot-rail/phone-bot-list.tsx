@@ -29,17 +29,14 @@ import { finishAttributes } from "@/lib/finish";
 import { failureSaid } from "@/lib/load-failure";
 import { useOpenMainChat } from "@/lib/main-chat/mutations";
 import { botOrderKeys } from "@/lib/sidebar-layout/queries";
-import {
-  botEntry,
-  railSignalLabel,
-  topUnits,
-} from "@/lib/sidebar-layout/rail-order";
+import { railSignalLabel, topUnits } from "@/lib/sidebar-layout/rail-order";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { useSidePanel } from "../side-panel/side-panel";
 import { GroupHeading } from "./bot-rail";
 import { useOpenBot, useRailArrange } from "./rail-arrange";
 import { type RailModel, useRailModel } from "./rail-model";
+import { type OrbWindow, RailOrb, useOrbWindow } from "./rail-orb";
 
 /**
  * THE PHONE'S BOTS LIST: on a phone the Bots tab opens the side panel full screen on the person's
@@ -84,6 +81,7 @@ export function PhoneBotList({
     ungroup: tabBarUngroup,
   });
   const { order, arrangeable } = model;
+  const watchOrb = useOrbWindow(model.profiles.size);
   const sortableGroups = arrangeable && topUnits(order).length > 1;
 
   // The head's New group button asks the list, which owns the group dialog.
@@ -103,7 +101,7 @@ export function PhoneBotList({
   const subthreads = onSubthreads;
 
   const row = (
-    botId: string,
+    { botId, pinned }: { botId: string; pinned: boolean },
     place: { section?: string; folded?: boolean; afterGroup?: boolean },
   ) => (
     <PhoneBotRow
@@ -116,6 +114,8 @@ export function PhoneBotList({
       onGrip={(grip) => arrange.openMenu("bot", botId, grip)}
       onOpen={open}
       onSubthreads={subthreads}
+      pinned={pinned}
+      watchOrb={watchOrb}
     />
   );
 
@@ -133,7 +133,7 @@ export function PhoneBotList({
         {order.entries.map((entry, index) => {
           const afterGroup =
             index > 0 && order.entries[index - 1]?.group !== undefined;
-          if (entry.bot) return row(entry.bot.botId, { afterGroup });
+          if (entry.bot) return row(entry.bot, { afterGroup });
           const group = entry.group;
           if (!group) return null;
           return [
@@ -150,7 +150,7 @@ export function PhoneBotList({
               sortable={sortableGroups}
             />,
             ...group.bots.map((bot) =>
-              row(bot.botId, { section: group.id, folded: group.folded }),
+              row(bot, { section: group.id, folded: group.folded }),
             ),
           ];
         })}
@@ -235,6 +235,8 @@ function PhoneBotRow({
   onOpen,
   onSubthreads,
   onGrip,
+  pinned: orderedPin,
+  watchOrb,
 }: {
   botId: string;
   model: RailModel;
@@ -246,13 +248,14 @@ function PhoneBotRow({
   onOpen: (botId: string) => void;
   onSubthreads: (botId: string) => void;
   onGrip: (grip: HTMLElement) => void;
+  pinned: boolean;
+  watchOrb: OrbWindow;
 }) {
   const profile = model.profiles.get(botId);
   const signal = model.signals.get(botId) ?? "idle";
   const name = profile?.name ?? "";
   const detail = railSignalLabel(signal) || specialty(profile);
-  const pinned =
-    botEntry(model.order, botId)?.pinned ?? profile?.pinned === true;
+  const pinned = orderedPin ?? profile?.pinned === true;
   const seed = profile?.avatarSeed ?? null;
   return (
     <div
@@ -289,8 +292,8 @@ function PhoneBotRow({
         onClick={() => onOpen(botId)}
         type="button"
       >
-        <span
-          aria-hidden="true"
+        <RailOrb
+          watch={watchOrb}
           className="rail-orb relative isolate inline-block size-[34px] flex-none leading-none"
         >
           <BotOrb finish={profile?.finish} name={name} seed={seed} size={34} />
@@ -301,7 +304,7 @@ function PhoneBotRow({
           ) : signal === "unread" ? (
             <span className="rail-unread pointer-events-none absolute -top-[5px] -right-1.5 size-[7px] rounded-full bg-bot" />
           ) : null}
-        </span>
+        </RailOrb>
         <span className="block min-w-0 flex-1">
           <b
             className="block truncate font-[560] text-16 leading-[1.5] max-[365px]:text-15"

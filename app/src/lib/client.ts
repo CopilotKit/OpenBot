@@ -633,6 +633,9 @@ async function refusal(
     code?: unknown;
     appId?: unknown;
   } | null;
+  // Even a body already on its way can finish after the screen (or organization) gave up the
+  // request. Its refusal must not open a plan dialog or renew and replay the write on the next one.
+  sent?.init.signal?.throwIfAborted();
   const message =
     typeof body?.error === "string"
       ? body.error

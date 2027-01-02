@@ -58,12 +58,16 @@ export function AllRoutinesView({
   const creatingFor = creating?.agentId
     ? { id: creating.agentId, name: nameOf(creating.agentId) }
     : undefined;
-  // A list of Bots, so the one rule: the coordinator's Bot heads no group here.
+  /*
+   * Every routine and goal the person has is listed, the coordinator's Bot's too: the new design
+   * leaves that Bot out of its lists of Bots, never the person's work. Its group is named by the one
+   * rule (`from`: "Checks across Bots"), with the neutral orb, and opens no Bot of its own; its rows
+   * open their own views as every row does.
+   */
   const listedBot = useListedBot();
   const byBot = new Map<string, PlanRecord[]>();
   for (const record of records)
-    if (listedBot.shows(record.botId))
-      byBot.set(record.botId, [...(byBot.get(record.botId) ?? []), record]);
+    byBot.set(record.botId, [...(byBot.get(record.botId) ?? []), record]);
   const listed = bots.data ?? [];
   const order = [
     ...listed.map((bot) => bot.id).filter((id) => byBot.has(id)),
@@ -105,36 +109,50 @@ export function AllRoutinesView({
         </PlanEmpty>
       ) : (
         order.map((botId) => {
-          const bot = botOf(botId);
-          const name = bot?.name ?? "A Bot";
+          const listed = listedBot.shows(botId);
+          const found = botOf(botId);
+          // The coordinator's Bot is drawn as the checks, never as itself.
+          const bot = listed ? found : undefined;
+          const name = listedBot.from(botId, found?.name ?? "A Bot");
           const rows = byBot.get(botId) ?? [];
+          const head = (
+            <>
+              <span aria-hidden className="plan-group-orb">
+                {/* The seed and finish the person's Bot saved; a Bot not in the list read (one
+                    they can no longer see) has no saved record here, and is the neutral orb. */}
+                <BotOrb
+                  finish={bot ? (bot.finish ?? null) : null}
+                  name={name}
+                  seed={bot?.avatarSeed ?? null}
+                  size={20}
+                />
+              </span>
+              <b className="plan-group-name" id={`plan-all-${botId}-name`}>
+                {name}
+              </b>
+              <span className="plan-count">{rows.length}</span>
+            </>
+          );
           return (
             <section
               aria-labelledby={`plan-all-${botId}-name`}
               className="plan-group"
               key={botId}
             >
-              <PlanRowButton
-                className="plan-group-head"
-                id={`plan-all-${botId}`}
-                onClick={() => plan.openRoutines({ id: botId, name }, { chat })}
-              >
-                <span aria-hidden className="plan-group-orb">
-                  {/* The seed and finish the person's Bot saved; a Bot not in the list read (one
-                      they can no longer see) has no saved record here, and is the neutral orb. */}
-                  <BotOrb
-                    finish={bot ? (bot.finish ?? null) : null}
-                    name={name}
-                    seed={bot?.avatarSeed ?? null}
-                    size={20}
-                  />
-                </span>
-                <b className="plan-group-name" id={`plan-all-${botId}-name`}>
-                  {name}
-                </b>
-                <span className="plan-count">{rows.length}</span>
-                <RowChevron />
-              </PlanRowButton>
+              {listed ? (
+                <PlanRowButton
+                  className="plan-group-head"
+                  id={`plan-all-${botId}`}
+                  onClick={() =>
+                    plan.openRoutines({ id: botId, name }, { chat })
+                  }
+                >
+                  {head}
+                  <RowChevron />
+                </PlanRowButton>
+              ) : (
+                <div className="plan-row plan-group-head">{head}</div>
+              )}
               {rows.map((record) => (
                 <RecordRow
                   chat={chat}

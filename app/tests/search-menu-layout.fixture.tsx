@@ -17,7 +17,12 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
-import { conversationOf, conversationPage } from "./conversations-api";
+import {
+  CONVERSATIONS_PATH,
+  conversationOf,
+  conversationPage,
+  problem,
+} from "./conversations-api";
 
 /**
  * The new design's search menu, for search-menu-layout.test.tsx to load in a browser: mounted as the
@@ -53,11 +58,22 @@ queryClient.setQueryData(authKeys.currentUser(), {
   role: "user",
 });
 
+// The long list is still served in API pages. The same words find both Bots and conversations.
+const query = new URLSearchParams(location.search);
+const large = query.has("large");
+const reads: string[] = [];
+Object.assign(window, { searchReads: reads });
+const number = (index: number) => String(index + 1).padStart(3, "0");
 const BOTS = [
   { id: "growth", name: "Growth Analyst", avatarSeed: "growth", pinned: true },
   { id: "engineering", name: "Engineering", avatarSeed: "engineering" },
   { id: "sales", name: "Sales", avatarSeed: "sales" },
   { id: "success", name: "Customer Success", avatarSeed: "success" },
+  ...Array.from({ length: large ? 256 : 0 }, (_, i) => ({
+    id: `desk-${number(i)}`,
+    name: `Forecast desk ${number(i)}${i === 254 ? " for customers and regional partners in Europe" : ""}`,
+    avatarSeed: `desk-${number(i)}`,
+  })),
 ];
 
 const now = new Date().toISOString();
@@ -110,6 +126,13 @@ const CONVERSATIONS = [
  * named or used yet (the sidebar's "New subthread"), and work its Bot still drives.
  */
 const SUBTHREADS = [
+  ...Array.from({ length: large ? 450 : 0 }, (_, i) =>
+    conversation(
+      `review-${number(i)}`,
+      `Forecast review ${number(i)}`,
+      `desk-${number(i % 256)}`,
+    ),
+  ),
   conversation("s-canvas", "e2e canvas s9r8b", "engineering"),
   conversation("s-launch", "Write the launch note", "sales"),
   // Nobody named it; its Bot's question is its last message, which is never its title.
@@ -208,8 +231,30 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       ? Response.json({ conversation: conversationOf(found) })
       : Response.json({ detail: "Not found." }, { status: 404 });
   }
-  if (url.pathname.endsWith("/conversations"))
-    return Response.json(conversationPage(listed(url.searchParams)));
+  if (url.pathname === CONVERSATIONS_PATH) {
+    const rows = listed(url.searchParams);
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const end = start + Number(url.searchParams.get("limit") ?? 50);
+    reads.push(`${url.searchParams.get("q") ?? ""}:${start}`);
+    if (
+      query.has("fault") &&
+      start === 25 &&
+      url.searchParams.get("q") === "forecast review"
+    ) {
+      // The first continuation fails. Its retry succeeds but repeats a cursor already followed.
+      if (reads.filter((read) => read === "forecast review:25").length === 1)
+        return problem(500, "Failed page.");
+      return Response.json(
+        conversationPage(rows.slice(start, end), String(start)),
+      );
+    }
+    return Response.json(
+      conversationPage(
+        rows.slice(start, end),
+        end < rows.length ? String(end) : null,
+      ),
+    );
+  }
   const bots = answerBotsList(url, init, { visible: BOTS, pageSize: 50 });
   if (bots) return bots;
   return Response.json({ detail: "Not found." }, { status: 404 });

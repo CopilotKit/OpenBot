@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
@@ -49,6 +50,7 @@ import {
 import { ComposerColumn } from "@/components/channels/conversation-columns";
 import { JobStoppedByYou } from "@/components/channels/cut-off-word";
 import type { ComposerCall } from "@/components/channels/voice-call-slot";
+import { BannerStrip } from "@/components/layout/top-banner";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -58,6 +60,8 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { personalSignal } from "@/lib/auth/signed-in-person";
+import { pageLeaving } from "@/lib/cancelled-reads";
 import { useArtifactAsks } from "@/lib/channels/artifact-asks";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { readThrough, useOpenedUnread } from "@/lib/channels/mark-read";
@@ -109,6 +113,7 @@ export function stillWorkingWaitMs(
 }
 
 export function ConversationView({
+  mainChat = false,
   messages,
   threadId,
   busy = false,
@@ -178,6 +183,8 @@ export function ConversationView({
   transcriptLabel,
   jobStoppedByYou,
 }: {
+  /** Only an orchestrating Bot's main chat frames its replies in bubbles in the new design. */
+  mainChat?: boolean;
   /**
    * The person stopped this conversation's job: the step their Stop cut off says "Stopped"
    * (`JobStoppedByYou`). Redesign only.
@@ -434,6 +441,9 @@ export function ConversationView({
   const orbs = useBotLook() === "orb";
   const [ownKey] = useState(() => `view:${newId()}`);
   const key = queueKey ?? ownKey;
+  // The store reads the person working here now. A callback outliving this visit must never
+  // restore, release or send something from the queue the next person opens under this key.
+  const visit = personalSignal();
   const queued = useSyncExternalStore(
     useCallback(
       (changed: () => void) => onQueuedInChanged(key, changed),
@@ -583,6 +593,7 @@ export function ConversationView({
     cancelSendWhenTurnEndsAway(key);
     return () => {
       shown();
+      if (visit.aborted) return;
       if (queueKey === undefined) {
         for (const message of queuedIn(key)) {
           for (const attachment of message.attachments) {
@@ -602,7 +613,7 @@ export function ConversationView({
         send: (draft) => startRef.current(draft),
       });
     };
-  }, [key, queueKey]);
+  }, [key, queueKey, visit]);
 
   /**
    * A RUN BUILT OUT OF THIS QUEUE FAILED, SO THE DRAIN WAITS FOR A TURN BEFORE TRYING AGAIN.
@@ -652,7 +663,7 @@ export function ConversationView({
   }, []);
   const restoreFailedRun = useCallback(
     (messages: readonly QueuedMessage[], error?: unknown) => {
-      if (messages.length === 0) {
+      if (visit.aborted || messages.length === 0) {
         return;
       }
       /*
@@ -686,7 +697,7 @@ export function ConversationView({
       apply({ messages, type: "restore" });
       if (stillWorking) tryAgainSoon();
     },
-    [apply, channelId, tryAgainSoon],
+    [apply, channelId, tryAgainSoon, visit],
   );
   /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
   const freeToSendRef = useRef(freeToSend);
@@ -712,7 +723,11 @@ export function ConversationView({
       await onSubmit(draft);
       busyTries.current = 0;
       // The person's files are in the conversation now: its Files and links list them.
-      if (draft.attachments.length > 0 && channelId !== undefined)
+      if (
+        !visit.aborted &&
+        draft.attachments.length > 0 &&
+        channelId !== undefined
+      )
         refreshConversationFiles(queryClient, channelId);
     } finally {
       setRunning(false);
@@ -757,7 +772,8 @@ export function ConversationView({
         if (whileBusy && handsTo && parked && canHandToBot(parked)) {
           apply({ id, type: "handed" });
           void handToBot(handsTo, parked).then((taken) => {
-            if (!taken) apply({ ids: new Set([id]), type: "returned" });
+            if (!visit.aborted && !taken)
+              apply({ ids: new Set([id]), type: "returned" });
           });
         }
         return undefined;
@@ -824,7 +840,7 @@ export function ConversationView({
       }
       return parkWhenBusy;
     },
-    [apply, channelId, handsTo, key, queueKey, restoreFailedRun],
+    [apply, channelId, handsTo, key, queueKey, restoreFailedRun, visit],
   );
 
   /**
@@ -850,6 +866,7 @@ export function ConversationView({
      */
     if (queuedIn(key).some((message) => message.id === id && message.handed)) {
       void takeBack(channelId, id).then((answer) => {
+        if (visit.aborted) return;
         if (answer === "read") {
           apply({ ids: new Set([id]), type: "read" });
           return;
@@ -882,6 +899,7 @@ export function ConversationView({
       return;
     }
     void takeBack(channelId, id).then((answer) => {
+      if (visit.aborted) return;
       apply(
         answer === "read"
           ? { ids: new Set([id]), type: "read" }
@@ -1061,12 +1079,20 @@ export function ConversationView({
       return;
     }
     if (
+      visit.aborted ||
       disabled ||
       heldBack.current ||
       askingFree.current ||
       queuedIn(key).length === 0 ||
       Date.now() < tryNotBefore.current
     ) {
+      return;
+    }
+    // Reload can end the stream before it replaces this page. Leave the queue for the next
+    // page rather than starting a send here that it would have to recover as unsent.
+    if (pageLeaving()) {
+      // The person can cancel navigation, or this page can come back from the browser cache.
+      tryAgainSoon();
       return;
     }
     /*
@@ -1157,6 +1183,7 @@ export function ConversationView({
     queueKey,
     restoreFailedRun,
     tryAgainSoon,
+    visit,
     busyRetry,
   ]);
 
@@ -1176,6 +1203,16 @@ export function ConversationView({
     },
     [channelId],
   );
+
+  // Offer once the person has sent a message. A question, custom header or replacement
+  // for the composer still takes priority. The new frame owns the space for the offer.
+  const strip = useContext(BannerStrip);
+  const offerNotifications =
+    inPlaceOfComposer == null &&
+    composerHeader == null &&
+    !attached &&
+    !answerPrompt &&
+    messages.some((message) => message.role === "user");
 
   return (
     // The whole conversation takes a dropped file, as the box does (`dropArea`).
@@ -1200,6 +1237,7 @@ export function ConversationView({
           <JobStoppedByYou.Provider value={jobStoppedByYou === true}>
             <BotMentionable>
               <ChatTranscript
+                mainChat={mainChat}
                 {...(hiddenMessages ? { hiddenMessages } : {})}
                 {...(divider ? { divider } : {})}
                 {...(onFollowing ? { onFollowing } : {})}
@@ -1259,6 +1297,9 @@ export function ConversationView({
         </SendAsPersonContext.Provider>
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
+      {strip && offerNotifications
+        ? createPortal(<NotifyPrompt banner />, strip)
+        : null}
       <ComposerColumn dock={dock}>
         {notice}
         {/*
@@ -1303,12 +1344,9 @@ export function ConversationView({
         {inPlaceOfComposer ?? (
           <Composer
             answerPrompt={answerPrompt}
-            // Offer notifications after a first message, and give a pending question priority.
             header={
               composerHeader ??
-              (!attached &&
-              !answerPrompt &&
-              messages.some((message) => message.role === "user") ? (
+              (strip === undefined && offerNotifications ? (
                 <NotifyPrompt />
               ) : undefined)
             }
@@ -1481,12 +1519,14 @@ async function takeBackHanded(
 ): Promise<void> {
   const handed = queuedIn(key).filter((message) => message.handed);
   if (handed.length === 0) return;
+  const visit = personalSignal();
   const answers = await Promise.all(
     handed.map(async (message) => ({
       answer: await takeBack(conversationId, message.id),
       id: message.id,
     })),
   );
+  if (visit.aborted) return;
   const read = new Set(
     answers.filter(({ answer }) => answer === "read").map(({ id }) => id),
   );
@@ -1535,11 +1575,13 @@ function sendQueuedWhenTurnEndsAway({
   send: (draft: ComposerDraft) => Promise<void>;
 }): void {
   cancelSendWhenTurnEndsAway(key);
+  const visit = personalSignal();
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sending = false;
   const stop = () => {
     off();
+    visit.removeEventListener("abort", stop);
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     if (awayDrains.get(key) === stop) awayDrains.delete(key);
@@ -1552,12 +1594,18 @@ function sendQueuedWhenTurnEndsAway({
   const drain = () => {
     timer = undefined;
     if (sending) return;
-    if (queueShown(key) || queuedIn(key).length === 0) {
+    if (visit.aborted || queueShown(key) || queuedIn(key).length === 0) {
       stop();
       return;
     }
     // Another of its turns is still going: its end comes here too.
     if (turnsGoingAway(channelId) > 0) return;
+    // The same queue can drain in the background. A departing page keeps it in this tab.
+    // Wait for a return without spending a retry for a busy Bot.
+    if (pageLeaving()) {
+      timer = setTimeout(drain, stillWorkingWaitMs(tries));
+      return;
+    }
     // What was handed to the Bot is taken back first, as the open view does.
     if (queuedIn(key).some((message) => message.handed)) {
       sending = true;
@@ -1581,6 +1629,7 @@ function sendQueuedWhenTurnEndsAway({
       },
       (error: unknown) => {
         sending = false;
+        if (visit.aborted) return;
         // Held for a request: back in the box, never the queue (`restoreFailedRun`).
         if (
           error instanceof HeldForRequestError &&
@@ -1603,6 +1652,7 @@ function sendQueuedWhenTurnEndsAway({
     );
   };
   const off = onTurnFinishedAway(channelId, drain);
+  visit.addEventListener("abort", stop, { once: true });
   awayDrains.set(key, stop);
   if (idle) again();
 }

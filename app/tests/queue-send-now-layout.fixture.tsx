@@ -6,8 +6,9 @@ import { createRoot } from "react-dom/client";
 import type { ComposerDraft } from "@/components/channels/composer";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { WatchedQueryClient } from "./watched-query-client";
+import { queryClient } from "@/query-client";
 
 /**
  * A conversation whose Bot is mid-turn, as a page of its own for queue-send-now-layout.test.tsx to
@@ -47,9 +48,15 @@ const SO_FAR: Message[] = [
   },
 ];
 
-const queryClient = new WatchedQueryClient({
-  defaultOptions: { queries: { retry: false } },
-});
+// Queues belong to the signed-in person. Use the same client the signed-in gate populates.
+queryClient.setQueryDefaults(authKeys.currentUser(), { staleTime: Infinity });
+queryClient.setQueryData(authKeys.currentUser(), {
+  id: "dana",
+  name: "Dana Reyes",
+  email: "dana.reyes@northwind.example",
+  role: "member",
+  onboarding: null,
+} satisfies AuthenticatedUser);
 
 function Conversation() {
   const [messages, setMessages] = useState<Message[]>(SO_FAR);

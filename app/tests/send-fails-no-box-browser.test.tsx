@@ -13,6 +13,7 @@ import {
   sendable,
   shoot,
   startConversationServer,
+  styleConversation,
   typed,
 } from "./conversation-browser-scene";
 import { drawnBox } from "./page-style";
@@ -457,6 +458,8 @@ describe.skipIf(!asked)("a send with no box of its own that fails", () => {
           await row.getByRole("button", { name: "Dismiss" }).waitFor({
             timeout: 30_000,
           });
+          // Measure the styled app even when this run isn't saving screenshots.
+          await styleConversation(page);
           await shoot(page, shots, `notice-${size}-${theme}-${engine}`);
           // On a phone the row is too narrow for Try again beside the words (ui/item.css).
           await expectSettled(() => oneRow(row, size === "laptop")).toEqual([]);
@@ -480,6 +483,7 @@ describe.skipIf(!asked)("a send with no box of its own that fails", () => {
           const other = await open(engine, { window, theme });
           const note = other.getByRole("note", { name: "Note from OpenBot" });
           await note.waitFor({ timeout: 30_000 });
+          await styleConversation(other);
           await shoot(other, shots, `note-${size}-${theme}-${engine}`);
           await expectSettled(async () => {
             const whole = await drawnBox(note);

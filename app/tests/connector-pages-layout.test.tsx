@@ -301,6 +301,27 @@ describe.skipIf(!asked)("The personal group's connector pages", () => {
                     .filter(Boolean),
                 );
                 expect(off).toEqual([]);
+                /*
+                 * FOUND ON STAGING (1.5, E2E 331): the arrow beside a switch sat 6px left of every
+                 * other row's. Every row's arrow ends in one column, the row with a switch too.
+                 */
+                const arrows = await page.evaluate(() =>
+                  [
+                    ...document.querySelectorAll(
+                      "[data-your-connector], a[href^='/connections/'][data-slot=item]",
+                    ),
+                  ].map((row) => ({
+                    switched: row.hasAttribute("data-your-connector"),
+                    end: Math.round(
+                      row
+                        .querySelector(".icon-chevron-right")
+                        ?.getBoundingClientRect().right ?? -1,
+                    ),
+                  })),
+                );
+                expect(arrows.some((arrow) => arrow.switched)).toBe(true);
+                expect(arrows.some((arrow) => !arrow.switched)).toBe(true);
+                expect(new Set(arrows.map((arrow) => arrow.end)).size).toBe(1);
                 return;
               }
 

@@ -61,12 +61,23 @@ export function useLiveCall(live: boolean) {
   useMark(liveCalls, live);
 }
 
+// Leaving a conversation tears down its call and can interrupt a file still being staged.
+// Check these before the rail navigates. Stored drafts can wait for a specific choice.
+function departureRefusal(): string | undefined {
+  if (openBoxesWithFiles.size > 0) return SWITCH_REFUSED.files;
+  if (liveCalls.size > 0) return SWITCH_REFUSED.call;
+  return undefined;
+}
+
+export function useSwitchDepartureRefusal() {
+  return useSyncExternalStore(subscribe, departureRefusal, () => undefined);
+}
+
 /** Why a switch can't happen now, in the design's words, or undefined when it can. */
 export function switchRefusal(): string | undefined {
   if (openBoxesWithFiles.size > 0 || keptDraftsHoldFiles())
     return SWITCH_REFUSED.files;
-  if (liveCalls.size > 0) return SWITCH_REFUSED.call;
-  return undefined;
+  return departureRefusal();
 }
 
 /** The refusal, drawn again whenever a box's files or a call change. */

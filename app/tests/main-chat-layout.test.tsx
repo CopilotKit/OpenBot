@@ -208,7 +208,12 @@ describe.skipIf(!asked)("a main chat and its subthreads", () => {
                 const back = await look(page, "[aria-label='Back to Ledger']");
                 expect(back.height).toBe(phone ? 44 : 32);
                 if (phone) expect(back.width).toBe(44);
-                expect(heading.height).toBeCloseTo(phone ? 20.8 : 22.5, 2);
+                // The parent keeps the design's type above. The clamped title
+                // rounds its line to 20px on phones so WebKit doesn't cut it.
+                const title = await look(page, '[data-slot="subthread-title"]');
+                expect(title.line).toBe(phone ? "20px" : "22.5px");
+                expect(heading.height).toBe(phone ? 20 : 22.5);
+                expect(title.height).toBe(heading.height);
               }
 
               if (scene === "main" || scene === "subthread") {

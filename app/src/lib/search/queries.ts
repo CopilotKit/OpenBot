@@ -180,7 +180,11 @@ export function conversationSearchQueryOptions(server: ServerSearch) {
           { fallback: "Couldn't search your conversations.", signal },
         ),
       ),
-    getNextPageParam: (page: ChannelPage) => page.nextCursor ?? undefined,
+    // A continuation we have already followed would add duplicate options with the same id.
+    getNextPageParam: (page: ChannelPage, _pages, _previous, requests) =>
+      page.nextCursor && !requests.includes(page.nextCursor)
+        ? page.nextCursor
+        : undefined,
     select: (data): ChannelSummary[] =>
       data.pages.flatMap((page) => page.channels),
   });

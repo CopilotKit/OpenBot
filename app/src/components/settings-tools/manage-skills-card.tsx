@@ -1,6 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { IconBook } from "@/components/icons";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useNamedBotList } from "@/lib/chief-of-staff/coordinator";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { ChangeRows } from "./admin-card-parts";
 import { changeViewOf } from "./admin-tool-results";
@@ -227,7 +226,8 @@ export function ManageSkillsCard({
   state,
   reason,
 }: SettingsToolCardProps) {
-  const roster = useQuery(agentListQueryOptions());
+  // Named by the one rule: never the coordinator's own name.
+  const roster = useNamedBotList();
   const declared = useDeclaredBotId();
   const action = actionOf(output?.action) ?? actionOf(args.action);
   const answered = shownOf(output);
