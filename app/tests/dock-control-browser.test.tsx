@@ -582,9 +582,11 @@ describe.skipIf(!asked)("the dock's control", () => {
           const hint = page.locator('[data-slot="composer-hint"] p');
           await hint.waitFor({ timeout: 20_000 });
           // Seen, and the box names it as its description.
-          expect(await hint.isVisible()).toBe(true);
+          await expectSettled(() => hint.isVisible()).toBe(true);
           const id = await hint.getAttribute("id");
-          expect(await box(page).getAttribute("aria-describedby")).toBe(id);
+          await expectSettled(() =>
+            box(page).getAttribute("aria-describedby"),
+          ).toBe(id);
           // No second live region: only the dock's says it.
           expect(
             await hint.evaluate(
@@ -601,7 +603,9 @@ describe.skipIf(!asked)("the dock's control", () => {
           await expectSettled(() =>
             page.locator('[data-slot="composer-hint"]').count(),
           ).toBe(0);
-          expect(await box(page).getAttribute("aria-describedby")).toBeNull();
+          await expectSettled(() =>
+            box(page).getAttribute("aria-describedby"),
+          ).toBeNull();
         }, 120_000);
 
     /*
