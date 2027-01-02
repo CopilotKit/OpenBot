@@ -41,6 +41,7 @@ import {
 } from "@/lib/load-failure";
 import { useRedesignDrawn } from "@/lib/redesign-drawn";
 import { cn } from "@/lib/utils";
+import { NotReadYet } from "@/lib/value-unknown";
 
 /**
  * New UI component, opened by the add button on UI components. Browser-authored components are
@@ -403,7 +404,14 @@ function NewComponentPage() {
               Saved here
             </div>
             {/* "Nothing saved yet" only once the list has said so: a list that couldn't be read says why. */}
-            {saved.isPending ? null : saved.error ? (
+            {saved.isPending ? (
+              <NotReadYet
+                className="px-4 py-3"
+                loading="Loading the saved components"
+                read={saved}
+                said="Couldn't load the saved components. Try again in a moment."
+              />
+            ) : saved.error ? (
               <p className="px-4 py-3 text-destructive text-sm" role="alert">
                 {loadFailure(
                   saved.error,

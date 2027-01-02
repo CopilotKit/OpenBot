@@ -77,6 +77,7 @@ import {
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
+import { NotReadYet, type SettingRead } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { RecentLooks } from "./recent-looks";
 import { useBotLooking } from "./use-bot-looking";
@@ -183,7 +184,7 @@ function StatusSection({
   checks: ProactiveSetting[];
   /** Whether it looks now, and if not why: the sentence under the switch. */
   looking: BotLooking | null;
-  read: { isPending: boolean; error: Error | null };
+  read: SettingRead & { isPending: boolean; error: Error | null };
 }) {
   const off = useProactivityOff();
   const words = useCoordinatorWords();
@@ -196,7 +197,14 @@ function StatusSection({
   };
   return (
     <PageSection title="Status">
-      {read.isPending ? null : read.error ? (
+      {read.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading whether this Bot is proactive"
+          read={read}
+          said="Couldn't load your proactivity settings. Try again in a moment."
+        />
+      ) : read.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(read.error)}
         </p>
@@ -543,8 +551,15 @@ function RaisedSection({
       count={open.length + weighed.length || undefined}
       title="What it raised"
     >
-      {openRows && suggestions.isPending ? null : openRows &&
-        suggestions.error ? (
+      {openRows && suggestions.isPending ? (
+        <NotReadYet
+          className="mt-4"
+          loading="Loading what it raised"
+          read={suggestions}
+          rows={2}
+          said="Couldn't load what it raised. Try again in a moment."
+        />
+      ) : openRows && suggestions.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(suggestions.error)}
         </p>

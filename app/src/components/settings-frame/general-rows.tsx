@@ -35,12 +35,14 @@ import {
 } from "@/components/ui/item";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { useConnectElsewhereOffered } from "@/lib/desktop/queries";
 import { embedConfig } from "@/lib/embed/config";
 import {
   useCurrentOrganizationName,
   useOrganizationChoices,
 } from "@/lib/organizations/queries";
 import { initialsOf } from "@/lib/organizations/words";
+import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { SkinPicker } from "@/skins/skin-picker";
 import { setupWords, useSectionFacts, useSetup } from "./access";
 import { InvitationCount } from "./invitation-count";
@@ -269,14 +271,17 @@ export function GeneralRows() {
  * Sign out, the design's last rows (`organizations` and `rail-signout`). Switch organization opens
  * its own page of the person's organizations (switch-organization-page.tsx); it is left out
  * where there is no list to switch in (embedded, or while it loads). Sign out is left out where there
- * is no sign-in to end (`useSignOutOffered`). Nothing at all when neither is there.
+ * is no sign-in to end (`useSignOutOffered`); in OpenBot Desktop with nobody signed in, Connect to an
+ * OpenBot takes its place, as in the account menu (`useConnectElsewhereOffered`). Nothing at all
+ * when none is there.
  */
 function AccountEnd() {
   const choices = useOrganizationChoices();
   const signOut = useSignOut();
   const signOutOffered = useSignOutOffered();
+  const connectElsewhere = useConnectElsewhereOffered(signOutOffered);
   const canSwitch = choices !== undefined && embedConfig() === undefined;
-  if (!canSwitch && !signOutOffered) return null;
+  if (!canSwitch && !signOutOffered && !connectElsewhere) return null;
   return (
     <PageSection className="hidden phone:block">
       <PageRows>
@@ -310,6 +315,26 @@ function AccountEnd() {
                 {signOut.pending ? "Signing out…" : "Sign out"}
               </ItemTitle>
             </ItemContent>
+          </Item>
+        ) : connectElsewhere ? (
+          <Item
+            data-pref="connect-elsewhere"
+            render={(props) => (
+              <Link
+                {...props}
+                hash={COMPUTER_SECTION.connection}
+                to="/settings/computer"
+              />
+            )}
+            size="sm"
+          >
+            <ItemMedia variant="icon">
+              <IconArrowsExchange />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>Connect to an OpenBot</ItemTitle>
+            </ItemContent>
+            <IconChevronRight className="icon-chevron-right" />
           </Item>
         ) : null}
       </PageRows>

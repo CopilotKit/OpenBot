@@ -19,6 +19,7 @@ import {
   PageShell,
   WHOLE_ROWS,
 } from "@/components/layout/page-shell";
+import { useUpdateKindSummary } from "@/components/settings/update-routing";
 import {
   Item,
   ItemActions,
@@ -27,7 +28,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { useUpdateKindSummary } from "@/components/settings/update-routing";
 import { Switch } from "@/components/ui/switch";
 import type { EventWakeUp } from "@/lib/api/generated/model";
 import { pauseChiefOfStaffMutationOptions } from "@/lib/chief-of-staff/mutations";
@@ -44,8 +44,13 @@ import { useCheckInPause } from "@/lib/proactive";
 import { intervalLabel } from "@/lib/routines/merged";
 import { usePersonClock } from "@/lib/schedule-clock";
 import { morningBriefSettingsQueryOptions } from "@/lib/tasks-list/queries";
+import { NotReadYet } from "@/lib/value-unknown";
 import { queryClient } from "@/query-client";
 import { type Coordinator, useCoordinator } from "./coordinator";
+
+const STATE_UNREAD =
+  "Couldn't load your checks across Bots. Try again in a moment.";
+
 import {
   BACK_TO_NOTIFICATIONS,
   briefDays,
@@ -119,12 +124,20 @@ export function ChecksAcrossBotsPage() {
       ) : settled && !known ? (
         <SetUpSection />
       ) : null}
-      {state.error ? (
+      {/*
+       * Pause and the rows below wait on this read: while it can't be read (offline, or asked again
+       * after a failure) the page says so, rather than leave Pause missing without a word.
+       */}
+      {state.isPending ? (
+        <NotReadYet
+          className="mt-8"
+          loading="Loading your checks across Bots"
+          read={state}
+          said={STATE_UNREAD}
+        />
+      ) : state.error ? (
         <p className="mt-8 text-destructive text-sm" role="alert">
-          {loadFailure(
-            state.error,
-            "Couldn't load your checks across Bots. Try again in a moment.",
-          )}
+          {loadFailure(state.error, STATE_UNREAD)}
         </p>
       ) : null}
       <ScheduleSection coordinator={coordinator} off={off} />
