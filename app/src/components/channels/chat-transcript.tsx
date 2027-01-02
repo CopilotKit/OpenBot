@@ -5771,7 +5771,23 @@ export function ChatTranscript({
                       // The intro arrives with the earliest row so it counts as part of that prepend.
                       intro={pages.from === 0 && !older ? intro : null}
                       aria-busy={busy}
-                      className={cn("py-6", column)}
+                      /*
+                       * ITS END INCLUDES THE ROOM UNDER THE MESSAGE BOX (`--underlap`, use-underlap.ts),
+                       * as padding, the one part of the content the scroller measures. So everything
+                       * the scroller works out from where the conversation ends counts the box: the
+                       * room it makes below a turn it lifts ends above the box, so an answer streaming
+                       * in fills it above the box and, once it is used up, the scroller follows the
+                       * answer down with its last line above the box; and it reads the view as at the
+                       * end only once the last line is above the box. Held as a spacer after the
+                       * content instead, it was invisible to the scroller: the room ran on under the
+                       * box, an answer streaming in ended under the glass with room still to fill, and
+                       * nothing followed it or offered the way down (found on staging, with the
+                       * notifications banner above; the same in Chrome and Safari at every width).
+                       */
+                      className={cn(
+                        "pt-6 pb-[calc(1.5rem+var(--underlap,0px))]",
+                        column,
+                      )}
                       {...(reportScroller
                         ? { "data-phone-transcript-content": "" }
                         : {})}
