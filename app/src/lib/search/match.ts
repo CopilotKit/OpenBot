@@ -88,6 +88,76 @@ export function namesAPlace(words: string, labels: readonly string[]): boolean {
   );
 }
 
+/** The groups a search lists, by what the words matched. */
+export type SearchSectionKey =
+  | "bots"
+  | "actions"
+  | "named"
+  | "conversations"
+  | "files";
+
+/**
+ * THE ORDER A SEARCH LISTS WHAT IT FOUND, and so what Enter opens: what is named by the words before
+ * what only holds them in its messages.
+ *
+ * - The Bots the words name come first.
+ * - Words that name a place (`namesAPlace`) list the actions next, before every conversation.
+ * - Otherwise a conversation whose own title holds the words comes next, then every action whose
+ *   name or other words hold them, then the conversations found only by words inside their messages.
+ *   A place the words name is never below a conversation that merely mentions them: "brief" opens
+ *   Inbox, not a conversation where a Bot wrote "briefly".
+ * - The files, then, with nothing typed, the first actions, as the design lists them.
+ *
+ * Named conversations and the rest are one group where no action stands between them. "More" stays
+ * at the end of the conversations, where the next page's rows come in.
+ */
+export function searchSections<T extends { label: string }>(
+  words: string,
+  direct: boolean,
+  found: {
+    bots: readonly T[];
+    actions: readonly T[];
+    conversations: readonly T[];
+    more: readonly T[];
+    files: readonly T[];
+  },
+): { key: SearchSectionKey; results: T[] }[] {
+  const typed = searchTerm(words) !== "";
+  const named = typed
+    ? found.conversations.filter((one) => holdsWords(one.label, words))
+    : [];
+  const inMessages = found.conversations.filter((one) => !named.includes(one));
+  const split = typed && !direct && found.actions.length > 0;
+  const sections: { key: SearchSectionKey; results: T[] }[] = !typed
+    ? [
+        { key: "bots", results: [...found.bots] },
+        {
+          key: "conversations",
+          results: [...found.conversations, ...found.more],
+        },
+        { key: "files", results: [...found.files] },
+        { key: "actions", results: [...found.actions] },
+      ]
+    : split
+      ? [
+          { key: "bots", results: [...found.bots] },
+          { key: "named", results: named },
+          { key: "actions", results: [...found.actions] },
+          { key: "conversations", results: [...inMessages, ...found.more] },
+          { key: "files", results: [...found.files] },
+        ]
+      : [
+          { key: "bots", results: [...found.bots] },
+          { key: "actions", results: [...found.actions] },
+          {
+            key: "conversations",
+            results: [...named, ...inMessages, ...found.more],
+          },
+          { key: "files", results: [...found.files] },
+        ];
+  return sections.filter((section) => section.results.length > 0);
+}
+
 /** Whether an action's name or its other names hold the words. */
 export function actionMatches(
   action: { label: string; aliases?: readonly string[] },
