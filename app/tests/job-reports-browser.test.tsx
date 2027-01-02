@@ -372,11 +372,11 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
               ),
           });
           const held = {
-            // The finished jobs' links are gone; the held one's says the person holds it.
+            // The finished jobs' links are gone; the held one's state says the person holds it.
             rows: [
               { held: false, state: "failed" },
               { held: false, state: "stopped" },
-              { held: true, state: "working" },
+              { held: true, state: "held" },
             ],
             receipts: 0,
             shape: 1,

@@ -371,24 +371,8 @@ async function steps(page: Page) {
       commands[command] =
         `${status.getAttribute("data-state")}${cut ? `:${cut}` : ""}`;
     }
-    /*
-     * The word each cut-off step reads, by its command, wherever it is drawn: on its terminal, or on
-     * its line where its answer is the stand-in for one nobody gave (no terminal to draw).
-     */
-    const cutOff: Record<string, string> = {};
-    for (const word of document.querySelectorAll("[data-cut-off]")) {
-      const command =
-        word.getAttribute("data-slot") === "terminal-status"
-          ? word
-              .closest("section")
-              ?.querySelector("span.whitespace-pre-wrap")
-              ?.textContent?.trim()
-          : word.previousElementSibling?.textContent?.trim();
-      if (command) cutOff[command] = word.getAttribute("data-cut-off") ?? "";
-    }
     return {
       commands,
-      cutOff,
       running: document.querySelectorAll(
         '[data-slot="worked-for"][data-running]',
       ).length,
@@ -422,12 +406,14 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           const takeOver = bar.getByRole("button", { name: "Take over" });
           await takeOver.waitFor({ timeout: 20_000 });
           /*
-           * The step the take over cuts reads by its cut-off word (held), the next by its terminal's
-           * state, and whether a turn reads as under way.
+           * Each command by its terminal's state and cut-off word, and whether a turn reads as under
+           * way. The step the take over cuts is drawn as its terminal, held, live and after a reload,
+           * whichever answer it was stored with. FOUND IN 1.5: after a reload, where the stand-in for
+           * its answer was stored, it was a plain line, "Running a command … Held".
            */
           const both = () =>
             steps(page).then((now) => ({
-              cut: now.cutOff[FIRST.command] ?? now.commands[FIRST.command],
+              cut: now.commands[FIRST.command],
               next: now.commands[NEXT.command],
               running: now.running,
             }));
@@ -446,13 +432,13 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           await expectSettled(() => takeOvers.length).toBe(1);
           await expectSettled(() =>
             both().then((now) => now.cut),
-          ).toBe("held");
+          ).toBe("stopped:held");
           await styleConversation(page);
           await shoot(page, shots, `job-held-live-${size}-${theme}-${engine}`);
           // The run has wound down: still held, and nothing runs.
           windDown();
           await expectSettled(both).toEqual({
-            cut: "held",
+            cut: "stopped:held",
             next: undefined,
             running: 0,
           });
@@ -477,7 +463,7 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
            * and the step the take over cut still reads held, never interrupted.
            */
           await expectSettled(both).toEqual({
-            cut: "held",
+            cut: "stopped:held",
             next: "running",
             running: 1,
           });
@@ -522,7 +508,7 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
           status = "ready_for_review";
           jobState = "succeeded";
           await expectSettled(both).toEqual({
-            cut: "held",
+            cut: "stopped:held",
             next: "exited",
             running: 0,
           });
@@ -538,7 +524,7 @@ describe.skipIf(!asked)("a job's thread after Hand back", () => {
             document.documentElement.setAttribute("data-redesign", ""),
           );
           await expectSettled(both).toEqual({
-            cut: "held",
+            cut: "stopped:held",
             next: "exited",
             running: 0,
           });
