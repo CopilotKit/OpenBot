@@ -371,16 +371,31 @@ describe.skipIf(!asked)("a job's report in the new design", () => {
                   ).length,
               ),
           });
-          await expectSettled(reads).toEqual({
-            // The finished jobs' links are gone; the held one's says the person holds it.
+          const held = {
+            // The finished jobs' links are gone; the held one's state says the person holds it.
             rows: [
               { held: false, state: "failed" },
               { held: false, state: "stopped" },
-              { held: true, state: "working" },
+              { held: true, state: "held" },
             ],
             receipts: 0,
             shape: 1,
             emptyItems: 0,
+          };
+          await expectSettled(reads).toEqual(held);
+          /*
+           * After a reload, the same: held, never Stopped. Not yet the gaps: after a reload the done
+           * and the partial job's call items draw nothing yet keep their room (a gap of their own,
+           * outside this test's held job), so the reload reads what holding the job draws.
+           */
+          await page.reload();
+          await expectSettled(async () => {
+            const { emptyItems: _gaps, ...read } = await reads();
+            return read;
+          }).toEqual({
+            rows: held.rows,
+            receipts: held.receipts,
+            shape: held.shape,
           });
         } finally {
           await page.close();

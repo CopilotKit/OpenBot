@@ -8,6 +8,7 @@ import { IconChevronRight } from "../icons";
 import { KINDS, queries } from "../queries";
 import { readAgain } from "../query-client";
 import { HIDDEN_BOTS_WORDS } from "../shared-copy/bot-list-words";
+import { pressSaid } from "../unsent";
 import { useLoad } from "../use-load";
 import type { RowBot } from "./bot-row";
 import { orderQueries } from "./queries";
@@ -72,11 +73,7 @@ export function HiddenBots({
       readAgain(KINDS.bots);
       announce(SHOWN_AGAIN);
     } catch (error) {
-      onError(
-        error instanceof Error && error.message
-          ? error.message
-          : `Couldn't show ${bot.name}.`,
-      );
+      onError(pressSaid(error, `Couldn't show ${bot.name}.`));
     } finally {
       setShowing(null);
     }

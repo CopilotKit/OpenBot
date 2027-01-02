@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { usePlan } from "@/lib/plan/queries";
+import { readSettled } from "@/lib/settled-read";
 import {
   type Billing,
   type BillingStatus,
@@ -14,7 +15,7 @@ import {
  * The billing state of the plan the organization is on, asked for only where there is one: where the
  * company has a license of its own (`licenceStatus`), and where the plan is the organization's own
  * (`getOrganizationPlan`'s `required`). The OpenBot that OpenBot Desktop runs and an older server send
- * no request. `isPending` only while an answer is on its way.
+ * no request. `isPending` only while the first answer is on its way (lib/settled-read.ts).
  *
  * `cloud` is a plan of the organization's own. It has no connection to make, so `connected` is true
  * there whatever the server says of it, and no screen asks anybody to connect it.
@@ -41,6 +42,6 @@ export function useBilling(): {
     billing,
     status: billingStatus(billing),
     cloud,
-    isPending: asks && read.isPending,
+    isPending: asks && !readSettled(read),
   };
 }

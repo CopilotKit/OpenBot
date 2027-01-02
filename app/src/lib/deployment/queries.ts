@@ -49,6 +49,7 @@ import {
 } from "@/lib/load-failure";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { KEPT_WHILE_OPEN } from "@/lib/route-data";
+import { readSettled } from "@/lib/settled-read";
 
 /**
  * What this deployment can do, as the server is willing to say it.
@@ -1417,14 +1418,15 @@ export type ComposerAttachmentLimits = AttachmentReading & {
 export function useAttachmentLimits(): ComposerAttachmentLimits {
   const query = useQuery(attachmentLimitsQueryOptions());
   const { refetch } = query;
+  const pending = !readSettled(query);
   return useMemo(
     () => ({
       limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
       readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
-      pending: query.isPending,
+      pending,
     }),
-    [query.data, query.isPending, refetch],
+    [query.data, pending, refetch],
   );
 }
 
@@ -1625,7 +1627,7 @@ export function offersMemory(
  */
 export function useOffersMemory(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  return !capabilities.isPending && offersMemory(capabilities.data);
+  return readSettled(capabilities) && offersMemory(capabilities.data);
 }
 
 /**
@@ -1639,7 +1641,7 @@ export function useOffersMemory(): boolean {
  */
 export function useNoBotComputers(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.botComputers === false;
 }
 
@@ -1761,7 +1763,7 @@ export function useOffersConversationFiles(): boolean {
  */
 export function useOffersAppsLockDownPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.appsLockDownPreview === true;
 }
 
@@ -1773,7 +1775,7 @@ export function useOffersAppsLockDownPreview(): boolean | undefined {
  */
 export function useOffersAppsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.appsNarrowingPreview === true;
 }
 
@@ -1785,7 +1787,7 @@ export function useOffersAppsNarrowingPreview(): boolean | undefined {
  */
 export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.appsNarrowingPreviewAllChanges === true;
 }
 
@@ -1796,7 +1798,7 @@ export function useOffersAppsNarrowingPreviewAllChanges(): boolean | undefined {
  */
 export function useOffersSkillsNarrowingPreview(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.skillsNarrowingPreview === true;
 }
 
@@ -1807,7 +1809,7 @@ export function useOffersSkillsNarrowingPreview(): boolean | undefined {
  */
 export function useOffersAppsNarrowingPreviewFirstTeams(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  if (capabilities.isPending) return undefined;
+  if (!readSettled(capabilities)) return undefined;
   return capabilities.data?.appsNarrowingPreviewFirstTeams === true;
 }
 

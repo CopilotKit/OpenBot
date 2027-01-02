@@ -12,6 +12,7 @@ import {
   type Asked,
   FINDING_ENTRY,
   FINDING_ID,
+  HELD_TASK,
   inboxReadsUnanswered,
   NOON,
   OFFLINE_APP,
@@ -990,6 +991,46 @@ describe.skipIf(!asked)("the Inbox", () => {
           ).toBe(true);
           await restyle(page);
           await shoot(page, `retrying-${key}${suffix}`);
+        }, 120_000);
+
+        /*
+         * A JOB THE PERSON TOOK OVER READS HELD IN PROGRESS, AS ITS SUBTHREAD AND ITS ROW IN THE MAIN
+         * CHAT SAY IT. FOUND IN 1.5: the row read "Working on it" for a job its own thread said the
+         * person had taken over, since the list's words (state, ask, waitingOn) stay those of any job
+         * at work, for the apps already released. The server says where the job stands beside them
+         * (`jobState`); from an older server that says none, the row reads as it always has.
+         */
+        test(`a job the person took over reads held In progress, and from an older server as before, ${key}, in ${engine}`, async () => {
+          const rowOf = (page: Page) =>
+            page.locator(
+              `${REGION} article.inbox-row[data-entry-key="${HELD_TASK}"]`,
+            );
+          const said = await open(engine, "/inbox?tab=progress", {
+            view,
+            theme,
+            world: { ...WORLD, held: "said" },
+          });
+          const held = rowOf(said.page);
+          await held.waitFor();
+          await expectSettled(async () => ({
+            state: await held.getAttribute("data-state"),
+            held: await held.getAttribute("data-job-held"),
+          })).toEqual({ state: "being_handled", held: "" });
+          await held.scrollIntoViewIfNeeded();
+          await restyle(said.page);
+          await shoot(said.page, `held-in-progress-${key}${suffix}`);
+
+          const older = await open(engine, "/inbox?tab=progress", {
+            view,
+            theme,
+            world: { ...WORLD, held: "unsaid" },
+          });
+          const before = rowOf(older.page);
+          await before.waitFor();
+          await expectSettled(async () => ({
+            state: await before.getAttribute("data-state"),
+            held: await before.getAttribute("data-job-held"),
+          })).toEqual({ state: "being_handled", held: null });
         }, 120_000);
 
         test(`what was done before today opens under Done today, inside the page, ${key}, in ${engine}`, async () => {

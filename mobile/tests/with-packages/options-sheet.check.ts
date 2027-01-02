@@ -122,6 +122,8 @@ function sheet(
     shared: opens === "shared",
     // What the sheet's own rows know of it (src/subthreads/use-subthread-menu.ts).
     subthread: {
+      main: conversation.main,
+      shared: conversation.shared,
       owner,
       pinned: false,
       archived: false,
@@ -242,4 +244,10 @@ test("Delete names what it deletes: a group or a shared conversation is a group,
   expect(last(SUBTHREAD, true)).toBe("Delete subthread");
   expect(last(OLDER, true)).toBe("Delete subthread");
   expect(last(GROUP, false)).toBe("Leave group");
+  // The owner of a shared one has Leave group beside Delete, as the web app's group options (conversationEndings).
+  expect(
+    sheet(SHARED_SUBTHREAD, true)
+      .rows.slice(-2)
+      .map((row) => row.title),
+  ).toEqual(["Leave group", "Delete group"]);
 });

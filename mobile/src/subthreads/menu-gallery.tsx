@@ -14,6 +14,8 @@ import { OptionsList } from "./options-list";
  */
 export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
   const owned = {
+    main: false,
+    shared: false,
     pinned: false,
     archived: false,
     botChange: true,
@@ -29,6 +31,8 @@ export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
       items: rowMenu({
         pinned: false,
         archived: false,
+        main: false,
+        shared: false,
         owner: true,
         sortable: false,
         index: 0,
@@ -41,6 +45,8 @@ export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
       items: rowMenu({
         pinned: true,
         archived: false,
+        main: false,
+        shared: true,
         owner: false,
         sortable: true,
         index: 1,
@@ -105,6 +111,8 @@ export function SubthreadMenusGallery({ bars = false }: { bars?: boolean }) {
 }
 
 const SHEET_SUBTHREAD = {
+  main: false,
+  shared: false,
   owner: true,
   pinned: false,
   archived: false,
@@ -152,7 +160,7 @@ export const OPTIONS_SHEET_SAMPLES = [
       files: true,
       group: true,
       shared: true,
-      subthread: { ...SHEET_SUBTHREAD, group: true },
+      subthread: { ...SHEET_SUBTHREAD, group: true, shared: true },
     }),
   },
   {
@@ -177,7 +185,12 @@ export const OPTIONS_SHEET_SAMPLES = [
       files: true,
       group: true,
       shared: true,
-      subthread: { ...SHEET_SUBTHREAD, owner: false, group: true },
+      subthread: {
+        ...SHEET_SUBTHREAD,
+        owner: false,
+        group: true,
+        shared: true,
+      },
     }),
   },
   {

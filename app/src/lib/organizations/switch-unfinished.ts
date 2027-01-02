@@ -1,5 +1,5 @@
 import { toast } from "@/components/ui/toast";
-import { failureToastType } from "@/lib/load-failure";
+import { failureToastType, failureWords } from "@/lib/load-failure";
 
 /** The one toast a switch of organization that did not finish says itself in. */
 export const SWITCH_TOAST = "organization-switch-unfinished";
@@ -18,7 +18,8 @@ export function saySwitchUnfinished(error: unknown): void {
   if (!(error instanceof Error) || !error.message) return;
   toast.add({
     id: SWITCH_TOAST,
-    title: error.message,
+    // The rule every press says its failure by: a server error's own text is never shown.
+    title: failureWords(error),
     type: failureToastType(error),
     priority: "high",
   });
