@@ -36,6 +36,7 @@ import {
   updateBotBodyRoleDescriptionMax,
 } from "@/lib/api/generated/bots/bots.zod";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import {
   botSetupRoutes,
@@ -251,6 +252,36 @@ test(
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
     expect(await view.findByText("Saved.")).toBeTruthy();
+  },
+  TYPING,
+);
+
+/**
+ * What the server offers can't be read here (it answers every other path 404), so a save can't know
+ * whether it keeps the fields a change leaves out. It sends at once, never waiting out the read's
+ * retry, with the body every server takes: the person's change over the four fields an older server
+ * needs, as the Bot was last read. Nothing the person changed is dropped, and nothing is sent that
+ * any server refuses.
+ *
+ * FOUND IN CI, 1 JAN 2027: with the deployment read shared by every answer, the save waited out the
+ * shared read's retry, so its write went out a retry later (deploymentAnswerOnce).
+ */
+test(
+  "Save pressed while what the server offers can't be read sends at once, the change over the Bot as last read",
+  async () => {
+    const view = draw(BOT);
+    await save(view, null, "Name", "Sales Desk");
+
+    expect(
+      queryClient.getQueryData(deploymentCapabilitiesQueryOptions().queryKey),
+    ).toBeUndefined();
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toEqual({
+      name: "Sales Desk",
+      title: BOT.title,
+      roleDescription: BOT.roleDescription,
+      visibility: BOT.visibility,
+    });
   },
   TYPING,
 );

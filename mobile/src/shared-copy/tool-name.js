@@ -7180,6 +7180,7 @@ var wholeNames = new Map;
 function wholeToolName(name) {
   return wholeNames.get(name) ?? name;
 }
+var toolTitles = new Map;
 function readToolName(given, running = false) {
   const name = wholeToolName(given);
   const own = ownToolLabel(name, running);
@@ -7207,7 +7208,7 @@ function readToolName(given, running = false) {
     if (words)
       return { label: running ? words.running : words.done };
   }
-  return appToolName(rawServer ?? "", rest.join("__"));
+  return appToolName(rawServer ?? "", rest.join("__"), toolTitles.get(name));
 }
 var SETTINGS_GUIDE_TOOLS = {
   how_do_i: {

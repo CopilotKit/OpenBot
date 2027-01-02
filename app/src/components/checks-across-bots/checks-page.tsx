@@ -211,12 +211,16 @@ function ScheduleSection({
               ? failureSaid(brief.error)
               : brief.data
                 ? brief.data.enabled
-                  ? `${briefDays(brief.data.weekdays)} at ${clockOf(brief.data.time)}`
+                  ? // The brief is its first look of the day: while it is paused, none comes.
+                    checksPaused
+                    ? "Paused"
+                    : `${briefDays(brief.data.weekdays)} at ${clockOf(brief.data.time)}`
                   : "Off"
                 : undefined
           }
           icon={IconSun}
           link={{ to: "/settings/notifications/brief" }}
+          paused={checksPaused && brief.data?.enabled === true}
           slot="morning-brief"
           title="Morning brief"
         />

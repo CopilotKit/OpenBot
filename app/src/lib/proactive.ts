@@ -514,7 +514,8 @@ export const writeNoteMutationOptions = (queryClient: QueryClient) =>
 /**
  * Turn a paused Bot's Proactivity back on: its check-ins run again, and the days count from now.
  * Every list that shows its check-ins takes the answer at once (the pause is the Bot's, so each of
- * them is back on), then reads again: the check-ins, and the Chief of Staff, whose next look moves.
+ * them is back on), then reads again: the check-ins, the Chief of Staff, whose next look moves, and
+ * the morning brief, which doesn't come while the Chief of Staff's check-ins are paused.
  */
 export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
@@ -539,6 +540,9 @@ export const turnBackOnMutationOptions = (queryClient: QueryClient) =>
       inBackground(
         settleProactive(queryClient)(),
         queryClient.invalidateQueries({ queryKey: chiefOfStaffKeys.state }),
+        queryClient.invalidateQueries({
+          queryKey: tasksListKeys.briefSettings,
+        }),
       );
     },
   });

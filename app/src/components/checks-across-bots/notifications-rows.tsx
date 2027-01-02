@@ -1,6 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { clockOf } from "@/components/chief-of-staff/morning-brief-row";
+import {
+  clockOf,
+  useBriefPause,
+} from "@/components/chief-of-staff/morning-brief-row";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
@@ -11,6 +14,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { PAUSED_LABEL } from "@/lib/bot-proactivity/looking";
 import { redesignQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { proactiveAllowedQueryOptions } from "@/lib/proactive";
@@ -39,6 +43,8 @@ export function ChecksAcrossBotsSlot({ today }: { today: ReactNode }) {
 /** Proactivity, Morning brief and Checks across Bots, as the redesign's Notifications opens. */
 export function NotificationsChecksRows() {
   const brief = useQuery(morningBriefSettingsQueryOptions());
+  // On, but its Chief of Staff paused itself: no brief comes, so no days and time either.
+  const paused = useBriefPause() !== null && brief.data?.enabled === true;
   return (
     <PageSection>
       <PageRows>
@@ -47,12 +53,15 @@ export function NotificationsChecksRows() {
         <NavRow
           description={
             brief.data
-              ? brief.data.enabled
-                ? `${briefDays(brief.data.weekdays)} · ${clockOf(brief.data.time)}`
-                : "Off"
+              ? paused
+                ? PAUSED_LABEL
+                : brief.data.enabled
+                  ? `${briefDays(brief.data.weekdays)} · ${clockOf(brief.data.time)}`
+                  : "Off"
               : undefined
           }
           link={{ to: "/settings/notifications/brief" }}
+          paused={paused}
           slot="morning-brief"
           title="Morning brief"
         />

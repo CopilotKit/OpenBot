@@ -1,5 +1,10 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
+import {
+  askStoppedByYou,
+  STOPPED_ASK_SENTENCE,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
 import { ToolLine } from "@/components/channels/tool-line";
 import { FileRequestCard } from "@/components/requests/file-request";
 import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
@@ -71,72 +76,102 @@ export function EscalationTool() {
   useRenderTool({
     name: "ask_person",
     parameters,
-    render: ({ parameters: given, result, status, toolCallId }) => {
-      if (settledInstead(result)) return null;
-      const running = status !== "complete" && result === undefined;
-      /*
-       * A CALL FOR A FILE (`file: true`) draws its own card, from the request the server keeps for
-       * it: waiting with Add a source, the file given, or answered without one. A call that reached
-       * nobody stays the refused line below.
-       */
-      if (given?.file === true && (running || reached(result)))
-        return (
-          <FileRequestCard
-            question={given.question ?? ""}
-            running={running}
-            toolCallId={typeof toolCallId === "string" ? toolCallId : undefined}
-          />
-        );
-      return (
-        <ToolLine
-          label="Asked you"
-          detail={given?.question}
-          running={running}
-          refused={!running && !reached(result)}
-        >
-          <div className="space-y-1 text-sm">
-            {given?.question ? <p>{given.question}</p> : null}
-            {/*
-             * Why it stopped, which is the half a person is owed. "I need a decision only you can
-             * make" and "I could not find the answer" look the same from the outside and are not.
-             */}
-            {given?.why ? (
-              <p className="text-muted-foreground">{given.why}</p>
-            ) : null}
-            {/*
-             * Numbered when there are several, so "the second one" means something. One decision
-             * is just the question, and a list of one numbered "1." reads as if more were missing.
-             */}
-            {given?.parts?.length ? (
-              <ol
-                className={
-                  given.parts.length > 1
-                    ? "list-decimal space-y-0.5 pl-5"
-                    : "list-none"
-                }
-              >
-                {given.parts.map((part, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the parts arrive as one list and never reorder
-                  <li key={index}>
-                    {part.header ? (
-                      <span className="font-medium">{part.header}: </span>
-                    ) : null}
-                    {part.question}
-                    {part.options?.length ? (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        ({part.options.join(", ")})
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-          </div>
-        </ToolLine>
-      );
-    },
+    render: ({ parameters: given, result, status, toolCallId }) => (
+      <AskPerson
+        given={given}
+        result={result}
+        status={status}
+        toolCallId={toolCallId}
+      />
+    ),
   });
 
   return null;
+}
+
+/** One `ask_person` call, as its line or its file card. */
+function AskPerson({
+  given,
+  result,
+  status,
+  toolCallId,
+}: {
+  given: Partial<z.infer<typeof parameters>> | undefined;
+  result: unknown;
+  status: string;
+  toolCallId: unknown;
+}) {
+  // A question the person's Stop ended unanswered reads Stopped, with nothing to answer.
+  const cutOffWord = useCutOffWord();
+  if (settledInstead(result)) return null;
+  const running = status !== "complete" && result === undefined;
+  const stopped =
+    !running &&
+    reached(result) &&
+    askStoppedByYou("ask_person", result, cutOffWord);
+  /*
+   * A CALL FOR A FILE (`file: true`) draws its own card, from the request the server keeps for
+   * it: waiting with Add a source, the file given, or answered without one. A call that reached
+   * nobody stays the refused line below. One the person's Stop ended is the stopped line.
+   */
+  if (given?.file === true && !stopped && (running || reached(result)))
+    return (
+      <FileRequestCard
+        question={given.question ?? ""}
+        running={running}
+        toolCallId={typeof toolCallId === "string" ? toolCallId : undefined}
+      />
+    );
+  return (
+    <ToolLine
+      label="Asked you"
+      detail={given?.question}
+      running={running}
+      refused={!running && !reached(result)}
+      interrupted={stopped}
+    >
+      <div className="space-y-1 text-sm">
+        {given?.question ? <p>{given.question}</p> : null}
+        {/*
+         * Why it stopped, which is the half a person is owed. "I need a decision only you can
+         * make" and "I could not find the answer" look the same from the outside and are not.
+         */}
+        {given?.why ? (
+          <p className="text-muted-foreground">{given.why}</p>
+        ) : null}
+        {/*
+         * Numbered when there are several, so "the second one" means something. One decision
+         * is just the question, and a list of one numbered "1." reads as if more were missing.
+         */}
+        {given?.parts?.length ? (
+          <ol
+            className={
+              given.parts.length > 1
+                ? "list-decimal space-y-0.5 pl-5"
+                : "list-none"
+            }
+          >
+            {given.parts.map((part, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the parts arrive as one list and never reorder
+              <li key={index}>
+                {part.header ? (
+                  <span className="font-medium">{part.header}: </span>
+                ) : null}
+                {part.question}
+                {part.options?.length ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    ({part.options.join(", ")})
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {stopped ? (
+          <p className="text-muted-foreground">{STOPPED_ASK_SENTENCE}</p>
+        ) : null}
+      </div>
+    </ToolLine>
+  );
 }

@@ -99,8 +99,8 @@ channels:
       else changed that the person sees, as a hint to read it again
       (dataChanged): their approvals, what needs them, the Bots, a Bot's
       Activity, the routines, a Bot's computer, the artifacts shared with
-      them, the components, what a Bot holds, how Bots reach them, and their
-      memory. One socket per signed-in
+      them, the components, what a Bot holds, how Bots reach them, their
+      memory, and their folder access. One socket per signed-in
       person and tab. A client tells the server one thing on it: which
       conversations it shows and whether the person can see them
       (conversationView), so a Bot's run counts as watched only while its own
@@ -1679,8 +1679,13 @@ components:
             (listMemories, listMemorySources). `requests`: a request that
             waits on the person was raised, changed to a new version, put off
             or brought back, or closed (listRequests, getRequest); named with
-            the Bot when it is one Bot's. Which of these a server sends
-            is in its deployment answer (dataChanged in getDeployment).
+            the Bot when it is one Bot's. `hostAccess`: the person's folder
+            access through OpenBot Desktop changed, a Bot asked for
+            something there or an ask was answered, withdrawn or ran out
+            of time, a folder was given, handed back or ended, or Desktop
+            connected or went away (getHostAccess); to that person alone,
+            named with the Bot when it is one Bot's. Which of these a server
+            sends is in its deployment answer (dataChanged in getDeployment).
           items:
             type: string
             x-extensible-enum:
@@ -1696,6 +1701,7 @@ components:
               - deliveries
               - memory
               - requests
+              - hostAccess
         organizationId:
           type: string
           description: >-

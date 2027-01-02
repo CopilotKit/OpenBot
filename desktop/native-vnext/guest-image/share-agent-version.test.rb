@@ -23,7 +23,7 @@ check("the agent this repository builds into the guest passes", problem.nil?, pr
 
 Dir.mktmpdir("share-agent-version-") do |dir|
     older = File.join(dir, "host-share-agent.py")
-    File.write(older, File.read(AGENT).sub(/^VERSION = "3"$/, 'VERSION = "2"'))
+    File.write(older, File.read(AGENT).sub(/^VERSION = "\d+"$/, 'VERSION = "2"'))
     problem = share_agent_version_problem(older)
     check("an agent older than Desktop's lowest version is refused",
           problem.to_s.include?("version 2") && problem.to_s.include?("LOWEST_AGENT_VERSION 3"), problem.inspect)

@@ -648,6 +648,57 @@ describe.skipIf(!asked)("the dock's control", () => {
     }, 120_000);
 
     /*
+     * SEEN ON STAGING: a held "yes" was said only to a screen reader, and a sighted person saw nothing
+     * happen. The box now shows why, names it as its description, and is no second live region; the
+     * line goes once the person edits the words.
+     */
+    for (const theme of ["light", "dark"] as const)
+      for (const [size, window] of [
+        ["laptop", LAPTOP],
+        ["phone", PHONE],
+      ] as const)
+        test(`a held "yes" says why in the box, seen and named as its description, and goes on an edit, ${theme}, ${size}, in ${engine}`, async () => {
+          api.requests = [approval("invite", "Send the invite to Sam")];
+          const page = await opened(engine, window, theme);
+          await dock(page).waitFor({ timeout: 20_000 });
+          await box(page).click();
+          await page.keyboard.insertText("yes");
+          await sendable(page);
+          await page.keyboard.press("Enter");
+          await expectSettled(() => heard(page)).toContain(
+            "Send the invite to Sam",
+          );
+          const hint = page.locator('[data-slot="composer-hint"] p');
+          await hint.waitFor({ timeout: 20_000 });
+          // Seen, and the box names it as its description.
+          await expectSettled(() => hint.isVisible()).toBe(true);
+          const id = await hint.getAttribute("id");
+          await expectSettled(() =>
+            box(page).getAttribute("aria-describedby"),
+          ).toBe(id);
+          // No second live region: only the dock's says it.
+          expect(
+            await hint.evaluate(
+              (element) =>
+                element.closest(
+                  '[role="status"], [role="alert"], [aria-live]',
+                ) !== null,
+            ),
+          ).toBe(false);
+          await styleConversation(page);
+          await shoot(page, shots, `dock-yes-hint-${engine}-${theme}-${size}`);
+          // Edited: the line goes, and the box names nothing.
+          await box(page).click();
+          await page.keyboard.insertText(", but use EMEA");
+          await expectSettled(() =>
+            page.locator('[data-slot="composer-hint"]').count(),
+          ).toBe(0);
+          await expectSettled(() =>
+            box(page).getAttribute("aria-describedby"),
+          ).toBeNull();
+        }, 120_000);
+
+    /*
      * FOUND ON STAGING (1 Jan 2027): an approval waits inside the Bot's run, so the run is still going
      * and the box queues what is sent. "yes" was queued on the page, where the server's hold never saw
      * it, and posted as a message once the approval was decided. Closed questions sat beside it in the

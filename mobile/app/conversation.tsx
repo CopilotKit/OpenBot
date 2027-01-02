@@ -111,6 +111,7 @@ import {
   RequestDock,
   useDockReply,
 } from "../src/dock";
+import { useHeldHint } from "../src/dock/use-held-hint";
 import {
   type Answer,
   answersIn,
@@ -1183,6 +1184,13 @@ function PlainConversation({
     ) : null;
   const dockReply = useDockReply(mainChat.on ? channelId : undefined);
   const replying = dockReply.reply;
+  // Why a held "yes" didn't go, in the box, for whoever can't hear the dock say so (../src/dock/held-hint.ts).
+  const heldLine = useHeldHint({
+    conversationId: channelId,
+    botId: mainChat.on ? (mainChat.leadId ?? null) : null,
+    isMain: mainChat.isMain,
+    on: redesign.on && redesign.requests,
+  });
   const [replySending, setReplySending] = useState(false);
   const hearMainChat = useRef(mainChat.hear);
   hearMainChat.current = mainChat.hear;
@@ -1571,6 +1579,8 @@ function PlainConversation({
     list.current?.scrollToOffset({ offset: 0, animated: true });
     setError("");
     chatModel?.clearError();
+    // A message goes: the held line is said again only if this one is held too.
+    heldLine.edited();
     if (given === undefined) setText("");
     try {
       // Bots tagged in a main chat start a subthread, and the message goes there; in a subthread, they join it.
@@ -1821,11 +1831,16 @@ function PlainConversation({
                 <Composer
                   look={mainChat.composerLook}
                   scope={mainChat.scopeLine}
+                  hint={heldLine.words}
                   inPlace={mainChat.inPlace}
                   tags={mainChat.tags}
                   menu={mainChat.menu}
                   value={text}
-                  onChangeText={setText}
+                  onChangeText={(typed) => {
+                    setText(typed);
+                    // Edited: the line about the words that were held no longer applies.
+                    heldLine.edited();
+                  }}
                   onSend={() => void send()}
                   // The new design's words, with its ellipsis (shared/message-box-words.ts); a screen
                   // reader hears them without it, as today's box says them.
