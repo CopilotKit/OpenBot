@@ -810,6 +810,10 @@
       "class": "history",
       "why": "The OpenBot Recorder browser extension's link to the earlier OpenBot: its codes, passes, tasks and connections. The person connects the Recorder to this OpenBot."
     },
+    "background_threads": {
+      "class": "history",
+      "why": "Internal bookkeeping of background runs in the earlier OpenBot. What runs here keeps its own."
+    },
     "refused_turns": {
       "class": "history",
       "why": "History of what already happened (runs, usage, deliveries). Nothing in it is set by a person, and nothing reads it to decide what happens next."
