@@ -132,6 +132,7 @@ export function ConversationView({
   disabled = false,
   onSendHeld,
   holdsForRequest,
+  composerHint,
   onAddressedChange,
   pending = false,
   autoFocus = false,
@@ -281,6 +282,8 @@ export function ConversationView({
    * goes out after the request is decided.
    */
   holdsForRequest?: (draft: ComposerDraft) => HeldFor | null;
+  /** Why a held message didn't go, drawn in the box (`useHeldHint`); forwarded to the composer. */
+  composerHint?: ComposerProps["hint"];
   /** Which Bot the message in the box goes to, as it changes; forwarded to the composer. */
   onAddressedChange?: (agentId: string | null) => void;
   /**
@@ -1378,6 +1381,7 @@ export function ConversationView({
             disabled={disabled}
             {...(onSendHeld ? { onSendHeld } : {})}
             {...(holdsForRequest ? { holdsForRequest: composerHolds } : {})}
+            hint={composerHint ?? null}
             {...(onAddressedChange ? { onAddressedChange } : {})}
             droppedAttachments={droppedAttachments}
             onQueue={

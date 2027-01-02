@@ -37,6 +37,7 @@ import {
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
 import { keepWhileAddingBots } from "@/components/channels/composer/saved-draft";
 import { sendBoxAgain } from "@/components/channels/composer/send-on-open";
+import { useHeldHint } from "@/components/channels/requests/held-hint";
 import { useRequestDock } from "@/components/channels/requests/request-dock";
 import { SharedWaits } from "@/components/channels/shared-waits";
 import { StartElsewhereButton } from "@/components/channels/start-elsewhere-button";
@@ -638,19 +639,25 @@ function GroupChatHere({
    * allows an action. In a shared conversation the server lists a wait to its asker alone, so
    * everyone else reads only whom a Bot waits on (the answering line, below).
    */
-  const requestDock = useRequestDock({
-    conversationId: channelId,
-    botId: null,
-    botName: bots[0]?.name ?? "A Bot",
-    nameOf: (botId) => names.get(botId),
-    seedOf: (botId) => seedOf(botId) ?? undefined,
-    savedFinishOf: finishOf,
-    active: !readOnly && !lostAccess,
-    // A reply to an approval is a message to the conversation, which decides nothing.
-    onReplyMessage: async (_request, text) => {
-      await sendMessage(sendInputOf(shared, nextId(), { text, agentId: null }));
-    },
-  });
+  // Every held message reaches the dock through here, and the box says why (`useHeldHint`).
+  const requestDock = useHeldHint(
+    useRequestDock({
+      conversationId: channelId,
+      botId: null,
+      botName: bots[0]?.name ?? "A Bot",
+      nameOf: (botId) => names.get(botId),
+      seedOf: (botId) => seedOf(botId) ?? undefined,
+      savedFinishOf: finishOf,
+      active: !readOnly && !lostAccess,
+      // A reply to an approval is a message to the conversation, which decides nothing.
+      onReplyMessage: async (_request, text) => {
+        await sendMessage(
+          sendInputOf(shared, nextId(), { text, agentId: null }),
+        );
+      },
+    }),
+    channelId,
+  );
   const dockOn = requestDock.on;
   const dockReply = requestDock.reply;
   // With the dock in charge nothing waits above the box, and nothing typed there answers.
@@ -1402,6 +1409,8 @@ function GroupChatHere({
               {...(question ? ANSWER_PROMPT : {})}
               severalAgents={shared}
               {...(shared ? { onTyping: sayTyping } : {})}
+              // Why a held "yes" didn't go, in the box, for whoever can't hear the dock say so.
+              hint={requestDock.hint}
               {...(redesign
                 ? {
                     // In a group the design's @ beside +, "Mention someone" (`#tagBot`).

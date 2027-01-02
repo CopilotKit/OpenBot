@@ -3295,7 +3295,10 @@ paths:
         Bots, what is waiting for an answer in OpenBot Desktop, whether
         Desktop is connected, and whether this OpenBot runs in Desktop at
         all. A folder is named as the person sees it, never by its path.
-        Only the person themselves may read it.
+        Only the person themselves may read it. A server that names
+        hostAccess in its deployment answer (dataChanged) says when this
+        changes, on the conversation events socket of api/asyncapi.yaml
+        (dataChanged with hostAccess), so a client reads it again then.
       x-openbot-singleton: true
       security:
         - webSession: []

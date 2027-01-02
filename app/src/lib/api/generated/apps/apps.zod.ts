@@ -2656,8 +2656,19 @@ export const GetShortenedToolNamesParams = zod.object({
     ),
 });
 
+export const getShortenedToolNamesResponseTitlesMaxOne = 81;
+
 export const GetShortenedToolNamesResponse = zod.object({
   names: zod
     .record(zod.string(), zod.string())
     .describe("Each shortened name, with the whole name it stands for."),
+  titles: zod
+    .record(
+      zod.string(),
+      zod.string().max(getShortenedToolNamesResponseTitlesMaxOne),
+    )
+    .optional()
+    .describe(
+      "Each app action that gave itself a name for people (its title), by its whole name, with that title. A step shows the title, as the action's approval does. Actions with no title are left out.",
+    ),
 });

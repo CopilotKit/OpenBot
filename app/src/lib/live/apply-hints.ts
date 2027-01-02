@@ -12,6 +12,7 @@ import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { checkInItemKeys } from "@/lib/check-in-items/queries";
 import { chiefOfStaffKeys } from "@/lib/chief-of-staff/queries";
 import { componentKeys } from "@/lib/components/queries";
+import { hostAccessKeys } from "@/lib/computers/host-access";
 import { computerKeys } from "@/lib/computers/queries";
 import { deliveryKeys } from "@/lib/delivery";
 import { memoryKeys } from "@/lib/memory";
@@ -228,6 +229,9 @@ export function readsFor(kind: HintKind, botId?: string): Reads[] {
       return [{ queryKey: deliveryKeys.all }];
     case "memory":
       return [{ queryKey: memoryKeys.all }];
+    case "hostAccess":
+      // The person's folders, what OpenBot Desktop is still asking, and whether it is there: one read.
+      return [{ queryKey: hostAccessKeys.all }];
   }
 }
 
