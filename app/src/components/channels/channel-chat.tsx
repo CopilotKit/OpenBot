@@ -366,6 +366,7 @@ import {
 } from "@/lib/voice/agent-bridge";
 import {
   cachedVoiceArchive,
+  earlierCallsContext,
   loadVoiceArchive,
   useVoiceArchive,
   type VoiceChatEntry,
@@ -5247,7 +5248,7 @@ export function ChannelChat({
     disabled: !channel.active,
     context: async () =>
       [
-        voiceArchiveContext(await loadVoiceArchive(channel.id)).slice(-6000),
+        await earlierCallsContext(channel.id),
         voiceContext(agentRef.current.messages).slice(-6000),
       ]
         .filter(Boolean)
