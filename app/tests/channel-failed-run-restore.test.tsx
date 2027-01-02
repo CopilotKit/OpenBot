@@ -1371,7 +1371,7 @@ test.each([
       // Under way first: the step, or the Bot thinking after it, is drawn as going.
       await waitFor(() => expect(stillGoing(live).length).toBeGreaterThan(0));
       await user.click(
-        await live.findByRole("button", { name: "Stop the Bot" }),
+        await whenReady(live.findByRole("button", { name: "Stop the Bot" })),
       );
     }
     await live.findByTestId("transcript-stopped");
