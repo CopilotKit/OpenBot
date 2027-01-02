@@ -442,7 +442,9 @@ export const ListConversationsResponse = zod.object({
         name: zod.string().describe("The name OpenBot gave it from its Bots."),
         botIds: zod
           .array(zod.string())
-          .describe("The Bots in the conversation."),
+          .describe(
+            "The Bots in the conversation, in the order they joined: the first is the Bot it was started from.",
+          ),
         threadId: zod
           .string()
           .describe(
@@ -878,7 +880,11 @@ export const CreateConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation, in the order they joined: the first is the Bot it was started from.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1221,7 +1227,11 @@ export const GetConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation, in the order they joined: the first is the Bot it was started from.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1535,7 +1545,9 @@ export const UpdateConversationResponse = zod
     botIds: zod
       .array(zod.string())
       .optional()
-      .describe("The Bots in the conversation now, when its Bot was changed."),
+      .describe(
+        "The Bots in the conversation now, when its Bot was changed, in the order they joined: the first is the Bot it was started from.",
+      ),
     name: zod
       .string()
       .optional()
@@ -1704,7 +1716,11 @@ export const OpenMainConversationResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation, in the order they joined: the first is the Bot it was started from.",
+        ),
       threadId: zod
         .string()
         .describe(
@@ -1996,7 +2012,11 @@ export const CreateSubthreadResponse = zod.object({
     .object({
       id: zod.string().describe("The conversation's id."),
       name: zod.string().describe("The name OpenBot gave it from its Bots."),
-      botIds: zod.array(zod.string()).describe("The Bots in the conversation."),
+      botIds: zod
+        .array(zod.string())
+        .describe(
+          "The Bots in the conversation, in the order they joined: the first is the Bot it was started from.",
+        ),
       threadId: zod
         .string()
         .describe(

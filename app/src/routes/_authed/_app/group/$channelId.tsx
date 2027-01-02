@@ -48,6 +48,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useAccessReturns } from "@/lib/channels/access-returns";
 import { subthreadTitle } from "@/lib/channels/label";
+import { leadBotOf } from "@/lib/channels/lead";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
@@ -354,8 +355,9 @@ function useRoundsBackIn(out: boolean): number {
 /**
  * The top of a group or a shared conversation in the new design, as the design heads a group
  * subthread: Back to its lead Bot (the person's own main chat with it, as the prototype's Back goes to
- * `rails[bot].main`), an arrow, then the conversation's title. No Back where the person can't use
- * that Bot (somebody else's private one): there is no chat of theirs with it to go back to.
+ * `rails[bot].main`), an arrow, then the conversation's title. Never Back to a Bot the person can't
+ * use (somebody else's private one): there is no chat of theirs with it to go back to, so the first of
+ * its Bots they can use, and no Back when there is none.
  */
 function GroupHeading({
   channel: read,
@@ -364,9 +366,14 @@ function GroupHeading({
 }) {
   // Named as the list names it, or by the read itself on a direct visit (`useTitledChannel`).
   const channel = useTitledChannel(read);
-  const profile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel?.agentIds[0],
+  // The Bot it was started from, never one the person can't use (`leadBotOf`): the same Bot the
+  // list it opens in and its options' Back name.
+  const bots = useQuery(agentListQueryOptions()).data;
+  const leadId = leadBotOf(
+    channel?.agentIds ?? [],
+    bots?.map((bot) => bot.id),
   );
+  const profile = bots?.find((bot) => bot.id === leadId);
   // Named by the one rule every screen names a Bot by (`Listed.shown`), once that rule is known.
   const listed = useListedBot();
   const lead =

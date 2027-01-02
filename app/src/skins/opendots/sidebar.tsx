@@ -51,6 +51,7 @@ import { orderBots } from "@/lib/bots/order";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
+import { leadBotOf } from "@/lib/channels/lead";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
@@ -341,7 +342,7 @@ function ThreadRow({
     task: channel.task,
     main: channel.main,
   });
-  const botId = channel.agentIds[0];
+  const botId = leadBotOf(channel.agentIds);
   const deletable = mayDeleteConversation(channel);
   const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);

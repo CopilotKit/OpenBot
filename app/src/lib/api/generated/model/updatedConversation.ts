@@ -25,7 +25,7 @@ export interface UpdatedConversation {
    * @nullable
    */
   archivedAt?: string | null;
-  /** The Bots in the conversation now, when its Bot was changed. */
+  /** The Bots in the conversation now, when its Bot was changed, in the order they joined: the first is the Bot it was started from. */
   botIds?: string[];
   /** The name OpenBot gives it from its Bots now, when its Bot was changed. */
   name?: string;

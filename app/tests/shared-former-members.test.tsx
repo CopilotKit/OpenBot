@@ -10,7 +10,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { BotLookProvider } from "@/components/agents/bot-look";
 import { GroupChat } from "@/components/channels/group-chat";
-import { leadBotOf } from "@/components/redesign-shell/shell-state";
+import { leadBotOf } from "@/lib/channels/lead";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";

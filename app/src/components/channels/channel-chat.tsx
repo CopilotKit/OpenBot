@@ -140,6 +140,7 @@ import { pageLeaving } from "@/lib/cancelled-reads";
 import { askAgain, wordsOf } from "@/lib/channels/ask-again";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { useCatchUp } from "@/lib/channels/catch-up";
+import { leadBotOf } from "@/lib/channels/lead";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   type MessageBoxPlace,
@@ -5858,7 +5859,7 @@ export function ChannelChat({
   const canvas = useContext(CanvasContext);
   // A subthread's work waiting on the person at its Bot's computer (`useComputerStepHere`).
   const computerStepHere = useComputerStepHere(
-    channel.originConversationId ? channel.agentIds[0] : undefined,
+    channel.originConversationId ? leadBotOf(channel.agentIds) : undefined,
     transcript,
   );
   /*

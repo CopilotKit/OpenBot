@@ -4,6 +4,7 @@ import { useSkinPageTitle } from "@/components/redesign-shell/head-slot";
 import { inSettings } from "@/components/settings-frame/places";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationTitle } from "@/lib/channels/label";
+import { leadBotOf } from "@/lib/channels/lead";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { botName, parsePlace } from "./place";
 
@@ -35,7 +36,7 @@ export type DotsPlace = {
 /** The Bot a conversation belongs to: the main chat's, a subthread's lead, or a one-Bot chat's. */
 export function leadBot(channel: AgentChannel | undefined): string | undefined {
   if (!channel) return undefined;
-  const lead = channel.agentIds[0];
+  const lead = leadBotOf(channel.agentIds);
   if (channel.main || channel.originConversationId) return lead;
   return channel.agentIds.length === 1 ? lead : undefined;
 }

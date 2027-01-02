@@ -33,6 +33,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { leadBotOf } from "@/lib/channels/lead";
 import {
   type Listed as BotNaming,
   useListedBot,
@@ -400,8 +401,16 @@ function ConversationChangeBody({
   const conversation = result?.conversation;
   // Who drives it, by the one rule: the checks across Bots run it, never "Chief of Staff is driving".
   const listed = useListedBot();
+  // Its lead Bot (`leadBotOf`), named by the tool's name for that same Bot.
+  const leadId = conversation ? leadBotOf(conversation.botIds) : undefined;
   const lead = conversation
-    ? shownLead(listed, conversation.botIds[0], conversation.bots[0])
+    ? shownLead(
+        listed,
+        leadId,
+        conversation.bots[
+          leadId === undefined ? 0 : conversation.botIds.indexOf(leadId)
+        ],
+      )
     : null;
   const people = result?.people;
   const pins = result?.conversations ?? [];
@@ -546,7 +555,7 @@ function ConversationRow({ conversation }: { conversation: Listed }) {
   );
 }
 
-/** A conversation's first Bot as the one rule names it, from the tool's ids and names; none without a name. */
+/** A conversation's lead Bot as the one rule names it, from the tool's ids and names; none without a name. */
 function shownLead(
   listed: BotNaming,
   botId: string | undefined,
@@ -648,7 +657,7 @@ function FilterChips({ filters }: { filters: ListFilters }) {
  */
 function DesignConversationRow({ conversation }: { conversation: Listed }) {
   const bots = useQuery(agentListQueryOptions()).data;
-  const botId = conversation.botIds[0];
+  const botId = leadBotOf(conversation.botIds);
   const found = bots?.find((one) => one.id === botId);
   // Its Bot by the one rule: the checks across Bots have no orb and no name of the Bot's.
   const listed = useListedBot();

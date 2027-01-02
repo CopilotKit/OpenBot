@@ -106,6 +106,7 @@ import { Button } from "@/components/ui/button";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
+import { leadBotOf } from "@/lib/channels/lead";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
@@ -250,7 +251,7 @@ function RouteComponent() {
   // In the redesign, a Bot's main chat and its subthreads are headed by the Bot (`MainChatHeading`).
   const mainChats = useMainChats();
   const leadProfile = useQuery(agentListQueryOptions()).data?.find(
-    (bot) => bot.id === channel.data?.agentIds[0],
+    (bot) => bot.id === leadBotOf(channel.data?.agentIds ?? []),
   );
   /*
    * Named by the one rule every screen names a Bot by (`Listed.shown`): in the new design the
@@ -382,7 +383,7 @@ function RouteComponent() {
   });
   const isShowingDetails = details === true && task !== undefined;
   /** Channel routing currently supports one coworker. */
-  const agentId = channel.data?.agentIds[0];
+  const agentId = leadBotOf(channel.data?.agentIds ?? []);
   /*
    * Older links to the conversation's Bot (?settings=true) or a page of its settings are now kept
    * as the side panel's own address (lib/sidebar-layout/panel-address.ts), which opens it, and keeps
@@ -1036,7 +1037,7 @@ function ChannelBody({
 
   const runtimeAgentId = opensAsGroup(channel)
     ? undefined
-    : channel.agentIds[0];
+    : leadBotOf(channel.agentIds);
   // Two or more Bots, or a shared conversation, has its own shared transcript. Every link to a
   // channel lands here, so this is the one redirect they all need. The message a link names
   // (`#message-<id>`, `conversationAt`) goes with it, so the group lands there too.

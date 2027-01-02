@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { mayDeleteConversation } from "@/lib/channels/delete";
 import { conversationTitle } from "@/lib/channels/label";
+import { leadBotOf } from "@/lib/channels/lead";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import { ownsConversation } from "@/lib/channels/owner";
@@ -75,7 +76,7 @@ export function ConversationActions({
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
   const [moving, setMoving] = useState(false);
-  const botId = botIds[0];
+  const botId = leadBotOf(botIds);
   const movable =
     mayMoveConversation({
       offered: useChangesConversationBots(),

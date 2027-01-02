@@ -49350,7 +49350,7 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: 'The Bots in the conversation, in the order they joined: the first is the Bot it was started from.'
           items:
             type: string
         threadId:
@@ -49589,7 +49589,7 @@ components:
           description: The name OpenBot gave it from its Bots.
         botIds:
           type: array
-          description: The Bots in the conversation.
+          description: 'The Bots in the conversation, in the order they joined: the first is the Bot it was started from.'
           items:
             type: string
         threadId:
@@ -49793,7 +49793,7 @@ components:
           description: When the caller archived it, when archived was changed; null once it is back.
         botIds:
           type: array
-          description: The Bots in the conversation now, when its Bot was changed.
+          description: 'The Bots in the conversation now, when its Bot was changed, in the order they joined: the first is the Bot it was started from.'
           items:
             type: string
         name:

@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { leadBotOf } from "@/lib/channels/lead";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { useDevicePreference } from "@/lib/sidebar-layout/device";
 
@@ -172,24 +173,11 @@ export function useScopeFromUrl(): ShellScope {
     typeof agent === "string"
   )
     return { kind: "bot", botId: agent };
+  // The Bot it was started from, among the person's own (`leadBotOf`): a shared conversation can
+  // lead with a Bot somebody else brought in, and then the list they were in stays.
   const lead = leadBotOf(channel?.agentIds ?? [], mine);
   if (lead) return { kind: "bot", botId: lead };
   return { kind: "home" };
-}
-
-/**
- * THE BOT WHOSE LIST A CONVERSATION OPENS IN: its first Bot the person has. A shared conversation
- * can lead with a Bot somebody else brought in, which the person can't use elsewhere: its list
- * headed "Chat with" and a blank orb, a main chat they can't open. So the first of its Bots that is
- * theirs leads; with none of its Bots theirs, no Bot does, and the list they were in stays. While
- * their Bots are still being read, the conversation's own first Bot, as before.
- */
-export function leadBotOf(
-  agentIds: readonly string[],
-  mine: readonly string[] | undefined,
-): string | undefined {
-  if (mine === undefined) return agentIds[0];
-  return agentIds.find((id) => mine.includes(id));
 }
 
 export function ShellProvider({ children }: { children: ReactNode }) {

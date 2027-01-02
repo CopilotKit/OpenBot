@@ -23,7 +23,7 @@ export interface Conversation {
   id: string;
   /** The name OpenBot gave it from its Bots. */
   name: string;
-  /** The Bots in the conversation. */
+  /** The Bots in the conversation, in the order they joined: the first is the Bot it was started from. */
   botIds: string[];
   /** The caller's own thread in the conversation, which its messages, approvals and reactions name. */
   threadId: string;
