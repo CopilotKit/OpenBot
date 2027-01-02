@@ -22,6 +22,13 @@ import { personalMemory } from "@/lib/personal-memory";
  * only where the server holds nothing of it: it refused to make the conversation, or the conversation
  * it made was taken away again. Words or Bots changed make a new try.
  *
+ * ONLY A SEND THAT HAS COME BACK IS TRIED AGAIN. A Send pressed while the first is still on its way
+ * (the person went back to Home while the conversation was still being made, and sent the same words
+ * again) is a second message, not a try again of the first: it went under the first's key and id, and
+ * the server answered it with the first's conversation, so the second message was never anywhere,
+ * with nothing said. Words that match are not the same message; a press is, until it has come back.
+ * ChatGPT, Claude and Gemini each show the same words sent twice as two messages.
+ *
  * THE SAME KEY NEVER GOES WITH ANOTHER BODY. What the body holds is decided once, when it is first
  * built (`body`), and kept with the key: whether the first run goes with the request, and that run.
  * That choice follows things that can change between two presses (the model picked, skip approvals,
@@ -45,9 +52,12 @@ type Try = {
   readonly messageId: string;
   /** The body the first try sent, so a try again sends the same. */
   body?: { readonly value: unknown };
+  /** Still on its way: a Send pressed now is a new message, never this one again. */
+  going: boolean;
 };
 
-const tries = personalMemory<Try>("openbot:start-try:");
+/** By box, the person's tries the server may hold something of: the oldest first. */
+const tries = personalMemory<Try[]>("openbot:start-try:");
 
 export type StartTry = {
   /** The request's `Idempotency-Key`. */
@@ -63,23 +73,32 @@ export type StartTry = {
   failed(error: unknown): void;
   /** The server holds nothing of it any more (taken away), or it opened: the next try is new. */
   done(): void;
+  /** This send has come back, however it ended: a Send pressed from now on may be its try again. */
+  settled(): void;
 };
 
 /**
- * The try a first message from `box` goes as: the one before, when the same person in the same
- * organization sent it with the same `of` and the server may hold what it made; else a new one.
+ * The try a first message from `box` goes as: one before that has come back, when the same person in
+ * the same organization sent it with the same `of` and the server may hold what it made; else a new
+ * one. One still on its way is never reused: a Send pressed meanwhile is a message of its own.
  */
 export function startTry(box: string, of: unknown): StartTry {
   const said = JSON.stringify(of);
   // Whose it is: nobody known, nothing kept, and every press is a try of its own.
-  const kept = tries.get(box);
-  const current: Try =
-    kept && kept.of === said
-      ? kept
-      : { of: said, key: idempotencyKey(), messageId: newId() };
-  tries.set(box, current);
+  const kept = tries.get(box) ?? [];
+  const again = kept.find((one) => one.of === said && !one.going);
+  const current: Try = again ?? {
+    of: said,
+    key: idempotencyKey(),
+    messageId: newId(),
+    going: true,
+  };
+  current.going = true;
+  if (!again) tries.set(box, [...kept, current]);
   const done = () => {
-    if (tries.get(box) === current) tries.delete(box);
+    const left = (tries.get(box) ?? []).filter((one) => one !== current);
+    if (left.length > 0) tries.set(box, left);
+    else tries.delete(box);
   };
   return {
     key: current.key,
@@ -92,6 +111,9 @@ export function startTry(box: string, of: unknown): StartTry {
       if (!outcomeUnknown(error)) done();
     },
     done,
+    settled: () => {
+      current.going = false;
+    },
   };
 }
 

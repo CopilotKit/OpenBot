@@ -170,6 +170,15 @@ export function keepTyping(storage: Storage | null, carried: Set<string>) {
   }
 }
 
+/** Let go of what was kept for the trip without putting it back: another person is signed in now. */
+export function forgetKeptTyping(storage: Storage | null) {
+  try {
+    storage?.removeItem(KEPT_TYPING);
+  } catch {
+    // Nowhere it could be read back from either.
+  }
+}
+
 /** Set a field's text as typing does, so the page's own state (React's among it) hears it. */
 function put(field: Typed, value: string) {
   // The element's own `value` setter, past any a library put on the element itself (React keeps

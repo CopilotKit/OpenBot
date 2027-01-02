@@ -19,15 +19,25 @@
  * - TanStack Query: a read that should wait for another waits on it (`enabled`, "Dependent Queries",
  *   tanstack.com/query/v5/docs/framework/react/guides/dependent-queries).
  * The browser's own priority can't reorder what waits here, before it reaches the browser, so the same
- * rule is kept here: two lanes, and the second holds back while the first has anything to do.
+ * rule is kept here: the lanes go in order, and the last holds back while the others have anything to
+ * do.
  *
+ * - `now`: the one read a screen is there to show, its largest content: a conversation's messages.
+ *   It goes ahead of every `first` request waiting, and to the browser as `priority: "high"`, as a
+ *   page asks for its largest image (`fetchpriority="high"` on the LCP element, web.dev/articles/
+ *   fetch-priority, read 1 Jan 2027: "use it sparingly", one resource a screen, or nothing is first).
+ *   FOUND IN A COLD LOAD MEASURED IN CHROMIUM AND WEBKIT (1 Jan 2027): in WebKit the messages read
+ *   went out about 500 ms after the message box showed, queued behind seven other reads of the
+ *   screen's asked a moment before it (the approval mode, the approvals, the questions, the Bot's
+ *   components, the Bot, what the person may use, the voice chats), each answered slower there than
+ *   in Chromium. The place it waited for was ours, not the browser's.
  * - `first`: what a screen shows. Every request is in it unless it says otherwise.
  * - `later`: what nobody looks at yet (a read marked {@link AFTER_FIRST_CONTENT}, telemetry). It goes
- *   out only when no `first` request is waiting or in flight, and goes to the browser as
+ *   out only when no `now` or `first` request is waiting or in flight, and goes to the browser as
  *   `priority: "low"`.
  */
 
-export type Lane = "first" | "later";
+export type Lane = "now" | "first" | "later";
 
 /** Where a read says it can wait: its query's `meta`. */
 export const READ_LANE = "readLane";
@@ -51,7 +61,8 @@ export function afterFirstContent<Options extends object>(
 
 /** The lane a read's `meta` asks for. */
 export function laneOfRead(meta: Record<string, unknown> | undefined): Lane {
-  return meta?.[READ_LANE] === "later" ? "later" : "first";
+  const asked = meta?.[READ_LANE];
+  return asked === "later" || asked === "now" ? asked : "first";
 }
 
 /** The lane of whatever is being asked right now, synchronously (`askedIn`). */
@@ -128,17 +139,22 @@ export type LaneLimit = {
 };
 
 /**
- * At most `places` requests in flight at once. When one place frees, the longest-waiting `first`
- * request goes; a `later` request goes only when no `first` request is waiting or in flight (for up to
- * {@link FIRST_HOLDS_LATER_MS} each).
+ * At most `places` requests in flight at once. When one place frees, the longest-waiting `now`
+ * request goes, else the longest-waiting `first` one; a `later` request goes only when no `now` or
+ * `first` request is waiting or in flight (for up to {@link FIRST_HOLDS_LATER_MS} each).
  */
 export function laneLimit(places: number): LaneLimit {
-  const waiting: Record<Lane, (() => void)[]> = { first: [], later: [] };
+  const waiting: Record<Lane, (() => void)[]> = {
+    now: [],
+    first: [],
+    later: [],
+  };
   let active = 0;
   let holding = 0;
   const next = () => {
     while (active < places) {
       const go =
+        waiting.now.shift() ??
         waiting.first.shift() ??
         (holding === 0 ? waiting.later.shift() : undefined);
       if (!go) return;
@@ -163,7 +179,7 @@ export function laneLimit(places: number): LaneLimit {
     new Promise<T>((resolve, reject) => {
       waiting[lane].push(() => {
         active += 1;
-        const release = lane === "first" ? hold() : undefined;
+        const release = lane === "later" ? undefined : hold();
         let sent: Promise<T>;
         try {
           sent = send();
@@ -180,6 +196,7 @@ export function laneLimit(places: number): LaneLimit {
     });
   return Object.assign(limit, {
     clearQueue: () => {
+      waiting.now.length = 0;
       waiting.first.length = 0;
       waiting.later.length = 0;
     },

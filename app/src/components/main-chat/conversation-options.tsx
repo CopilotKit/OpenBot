@@ -55,6 +55,7 @@ import { failureToastType, loadFailureText } from "@/lib/load-failure";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { takeOptionsAsk } from "./conversation-options-request";
+import type { HeadFoldKey } from "./head-fold";
 import { chatPlaceOf } from "./use-main-chat-view";
 import { useStartSubthread } from "./use-start-subthread";
 
@@ -71,6 +72,8 @@ import { useStartSubthread } from "./use-start-subthread";
  *   as in the design.
  * - On a phone the head's Files, Canvas and Computer give way to
  *   rows here (`tools`), its Add people to Start a group, and on the narrowest phones Call does too.
+ * - Wherever the head is too narrow for what it carries, what it folds (`folded`, head-fold.tsx) is a
+ *   row here: the same rows, and the Chief of Staff's own (`foldedRows`) first.
  */
 
 /** What the head hands over on a phone, where its own buttons for them are hidden. */
@@ -134,6 +137,7 @@ export function said(error: Error) {
   });
 }
 
+const NOTHING_FOLDED: ReadonlySet<HeadFoldKey> = new Set();
 const NO_SESSION = () => () => {};
 const IDLE = () => "idle" as const;
 
@@ -153,6 +157,9 @@ export function ConversationOptions({
   bot,
   tools = {},
   callSlot = null,
+  folded = NOTHING_FOLDED,
+  foldedRows = null,
+  taskDetails,
 }: {
   channel: AgentChannel;
   /**
@@ -164,20 +171,27 @@ export function ConversationOptions({
   tools?: HeadTools;
   /** The head's call: no Move to… while one is on; Call here where the head has no room for it. */
   callSlot?: CallSlot | null;
+  /** What the head folded into this menu where it is narrow (head-fold.tsx): each has its row here. */
+  folded?: ReadonlySet<HeadFoldKey>;
+  /** Rows for what the head folded that only its page knows (the Chief of Staff's), first. */
+  foldedRows?: ReactNode;
+  /** Task details, where the head folded its button. */
+  taskDetails?: () => void;
 }) {
   const place = chatPlaceOf(channel);
   const slotted = useCallSlot(callSlot);
   const phase = useCallPhase(callSlot);
   const inCall = phase !== "idle";
-  // The narrowest phones have no room for Call in the head (the design's 380px).
+  // The narrowest phones have no room for Call in the head (the design's 380px), nor a narrow head.
   const narrow = useMedia("(max-width: 379px)");
+  const callFolded = folded.has("call");
   const startCall =
-    narrow &&
-    slotted.call &&
-    phase === "idle" &&
-    slotted.call.supported &&
-    !slotted.dictating
-      ? slotted.call.open
+    (narrow || callFolded) && slotted.call && phase === "idle"
+      ? {
+          run: slotted.call.open,
+          // Folded from the head, it says it can't start, as the head's Call did.
+          able: slotted.call.supported && !slotted.dictating,
+        }
       : undefined;
   const navigate = useNavigate();
   const panel = useSidePanel();
@@ -241,7 +255,7 @@ export function ConversationOptions({
   });
 
   const people: Row[] =
-    sharedOffered && !group
+    (sharedOffered || folded.has("people")) && !group
       ? [
           {
             key: "group",
@@ -261,12 +275,21 @@ export function ConversationOptions({
         ]
       : [];
   const maybeTools: (Row | false | undefined | null)[] = [
-    startCall && {
-      key: "call",
-      label: "Start voice call",
-      icon: <ChatIcon.call />,
-      run: startCall,
-    },
+    startCall &&
+      (startCall.able || callFolded) && {
+        key: "call",
+        label: "Start voice call",
+        icon: <ChatIcon.call />,
+        run: startCall.run,
+        disabled: !startCall.able,
+      },
+    taskDetails &&
+      folded.has("task") && {
+        key: "task-details",
+        label: "Task details",
+        icon: <ChatIcon.botSettings />,
+        run: taskDetails,
+      },
     tools.computer && {
       key: "computer",
       label: "Computer",
@@ -289,6 +312,27 @@ export function ConversationOptions({
       },
   ];
   const toolRows = maybeTools.filter((row): row is Row => Boolean(row));
+  const work: Row[] = [
+    {
+      key: "tasks",
+      label: "Tasks",
+      icon: <ChatIcon.tasks />,
+      run: () => plan.openTasks(bot, chat),
+      ruleBefore: true,
+    },
+    {
+      key: "routines",
+      label: "Routines",
+      icon: <ChatIcon.routines />,
+      run: () => plan.openRoutines(bot, chat),
+    },
+    {
+      key: "goals",
+      label: "Goals",
+      icon: <ChatIcon.goals />,
+      run: () => plan.openGoals(bot, chat),
+    },
+  ];
   const more: Row[] = [
     {
       key: "bot-settings",
@@ -330,25 +374,7 @@ export function ConversationOptions({
         ...people,
         ...toolRows,
         pin,
-        {
-          key: "tasks",
-          label: "Tasks",
-          icon: <ChatIcon.tasks />,
-          run: () => plan.openTasks(bot, chat),
-          ruleBefore: true,
-        },
-        {
-          key: "routines",
-          label: "Routines",
-          icon: <ChatIcon.routines />,
-          run: () => plan.openRoutines(bot, chat),
-        },
-        {
-          key: "goals",
-          label: "Goals",
-          icon: <ChatIcon.goals />,
-          run: () => plan.openGoals(bot, chat),
-        },
+        ...work,
         { ...(more[0] as Row), ruleBefore: true },
         ...more.slice(1),
         {
@@ -415,7 +441,14 @@ export function ConversationOptions({
                   search: { agentId: bot.id, channelId: channel.id },
                 }),
             },
-        ...more,
+        // The Bot's work, where the head folded its Work into this menu.
+        ...(folded.has("work")
+          ? [
+              ...work,
+              { ...(more[0] as Row), ruleBefore: true },
+              ...more.slice(1),
+            ]
+          : more),
         {
           key: "archive",
           label: archived ? "Unarchive" : "Archive",
@@ -459,6 +492,12 @@ export function ConversationOptions({
           data-place={place.kind}
           sideOffset={5}
         >
+          {foldedRows ? (
+            <>
+              {foldedRows}
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
           {rows.map((row, index) => [
             row.ruleBefore && index > 0 ? (
               <DropdownMenuSeparator key={`${row.key}:rule`} />
