@@ -17,6 +17,13 @@ import { AppAccessCard } from "@/components/channels/app-access-card";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { ConnectAppCard } from "@/components/channels/connect-app-card";
 import { transcriptColumn } from "@/components/channels/conversation-columns";
+import { ContactsCard } from "@/components/connector-cards/contacts-card";
+import { EmailsCard } from "@/components/connector-cards/emails-card";
+import { EventsCard } from "@/components/connector-cards/events-card";
+import { FilesCard } from "@/components/connector-cards/files-card";
+import { MessagesCard } from "@/components/connector-cards/messages-card";
+import { PagesCard } from "@/components/connector-cards/pages-card";
+import { TasksCard } from "@/components/connector-cards/tasks-card";
 import { GeneratedImageCard } from "@/components/channels/generated-image-card";
 import { OwnBrowserPageCard } from "@/components/channels/own-browser-page-card";
 import { SentFileCard } from "@/components/channels/sent-file-card";
@@ -94,8 +101,129 @@ const OPTIONS = Array.from({ length: 10 }, (_, index) => ({
     "Live customers, a tenth of them first and the rest an hour later",
 }));
 
+/** Twelve of anything, the last one named, as the large fixtures are. */
+const TWELVE = Array.from({ length: 12 }, (_, index) => index);
+const LONG =
+  "send the Acme renewal to Dana before her Friday board meeting, with the revised seat count";
+
+/** An app's answer, as its card is given it: which app, its records, and that it was a read. */
+const APP = (appId: string, appName: string) => ({
+  appId,
+  appName,
+  changed: false,
+});
+
 /** Every conversation card, drawn with a large fixture. Keys are the files under `components/`. */
 const CONVERSATION: Record<string, () => ReactNode> = {
+  "connector-cards/events-card": () => (
+    <EventsCard
+      {...APP("googlecalendar", "Google Calendar")}
+      items={TWELVE.map((index) => ({
+        title:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Meeting ${index + 1}: ${LONG}`,
+        start: `2026-12-1${1 + (index % 3)}T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
+        end: `2026-12-1${1 + (index % 3)}T${String(9 + index).padStart(2, "0")}:30:00.000Z`,
+        allDay: false,
+        location: "Room 4, second floor, by the kitchen",
+        calendar: "Work",
+      }))}
+    />
+  ),
+  "connector-cards/emails-card": () => (
+    <EmailsCard
+      {...APP("gmail", "Gmail")}
+      items={TWELVE.map((index) => ({
+        subject:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Thing ${index + 1}: ${LONG}`,
+        // A sender with no name is shown by address: the longest a sender reads.
+        from: "dana.whitfield-ramos@acme-industrial-holdings.example",
+        at: "2026-12-11T09:00:00.000Z",
+        snippet:
+          "Hi, the renewal is attached with the seat count we agreed on Tuesday. Can you sign by Friday?",
+        unread: index % 3 === 0,
+        messages: index % 4 === 0 ? 3 : undefined,
+      }))}
+    />
+  ),
+  "connector-cards/messages-card": () => (
+    <MessagesCard
+      {...APP("slack", "Slack")}
+      items={TWELVE.map((index) => ({
+        text:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Thing ${index + 1}: can someone ${LONG}? I'll be out Thursday and Friday, so it has to go today.`,
+        author: "Dana Whitfield-Ramos",
+        at: "2026-12-11T09:00:00.000Z",
+        channel: index % 2 ? "sales-renewals-and-expansions" : "general",
+        replies: index % 3 === 0 ? 4 : undefined,
+      }))}
+    />
+  ),
+  "connector-cards/files-card": () => (
+    <FilesCard
+      {...APP("googledrive", "Google Drive")}
+      items={TWELVE.map((index) => ({
+        name:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Thing ${index + 1}: ${LONG}.pdf`,
+        type:
+          index === 11
+            ? "application/vnd.google-apps.document"
+            : "application/pdf",
+        folder: false,
+        modified: "2026-12-10T09:00:00.000Z",
+        owner: "Dana Whitfield-Ramos",
+      }))}
+    />
+  ),
+  "connector-cards/pages-card": () => (
+    <PagesCard
+      {...APP("notion", "Notion")}
+      items={TWELVE.map((index) => ({
+        title:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Thing ${index + 1}: ${LONG}`,
+        edited: "2026-12-10T09:00:00.000Z",
+      }))}
+    />
+  ),
+  "connector-cards/tasks-card": () => (
+    <TasksCard
+      {...APP("linear", "Linear")}
+      items={TWELVE.map((index) => ({
+        title:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Thing ${index + 1}: ${LONG}`,
+        key: `ENG-${140 + index}`,
+        status: index % 4 === 0 ? "Done" : "In Progress",
+        done: index % 4 === 0,
+        assignee: "Dana Whitfield-Ramos",
+        due: "2026-12-18",
+      }))}
+    />
+  ),
+  "connector-cards/contacts-card": () => (
+    <ContactsCard
+      {...APP("hubspot", "HubSpot")}
+      items={TWELVE.map((index) => ({
+        name:
+          index === 11
+            ? "Last thing: book the offsite"
+            : `Dana Whitfield-Ramos the ${index + 1}th`,
+        email: "dana.whitfield-ramos@acme-industrial-holdings.example",
+        company: "Acme Industrial Holdings",
+        role: "Vice President, Procurement and Vendor Relations",
+      }))}
+    />
+  ),
   "tasks-list/morning-brief-card": () => <MorningBriefCard briefId="brief_1" />,
   "tasks-list/look-card": () => (
     <LookCard
