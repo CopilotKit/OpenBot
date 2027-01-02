@@ -4,12 +4,17 @@ import {
   swapGate,
   swapPainted,
   swapPressed,
+  swapPressForgotten,
   swapRefuses,
   swapSettlesIn,
   swapShows,
   swapTurned,
 } from "@openbot/shared/swap-press";
 import { useEffect, useMemo, useReducer, useRef } from "react";
+import { keptByThePage } from "@/lib/page-memory";
+
+// The last press is the page's: a page just loaded has none (lib/page-memory.ts).
+keptByThePage(swapPressForgotten);
 
 /**
  * ONE PRESS OF A CONTROL THAT TURNS INTO ITS OPPOSITE IN PLACE: the web app's hold on the rule in

@@ -65,6 +65,11 @@ export function swapPressNoted(now: number): void {
   lastPress = now;
 }
 
+/** Forgets the last press, as a page just loaded has none. */
+export function swapPressForgotten(): void {
+  lastPress = null;
+}
+
 /** Whether a control on the rule was pressed within the second before `now`. */
 export function swapPressedLately(now: number): boolean {
   return lastPress !== null && now - lastPress < SWAP_SETTLE_MS;
