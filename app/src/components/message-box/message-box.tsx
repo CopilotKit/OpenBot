@@ -9,16 +9,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  type ComposerMenuRow,
+  messageOptionsTitle,
+} from "@/components/channels/composer/message-options";
+import {
   IconArrowUp,
   IconFile,
   IconPlayerStopFilled,
   IconPlus,
   IconX,
 } from "@/components/icons";
-import {
-  type ComposerMenuRow,
-  messageOptionsTitle,
-} from "@/components/channels/composer/message-options";
 import { PhoneSheet } from "@/components/redesign-phone/phone-sheet";
 import { Button } from "@/components/ui/button";
 import {

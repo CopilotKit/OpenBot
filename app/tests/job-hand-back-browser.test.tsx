@@ -383,14 +383,16 @@ describe.skipIf(!asked)("Take over a job's thread, then hand it back", () => {
           );
 
           await takeOver.click();
-          // Live: the person drives, and the + offers Hand back and says so.
-          await expectHandBackOffered(page, phone);
-          expect(takeOvers).toEqual([{ expectedRun: 3 }]);
-          // The question stays open: taking over answered nothing.
+          // The question stays open: taking over answered nothing. (Read before the + opens: a
+          // phone's sheet hides the page behind it.)
+          await expectSettled(() => takeOvers.length).toBe(1);
           await page
             .getByRole("region", { name: "Pending requests" })
             .getByRole("heading", { name: QUESTION })
             .waitFor({ timeout: 20_000 });
+          // Live: the person drives, and the + offers Hand back and says so.
+          await expectHandBackOffered(page, phone);
+          expect(takeOvers).toEqual([{ expectedRun: 3 }]);
           await styleConversation(page);
           await shoot(
             page,
