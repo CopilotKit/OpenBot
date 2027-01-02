@@ -6,7 +6,10 @@ import {
   taskReportMessageId,
 } from "@openbot/shared/orchestration";
 import type { TranscriptItem } from "@/components/channels/tool-activity";
-import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
+import {
+  reportsUnderTheirCards,
+  steerLines,
+} from "@/components/tasks/report-under-card";
 
 /**
  * Which of a conversation's task results sit directly under their own task's card, and so lead
@@ -52,6 +55,31 @@ test("every report under its own card, past that task's own lines, is under its 
       taskReportMessageId("failed", "a", "run-failed"),
     ].sort(),
   );
+});
+
+/*
+ * FOUND ON STAGING (1.5 candidate 358): "You told it: Carry on." sat under the job's card, above the
+ * take-over notice it came after. It is drawn at the job's latest steer, where it was said.
+ */
+test("what the person told a task is drawn at its latest steer, once per task, where it was said", () => {
+  const items = [
+    card("a"),
+    report("failed", "a"),
+    said(taskReportMessageId("steer", "a", "first")),
+    report("result", "a"),
+    said(taskReportMessageId("steer", "b", "only")),
+    said(taskReportMessageId("steer", "a", "latest")),
+  ];
+  expect([...steerLines(items)].sort()).toEqual(
+    [
+      taskReportMessageId("steer", "a", "latest"),
+      taskReportMessageId("steer", "b", "only"),
+    ].sort(),
+  );
+  // Before the later steer was said, the first one is the line, after the notice.
+  expect([...steerLines(items.slice(0, 3))]).toEqual([
+    taskReportMessageId("steer", "a", "first"),
+  ]);
 });
 
 test("a result under its own card, past that task's own lines, is under its card; anything else between is not", () => {

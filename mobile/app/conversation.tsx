@@ -203,9 +203,9 @@ import {
   GROUP_PROMPT,
   messagePrompt,
 } from "../src/shared-copy/message-box-words";
-import { readLiveCheckIn } from "../src/shared-copy/tool-name";
+import { readLiveCheckIn, TOLD_IT } from "../src/shared-copy/tool-name";
 import { transcriptHead } from "../src/shared-copy/transcript-head";
-import { shownMessages } from "../src/shown-messages";
+import { isSteerLine, shownMessages } from "../src/shown-messages";
 import { useSkipApprovals } from "../src/skip-approvals";
 import { StepCard } from "../src/step-card";
 import { originLine, sentFrom } from "../src/turn-origin-line";
@@ -2442,6 +2442,14 @@ const MessageLine = memo(function MessageLine({
       </View>
     );
   }
+  // What the person told a job in its thread: their words, where they said them, never the Bot's (`isSteerLine`).
+  if (isSteerLine(message))
+    return message.text.trim() ? (
+      <MessageEvent
+        icon={IconCornerDownRight}
+        text={`${TOLD_IT} “${message.text.trim()}”`}
+      />
+    ) : null;
   // OpenBot's own note on a run it stopped: the app's notice, never more of what the Bot said, in a group too.
   if (message.role === "bot" && isRunGuardNotice(message.id))
     return message.text ? <StoppedNote message={message} /> : null;

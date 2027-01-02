@@ -119,8 +119,11 @@ import {
   StopReceipt,
   stopReceiptState,
 } from "@/components/tasks/job-report";
-import { reportsUnderTheirCards } from "@/components/tasks/report-under-card";
-import { SteerLanded } from "@/components/tasks/task-steer";
+import {
+  reportsUnderTheirCards,
+  steerLines,
+} from "@/components/tasks/report-under-card";
+import { SteerLanded, TaskSteer } from "@/components/tasks/task-steer";
 import {
   MessageReactions,
   SentFromBot,
@@ -2281,6 +2284,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   threadId,
   messageId,
   underItsCard = false,
+  steerShown = false,
   refused = false,
 }: {
   mainChat: boolean;
@@ -2302,6 +2306,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   refused?: boolean;
   /** A task's result drawn directly under that task's card. See `reportsUnderTheirCards`. */
   underItsCard?: boolean;
+  /** This is its task's latest steer, where "You told it" is drawn. See `latestSteers`. */
+  steerShown?: boolean;
   /** The people and channels this conversation's Slack steps named, for mentions in the reply. */
   slackNames?: SlackNames;
   threadId?: string;
@@ -2387,10 +2393,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const answerer = isUser ? null : answeredBy(messageId);
   const report = isUser ? null : readTaskReport(messageId);
   /*
-   * What the person told a task in its own thread, written here so the Bot knows of it. The person
-   * reads it on the line under the task's card, once, so the transcript draws no message for it.
+   * What the person told a task in its own thread, written here so the Bot knows of it, at the moment
+   * they said it. The person reads it as "You told it", drawn here, where it happened, at the task's
+   * latest steer only (`latestSteers`): one line per task, never a message for each.
    */
-  if (report?.kind === "steer") return <SteerLanded taskId={report.taskId} />;
+  if (report?.kind === "steer")
+    return (
+      <>
+        <SteerLanded taskId={report.taskId} />
+        {steerShown ? (
+          <TaskSteer
+            words={text}
+            {...(createdAt ? { at: createdAt } : {})}
+          />
+        ) : null}
+      </>
+    );
   /*
    * In the new design a job's report is a reply like any other, in the incoming bubble with its words
    * as they came and Inspect work in its tools; a Stop's receipt and outcome draw the Stop mark beside
@@ -4753,6 +4771,7 @@ export function ChatTranscript({
   const sentHere = useSentHere(items, restoring);
   /* The tasks' results drawn directly under their own card, which says which task each is about. */
   const underTheirCards = reportsUnderTheirCards(items);
+  const steersShown = steerLines(items);
 
   /*
    * Decided once, from the rows present when the scroller mounts, and forgotten while restoring so
@@ -5378,6 +5397,7 @@ export function ChatTranscript({
         role={item.role}
         slackNames={slackNames}
         underItsCard={underTheirCards.has(item.id)}
+        steerShown={steersShown.has(item.id)}
         refused={refusedUnder.has(item.id)}
         streaming={
           busy && item.role === "assistant" && index === items.length - 1

@@ -6740,6 +6740,16 @@ function supersededAcknowledgements(messageIds) {
   }
   return superseded;
 }
+function latestSteers(messageIds) {
+  const latest = new Map;
+  for (const id of messageIds) {
+    const report = readTaskReport(id);
+    if (report?.kind === "steer")
+      latest.set(report.taskId, id);
+  }
+  return new Set(latest.values());
+}
+var TOLD_IT = "You told it:";
 var BRIEF_FRAME = [
   "This is a task from your conversation with the person, handed into a thread of its own so that conversation stays short. Do the work here with your tools, as you would there, and finish it.",
   "When a component makes the answer clearer or more useful, draw it, as you always do: call the component in a step of its own, once the results it shows have come back and before you write your answer. Never write out what a component already shows: no Markdown table or list of the same rows beside it, and never a component's data as text.",
@@ -11316,6 +11326,7 @@ export {
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
   SHOW_APP_ACCESS_TOOL,
+  TOLD_IT,
   activityLookRun,
   appName,
   approvalPhrase,
@@ -11329,6 +11340,7 @@ export {
   formatDate,
   formatDateTime,
   formatTime,
+  latestSteers,
   lookRunning,
   lookSentences,
   lookWaitsOnYou,
@@ -11338,6 +11350,7 @@ export {
   readAnotherAccountPrompt,
   readConnectPrompt,
   readLiveCheckIn,
+  readTaskReport,
   readToolName,
   researchRoleOfToolName,
   routinesAsk,

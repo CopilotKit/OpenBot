@@ -16,7 +16,6 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { TaskSteer } from "@/components/tasks/task-steer";
 import type { ChannelActivityEvent } from "@/lib/channels/use-channel-events";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { HINT_KINDS, noteKindsSent } from "@/lib/live/hinted";
@@ -239,7 +238,7 @@ function TaskRow({ id }: { id: string }) {
   );
 }
 
-/** The tasks the conversation shows, each drawn as the chat draws a hand-off: its row, and its steer line. */
+/** The tasks the conversation shows, each drawn as the chat draws a hand-off: its row. */
 let shown: string[] = [];
 let shownChanged = () => {};
 function Transcript() {
@@ -250,7 +249,6 @@ function Transcript() {
       {ids.map((id) => (
         <div key={id}>
           <TaskRow id={id} />
-          <TaskSteer taskId={id} />
         </div>
       ))}
     </ul>
