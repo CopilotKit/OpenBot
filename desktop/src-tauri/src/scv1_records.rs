@@ -372,10 +372,11 @@ fn columns(
     let answer = databases.ask(
         of,
         &format!(
-            "select c.relname || '|' || t.typcategory || '|' || a.attname from pg_class c join \
-             pg_namespace n on n.oid = c.relnamespace join pg_attribute a on a.attrelid = c.oid \
-             join pg_type t on t.oid = a.atttypid where n.nspname = {} and c.relkind in ('r', 'p') \
-             and a.attnum > 0 and not a.attisdropped order by c.relname, a.attnum",
+            "select c.relname::text || '|' || t.typcategory::text || '|' || a.attname::text \
+             from pg_class c join pg_namespace n on n.oid = c.relnamespace \
+             join pg_attribute a on a.attrelid = c.oid join pg_type t on t.oid = a.atttypid \
+             where n.nspname = {} and c.relkind in ('r', 'p') and a.attnum > 0 \
+             and not a.attisdropped order by c.relname, a.attnum",
             literal(schema)
         ),
     )?;
