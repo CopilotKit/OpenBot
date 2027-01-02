@@ -290,14 +290,12 @@ const FINDING_BOTS: TaskListBot[] = [
     id: CHIEF.id,
     name: CHIEF.name,
     avatarSeed: CHIEF.seed,
-    finish: null,
     role: "owner",
   },
   {
     id: "general",
     name: "General Assistant",
     avatarSeed: "general",
-    finish: null,
     role: "origin",
   },
 ];
