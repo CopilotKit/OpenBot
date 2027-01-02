@@ -22,6 +22,7 @@ import type {
 import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { hinted } from "@/lib/live/hinted";
+import { afterFirstContent } from "@/lib/request-lanes";
 
 /** How loudly one Bot may reach the signed-in person. Badges on the web always show. */
 export type BotNotify = BotNotifyModel;
@@ -113,8 +114,11 @@ async function everyAttention(signal: AbortSignal): Promise<AttentionBody> {
  * One read of the person's Bot attention answers two questions: what each Bot has waiting on the
  * person, and which ping told them last. Both factories share the key, so they are one request
  * polled once, and each component sees only the half it asked for.
+ *
+ * After what a screen shows: a Bot's badge can follow the conversation the person opened
+ * (lib/request-lanes.ts).
  */
-const attentionQuery = {
+const attentionQuery = afterFirstContent({
   queryKey: botLifecycleKeys.attention,
   queryFn: ({ signal }: { signal: AbortSignal }): Promise<AttentionBody> =>
     everyAttention(signal),
@@ -123,7 +127,7 @@ const attentionQuery = {
    * (`approvals`, `needsYou`, `bots`), and this is read again then, not every fifteen seconds.
    */
   ...hinted(["approvals", "needsYou", "bots"]),
-};
+});
 
 export function botAttentionQueryOptions() {
   return queryOptions({

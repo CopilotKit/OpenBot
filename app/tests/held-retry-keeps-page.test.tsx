@@ -21,15 +21,15 @@ import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
-import { client } from "@/lib/client";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
+import { client } from "@/lib/client";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as AuthedRoute } from "@/routes/_authed";
 import { Route as SignRoute } from "@/routes/sign";
+import { OrganizationsServed } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -63,8 +63,16 @@ let termsAfterMs: number;
 /** When each question about the terms reached OpenBot, in milliseconds since the epoch. */
 let termsAsked: number[];
 
+/** Bea's one organization, or none, as the server lists them (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(() =>
+  inNone
+    ? []
+    : [{ id: "org_acme", slug: "acme", name: "Acme", role: "member" }],
+);
+
 async function answer(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
+  const listed = ORGANIZATIONS.answer(request);
   if (path === "/api/v2/organizations/default/deployment")
     return NativeResponse.json(
       GetDeploymentResponse.parse({
@@ -76,25 +84,7 @@ async function answer(request: Request): Promise<Response> {
         ssoRequired: false,
       }),
     );
-  if (path === "/api/v2/people/me/organizations")
-    return NativeResponse.json(
-      ListOrganizationsResponse.parse({
-        organizations: inNone
-          ? []
-          : [
-              {
-                id: "org_acme",
-                slug: "acme",
-                name: "Acme",
-                role: "member",
-                active: true,
-                personal: false,
-              },
-            ],
-        canCreate: false,
-        nextCursor: null,
-      }),
-    );
+  if (listed) return NativeResponse.json(listed);
   if (path === "/api/v2/organizations/org_acme/people/me")
     return NativeResponse.json({
       person: {

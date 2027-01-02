@@ -14,10 +14,10 @@ import {
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
-import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/panel-title";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
-import { botSettingsAddress } from "@/components/bot-settings/from-address";
+import { botSettingsAddress } from "@/components/bot-settings/address";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   CanvasButton,

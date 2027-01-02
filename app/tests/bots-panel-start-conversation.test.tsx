@@ -10,6 +10,7 @@ import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { stylesheet } from "./page-style";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -80,8 +81,16 @@ const CONVERSATION = {
   lastReadAt: "2026-11-20T10:00:00.000Z",
 };
 
+/** The person's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "default", name: "Acme Freight", role: "user" }],
+  { canCreate: true },
+);
+
 /** What the server answers: a person of a company's own OpenBot with the three Bots. */
 function answer(path: string, search: URLSearchParams): unknown {
+  const listed = ORGANIZATIONS.answer(path);
+  if (listed) return listed;
   switch (path) {
     case `${ORGANIZATION}/conversations`:
       return conversationPage(
@@ -110,21 +119,6 @@ function answer(path: string, search: URLSearchParams): unknown {
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
-      };
-    case "/api/v2/people/me/organizations":
-      return {
-        organizations: [
-          {
-            id: "default",
-            slug: "default",
-            name: "Acme Freight",
-            role: "user",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       };
     default:
       return undefined;

@@ -61,7 +61,14 @@ import {
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { botNotificationSettingsPath } from "./notifications-api";
+import { OrganizationsServed } from "./organizations-served";
 import { HeldServer, ORGANIZATION } from "./press-at-once.harness";
+
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const ACME = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
 
 /**
  * The server the screens of own-row-presses.fixture.tsx reach, for own-row-presses-browser.test.tsx
@@ -145,6 +152,7 @@ export const FUNCTIONS = [
 ];
 
 export class OwnRowServer extends HeldServer {
+  protected override organizations = ACME;
   people: Someone[] = [
     {
       id: "dana",
@@ -382,21 +390,6 @@ export class OwnRowServer extends HeldServer {
           role: "admin",
         },
         version: "v1.2.12",
-      });
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json({
-        organizations: [
-          {
-            id: "default",
-            slug: "acme",
-            name: "Acme Freight",
-            role: "admin",
-            personal: false,
-            active: true,
-          },
-        ],
-        canCreate: true,
-        nextCursor: null,
       });
     if (path === PEOPLE_PATH)
       return Response.json(

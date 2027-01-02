@@ -23,6 +23,10 @@ import { ConversationView } from "@/components/channels/conversation-view";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@/lib/channels/attachments";
 import { attachmentPath, problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
+import { signedInForEachTest } from "./signed-in";
+
+// Somebody signed in: what the page keeps of theirs is kept as theirs (tests/signed-in.ts).
+signedInForEachTest();
 
 /** What the server answers here: an upload to a conversation, and an attachment by its id. */
 const SERVED =

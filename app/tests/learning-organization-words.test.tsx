@@ -22,6 +22,7 @@ import {
   requestOf,
   served,
 } from "./learning-api";
+import { OrganizationsServed } from "./organizations-served";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -84,6 +85,12 @@ function serve(server: Server) {
   const address = server.organization
     ? `/api/v2/organizations/${server.organization.id}`
     : ORGANIZATION;
+  // The one organization, as the server lists it (organizations-served.ts); `default` where none is.
+  const organizations = new OrganizationsServed([
+    server.organization
+      ? { ...server.organization, role: "admin" }
+      : { id: "default", role: "admin" },
+  ]);
   const configuration = () => ({
     ...learningConfigurationBody({
       settings: server.settings,
@@ -107,16 +114,10 @@ function serve(server: Server) {
           localEvaluation: false,
           edition: "team",
         });
-      if (request.path === "/api/v2/people/me/organizations")
-        return server.organization
-          ? Response.json({
-              organizations: [
-                { ...server.organization, role: "admin", active: true },
-              ],
-              canCreate: false,
-              nextCursor: null,
-            })
-          : new Response(null, { status: 404 });
+      const listed = organizations.answer(request.path, request);
+      if (listed && server.organization) return Response.json(listed);
+      // OpenBot that keeps one organization lists none.
+      if (listed) return new Response(null, { status: 404 });
       if (!request.path.startsWith(`${address}/`))
         return problem(
           404,

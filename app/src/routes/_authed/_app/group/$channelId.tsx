@@ -7,7 +7,7 @@ import {
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
-import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ArtifactPanelTitle } from "@/components/artifacts/viewer/panel-title";
 import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { AccessLost } from "@/components/channels/access-lost";

@@ -50,6 +50,7 @@ import {
   removeDesktopShell,
   type ShellCall,
 } from "./desktop-shell.fixture";
+import { MY_ORGANIZATIONS_PATH } from "./organizations-served";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";
 
@@ -124,7 +125,7 @@ beforeAll(() => {
     async fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === "/api/v2/app-errors") appErrorsReceived += 1;
-      if (path === "/api/v2/people/me/organizations")
+      if (path === MY_ORGANIZATIONS_PATH)
         return NativeResponse.json(
           problemBody(500, "Something broke.", "req_list500"),
           {
@@ -243,7 +244,7 @@ test("a request the server answers 500 is handed to Desktop once: method, path w
     {
       kind: "request",
       method: "GET",
-      path: "/api/v2/people/me/organizations",
+      path: MY_ORGANIZATIONS_PATH,
       outcome: "failed",
       status: 500,
       requestId: "req_list500",
@@ -523,7 +524,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
     {
       kind: "request",
       method: "GET",
-      path: "/api/v2/people/me/organizations",
+      path: MY_ORGANIZATIONS_PATH,
       outcome: "failed",
       status: 500,
       requestId: "req_list500",
@@ -563,7 +564,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
   // server as every unhandled error does (no organization is known here, so to the address that
   // names none). The troubleshooting record itself was sent nowhere.
   expect(sent).toEqual([
-    "/api/v2/people/me/organizations?limit=1",
+    `${MY_ORGANIZATIONS_PATH}?limit=1`,
     "/api/things/starting",
     "/api/things/one",
     "/api/v2/app-errors",

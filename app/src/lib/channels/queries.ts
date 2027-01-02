@@ -1,5 +1,10 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
+  type ReplyAnchors,
+  type ReplyRunModel,
+  replyRunModel,
+} from "@openbot/shared/reply-model";
+import {
   type InfiniteData,
   infiniteQueryOptions,
   type QueryClient,
@@ -9,6 +14,7 @@ import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
   getGetAttachmentUrl,
+  listConversationReplyModels,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
@@ -281,6 +287,9 @@ export const channelKeys = {
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The model that wrote one reply of a conversation, by the reply's last words. */
+  replyModel: (channelId: string, replyId: string) =>
+    ["channels", "reply-model", channelId, replyId] as const,
   /** The text of one attached file, by the attachment's id. */
   attachmentText: (attachmentId: string) =>
     ["channels", "attachment-text", attachmentId] as const,
@@ -366,6 +375,44 @@ export function refusedTurnsQueryOptions(channelId: string) {
         );
         return { items: page.refusedTurns, nextCursor: page.nextCursor };
       }),
+  });
+}
+
+/**
+ * The model that wrote one reply in a conversation (`listConversationReplyModels`), as its run
+ * recorded it: the run found by the reply's own messages, else by the person's message it answered
+ * (`replyRunModel`). Read when the reply's options open, a page at a time from the newest, until the
+ * reply's run is found or the list ends. Null where none is known, as a connected Bot that never
+ * says its model: the options then say nothing of it.
+ *
+ * Kept once found, since a run's model never changes after it. Not found, it is asked again the next
+ * time the options open: a run that just ended may not have recorded it yet.
+ */
+export function replyModelQueryOptions(
+  channelId: string,
+  replyId: string,
+  anchors: () => ReplyAnchors,
+) {
+  return queryOptions({
+    queryKey: channelKeys.replyModel(channelId, replyId),
+    queryFn: async ({ signal }): Promise<ReplyRunModel | null> => {
+      const reply = anchors();
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await listConversationReplyModels(
+          organizationId(),
+          channelId,
+          { limit: 50, ...(cursor ? { cursor } : {}) },
+          { signal, fallback: "Couldn't say which model wrote this reply." },
+        );
+        const found = replyRunModel(reply, page.replyModels);
+        if (found) return found;
+        if (!page.nextCursor) return null;
+        cursor = page.nextCursor;
+      }
+    },
+    staleTime: (query) => (query.state.data ? Number.POSITIVE_INFINITY : 0),
+    retry: false,
   });
 }
 

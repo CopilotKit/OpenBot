@@ -5,7 +5,6 @@ import type { Browser, Page, Route } from "playwright-core";
 import {
   GetOrganizationPlanResponse,
   ListOrganizationMembersResponse,
-  ListOrganizationsResponse,
   UpdateOrganizationMemberResponse,
 } from "@/lib/api/generated/organizations/organizations.zod";
 import {
@@ -24,6 +23,7 @@ import {
 } from "./admin-settings-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { styler } from "./page-style";
 import { test } from "./renderer-crash";
@@ -257,6 +257,12 @@ type Open = {
   unanswered: string[];
 };
 
+/** Dana's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed(
+  [{ id: "default", slug: "acme", name: "Acme Freight", role: "admin" }],
+  { canCreate: true },
+);
+
 async function open(
   engine: "chromium" | "webkit",
   theme: (typeof THEMES)[number],
@@ -282,6 +288,7 @@ async function open(
     const method = request.method();
     const url = new URL(request.url());
     const path = url.pathname;
+    const listed = ORGANIZATIONS.answer(url, { method });
     const held = holds.findIndex(
       (one) => one.method === method && one.path === path,
     );
@@ -311,23 +318,7 @@ async function open(
           },
         }),
       );
-    if (method === "GET" && path === "/api/v2/people/me/organizations")
-      return json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "default",
-              slug: "acme",
-              name: "Acme Freight",
-              role: "admin",
-              personal: false,
-              active: true,
-            },
-          ],
-          canCreate: true,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return json(listed);
     // People reads what this OpenBot offers and the shared conversations switch, for its Working
     // together row: not offered here, so the row stays away and the page is the one under test.
     if (method === "GET" && path === DEPLOYMENT_PATH)

@@ -14,7 +14,6 @@ export type ConversationScene =
   | "conversations-filtered"
   | "conversations-rename"
   | "conversations-delete"
-  | "conversations-delete-for-everyone"
   | "conversations-group"
   | "conversations-archive"
   | "conversations-driver";
@@ -152,17 +151,21 @@ const PIN: ConversationChange = {
   ],
 };
 
+/**
+ * Deleting a group other people are in, as the server says it: it takes only the person out, and
+ * everyone else keeps it. Nobody deletes a shared conversation for everyone.
+ */
 const DELETE: ConversationChange = {
   before: { conversation: LAUNCH.id, deleted: false },
   after: { conversation: LAUNCH.id, deleted: true },
-  summary: `Delete "${LAUNCH.title}" and all its messages for everyone in it. You can't undo this.`,
+  summary: `Delete "${LAUNCH.title}" from your conversations. Everyone else in it keeps it. You can't undo this.`,
   changes: [
     { label: `"${LAUNCH.title}"`, before: "In your list", after: "Deleted" },
   ],
   affected: {
-    summary: "Everyone in it loses it and all its messages",
+    summary: "Everyone else keeps it and all its messages",
     count: 1,
-    people: [{ name: RAJ.name, email: RAJ.email, effect: "loses" }],
+    people: [{ name: RAJ.name, email: RAJ.email, effect: "changes" }],
   },
 };
 
@@ -246,8 +249,6 @@ export const NOT_STARTER =
   "Only the person who started this conversation can rename it.";
 export const DELETE_UNATTENDED =
   "Deleting a conversation can't be undone, so it only happens when you ask for it in a conversation. Nobody asked here, so it wasn't done.";
-export const DELETE_NOT_OWNER =
-  "Only the owner of this conversation can delete it for everyone. You can leave it instead.";
 export const CREATOR_STAYS =
   "The person who started this group cannot leave while others are in it.";
 
@@ -386,40 +387,6 @@ export const CONVERSATION_CALLS: ConversationCall[] = [
       args: { action: "delete", conversation: "Offsite venues" },
     },
     DELETE_UNATTENDED,
-  ),
-
-  // Its owner deleting a shared conversation for everyone in it (forEveryone), waiting with who
-  // loses it; and somebody who doesn't own one asking the same, refused.
-  waiting({
-    id: "call-conversations-delete-for-everyone-waiting",
-    scene: "conversations-delete-for-everyone",
-    ask: "Delete the launch plan conversation for everyone.",
-    tool: "manage_conversation",
-    args: { action: "delete", conversation: "launch plan", forEveryone: true },
-    change: {
-      ...DELETE,
-      summary: `Delete "${LAUNCH.title}" for everyone in it. You can't undo this.`,
-      affected: {
-        summary: "Everyone in it loses it, with all its messages and files",
-        count: 1,
-        people: [{ name: RAJ.name, email: RAJ.email, effect: "loses" }],
-      },
-    },
-    asks: DELETE_ASKS,
-  }),
-  refused(
-    {
-      id: "call-conversations-delete-for-everyone-refused",
-      scene: "conversations-delete-for-everyone",
-      ask: "Delete Offsite venues for everyone.",
-      tool: "manage_conversation",
-      args: {
-        action: "delete",
-        conversation: "Offsite venues",
-        forEveryone: true,
-      },
-    },
-    DELETE_NOT_OWNER,
   ),
 
   // A group: who is in it, adding someone (waiting, then made), taking someone out, and a refusal.

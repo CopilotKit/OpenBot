@@ -4,10 +4,10 @@ import { join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
-import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { OrganizationsServed } from "./organizations-served";
 import { still } from "./page-still";
 import { style } from "./page-style";
 import { test } from "./renderer-crash";
@@ -44,6 +44,11 @@ const ME = `${ORGANIZATION}/people/me`;
 
 const EVENTS = `${ORGANIZATION}/conversation-events`;
 const WHEEL = `${ORGANIZATION}/computers/bot_1/control`;
+
+/** Bea's one organization, as the server lists it (organizations-served.ts). */
+const ORGANIZATIONS = new OrganizationsServed([
+  { id: "org_acme", slug: "acme", name: "Acme", role: "member" },
+]);
 
 /** One OpenBot on 127.0.0.1, answering as a signed-in person's or a signed-out visitor's. */
 class FakeOpenBot {
@@ -103,6 +108,7 @@ class FakeOpenBot {
 
   private answer(request: Request): Response {
     const path = new URL(request.url).pathname;
+    const listed = ORGANIZATIONS.answer(request);
     if (path === "/screens.js")
       return new Response(this.script, {
         headers: { "content-type": "text/javascript" },
@@ -142,23 +148,7 @@ class FakeOpenBot {
       );
     if (!this.signedIn)
       return problem(401, "AUTH_UNAUTHENTICATED", "Authentication required.");
-    if (path === "/api/v2/people/me/organizations")
-      return Response.json(
-        ListOrganizationsResponse.parse({
-          organizations: [
-            {
-              id: "org_acme",
-              slug: "acme",
-              name: "Acme",
-              role: "member",
-              active: true,
-              personal: false,
-            },
-          ],
-          canCreate: false,
-          nextCursor: null,
-        }),
-      );
+    if (listed) return Response.json(listed);
     if (path === ME)
       return Response.json({
         person: personBody({

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { mockModuleForThisFile } from "./moduleMock";
 import type {
   HeldConfiguration,
   ModelChoice,
@@ -144,7 +145,7 @@ let invokeHandler: Invoke = async () => {
   throw new Error("invoke handler was not installed");
 };
 
-mock.module("@tauri-apps/api/core", () => ({
+await mockModuleForThisFile("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     invokeCalls.push({ command, args });
     return invokeHandler(command, args);
@@ -154,7 +155,7 @@ mock.module("@tauri-apps/api/core", () => ({
 // The window's event listeners, by event, so a test can say what the native side reports.
 const listeners = new Map<string, (event: { payload: unknown }) => void>();
 
-mock.module("@tauri-apps/api/event", () => ({
+await mockModuleForThisFile("@tauri-apps/api/event", () => ({
   listen: async (
     name: string,
     handler: (event: { payload: unknown }) => void,
@@ -164,7 +165,7 @@ mock.module("@tauri-apps/api/event", () => ({
   },
 }));
 
-mock.module("./Mark", () => ({
+await mockModuleForThisFile("./Mark", () => ({
   Mark: ({ name }: { name: string }) => <span>{name}</span>,
   // The mark a "Sign in with" button carries, by the id it was given. The real one draws that
   // vendored file, which needs Vite's glob.

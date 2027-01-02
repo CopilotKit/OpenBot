@@ -16,6 +16,7 @@ import {
   sharedConversationsQueryOptions,
   subthreadListQueryOptions,
 } from "@/lib/deployment/queries";
+import { planQueryOptions } from "@/lib/plan/queries";
 import { queryClient } from "@/query-client";
 import { DEPLOYMENT_PATH, deploymentBody } from "./admin-settings-api";
 import { conversationPath, problemBody } from "./conversations-api";
@@ -23,7 +24,7 @@ import { settleReactWork } from "./settle-react-work";
 
 /**
  * A MINUTE OF AN OPEN PAGE, COUNTED: how many requests it sends, and how many it has in flight at
- * once, against what OpenBot Cloud takes from one person (12 at once on each server).
+ * once, against what the server takes from one person at a time.
  *
  * FOUND ON STAGING (builds 332 and 333, 1 Jan 2027): one person was refused ("You're sending more
  * requests than OpenBot can take at once. Try again in a second.") on their tasks, their requests,
@@ -48,6 +49,7 @@ const CONVERSATION = "channel_open";
 const COMPUTER = "computer_open";
 const CONTROL_PATH = `/api/v2/organizations/default/computers/${COMPUTER}/control`;
 const HOST_ACCESS_PATH = "/api/v2/organizations/default/people/me/host-access";
+const PLAN_PATH = "/api/v2/organizations/default/plan";
 /** How long the stand-in takes to answer: a request is in flight for that long. */
 const ANSWER_MS = 50;
 /** What the server says to wait after refusing the wheel, in seconds. */
@@ -148,9 +150,13 @@ async function pass(ms: number) {
     });
 }
 
-/** A part of the conversation's screen that shows the conversation: its header, its dock, its menu. */
+/**
+ * A part of the conversation's screen that shows the conversation (its header, its dock, its menu)
+ * and the organization's plan, a read that sets no time of its own to stand.
+ */
 function ConversationPart() {
   useQuery(channelQueryOptions(CONVERSATION));
+  useQuery(planQueryOptions());
   return null;
 }
 
@@ -190,7 +196,7 @@ function OpeningPage() {
   );
 }
 
-test("a page opening and left open for a minute asks each thing once, backs off a refusal, and stays within half of what one server takes", async () => {
+test("a page opening and left open for a minute asks each thing once, backs off a refusal, and stays within a third of what one server takes", async () => {
   jest.useFakeTimers();
   // Each wait is drawn at random; drawn at the top, so the counts here are the most there can be.
   const draw = jest.spyOn(Math, "random").mockReturnValue(0);
@@ -208,8 +214,9 @@ test("a page opening and left open for a minute asks each thing once, backs off 
     }
     await pass(60_000);
 
-    // The conversation and the deployment: read once each, however many parts show them.
+    // The conversation, the plan and the deployment: read once each, however many parts show them.
     expect(askedFor(conversationPath(CONVERSATION))).toBe(1);
+    expect(askedFor(PLAN_PATH)).toBe(1);
     expect(askedFor(DEPLOYMENT_PATH)).toBe(1);
     // Folder access, with nothing waiting on it: a few times a minute, not every two seconds.
     expect(askedFor(HOST_ACCESS_PATH)).toBeLessThanOrEqual(6);
@@ -221,13 +228,17 @@ test("a page opening and left open for a minute asks each thing once, backs off 
     const total = [...asked.values()].reduce((sum, one) => sum + one, 0);
     expect(total).toBeLessThanOrEqual(20);
     /*
-     * One request at once for each thing the page shows (the conversation, the deployment, who is
-     * signed in, folder access, the wheel), under the page's own cap: the cap (half of the 12
-     * OpenBot Cloud takes from one person on a server) is a safety net, not what keeps two tabs
-     * inside the limit.
+     * Never more at once than the page's own cap, so two tabs together stay well inside what the
+     * server takes from one person.
      */
-    expect(mostInFlight).toBeLessThanOrEqual(5);
-    expect(mostInFlight).toBeLessThan(REQUESTS_AT_ONCE);
+    expect(mostInFlight).toBeLessThanOrEqual(REQUESTS_AT_ONCE);
+    expect(REQUESTS_AT_ONCE * 2).toBeLessThan(12);
+
+    // Code that asks for a read to know what the server says now is still asked of the server.
+    const asking = queryClient.fetchQuery(planQueryOptions());
+    await pass(200);
+    await asking;
+    expect(askedFor(PLAN_PATH)).toBe(2);
   } finally {
     draw.mockRestore();
   }
