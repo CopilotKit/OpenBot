@@ -583,7 +583,8 @@ and **Cancel** keeps it.
   your routines with it, and the like) and keeps conversations shared with other people.
   **Delete and reset** deletes them, for you only. Anybody who can use the Bot can reset it.
 - **Delete Bot** is there for whoever may manage the Bot. **Delete** deletes it, for everybody it
-  is shared with, and closes the panel.
+  is shared with, and closes the panel. Its routines, check-ins and goals go with it: none of them
+  runs again, and none is listed any more, on Check-ins or anywhere else.
 
 **Computer settings.** Open **Computer** in Bot settings or in Setup, or press **Computer settings**
 at the top of the Computer panel, and **Computer settings** opens in the panel. Back returns to where
