@@ -69,6 +69,7 @@ import {
   CutOffWordContext,
   cutOffSentence,
   cutOffWordFor,
+  cutWhereHeld,
   JobHeldSteps,
   JobStoppedByYou,
   STOPPED_ASK_SENTENCE,
@@ -3609,7 +3610,7 @@ function callsIn(rows: readonly { item: TranscriptItem }[]) {
  */
 export const ToolRow = memo(function ToolRow({
   id,
-  steps,
+  steps: given,
   active,
   inFlight,
   latest,
@@ -3621,6 +3622,15 @@ export const ToolRow = memo(function ToolRow({
   recovered,
   thinking,
 }: ToolRowProps) {
+  /*
+   * The job's take over, as far as this row goes: a step its record names as cut reads cut, whatever
+   * its thread holds for it (`cutWhereHeld`), the word for it read below (`cutOffWordFor`).
+   */
+  const held = useContext(JobHeldSteps);
+  const steps = useMemo(
+    () => cutWhereHeld(given, held.steps),
+    [given, held.steps],
+  );
   const [only] = steps;
   const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
@@ -3641,7 +3651,6 @@ export const ToolRow = memo(function ToolRow({
    * held and for good after (`cutOffWordFor`). Any other cut-off nobody chose, "interrupted".
    */
   const stoppedByYou = useContext(JobStoppedByYou);
-  const held = useContext(JobHeldSteps);
   const word = cutOffWordFor({
     stepIds: steps.map((step) => step.toolCall.id),
     latest,

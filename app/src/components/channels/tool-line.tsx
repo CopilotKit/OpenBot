@@ -5,7 +5,10 @@ import {
   useContext,
   useState,
 } from "react";
-import { useCutOffWord } from "@/components/channels/cut-off-word";
+import {
+  cutOffPhrase,
+  useCutOffWord,
+} from "@/components/channels/cut-off-word";
 import { IconChevronRight } from "@/components/icons";
 import { useToolPlace } from "@/lib/copilot/tool-place";
 import { keptByThePage } from "@/lib/page-memory";
@@ -271,7 +274,7 @@ export function ToolLine({
           : failed
             ? (failedLabel ?? `${label}, didn't work`)
             : interrupted
-              ? `${attempted ?? label}, ${cutOffWord}`
+              ? `${attempted ?? label}, ${cutOffPhrase(cutOffWord)}`
               : notYet
                 ? `${label}, not done yet`
                 : byYou

@@ -110,6 +110,9 @@
  * - new-conversation-words.ts: shared/new-conversation-words.ts, word for word, so New chat's note on a shared
  *   conversation and its started-from line read on the phone as in the web app. The phone kept its own copy of the
  *   note, which went stale the day the web's changed.
+ * - no-answer.ts: shared/no-answer.ts, word for word, so a step its platform answered in place of a result (OpenBot's
+ *   "Outcome unknown" stand-in, or CopilotKit's closer for a call still open when its run was stopped) reads cut off
+ *   on the phone as in the web app. The phone read only the stand-in, and drew a step a stop cut as done.
  * - live-join.ts: shared/live-join.ts, word for word, so the phone reads a conversation's run status before asking
  *   for a join token, and joins only once a Bot's run has begun, as the web app does. Both asked too early, and the
  *   server refused with 409 (staging, 1 Jan 2027).
@@ -212,6 +215,7 @@ export const COPIED = [
   "message-box-words.ts",
   "new-bot.ts",
   "new-conversation-words.ts",
+  "no-answer.ts",
   "old-design-words.ts",
   "open-requests-read.ts",
   "outside-steps.ts",

@@ -130,6 +130,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import {
   type CutOffWord,
+  cutOffCounted,
   cutOffSentence,
   cutOffStatus,
   useCutOffWord,
@@ -1440,8 +1441,8 @@ export function summarise(
   const tried = all.filter((step) => !step.interrupted);
   if (tried.length === 0)
     return all.length === 1
-      ? `1 step ${cutOff}`
-      : `${all.length} steps ${cutOff}`;
+      ? `1 step ${cutOffCounted(cutOff)}`
+      : `${all.length} steps ${cutOffCounted(cutOff)}`;
   // None of it happened: said as what was tried, as a send that sent nothing is ("Tried to list 2
   // directories"). Opened, the line lists each, with how it ended.
   return sentenceOf([
@@ -2308,7 +2309,7 @@ export function ToolActivity({
     : steps.filter((step) => step.interrupted).length;
   const asides = [
     issues ? plural(issues, "issue", "issues") : null,
-    interrupted ? `${interrupted} ${cutOffWord}` : null,
+    interrupted ? `${interrupted} ${cutOffCounted(cutOffWord)}` : null,
   ].filter(Boolean);
   /*
    * WHAT IS HAPPENING NOW, UNDER THE FOLDED LINE. FOUND ON OPENBOT CLOUD, in a phone's browser: a

@@ -1,5 +1,10 @@
 import { createContext, useContext } from "react";
-import { CUT_OFF_SENTENCE } from "@/lib/plugins/tool-result";
+import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
+import {
+  CUT_OFF_ANSWER,
+  CUT_OFF_SENTENCE,
+  cutOffStep,
+} from "@/lib/plugins/tool-result";
 
 /**
  * WHAT A CUT-OFF STEP SAYS HAPPENED TO IT: the step says what happened to it.
@@ -16,8 +21,14 @@ import { CUT_OFF_SENTENCE } from "@/lib/plugins/tool-result";
  * and "interrupted" once the job had carried on and finished, though nobody stopped it and nothing
  * was lost. A take over is a pause the person chose, as ChatGPT agent's is (it pauses while the person
  * has taken over, and picks the task up when they hand it back).
+ *
+ * Once they hand it back, the step they cut reads "You took over here" ("took-over"), with no Held
+ * mark: the hold is over, and the job's other surfaces say "You took over" for the same moment. The
+ * Bot's next step is a new call, with its own ending. SEEN ON STAGING (1.5): after Hand back and a
+ * reload, the old step still read "Run a command, held" with its Held badge, under "You handed this
+ * back".
  */
-export type CutOffWord = "interrupted" | "stopped" | "held";
+export type CutOffWord = "interrupted" | "stopped" | "held" | "took-over";
 
 /**
  * The person stopped the job this conversation's work belongs to. Set by the conversation's screen
@@ -30,7 +41,8 @@ export const JobStoppedByYou = createContext(false);
  * The job this conversation's work belongs to, as far as a take over goes: whether the person holds
  * it now (`jobHeld`), and the steps a take over cut in it (`heldSteps`), by their call ids. A row of
  * steps holding one of those says "held" for good; a cut step in the latest turn says it while the
- * job is held.
+ * job is held. Once it is handed back (`now` false), a step the take over cut says "You took over
+ * here".
  */
 export type JobHeld = { now: boolean; steps: ReadonlySet<string> };
 
@@ -38,6 +50,32 @@ export type JobHeld = { now: boolean; steps: ReadonlySet<string> };
 export const NOT_HELD: JobHeld = { now: false, steps: new Set() };
 
 export const JobHeldSteps = createContext<JobHeld>(NOT_HELD);
+
+/**
+ * A STEP THE JOB'S RECORD NAMES AS CUT IS CUT, WHATEVER CAME BACK FOR IT. The server names the calls
+ * a take over cut (`heldSteps`) from what the run left without a real answer; a row drawing one reads
+ * it as cut off, in the job's word (`cutOffWordFor`: held), never as the answer its thread holds for
+ * it, whichever Bot ran it and whatever its runtime wrote there. FOUND ON STAGING (1.5): a stock
+ * AG-UI Bot's step a take over cut opened to its stop closer, raw JSON, with no Held mark, live and
+ * after a reload, where the built-in Bot's command read held. A subtask keeps its own answer: its row
+ * reads its own ending from it (shared/subtask-ending.ts).
+ */
+export function cutWhereHeld<
+  Step extends {
+    result?: string;
+    toolCall: { id: string; function: { name: string } };
+  },
+>(steps: Step[], held: ReadonlySet<string>): Step[] {
+  const cut = (step: Step) =>
+    held.has(step.toolCall.id) &&
+    step.result !== undefined &&
+    step.toolCall.function.name !== SUBAGENT_TOOL &&
+    !cutOffStep(step.result);
+  if (held.size === 0 || !steps.some(cut)) return steps;
+  return steps.map((step) =>
+    cut(step) ? { ...step, result: CUT_OFF_ANSWER } : step,
+  );
+}
 
 /**
  * The word for a row's cut-off steps, from the job's state: the one rule every row reads.
@@ -55,7 +93,8 @@ export function cutOffWordFor(input: {
   stoppedByYou: boolean;
   held: JobHeld;
 }): CutOffWord {
-  if (input.stepIds.some((id) => input.held.steps.has(id))) return "held";
+  if (input.stepIds.some((id) => input.held.steps.has(id)))
+    return input.held.now ? "held" : "took-over";
   if (input.stoppedByYou && input.latest) return "stopped";
   if (input.held.now && (input.sinceLastMessage ?? input.latest)) return "held";
   return "interrupted";
@@ -76,22 +115,49 @@ export const STOPPED_STEP_SENTENCE =
 export const HELD_STEP_SENTENCE =
   "You took over before this step's result came back, so the Bot held it for you.";
 
+/** What a step the person's take over cut says, opened, once they handed the work back. */
+export const TOOK_OVER_STEP_SENTENCE =
+  "You took over before this step's result came back.";
+
 /** What a cut-off step says, opened, for the way it was cut off. */
 export function cutOffSentence(word: CutOffWord): string {
-  return word === "stopped"
-    ? STOPPED_STEP_SENTENCE
-    : word === "held"
-      ? HELD_STEP_SENTENCE
-      : CUT_OFF_SENTENCE;
+  switch (word) {
+    case "stopped":
+      return STOPPED_STEP_SENTENCE;
+    case "held":
+      return HELD_STEP_SENTENCE;
+    case "took-over":
+      return TOOK_OVER_STEP_SENTENCE;
+    case "interrupted":
+      return CUT_OFF_SENTENCE;
+  }
 }
 
-/** A cut-off step's word as a status beside it: "Stopped", "Held" or "Interrupted". */
+/**
+ * A cut-off step's word as a status beside it: "Stopped", "Held", "You took over here" or
+ * "Interrupted".
+ */
 export function cutOffStatus(word: CutOffWord): string {
-  return word === "stopped"
-    ? "Stopped"
-    : word === "held"
-      ? "Held"
-      : "Interrupted";
+  switch (word) {
+    case "stopped":
+      return "Stopped";
+    case "held":
+      return "Held";
+    case "took-over":
+      return "You took over here";
+    case "interrupted":
+      return "Interrupted";
+  }
+}
+
+/** A cut-off step's word after its step's name: "Run a command, held", "…, you took over here". */
+export function cutOffPhrase(word: CutOffWord): string {
+  return word === "took-over" ? "you took over here" : word;
+}
+
+/** Cut-off steps counted, after the count: "2 held", "1 step taken over". */
+export function cutOffCounted(word: CutOffWord): string {
+  return word === "took-over" ? "taken over" : word;
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   declinedByPerson,
   skippedForPerson,
 } from "./shared-copy/approval-outcomes";
+import { noAnswer } from "./shared-copy/no-answer";
 import {
   desktopStepEnding,
   ownToolAttempt,
@@ -141,16 +142,14 @@ export function stepOutcome(
   )
     return "failed";
   /*
-   * A step its run was cut off under before its answer was recorded, in the words the server tells the Bot that with
-   * (`cutOffStep`, app/src/lib/plugins/tool-result.ts): it never finished, and the web app says so. The phone drew it
-   * as done.
+   * A step its platform answered in place of a result (shared/no-answer.ts): OpenBot's stand-in for a run cut off before
+   * its answer was recorded, or CopilotKit's closer for a call still open when its run was stopped. It never finished,
+   * and the web app says so (`cutOffStep`, app/src/lib/plugins/tool-result.ts). The phone drew it as done. FOUND ON
+   * STAGING (1.5): a stock AG-UI Bot's step a take over cut carried the stop closer.
    */
-  if (answer.trimStart().startsWith(CUT_OFF_ANSWER)) return "interrupted";
+  if (noAnswer(said) !== null) return "interrupted";
   return undefined;
 }
-
-/** How a call's answer begins when its run was cut off before the result was recorded. */
-const CUT_OFF_ANSWER = "Outcome unknown:";
 
 /**
  * What a cut-off step says happened to it, as the web app says it (`CutOffWord`): "stopped" in the latest turn of a job

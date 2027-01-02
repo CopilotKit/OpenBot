@@ -3,6 +3,7 @@ import {
   type DesktopStepEnding,
   desktopStepEnding as readDesktopStepEnding,
 } from "@openbot/shared/desktop-step";
+import { noAnswer } from "@openbot/shared/no-answer";
 import { withoutOpenBotNotes } from "@openbot/shared/openbot-notes";
 
 /**
@@ -648,16 +649,18 @@ export const CUT_OFF_SENTENCE =
   "This step was interrupted before its result came back. The Bot carried on from here.";
 
 /**
- * Whether a call was cut off with its outcome unknown. Not a failure, since nothing is known to
- * have gone wrong, and not still running: the step reads as interrupted.
+ * Whether a call was cut off with no answer of its own: its platform answered it in place of a
+ * result (`noAnswer`, shared/no-answer.ts: OpenBot's "Outcome unknown" stand-in, or CopilotKit's
+ * closer for a call still open when its run was stopped or its stream ended). Not a failure, since
+ * nothing is known to have gone wrong, and not still running: the step reads as cut off, in the
+ * word the job says for it (interrupted, Stopped or held, `cutOffWordFor`), never as that answer.
+ * FOUND ON STAGING (1.5): a stock AG-UI Bot's step a take over cut opened to the stop closer's raw
+ * JSON.
  */
 export function cutOffStep(result: unknown): boolean {
   if (result === undefined) return false;
   const answer = asText(result);
-  return (flaggedFailure(answer) ?? answer)
-    .trimStart()
-    .replace(/^Error: /, "")
-    .startsWith(CUT_OFF_ANSWER);
+  return noAnswer(flaggedFailure(answer) ?? answer) !== null;
 }
 
 /** What a step says, opened, when its Bot asked for a tool it doesn't have. */
