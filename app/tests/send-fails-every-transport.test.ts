@@ -1,5 +1,8 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { HttpAgent } from "@ag-ui/client";
+import { NOT_SENT } from "@openbot/shared/unsent-words";
+import { unsentSaid } from "@/lib/channels/unsent";
+import { ClientError } from "@/lib/client";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   BOT_NOT_SHARED_MESSAGE_NOT_SENT,
@@ -208,6 +211,39 @@ describe("a first run the runtime refused", () => {
     ]) {
       const said = stoppedReason(new TypeError(words));
       expect([words, said]).toEqual([words, RUN_UNREACHED]);
+    }
+  });
+});
+
+/*
+ * A group, Home, a subthread, a reply in the dock and the phone say a send that failed through the
+ * same rule (`unsentSaid`, shared/unsent-words.ts). FOUND ON THE FUSE: the main chat said a 500
+ * problem's "Couldn't start the run." for a message never sent, and the shared rule would have said
+ * it too on every other send.
+ */
+describe("every other send, through the one rule", () => {
+  const refused = (status: number, detail: string) =>
+    new ClientError(detail, status, undefined, {
+      type: "https://open.bot/errors/internal",
+      status,
+      detail,
+    });
+
+  test("OpenBot failing itself (a server error or a gateway's) says the message wasn't sent, never its own words", () => {
+    for (const status of [500, 502, 504]) {
+      expect([
+        status,
+        unsentSaid(refused(status, "Couldn't start the run.")).ending,
+      ]).toEqual([status, NOT_SENT]);
+    }
+  });
+
+  test("a refusal for now, or of the request, says the server's sentence", () => {
+    for (const status of [503, 403, 409]) {
+      expect([
+        status,
+        unsentSaid(refused(status, "Sending is paused for a moment.")).ending,
+      ]).toEqual([status, "Sending is paused for a moment."]);
     }
   });
 });

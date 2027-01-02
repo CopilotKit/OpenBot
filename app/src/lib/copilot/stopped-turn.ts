@@ -1,4 +1,5 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
+import { saysServerSentence } from "@openbot/shared/unsent-words";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { refusedForGood } from "@/lib/channels/send-refused";
@@ -495,8 +496,6 @@ function agentNotFound(reported: unknown): boolean {
   );
 }
 
-/** A refusal for now (503): the one server status whose words OpenBot writes for the person. */
-const SERVICE_UNAVAILABLE = 503;
 
 /**
  * A FIRST RUN THE SERVER REFUSED WITH A SENTENCE FOR THE PERSON, said as every other send says it
@@ -509,9 +508,10 @@ const SERVICE_UNAVAILABLE = 503;
  * the app's client would have thrown it: the status AG-UI's HTTP agent keeps, or the problem's own
  * through Intelligence's, its code, and the problem itself.
  *
- * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) refusing it for now (503) is a
- * sentence for the person: a 4xx is said as a refusal for the person (`refusalForPerson`), a 429 as a
- * hold (`tooManyRuns`). A plain problem (`about:blank`) on this path is the backend passing on its own
+ * Only OpenBot's own problem (its `type` under {@link OPENBOT_PROBLEM}) on a status the shared rule
+ * says in the server's words (`saysServerSentence`) is a sentence for the person; on this path that
+ * is a refusal for now (503), since a 4xx is said as a refusal for the person (`refusalForPerson`) and
+ * a 429 as a hold (`tooManyRuns`) before it. A plain problem (`about:blank`) on this path is the backend passing on its own
  * words ("Failed to resolve Learning Container"), written for whoever debugs it; a server error (500)
  * is one OpenBot didn't expect, and a gateway's (502, 504) is not OpenBot's at all. None says anything
  * the person can act on, so each is said as the backend not starting the turn.
@@ -545,8 +545,10 @@ function runUnsent(reported: unknown): RunFailure | undefined {
       : typeof problem.status === "number"
         ? problem.status
         : undefined;
-  // Only a refusal for now carries words for the person; every other status has its own way said.
-  if (!detail || status !== SERVICE_UNAVAILABLE) return undefined;
+  // A sign-in's refusal and OpenBot failing itself (a server error, a gateway's) say no words of
+  // theirs: the shared rule, as every other send says it.
+  if (!detail || status === undefined || !saysServerSentence(status))
+    return undefined;
   return unsentSaid(
     new ClientError(
       detail,
